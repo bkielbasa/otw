@@ -1067,9 +1067,15 @@ impl Desktop {
         let Some(at) = list.iter().position(|r| r.pid == pid && on_screen(r)) else {
             return;
         };
-        otw_vm::win32::foreground::set_by_user(pid, hwnd);
-        if let Some(mut shared) = look_state_mut(&list[at], Look::Input) {
-            otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
+        match look_state_mut(&list[at], Look::Input) {
+            Some(mut shared) => {
+                // No window named (the microphone's panel names a program,
+                // #501): its first on the taskbar.
+                let hwnd = if hwnd != 0 { hwnd } else { otw_vm::win32::user::taskbar_windows(&shared.gui).next().map_or(0, |w| w.hwnd) };
+                otw_vm::win32::foreground::set_by_user(pid, hwnd);
+                otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
+            }
+            None => otw_vm::win32::foreground::set_by_user(pid, hwnd),
         }
         let front = list.remove(at);
         list.push(front);

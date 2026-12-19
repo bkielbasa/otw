@@ -3712,6 +3712,101 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
 }
 
 #[test]
+fn each_output_keeps_its_volume_the_choice_survives_a_restart_and_the_microphone_names_who_records() {
+    use crate::audio::outputs::{Kind, Output, Outputs};
+    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
+    let offer = || {
+        crate::audio::mixer::with(|m| {
+            m.outputs = Outputs::new();
+            m.set_master(1.0, false);
+            m.add_output(Output::new("hda:0:14", "Speakers", "HD Audio", Kind::Speakers, true));
+            m.add_output(Output::new("hda:0:21", "Headphones", "HD Audio", Kind::Headphones, true));
+        })
+    };
+    offer();
+    let mut f = fixture("outputs");
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    let item = |f: &Fixture, id: quick::Id| f.shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id:?}")).rect;
+    // The arrow by the volume: the outputs; the headphones chosen.
+    click(&mut f.shell, center(speaker));
+    let at = center(item(&f, quick::Id::SoundMore));
+    click(&mut f.shell, at);
+    let at = center(item(&f, quick::Id::Output(1)));
+    click(&mut f.shell, at);
+    assert_eq!(crate::audio::mixer::with(|m| m.outputs.current_id().map(str::to_owned)).as_deref(), Some("hda:0:21"));
+    // Turned down there; back on the speakers, their own volume.
+    let slider = item(&f, quick::Id::Volume);
+    click(&mut f.shell, (slider.left + (slider.width() - 1) * 3 / 10, slider.top + 4));
+    assert!((master().0 - 0.3).abs() < 0.011, "{:?}", master());
+    let at = center(item(&f, quick::Id::Output(0)));
+    click(&mut f.shell, at);
+    assert_eq!(master(), (1.0, false));
+    // Kept once still: each output's level and the one chosen.
+    let now = crate::shell::now();
+    f.shell.keep_volume(now);
+    f.shell.keep_volume(now + sound::SAVE_AFTER).expect("kept");
+    let kept = sound::kept();
+    assert_eq!(kept.chosen.as_deref(), Some("hda:0:14"));
+    assert!(kept.levels.iter().any(|(id, v, m)| id == "hda:0:21" && (v - 0.3).abs() < 0.011 && !m), "{kept:?}");
+    // A restart: the driver offers its outputs again; the desktop sets
+    // what was kept. The headphones chosen and kept, then restarted.
+    let at = center(item(&f, quick::Id::Output(1)));
+    click(&mut f.shell, at);
+    f.shell.keep_volume(now);
+    f.shell.keep_volume(now + sound::SAVE_AFTER).expect("kept");
+    offer();
+    let _again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    assert_eq!(crate::audio::mixer::with(|m| m.outputs.current_id().map(str::to_owned)).as_deref(), Some("hda:0:21"));
+    assert!((master().0 - 0.3).abs() < 0.011, "the headphones at their own level: {:?}", master());
+    f.shell.close_panel(false);
+
+    // The microphone: nothing in the notification area while unused.
+    let stream = crate::audio::input::with(|r| {
+        r.attach_hardware("HD Audio");
+        r.set_level(0.8, false);
+        r.open(42, 48_000, "firefox.exe")
+    });
+    f.shell.tick();
+    assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Microphone).is_none());
+    // A program records: the icon shows and names it.
+    crate::audio::input::with(|r| r.set_running(stream, true));
+    assert!(f.shell.tick(), "the taskbar changes");
+    let mic = f.shell.tray_icon_rect_of(tray::TrayIcon::Microphone).expect("the microphone shows");
+    assert_eq!(f.shell.tray_tip(tray::TrayIcon::Microphone), "firefox.exe is using your microphone");
+    f.shell.pointer_move(center(mic).0, center(mic).1);
+    assert_eq!(f.shell.hover_target(), Some(sound::MIC_HOVER));
+    // Its panel: the program, a way to it, and the mute.
+    click(&mut f.shell, center(mic));
+    assert_eq!(f.shell.quick.as_ref().map(|q| q.view), Some(quick::View::Microphone));
+    let at = center(item(&f, quick::Id::MicMute));
+    click(&mut f.shell, at);
+    assert!(crate::audio::input::with(|r| r.muted));
+    assert_eq!(f.shell.tray_tip(tray::TrayIcon::Microphone), "firefox.exe is using your microphone\nMicrophone muted");
+    let at = center(item(&f, quick::Id::OpenProgram(0)));
+    click(&mut f.shell, at);
+    assert!(f.shell.quick.is_none());
+    assert_eq!(f.shell.take_switch(), Some((42, 0)), "the desktop brings the program forward");
+    // It stops: the icon stays while muted, and goes once unmuted.
+    crate::audio::input::with(|r| r.set_running(stream, false));
+    f.shell.tick();
+    assert_eq!(f.shell.tray_tip(tray::TrayIcon::Microphone), "Microphone muted");
+    crate::audio::input::with(|r| r.set_level(0.8, false));
+    assert!(f.shell.tick());
+    assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Microphone).is_none());
+    // (As the other tests expect the system.)
+    crate::audio::input::with(|r| {
+        r.close(stream);
+        r.set_level(1.0, false);
+        r.detach_hardware();
+    });
+    crate::audio::mixer::with(|m| {
+        m.outputs = Outputs::new();
+        m.set_master(1.0, false);
+    });
+}
+
+#[test]
 fn the_system_offers_a_file_and_yes_opens_it() {
     // The report of the kernel's last stop (#28): copied to C:\OTW, and
     // offered at the next start.

@@ -14,6 +14,12 @@
 //! the volume's slider and the way to this page. The master volume and mute are kept in the registry
 //! (`SAVED`) whenever they change and set again when the desktop starts,
 //! so a restart keeps them.
+//!
+//! Where sound plays (#501): each output keeps a volume and mute of its
+//! own, and the one the user chose, whether headphones take the sound
+//! when plugged in, and the microphone's level and mute are kept the
+//! same way. A microphone shows in the notification area while a program
+//! records (naming it) or while the microphone is muted.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -190,15 +196,16 @@ impl Page {
     }
 
     pub fn paint(&self, p: &mut Painter<'_>) {
-        let (rows, output) = mixer::with(|m| (rows(m), m.hardware().map(str::to_owned)));
+        let (rows, output, current) = mixer::with(|m| (rows(m), m.hardware().map(str::to_owned), m.outputs.current().map(|o| o.label())));
         let r = self.rect;
         p.fill(r, theme::surface());
         let (left, top) = (r.left + 18, r.top + 14);
         p.utext(left, top, "Sound", theme::text(), true);
         p.utext(left, top + 18, &fit("How loud the computer and each program play.", r.right - 18 - left), theme::text_dim(), false);
-        let output = match output {
-            Some(card) => format!("Output: speakers on the {card} sound card"),
-            None => "Output: no sound card this computer drives (sound plays silently)".to_owned(),
+        let output = match (current, output) {
+            (Some(label), _) => format!("Output: {label}"),
+            (None, Some(card)) => format!("Output: speakers on the {card} sound card"),
+            (None, None) => "Output: no sound card this computer drives (sound plays silently)".to_owned(),
         };
         p.utext(left, top + 44, &fit(&output, r.right - 18 - left), theme::text(), false);
         for (index, row) in rows.iter().enumerate() {
@@ -262,16 +269,77 @@ pub fn save(volume: f32, muted: bool) {
     registry::flush();
 }
 
-/// Set the mixer's master volume and mute to what was kept: whether
-/// anything was.
-pub fn restore_in(mixer: &mut Mixer) -> bool {
-    match saved() {
-        Some((volume, muted)) => {
-            mixer.set_master(volume, muted);
-            true
-        }
-        None => false,
+/// Where each output's volume and mute are kept (#501): a DWORD each,
+/// named by the output's id, the percent in the low word and the mute in
+/// bit 16; and beside them the output the user chose (`Chosen`).
+pub const OUTPUTS: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\OTW\\Audio\\Outputs";
+
+/// A level as kept: the percent, and the mute in bit 16.
+pub fn level_word(volume: f32, muted: bool) -> u32 {
+    (volume.clamp(0.0, 1.0) * 100.0 + 0.5) as u32 | u32::from(muted) << 16
+}
+
+pub fn word_level(word: u32) -> (f32, bool) {
+    ((word & 0xFFFF).min(100) as f32 / 100.0, word & 1 << 16 != 0)
+}
+
+/// Each output's level, the output chosen, whether headphones take the
+/// sound, and the microphone's level, as kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    pub levels: Vec<(String, f32, bool)>,
+    pub chosen: Option<String>,
+    pub auto_switch: Option<bool>,
+    pub mic: Option<(f32, bool)>,
+}
+
+/// What was kept of the outputs and the microphone.
+pub fn kept() -> Kept {
+    let levels = registry::values(OUTPUTS)
+        .into_iter()
+        .filter(|(name, kind, _)| *kind == REG_DWORD && !name.eq_ignore_ascii_case("Chosen"))
+        .filter_map(|(name, _, data)| {
+            let word = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
+            let (volume, muted) = word_level(word);
+            Some((name, volume, muted))
+        })
+        .collect();
+    let chosen = registry::query(OUTPUTS, "Chosen").map(|(_, data)| String::from_utf8_lossy(&data).trim_end_matches('\0').to_owned()).filter(|c| !c.is_empty());
+    let auto_switch = dword("SwitchToHeadphones").map(|v| v != 0);
+    let mic = dword("Microphone").map(word_level);
+    Kept { levels, chosen, auto_switch, mic }
+}
+
+/// Keep every output's level, the one chosen, the headphones' rule and
+/// the microphone's level (written to drive C: at once).
+pub fn save_outputs(mixer: &Mixer, mic: (f32, bool)) {
+    for (id, (volume, muted)) in mixer.outputs.levels() {
+        registry::set(OUTPUTS, id, REG_DWORD, &level_word(*volume, *muted).to_le_bytes());
     }
+    if let Some(chosen) = mixer.outputs.preferred() {
+        registry::set_string(OUTPUTS, "Chosen", chosen.as_bytes());
+    }
+    registry::set(SAVED, "SwitchToHeadphones", REG_DWORD, &u32::from(mixer.outputs.auto_switch).to_le_bytes());
+    registry::set(SAVED, "Microphone", REG_DWORD, &level_word(mic.0, mic.1).to_le_bytes());
+    registry::flush();
+}
+
+/// Set the mixer to what was kept: whether anything was. (The
+/// microphone's level is the recorder's: `Kept::mic`.) The master volume first (kept before outputs were), then each
+/// output's own, which win.
+pub fn restore_in(mixer: &mut Mixer) -> bool {
+    let master = saved();
+    if let Some((volume, muted)) = master {
+        mixer.set_master(volume, muted);
+    }
+    let kept = kept();
+    if let Some(on) = kept.auto_switch {
+        mixer.outputs.auto_switch = on;
+    }
+    if !kept.levels.is_empty() || kept.chosen.is_some() {
+        mixer.restore_outputs(&kept.levels, kept.chosen.as_deref());
+    }
+    master.is_some() || !kept.levels.is_empty()
 }
 
 /// How long the volume stays still before it is kept (a turn of the wheel
@@ -279,23 +347,30 @@ pub fn restore_in(mixer: &mut Mixer) -> bool {
 pub const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// What keeping the volume remembers: the mixer's master-volume
-/// generation last kept, and since when it has been different.
+/// generation (and the recorder's) last kept, and since when it has been
+/// different.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Saver {
     pub generation: u32,
+    pub mic_generation: u32,
     pub changed: Option<std::time::Instant>,
 }
 
 impl Saver {
-    /// Starting from the mixer as it is now (nothing to keep).
-    pub fn now(mixer: &Mixer) -> Self {
-        Self { generation: mixer.generation, changed: None }
+    /// Starting from the mixer and the recorder (its generation) as they
+    /// are now (nothing to keep).
+    pub fn now(mixer: &Mixer, mic_generation: u32) -> Self {
+        Self { generation: mixer.generation, mic_generation, changed: None }
     }
 
     /// Keep the volume once it has stayed still for `SAVE_AFTER`: what was
-    /// kept, if anything.
-    pub fn tick(&mut self, mixer: &Mixer, now: std::time::Instant) -> Option<(f32, bool)> {
-        if mixer.generation == self.generation {
+    /// kept, if anything. (Each output's level, the output chosen and the
+    /// microphone's level with it.)
+    /// `mic`: the recorder's generation, level and mute (read before the
+    /// mixer is: the two are never held at once).
+    pub fn tick(&mut self, mixer: &Mixer, mic: (u32, f32, bool), now: std::time::Instant) -> Option<(f32, bool)> {
+        let (mic_generation, mic) = (mic.0, (mic.1, mic.2));
+        if mixer.generation == self.generation && mic_generation == self.mic_generation {
             self.changed = None;
             return None;
         }
@@ -304,8 +379,10 @@ impl Saver {
             return None;
         }
         self.generation = mixer.generation;
+        self.mic_generation = mic_generation;
         self.changed = None;
         save(mixer.volume, mixer.muted);
+        save_outputs(mixer, mic);
         Some((mixer.volume, mixer.muted))
     }
 }
@@ -317,6 +394,50 @@ pub const TRAY_HOVER: usize = usize::MAX - 17;
 
 /// The volume a notch of the mouse wheel moves (as Windows' flyout does).
 pub const WHEEL_STEP: f32 = 0.02;
+
+/// The microphone's hover target (`Shell::hover_target`).
+pub const MIC_HOVER: usize = usize::MAX - 30;
+
+/// The microphone as the notification area shows it: whether a card
+/// records (there is a microphone to mute), its mute, and who records.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mic {
+    pub present: bool,
+    pub muted: bool,
+    pub recording: Vec<(u32, String)>,
+}
+
+impl Mic {
+    /// The microphone now.
+    pub fn now() -> Self {
+        crate::audio::input::with(|r| Mic { present: r.hardware().is_some(), muted: r.muted, recording: r.recording() })
+    }
+
+    /// Whether its icon shows: while a program records, or while the
+    /// microphone is muted.
+    pub fn shown(&self) -> bool {
+        !self.recording.is_empty() || (self.present && self.muted)
+    }
+
+    /// Its picture: struck through while muted.
+    pub fn icon(&self) -> Builtin {
+        if self.muted {
+            Builtin::MicrophoneMuted
+        } else {
+            Builtin::Microphone
+        }
+    }
+
+    /// Its tip: who is using it, and that it is muted.
+    pub fn tip(&self) -> String {
+        let using = super::quick::recording_words(&self.recording);
+        match (using, self.muted) {
+            (Some(using), true) => format!("{using}\nMicrophone muted"),
+            (Some(using), false) => using,
+            (None, _) => "Microphone muted".to_owned(),
+        }
+    }
+}
 
 /// The speaker's picture for a master volume.
 pub fn tray_icon(volume: f32, muted: bool) -> Builtin {
@@ -368,6 +489,39 @@ impl Shell {
         }
     }
 
+    /// Whether the microphone shows (on the desktop, while used or muted).
+    pub(super) fn microphone_icon(&self) -> bool {
+        self.login.is_none() && self.mic_seen.shown()
+    }
+
+    /// The microphone, after the speaker.
+    pub(super) fn microphone_icon_rect(&self) -> Option<Rect> {
+        if !self.microphone_icon() {
+            return None;
+        }
+        let speaker = self.speaker_icon_rect()?;
+        Some(Rect::sized(speaker.left + TRAY_SLOT, speaker.top, 16, 16))
+    }
+
+    pub(super) fn paint_microphone_icon(&self, p: &mut Painter<'_>) {
+        if let Some(rect) = self.microphone_icon_rect() {
+            icons::draw(p, &icons::builtin(self.mic_seen.icon()), rect.left, rect.top, 16, false);
+        }
+    }
+
+    /// Look at the microphone: whether its icon changed (shows, goes,
+    /// muted, someone else records).
+    pub(super) fn tick_microphone(&mut self) -> bool {
+        let now = Mic::now();
+        if now == self.mic_seen {
+            return false;
+        }
+        self.mic_seen = now;
+        // The panel about it, if open, follows.
+        self.refresh_panel();
+        true
+    }
+
     /// The wheel over the speaker or its panel: the master volume.
     pub(super) fn speaker_wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
         let over_icon = self.speaker_icon_rect().is_some_and(|r| r.contains(x, y));
@@ -385,17 +539,21 @@ impl Shell {
     /// `IAudioEndpointVolume`).
     pub(super) fn keep_volume(&mut self, now: std::time::Instant) -> Option<(f32, bool)> {
         let mut saver = self.volume_saver;
-        let kept = mixer::with(|m| saver.tick(m, now));
+        let mic = crate::audio::input::with(|r| (r.generation, r.volume, r.muted));
+        let kept = mixer::with(|m| saver.tick(m, mic, now));
         self.volume_saver = saver;
         kept
     }
 
     /// At start: the master volume and mute kept before the restart.
     pub(super) fn restore_volume(&mut self) {
-        self.volume_saver = mixer::with(|m| {
-            restore_in(m);
-            Saver::now(m)
-        });
+        mixer::with(|m| restore_in(m));
+        if let Some((volume, muted)) = kept().mic {
+            crate::audio::input::with(|r| r.set_level(volume, muted));
+        }
+        let mic = crate::audio::input::with(|r| r.generation);
+        self.volume_saver = mixer::with(|m| Saver::now(m, mic));
+        self.mic_seen = Mic::now();
     }
 }
 
@@ -516,4 +674,32 @@ mod tests {
         assert_eq!(level_at(Rect::sized(10, 0, 101, 10), 60), 0.5);
         assert_eq!(level_at(Rect::sized(10, 0, 101, 10), -5), 0.0);
     }
+
+    #[test]
+    fn levels_are_kept_as_a_percent_and_a_mute_bit() {
+        assert_eq!(level_word(0.42, false), 42);
+        assert_eq!(level_word(1.0, true), 100 | 1 << 16);
+        assert_eq!(word_level(42), (0.42, false));
+        assert_eq!(word_level(100 | 1 << 16), (1.0, true));
+        assert_eq!(word_level(0xFFFF), (1.0, false), "no louder than full");
+    }
+
+    #[test]
+    fn the_microphone_shows_while_a_program_records_or_while_muted_and_names_who() {
+        let idle = Mic { present: true, muted: false, recording: vec![] };
+        assert!(!idle.shown());
+        let muted = Mic { muted: true, ..idle.clone() };
+        assert!(muted.shown());
+        assert_eq!((muted.icon(), muted.tip()), (Builtin::MicrophoneMuted, "Microphone muted".to_owned()));
+        // No card: nothing to mute, so muted alone shows nothing.
+        assert!(!Mic { present: false, ..muted.clone() }.shown());
+        let one = Mic { recording: vec![(7, "firefox.exe".into())], ..idle.clone() };
+        assert!(one.shown());
+        assert_eq!((one.icon(), one.tip()), (Builtin::Microphone, "firefox.exe is using your microphone".to_owned()));
+        let two = Mic { muted: true, recording: vec![(7, "firefox.exe".into()), (9, "SNDREC32.EXE".into())], ..idle.clone() };
+        assert_eq!(two.tip(), "firefox.exe and SNDREC32.EXE are using your microphone\nMicrophone muted");
+        let three = Mic { recording: vec![(1, "a".into()), (2, "b".into()), (3, "c".into())], ..idle };
+        assert_eq!(three.tip(), "3 programs are using your microphone");
+    }
+
 }

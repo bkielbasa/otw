@@ -234,6 +234,12 @@ impl Shell {
         self.launcher.switch.take()
     }
 
+    /// Bring program `pid` to the front (the microphone's panel, #501):
+    /// the desktop picks its window (0: its first on the taskbar).
+    pub(in crate::shell) fn open_program(&mut self, pid: u32) {
+        self.launcher.switch = Some((pid, 0));
+    }
+
     // ── Opening and closing ─────────────────────────────────────────────
 
     pub fn toggle_launcher(&mut self) {

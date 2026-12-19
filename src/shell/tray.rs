@@ -37,6 +37,8 @@ pub enum TrayIcon {
     Network,
     Bluetooth,
     Speaker,
+    /// The microphone, while a program records or it is muted (#501).
+    Microphone,
     /// A program's icon (`Shell::set_tray`'s order).
     Program(usize),
     /// The keyboard layout ("ENG", "POL"), with two or more (#505).
@@ -52,6 +54,7 @@ pub fn view_of(icon: TrayIcon) -> Option<View> {
         TrayIcon::Network => Some(View::Network),
         TrayIcon::Bluetooth => Some(View::Bluetooth),
         TrayIcon::Speaker => Some(View::Main),
+        TrayIcon::Microphone => Some(View::Microphone),
         TrayIcon::Clock => Some(View::Clock),
         TrayIcon::Layout => Some(View::Keyboard),
         TrayIcon::Chevron | TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
@@ -63,7 +66,7 @@ fn settings_of(icon: TrayIcon) -> Option<Section> {
     match icon {
         TrayIcon::Network => Some(Section::Network),
         TrayIcon::Bluetooth => Some(Section::Bluetooth),
-        TrayIcon::Speaker => Some(Section::Sound),
+        TrayIcon::Speaker | TrayIcon::Microphone => Some(Section::Sound),
         TrayIcon::Clock => Some(Section::DateTime),
         TrayIcon::Layout => Some(Section::Keyboard),
         TrayIcon::Update => Some(Section::Updates),
@@ -97,6 +100,9 @@ impl Shell {
         if let Some(rect) = self.speaker_icon_rect() {
             icons.push((TrayIcon::Speaker, rect));
         }
+        if let Some(rect) = self.microphone_icon_rect() {
+            icons.push((TrayIcon::Microphone, rect));
+        }
         icons.extend((0..self.tray.len()).filter(|&i| self.on_bar(i)).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
         if let Some(rect) = self.layout_icon_rect() {
             icons.push((TrayIcon::Layout, rect));
@@ -127,6 +133,7 @@ impl Shell {
             TrayIcon::Network => self.network_tip(),
             TrayIcon::Bluetooth => bluetooth::tray_tip(),
             TrayIcon::Speaker => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            TrayIcon::Microphone => self.mic_seen.tip(),
             TrayIcon::Program(index) => self.tray.get(index).map(|item| item.tip.clone()).unwrap_or_default(),
             TrayIcon::Clock => {
                 let t = crate::win32::clock::local_now();
@@ -223,7 +230,10 @@ impl Shell {
 
     /// The system as the panel shows it, now.
     fn quick_snapshot(&self) -> Snapshot {
-        let (volume, muted, output) = crate::audio::mixer::with(|m| (m.volume, m.muted, m.hardware().map(str::to_owned)));
+        let (volume, muted, output, outputs, current_output, auto_switch) = crate::audio::mixer::with(|m| {
+            (m.volume, m.muted, m.hardware().map(str::to_owned), quick::output_snaps(&m.outputs), m.outputs.current_id().map(str::to_owned), m.outputs.auto_switch)
+        });
+        let (mic, recording) = crate::audio::input::with(|r| (r.hardware().is_some().then_some((r.volume, r.muted)), r.recording()));
         let t = crate::win32::clock::local_now();
         let format = self.clock_format();
         let clock = ClockText {
@@ -241,6 +251,11 @@ impl Shell {
             volume,
             muted,
             output,
+            outputs,
+            current_output,
+            auto_switch,
+            mic,
+            recording,
             airplane: self.airplane_saved().0,
             clock,
             net: self.net_snapshot(),
@@ -344,6 +359,29 @@ impl Shell {
             Outcome::Volume { volume, muted } => {
                 crate::audio::mixer::with(|m| m.set_master(volume.clamp(0.0, 1.0), muted));
                 self.refresh_panel();
+            }
+            // Where sound plays (#501): at once, every program's streams
+            // with it (the drivers route the one mix there); kept, as the
+            // levels are, once things are still.
+            Outcome::Output(id) => {
+                crate::audio::mixer::with(|m| m.choose_output(&id));
+                self.refresh_panel();
+            }
+            Outcome::AutoSwitch(on) => {
+                crate::audio::mixer::with(|m| {
+                    m.outputs.auto_switch = on;
+                    m.generation = m.generation.wrapping_add(1);
+                });
+                self.refresh_panel();
+            }
+            Outcome::Mic { volume, muted } => {
+                crate::audio::input::with(|r| r.set_level(volume, muted));
+                self.tick_microphone();
+                self.refresh_panel();
+            }
+            Outcome::OpenProgram(pid) => {
+                self.close_panel(false);
+                self.open_program(pid);
             }
             Outcome::Airplane(on) => {
                 let status = crate::platform::bluetooth::status();

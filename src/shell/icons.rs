@@ -75,6 +75,10 @@ pub enum Builtin {
     Sun,
     /// A person with arms held wide (accessibility, #553).
     Accessibility,
+    /// A microphone on its stand (in use, #501).
+    Microphone,
+    /// The microphone struck through in red (muted, #501).
+    MicrophoneMuted,
 }
 
 const FOLDER: &str = "\
@@ -714,6 +718,44 @@ kkkkkLLk.r...r..\
 ................\
 ................";
 
+/// A microphone on its stand (a program records, #501).
+const MICROPHONE: &str = "\
+......kkkk......\
+.....kLLLLk.....\
+.....kLLLLk.....\
+.....kLLLLk.....\
+.....kLLLLk.....\
+.....kLLLLk.....\
+...k.kLLLLk.k...\
+...k.kLLLLk.k...\
+...k..kkkk..k...\
+....k......k....\
+.....kkkkkk.....\
+.......kk.......\
+.......kk.......\
+.....kkkkkk.....\
+................\
+................";
+
+/// The microphone struck through in red (muted, #501).
+const MICROPHONE_MUTED: &str = "\
+......kkkk....rr\
+.....kLLLLk..rr.\
+.....kLLLLk.rr..\
+.....kLLLLkrr...\
+.....kLLLLrr....\
+.....kLLLrrk....\
+...k.kLLrrLk.k..\
+...k.kLrrLLk.k..\
+...k..rrkk..k...\
+....krr....k....\
+....rrkkkkk.....\
+...rr..kk.......\
+..rr...kk.......\
+.rr..kkkkkk.....\
+rr..............\
+................";
+
 /// A bell (notices).
 const BELL: &str = "\
 ................\
@@ -856,6 +898,8 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Moon => MOON,
         Builtin::Sun => SUN,
         Builtin::Accessibility => ACCESSIBILITY,
+        Builtin::Microphone => MICROPHONE,
+        Builtin::MicrophoneMuted => MICROPHONE_MUTED,
     })
 }
 
@@ -1004,6 +1048,8 @@ pub(crate) mod tests {
             Builtin::Moon,
             Builtin::Sun,
             Builtin::Accessibility,
+            Builtin::Microphone,
+            Builtin::MicrophoneMuted,
         ] {
             let bitmap = builtin(icon);
             if icon != Builtin::Shortcut {

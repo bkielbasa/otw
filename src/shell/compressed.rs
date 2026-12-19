@@ -194,6 +194,8 @@ impl Shell {
         self.forget_waits();
         // The master volume, kept across restarts once it stays still.
         self.keep_volume(crate::shell::now());
+        // The microphone's icon: shows while a program records (#501).
+        let tasks = self.tick_microphone() || tasks;
         // The launcher's file index, a few folders at a time.
         let tasks = self.tick_launcher() || tasks;
         // A screenshot's countdown.

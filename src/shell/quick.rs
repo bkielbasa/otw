@@ -74,6 +74,9 @@ pub enum View {
     Keyboard,
     /// The accessibility switches (#553).
     Accessibility,
+    /// Who is using the microphone, and its mute (#501): the microphone
+    /// icon's.
+    Microphone,
 }
 
 impl View {
@@ -86,6 +89,7 @@ impl View {
             Self::Clock => "Clock",
             Self::Keyboard => "Keyboard layout",
             Self::Accessibility => "Accessibility",
+            Self::Microphone => "Microphone",
         }
     }
 }
@@ -263,6 +267,17 @@ pub struct Snapshot {
     pub muted: bool,
     /// The sound card, if one plays.
     pub output: Option<String>,
+    /// Where sound can play (#501): the outputs plugged in, in the order
+    /// the drivers offered them, and the one playing.
+    pub outputs: Vec<OutputSnap>,
+    pub current_output: Option<String>,
+    /// Plugging headphones in switches to them.
+    pub auto_switch: bool,
+    /// The microphone (the card's input), where there is one: its level
+    /// and mute.
+    pub mic: Option<(f32, bool)>,
+    /// The programs recording now: (process id, name).
+    pub recording: Vec<(u32, String)>,
     pub airplane: bool,
     pub clock: ClockText,
     /// Wi-Fi, the internet, the remembered networks (`net_panel`).
@@ -297,6 +312,41 @@ impl Snapshot {
     }
 }
 
+/// An output the user can choose (#501).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputSnap {
+    pub id: String,
+    /// "Headphones (HD Audio)".
+    pub label: String,
+    pub kind: crate::audio::outputs::Kind,
+}
+
+/// The outputs plugged in, as the panel lists them.
+pub fn output_snaps(outputs: &crate::audio::outputs::Outputs) -> Vec<OutputSnap> {
+    outputs.present().into_iter().map(|o| OutputSnap { id: o.id.clone(), label: o.label(), kind: o.kind }).collect()
+}
+
+/// The picture of an output's kind.
+pub fn output_icon(kind: crate::audio::outputs::Kind) -> Builtin {
+    use crate::audio::outputs::Kind as Out;
+    match kind {
+        Out::Headphones | Out::Bluetooth => Builtin::Headphones,
+        Out::Hdmi | Out::DisplayPort => Builtin::Display,
+        Out::Speakers | Out::LineOut | Out::Usb => Builtin::Speaker,
+    }
+}
+
+/// Who is using the microphone, in words: "firefox.exe is using your
+/// microphone", "a and b are using...", "3 programs are using...".
+pub fn recording_words(recording: &[(u32, String)]) -> Option<String> {
+    Some(match recording {
+        [] => return None,
+        [(_, one)] => format!("{one} is using your microphone"),
+        [(_, a), (_, b)] => format!("{a} and {b} are using your microphone"),
+        many => format!("{} programs are using your microphone", many.len()),
+    })
+}
+
 /// The network tile's state: the first card's, short.
 fn network_state(cards: &[CardStatus]) -> &'static str {
     match cards.first() {
@@ -323,6 +373,14 @@ pub enum Outcome {
     Bluetooth(Request),
     /// Set the master volume and mute.
     Volume { volume: f32, muted: bool },
+    /// Play through this output from now on (#501).
+    Output(String),
+    /// Whether plugging headphones in switches to them.
+    AutoSwitch(bool),
+    /// Set the microphone's level and mute.
+    Mic { volume: f32, muted: bool },
+    /// Bring this program (its process id) to the front.
+    OpenProgram(u32),
     /// Turn airplane mode on or off.
     Airplane(bool),
     /// Open a Settings page (and close the panel).
@@ -355,6 +413,16 @@ pub enum Id {
     Volume,
     /// The arrow by the volume: the Sound page of the panel.
     SoundMore,
+    /// An output on the Sound page (its index in `Snapshot::outputs`).
+    Output(u8),
+    /// "Switch to headphones when they're plugged in".
+    AutoSwitch,
+    /// The microphone's mute and slider.
+    MicMute,
+    MicVolume,
+    /// A program using the microphone: bring it to the front (its index
+    /// in `Snapshot::recording`).
+    OpenProgram(u8),
     AllSettings,
     Back,
     BluetoothSwitch,
@@ -405,6 +473,8 @@ pub struct Quick {
     pub hot: Option<Id>,
     /// The volume's knob is held.
     pub dragging: bool,
+    /// (The microphone's, that is.)
+    pub dragging_mic: bool,
     pub snap: Snapshot,
     /// The user's tiles, in order.
     pub chosen: Vec<Tile>,
@@ -438,6 +508,7 @@ impl Quick {
             focus: Focus::default(),
             hot: None,
             dragging: false,
+            dragging_mic: false,
             snap,
             chosen,
             bluetooth_change: None,
@@ -486,6 +557,7 @@ impl Quick {
         self.bt.left(view);
         self.hot = None;
         self.dragging = false;
+        self.dragging_mic = false;
         self.place();
         let items = self.items();
         self.focus = if keyboard { Focus::first(&items) } else { Focus::default() };
@@ -666,17 +738,8 @@ impl Quick {
                     View::Bluetooth => y = self.bluetooth_page(&mut items, &mut text, left, right, y),
                     View::Network => y = self.network_page(&mut items, left, right, y),
                     View::Accessibility => y = self.access_page(&mut items, &mut text, left, right, y),
-                    View::Sound => {
-                        let output = match &self.snap.output {
-                            Some(card) => format!("Speakers on the {card} sound card"),
-                            None => "No sound card: sound plays silently".into(),
-                        };
-                        let lines = panel::wrap(&output, right - left, TEXT, s).len().max(1) as i32;
-                        text(&mut items, Rect::sized(left, y, right - left, lines * line), "Output".into(), output);
-                        y += lines * line + s.px(12);
-                        y = self.volume_row(&mut items, left, right, y, VolumeRow::Plain) + s.px(16);
-                        y = self.link(&mut items, left, y, Section::Sound, "Sound settings");
-                    }
+                    View::Sound => y = self.sound_page(&mut items, &mut text, left, right, y),
+                    View::Microphone => y = self.microphone_page(&mut items, &mut text, left, right, y),
                     _ => unreachable!(),
                 }
                 (items, y + s.px(PAD) - rect.top)
@@ -761,6 +824,81 @@ impl Quick {
         y + h
     }
 
+    /// The Sound page (#501): where sound plays (each output plugged in,
+    /// the one playing marked), the volume, whether headphones take the
+    /// sound when plugged in, the microphone, and the way to each
+    /// program's volume. Returns the bottom.
+    fn sound_page(&self, items: &mut Vec<Item<Id>>, text: &mut impl FnMut(&mut Vec<Item<Id>>, Rect, String, String), left: i32, right: i32, mut y: i32) -> i32 {
+        let s = self.scale;
+        let line = s.px(LINE_H);
+        text(items, Rect::sized(left, y, right - left, line), "Output".into(), String::new());
+        y += line + s.px(4);
+        let outputs = &self.snap.outputs;
+        if outputs.is_empty() {
+            let words = match &self.snap.output {
+                Some(_) => "Nothing is plugged in to play through.",
+                None => "No sound card: sound plays silently.",
+            };
+            let lines = panel::wrap(words, right - left, TEXT, s).len().max(1) as i32;
+            text(items, Rect::sized(left, y, right - left, lines * line), words.into(), String::new());
+            y += lines * line + s.px(12);
+        }
+        for (index, output) in outputs.iter().enumerate() {
+            let on = self.snap.current_output.as_deref() == Some(output.id.as_str());
+            let state = format!("{}, {} of {}", if on { "selected" } else { "not selected" }, index + 1, outputs.len());
+            items.push(Item::new(Id::Output(index as u8), Rect::sized(left, y, right - left, s.px(LAYOUT_H)), Role::Radio, output.label.clone(), state));
+            y += s.px(LAYOUT_H) + s.px(2);
+        }
+        if !outputs.is_empty() {
+            y += s.px(10);
+        }
+        y = self.volume_row(items, left, right, y, VolumeRow::Plain) + s.px(12);
+        if !outputs.is_empty() {
+            let state = if self.snap.auto_switch { "On" } else { "Off" };
+            items.push(Item::new(Id::AutoSwitch, Rect::sized(left, y, right - left, s.px(ROW_H)), Role::Toggle, "Switch to headphones when plugged in", state));
+            y += s.px(ROW_H) + s.px(12);
+        }
+        if self.snap.mic.is_some() {
+            text(items, Rect::sized(left, y, right - left, line), "Microphone".into(), String::new());
+            y += line + s.px(4);
+            y = self.mic_row(items, left, right, y) + s.px(16);
+        }
+        self.link(items, left, y, Section::Sound, "Volume mixer")
+    }
+
+    /// The microphone icon's page (#501): who is using it, each with a
+    /// way to bring the program to the front, and its mute and level.
+    fn microphone_page(&self, items: &mut Vec<Item<Id>>, text: &mut impl FnMut(&mut Vec<Item<Id>>, Rect, String, String), left: i32, right: i32, mut y: i32) -> i32 {
+        let s = self.scale;
+        let line = s.px(LINE_H);
+        let words = recording_words(&self.snap.recording).unwrap_or_else(|| "No program is using your microphone.".into());
+        let lines = panel::wrap(&words, right - left, TEXT, s).len().max(1) as i32;
+        text(items, Rect::sized(left, y, right - left, lines * line), words, String::new());
+        y += lines * line + s.px(8);
+        for (index, (_, name)) in self.snap.recording.iter().enumerate() {
+            items.push(Item::new(Id::OpenProgram(index as u8), Rect::sized(left, y, right - left, s.px(ROW_H)), Role::Button, format!("Open {name}"), ""));
+            y += s.px(ROW_H) + s.px(2);
+        }
+        y += s.px(10);
+        if self.snap.mic.is_some() {
+            y = self.mic_row(items, left, right, y) + s.px(16);
+        }
+        self.link(items, left, y, Section::Sound, "Sound settings")
+    }
+
+    /// The microphone's mute and level. Returns the bottom.
+    fn mic_row(&self, items: &mut Vec<Item<Id>>, left: i32, right: i32, y: i32) -> i32 {
+        let s = self.scale;
+        let h = s.px(ROW_H);
+        let (volume, muted) = self.snap.mic.unwrap_or((1.0, false));
+        items.push(Item::new(Id::MicMute, Rect::sized(left, y, h, h), Role::Toggle, "Mute the microphone", if muted { "On" } else { "Off" }));
+        let percent_w = panel::width("100 %", true, TEXT, s) + s.px(8);
+        let slider = Rect::new(left + h + s.px(12), y, right - percent_w - s.px(8), y + h);
+        let state = if muted { format!("{}, muted", sound::percent(volume)) } else { sound::percent(volume) };
+        items.push(Item::new(Id::MicVolume, slider, Role::Slider, "Microphone level", state));
+        y + h
+    }
+
     /// A link on its own line. Returns the bottom.
     pub(super) fn link(&self, items: &mut Vec<Item<Id>>, left: i32, y: i32, section: Section, label: &str) -> i32 {
         let h = self.scale.px(28);
@@ -807,7 +945,20 @@ impl Quick {
                 Outcome::Redraw
             }
             Id::Mute => Outcome::Volume { volume: self.snap.volume, muted: !self.snap.muted },
-            Id::Volume | Id::Text(_) => Outcome::Nothing,
+            Id::Output(index) => match self.snap.outputs.get(index as usize) {
+                Some(output) => Outcome::Output(output.id.clone()),
+                None => Outcome::Nothing,
+            },
+            Id::AutoSwitch => Outcome::AutoSwitch(!self.snap.auto_switch),
+            Id::MicMute => {
+                let (volume, muted) = self.snap.mic.unwrap_or((1.0, false));
+                Outcome::Mic { volume, muted: !muted }
+            }
+            Id::OpenProgram(index) => match self.snap.recording.get(index as usize) {
+                Some(&(pid, _)) => Outcome::OpenProgram(pid),
+                None => Outcome::Nothing,
+            },
+            Id::Volume | Id::MicVolume | Id::Text(_) => Outcome::Nothing,
             Id::Bt(part) => self.bt_activate(part, now),
             Id::Link(section) => Outcome::Settings(section),
             Id::AllSettings => Outcome::AllSettings,
@@ -986,6 +1137,11 @@ impl Quick {
             let slider = items.iter().find(|i| i.id == id).expect("hit").rect;
             return Outcome::Volume { volume: whole(panel::level_at(slider, x)), muted: self.snap.muted };
         }
+        if id == Id::MicVolume {
+            self.dragging_mic = true;
+            let slider = items.iter().find(|i| i.id == id).expect("hit").rect;
+            return self.mic_level(panel::level_at(slider, x));
+        }
         let enabled = items.iter().find(|i| i.id == id).is_some_and(|i| i.enabled);
         if !enabled {
             return Outcome::Nothing;
@@ -1001,11 +1157,20 @@ impl Quick {
 
     /// The pointer moved to `x` with the knob held.
     pub fn drag(&mut self, x: i32) -> Option<Outcome> {
+        if self.dragging_mic {
+            let slider = self.items().into_iter().find(|i| i.id == Id::MicVolume)?.rect;
+            return Some(self.mic_level(panel::level_at(slider, x)));
+        }
         if !self.dragging {
             return None;
         }
         let slider = self.items().into_iter().find(|i| i.id == Id::Volume)?.rect;
         Some(Outcome::Volume { volume: whole(panel::level_at(slider, x)), muted: self.snap.muted })
+    }
+
+    /// The microphone at `level` (whole percents), its mute as it is.
+    fn mic_level(&self, level: f32) -> Outcome {
+        Outcome::Mic { volume: whole(level), muted: self.snap.mic.is_some_and(|(_, muted)| muted) }
     }
 
     /// The pointer is at (x, y): what is under it. Returns whether that
@@ -1059,6 +1224,8 @@ impl Quick {
             }
             KeyAct::Back => Outcome::Nothing,
             KeyAct::Activate(id) => self.activate(id, now),
+            KeyAct::Step(Id::MicVolume, steps) => self.mic_level(self.snap.mic.map_or(1.0, |(v, _)| v) + steps as f32 * STEP),
+            KeyAct::Set(Id::MicVolume, level) => self.mic_level(level),
             KeyAct::Step(_, steps) => Outcome::Volume { volume: whole(self.snap.volume + steps as f32 * STEP), muted: self.snap.muted },
             KeyAct::Set(_, level) => Outcome::Volume { volume: level, muted: self.snap.muted },
         }
@@ -1185,6 +1352,49 @@ impl Quick {
                 let room = Rect::new(r.right + s.px(8), r.top, r.right + s.px(8) + panel::width("100 %", true, TEXT, s) + s.px(8), r.bottom);
                 panel::text_in(p, room, room.left, &label, theme::text(), true, s);
             }
+            Id::Output(index) => {
+                let on = self.snap.outputs.get(index as usize).is_some_and(|o| self.snap.current_output.as_deref() == Some(o.id.as_str()));
+                if on {
+                    // (Not colour alone: a bar at its left, its name bold.)
+                    theme::rounded(p, r, s.px(6), theme::selection());
+                    p.fill(Rect::new(r.left + s.px(3), r.top + s.px(10), r.left + s.px(6), r.bottom - s.px(10)), theme::on_accent());
+                } else if hot {
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
+                }
+                let size = s.px(16);
+                if let Some(output) = self.snap.outputs.get(index as usize) {
+                    icons::draw(p, &icons::builtin(output_icon(output.kind)), r.left + s.px(12), r.top + (r.height() - size) / 2, size, false);
+                }
+                let colour = if on { theme::on_accent() } else { theme::text() };
+                let max = r.width() - s.px(44);
+                panel::text_in(p, r, r.left + s.px(36), &panel::fit(&item.name, max, on, TEXT, s), colour, on, s);
+            }
+            Id::AutoSwitch => {
+                if hot {
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
+                }
+                let room = r.width() - s.px(60);
+                panel::text_in(p, r, r.left + s.px(4), &panel::fit(&item.name, room, false, TEXT, s), theme::text(), false, s);
+                panel::switch(p, Rect::new(r.left, r.top, r.right - s.px(4), r.bottom), self.snap.auto_switch, item.enabled, &item.state, s);
+            }
+            Id::MicMute => {
+                let muted = self.snap.mic.is_some_and(|(_, m)| m);
+                panel::face(p, r, muted, hot, s);
+                let size = s.px(16);
+                let icon = if muted { Builtin::MicrophoneMuted } else { Builtin::Microphone };
+                icons::draw(p, &icons::builtin(icon), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
+            }
+            Id::MicVolume => {
+                let (volume, muted) = self.snap.mic.unwrap_or((1.0, false));
+                panel::slider(p, r, volume, muted, s);
+                let label = if muted { "Muted".to_owned() } else { sound::percent(volume) };
+                let room = Rect::new(r.right + s.px(8), r.top, r.right + s.px(8) + panel::width("100 %", true, TEXT, s) + s.px(8), r.bottom);
+                panel::text_in(p, room, room.left, &label, theme::text(), true, s);
+            }
+            Id::OpenProgram(_) => {
+                theme::rounded_box(p, r, s.px(6), if hot { theme::menu_hot() } else { theme::raised() }, theme::border());
+                panel::text_in(p, r, r.left + s.px(10), &panel::fit(&item.name, r.width() - s.px(20), false, TEXT, s), theme::text(), false, s);
+            }
             Id::SoundMore | Id::Back => {
                 if hot {
                     theme::rounded(p, r, s.px(6), theme::menu_hot());
@@ -1271,12 +1481,8 @@ impl Quick {
                 panel::text(p, r.left + s.px(10), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::text(), true, TEXT, s);
                 panel::text(p, r.left + s.px(10), r.top + s.px(23), &panel::fit(&item.state, room + s.px(100), false, TEXT, s), theme::text_secondary(), false, TEXT, s);
             }
-            View::Sound if item.name == "Output" => {
-                panel::text(p, r.left, r.top, "Output: ", theme::text_secondary(), false, TEXT, s);
-                let lead = panel::width("Output: ", false, TEXT, s);
-                for (n, line) in panel::wrap(&item.state, r.width() - lead, TEXT, s).iter().enumerate() {
-                    panel::text(p, r.left + lead, r.top + n as i32 * s.px(LINE_H), line, theme::text(), false, TEXT, s);
-                }
+            View::Sound if matches!(item.name.as_str(), "Output" | "Microphone") => {
+                panel::text(p, r.left, r.top, &item.name, theme::text(), true, TEXT, s);
             }
             _ => {
                 let failed = self.bluetooth_failed.as_deref() == Some(item.name.as_str());
@@ -1375,7 +1581,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true, night: false, access: Access::default() }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), outputs: Vec::new(), current_output: None, auto_switch: true, mic: None, recording: Vec::new(), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true, night: false, access: Access::default() }
     }
 
     #[test]
@@ -1764,9 +1970,108 @@ mod tests {
         assert_eq!(states, ["Ethernet 1, text, Connected", "Ethernet 2, text, No cable", "Ethernet 3, text, Getting an address…"]);
         let quick = open(View::Network, Snapshot { cards: Vec::new(), ..snap() }, false);
         assert!(quick.items().iter().any(|i| i.name == "No network adapter was found."));
+        // A card that offers no output (none plugged in): said so.
         let quick = open(View::Sound, snap(), false);
         assert_eq!(ids(&quick), [Id::Back, Id::Mute, Id::Volume, Id::Link(Section::Sound)]);
-        assert!(quick.items().iter().any(|i| i.state == "Speakers on the Intel HDA sound card"));
+        assert!(quick.items().iter().any(|i| i.name == "Nothing is plugged in to play through."));
+        let quick = open(View::Sound, Snapshot { output: None, ..snap() }, false);
+        assert!(quick.items().iter().any(|i| i.name == "No sound card: sound plays silently."));
+    }
+
+    fn outputs_snap() -> Snapshot {
+        use crate::audio::outputs::Kind as Out;
+        let output = |id: &str, label: &str, kind| OutputSnap { id: id.into(), label: label.into(), kind };
+        Snapshot {
+            outputs: vec![output("hda:0:14", "Speakers (HD Audio)", Out::Speakers), output("hda:0:21", "Headphones (HD Audio)", Out::Headphones), output("hda:0:05", "HDMI (HD Audio)", Out::Hdmi)],
+            current_output: Some("hda:0:21".into()),
+            mic: Some((0.6, false)),
+            ..snap()
+        }
+    }
+
+    #[test]
+    fn the_sound_page_lists_the_outputs_marks_the_one_playing_and_plays_through_the_one_chosen() {
+        let mut quick = open(View::Sound, outputs_snap(), false);
+        assert_eq!(
+            ids(&quick),
+            [Id::Back, Id::Output(0), Id::Output(1), Id::Output(2), Id::Mute, Id::Volume, Id::AutoSwitch, Id::MicMute, Id::MicVolume, Id::Link(Section::Sound)]
+        );
+        let spoken: Vec<String> = quick.items().iter().filter(|i| i.role.focusable()).map(panel::describe).collect();
+        assert_eq!(
+            spoken,
+            [
+                "Back to quick settings, back button",
+                "Speakers (HD Audio), radio button, not selected, 1 of 3",
+                "Headphones (HD Audio), radio button, selected, 2 of 3",
+                "HDMI (HD Audio), radio button, not selected, 3 of 3",
+                "Mute, toggle button, Off",
+                "Volume, slider, 50 %",
+                "Switch to headphones when plugged in, toggle button, On",
+                "Mute the microphone, toggle button, Off",
+                "Microphone level, slider, 60 %",
+                "Volume mixer, link",
+            ]
+        );
+        // A click on one: it plays there.
+        let (x, y) = center(rect_of(&quick, Id::Output(2)));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Output("hda:0:05".into()));
+        // By the keyboard: Down to the speakers, Enter.
+        quick.focus = Focus { id: Some(Id::Output(1)), ring: true };
+        key(&mut quick, Key::Up);
+        assert_eq!(quick.focus.id, Some(Id::Output(0)));
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::Output("hda:0:14".into()));
+        // The rule for headphones, and the way to each program's volume.
+        quick.focus = Focus { id: Some(Id::AutoSwitch), ring: true };
+        assert_eq!(key(&mut quick, Key::Char(' ')), Outcome::AutoSwitch(false));
+        quick.focus = Focus { id: Some(Id::Link(Section::Sound)), ring: true };
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::Settings(Section::Sound));
+        // The panel's arrow by the volume leads here.
+        let mut main = open(View::Main, outputs_snap(), true);
+        main.focus = Focus { id: Some(Id::SoundMore), ring: true };
+        key(&mut main, Key::Enter);
+        assert_eq!(main.view, View::Sound);
+    }
+
+    #[test]
+    fn the_microphone_mutes_with_a_click_and_its_level_follows_the_slider_and_keys() {
+        let mut quick = open(View::Sound, outputs_snap(), false);
+        let (x, y) = center(rect_of(&quick, Id::MicMute));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Mic { volume: 0.6, muted: true });
+        let slider = rect_of(&quick, Id::MicVolume);
+        assert_eq!(quick.press(slider.left + (slider.width() - 1) / 4, slider.top + 4, crate::shell::now()), Outcome::Mic { volume: 0.25, muted: false });
+        assert_eq!(quick.drag(slider.right + 40), Some(Outcome::Mic { volume: 1.0, muted: false }), "held: it follows");
+        quick.dragging_mic = false;
+        quick.focus = Focus { id: Some(Id::MicVolume), ring: true };
+        assert_eq!(key(&mut quick, Key::Right), Outcome::Mic { volume: 0.62, muted: false });
+        assert_eq!(key(&mut quick, Key::Home), Outcome::Mic { volume: 0.0, muted: false });
+        // The master volume's keys stay the master's.
+        quick.focus = Focus { id: Some(Id::Volume), ring: true };
+        assert_eq!(key(&mut quick, Key::Right), Outcome::Volume { volume: 0.52, muted: false });
+        // Muted: said so.
+        let quick = open(View::Sound, Snapshot { mic: Some((0.6, true)), ..outputs_snap() }, false);
+        assert!(quick.items().iter().any(|i| panel::describe(i) == "Microphone level, slider, 60 %, muted"));
+        // No microphone: no row for it.
+        let quick = open(View::Sound, Snapshot { mic: None, ..outputs_snap() }, false);
+        assert!(!ids(&quick).contains(&Id::MicMute));
+    }
+
+    #[test]
+    fn the_microphone_panel_names_who_records_and_opens_the_program() {
+        let snap = Snapshot { recording: vec![(7, "firefox.exe".into()), (9, "SNDREC32.EXE".into())], ..outputs_snap() };
+        let mut quick = open(View::Microphone, snap, true);
+        assert!(quick.items().iter().any(|i| i.name == "firefox.exe and SNDREC32.EXE are using your microphone"));
+        assert_eq!(ids(&quick), [Id::Back, Id::OpenProgram(0), Id::OpenProgram(1), Id::MicMute, Id::MicVolume, Id::Link(Section::Sound)]);
+        assert_eq!(quick.spoken().as_deref(), Some("Back to quick settings, back button"));
+        key(&mut quick, Key::Down);
+        assert_eq!(quick.spoken().as_deref(), Some("Open firefox.exe, button"));
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::OpenProgram(7));
+        let (x, y) = center(rect_of(&quick, Id::OpenProgram(1)));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::OpenProgram(9));
+        let quick = open(View::Microphone, outputs_snap(), false);
+        assert!(quick.items().iter().any(|i| i.name == "No program is using your microphone."));
+        assert_eq!(recording_words(&[(1, "a".into()), (2, "b".into()), (3, "c".into())]).as_deref(), Some("3 programs are using your microphone"));
+        assert_eq!(recording_words(&[]), None);
+        assert_eq!([output_icon(crate::audio::outputs::Kind::Headphones), output_icon(crate::audio::outputs::Kind::DisplayPort)], [Builtin::Headphones, Builtin::Display]);
     }
 
     #[test]
@@ -1889,9 +2194,12 @@ mod tests {
     fn every_page_fits_and_keeps_its_items_inside_at_every_scale_and_screen() {
         for scale in [Scale(100), Scale(125), Scale(150), Scale(200)] {
             for screen in [(640, 480), (800, 600), (1024, 768), (1920, 1080)] {
-                for view in [View::Main, View::Bluetooth, View::Network, View::Sound, View::Clock, View::Keyboard] {
+                for view in [View::Main, View::Bluetooth, View::Network, View::Sound, View::Clock, View::Keyboard, View::Microphone] {
                     let anchor = Rect::sized(screen.0 - 80, screen.1 - 25, 16, 16);
-                    let quick = Quick::open(view, anchor, screen, TASKBAR, scale, snap(), DEFAULT_TILES.to_vec(), true);
+                    // (With three outputs, a microphone and two programs
+                    // recording: the sound pages at their longest.)
+                    let snap = Snapshot { recording: vec![(7, "firefox.exe".into()), (9, "SNDREC32.EXE".into())], ..outputs_snap() };
+                    let quick = Quick::open(view, anchor, screen, TASKBAR, scale, snap, DEFAULT_TILES.to_vec(), true);
                     let r = quick.rect;
                     assert!(r.left >= 0 && r.right <= screen.0 && r.top >= 0 && r.bottom <= screen.1 - TASKBAR, "{scale:?} {screen:?} {view:?}: {r:?}");
                     let items = quick.items();

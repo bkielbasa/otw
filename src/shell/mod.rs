@@ -704,6 +704,8 @@ pub struct Shell {
     overflow: overflow::State,
     /// Keeping the master volume across restarts.
     volume_saver: sound::Saver,
+    /// The microphone as the notification area last showed it (#501).
+    mic_seen: sound::Mic,
     /// The launcher (Alt+Space), its file index and what it learned.
     launcher: launcher::State,
     /// Screenshots (#504): the countdown, the overlay, the last region.
@@ -1030,6 +1032,7 @@ impl Shell {
             tray_focus: None,
             overflow: Default::default(),
             volume_saver: sound::Saver::default(),
+            mic_seen: sound::Mic::default(),
         };
         shell.refresh();
         shell.load_look();
@@ -3607,6 +3610,7 @@ impl Shell {
             + i32::from(self.network_icon().is_some())
             + i32::from(self.bluetooth_icon())
             + i32::from(self.speaker_icon())
+            + i32::from(self.microphone_icon())
     }
 
     /// OTW's update icon in the notification area, when it shows.
@@ -5695,6 +5699,7 @@ impl Shell {
             .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
             .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
             .or_else(|| self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(sound::TRAY_HOVER))
+            .or_else(|| self.microphone_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(sound::MIC_HOVER))
             .or_else(|| self.layout_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(layouts::TRAY_HOVER))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
             .or_else(|| self.bell_rect().is_some_and(|r| r.contains(x, y)).then_some(BELL_HOVER))
@@ -5710,6 +5715,7 @@ impl Shell {
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
+        self.paint_microphone_icon(p);
         self.paint_layout_icon(p);
         self.paint_bell(p);
         self.paint_chevron(p);
@@ -5748,6 +5754,7 @@ impl Shell {
             Some(index) if index == usize::MAX - 2 => self.network_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            Some(sound::MIC_HOVER) => self.mic_seen.tip(),
             Some(layouts::TRAY_HOVER) => layouts::tip(self.layouts.active()),
             // (Not over its own grid.)
             Some(overflow::HOVER) if !self.overflow_open() => overflow::NAME.to_owned(),
