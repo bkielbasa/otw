@@ -247,12 +247,13 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     }
     // #741, #743: the small icons' list, its first item clicked, Shift+End
     // and the first item dragged: ItemDrag with the selection kept. Its
-    // items are two across ("One", "Two" / "Three"), and Shift in an icon
-    // view selects the rectangle from the mark (#764, as Windows' and
-    // Wine's LISTVIEW_SetGroupSelection): "One" and "Three". (A program
-    // built before this has no such line.)
+    // cells are 112 wide, so in its 136 pixels its items go one to a row,
+    // and Shift+End selects all three (#1058; Windows, lv1058.c: so in
+    // comctl32 version 5 and 6, and version 6 selects the items between
+    // the mark and the end in any layout). (A program built before this
+    // has no such line.)
     if report.contains("itemdrag") {
-        assert!(lines.contains(&"itemdrag One Left 2"), "{report}");
+        assert!(lines.contains(&"itemdrag One Left 3"), "{report}");
     }
     // #706: System.IO makes, lists, moves, copies and reads back files
     // named in Polish, Japanese and an emoji, and they are on the disk by
@@ -302,14 +303,16 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     near("picture", px + 8, py + 40, 0x0000FF, 0);
     near("picture", px + 40, py + 40, 0xFFFFFF, 0);
     // The ListView: the ImageList's red, lime and blue squares beside the
-    // items, no column header above them.
-    let [lx, ly, lw, _] = places["list"];
-    let row: Vec<u32> = (lx..lx + lw).map(|x| at(x, ly + 9)).collect();
-    for colour in [0xFF0000, 0x00FF00] {
-        assert!(row.iter().filter(|&&p| p == colour).count() >= 12, "the list's first row has a {colour:06x} square");
+    // items, no column header above them. Its items go one to a row
+    // (cells of 112 in 136, #1058): the squares one under another at its
+    // left, red first.
+    let [lx, ly, lw, lh] = places["list"];
+    let square_row = |colour: u32| (ly..ly + lh).find(|&y| (lx..lx + lw).filter(|&x| at(x, y) == colour).count() >= 12);
+    let rows = [0xFF0000, 0x00FF00, 0x0000FF].map(|colour| square_row(colour).unwrap_or_else(|| panic!("the list has a {colour:06x} square")));
+    assert!(rows[0] < ly + 6 && rows[0] + 12 <= rows[1] && rows[1] + 12 <= rows[2], "the squares one to a row, red at the top: {rows:?}");
+    for (y, colour) in rows.into_iter().zip([0xFF0000, 0x00FF00, 0x0000FF]) {
+        assert_eq!(at(lx + 1, y + 1), colour, "the {colour:06x} square at the list's left");
     }
-    let below: Vec<u32> = (lx..lx + lw).map(|x| at(x, ly + 9 + 18)).collect();
-    assert!(below.iter().filter(|&&p| p == 0x0000FF).count() >= 12, "the third item's blue square");
     // The owner-drawn ListBox: each item's swatch, drawn by the program.
     let [cx, cy, ..] = places["colours"];
     near("Red swatch", cx + 10, cy + 10, 0xFF0000, 0);
@@ -362,8 +365,16 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert!(first >= x0 - 1 && last <= x0 + width && last - first >= width - 4, "the text drawn at {first}..{last}, measured {x0}..{}: {report}", x0 + width);
         let tabs: Vec<[i32; 4]> = (0..).map_while(|i| row(&format!("tab{i}"))).collect();
         assert_eq!(tabs.len(), 3, "{report}");
+        // A tab is its label's width and the padding, but no narrower than
+        // six of its font's average characters and the padding (#968;
+        // Windows, tabs968.c): "i" is wider than its label and the padding.
+        let padding = tabs[0][1] - tabs[0][2];
         for (i, t) in tabs.iter().enumerate() {
-            assert_eq!(t[1] - t[2], tabs[0][1] - tabs[0][2], "tab {i} is its label's width and the padding: {report}");
+            if i < 2 {
+                assert_eq!(t[1] - t[2], padding, "tab {i} is its label's width and the padding: {report}");
+            } else {
+                assert!(t[1] > t[2] + padding && t[1] < tabs[0][1], "tab {i}, \"i\", is the least width a tab has: {report}");
+            }
             let label = (tx + t[0]..tx + t[0] + t[1]).flat_map(|x| (ty..ty + 20).map(move |y| (x, y))).filter(|&(x, y)| dark(x, y)).count();
             assert!(label > 3, "tab {i}'s label is drawn in it ({label} dark pixels)");
         }
@@ -426,7 +437,11 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let body = dy + rows[0][0]..(dy + rows[1][0] + rows[1][1]).min(dy + dh);
         let past = (dx + c0 + c1 + c2..dx + dw).filter(|&x| body.clone().any(|y| dark(x, y))).count();
         assert_eq!(past, 0, "no text past the last column: {report}");
-        let label = (dx..dx + c0).filter(|&x| (dy + rows[0][0]..dy + rows[0][0] + rows[0][1]).any(|y| dark(x, y))).count() as i32;
+        // (Inked: smoothed text is as light as Windows' levels make it,
+        // a pixel half covered 178 (#966), so the label's columns are
+        // counted by pixels darker than 0xC0.)
+        let inked = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0xC0);
+        let label = (dx..dx + c0).filter(|&x| (dy + rows[0][0]..dy + rows[0][0] + rows[0][1]).any(|y| inked(x, y))).count() as i32;
         assert!(label >= rows[0][2] / 2, "the first row's label is drawn ({label} inked columns): {report}");
     }
     // #533: the tree's rows are as high as Windows makes them for its
@@ -445,9 +460,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         }
         assert_eq!(places.get("thit").map(|h| h[0]), Some(2), "{report}");
         let [tx, ty, ..] = places["tree"];
-        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        // (Pixels darker than 0xC0, as the details view's label above.)
+        let inked = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0xC0);
         for (i, node) in nodes.iter().enumerate() {
-            let ink = (tx + node[0]..tx + node[0] + node[2]).filter(|&x| (ty + node[1]..ty + node[1] + node[3]).any(|y| dark(x, y))).count();
+            let ink = (tx + node[0]..tx + node[0] + node[2]).filter(|&x| (ty + node[1]..ty + node[1] + node[3]).any(|y| inked(x, y))).count();
             assert!(ink as i32 >= node[2] / 3, "node {i}'s label is drawn in its row ({ink} inked columns): {report}");
         }
         // #734: ShowLines, ShowRootLines (TVS_HASLINES, TVS_LINESATROOT):
@@ -698,8 +714,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert_eq!((sw, sh), (216 - 17, 71), "the sorter tree's ClientSize: {report}");
         assert_eq!((at(sx + sw - 4, sy + sh - 4), at(sx + sw / 2, sy + 4)), (0x102040, 0x102040), "the sorter tree's background: {report}");
         let area = || (sx..sx + sw).flat_map(|x| (sy..sy + sh).map(move |y| (x, y)));
-        // (The text smoothed: yellow is red and green high, blue low.)
-        let yellow = area().filter(|&(x, y)| at(x, y) >> 16 > 0xC0 && at(x, y) >> 8 & 0xFF > 0xC0 && at(x, y) & 0xFF < 0x60).count();
+        // (The text smoothed: yellow is red and green high, blue low. Over
+        // the dark blue, as light as Windows' smoothing levels make the
+        // edges (#966), red and green past 0x80 count.)
+        let yellow = area().filter(|&(x, y)| at(x, y) >> 16 > 0x80 && at(x, y) >> 8 & 0xFF > 0x80 && at(x, y) & 0xFF < 0x60).count();
         let black = area().filter(|&(x, y)| at(x, y) == 0).count();
         assert!(yellow > 40 && black == 0, "the sorter tree's labels in yellow ({yellow} yellow, {black} black pixels): {report}");
         let grey = area().filter(|&(x, y)| at(x, y) == 0xF0F0F0).count();

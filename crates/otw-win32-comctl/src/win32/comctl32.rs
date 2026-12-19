@@ -2238,15 +2238,20 @@ fn select_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, runs: 
     set_states(ctx, memory, hwnd, &wanted);
 }
 
-/// The items Shift selects from the selection mark `mark` to `index`, as
-/// Wine's LISTVIEW_SetGroupSelection: those between them in the report
-/// and list views; in the icon views those whose place is in the
-/// rectangle the two items' cells span (#764). Half-open runs, in order.
+/// The items Shift selects from the selection mark `mark` to `index`:
+/// those between them in the report and list views, and in every view of
+/// comctl32 version 6; in version 5's icon views those whose place is in
+/// the rectangle the two items' cells span (#764, Wine's
+/// LISTVIEW_SetGroupSelection). (#1058; Windows, lv1058.c, run
+/// 50529942212: in rows of two, mark 1 and Shift+End or Shift+click on
+/// the last of six selects 1 3 5 in version 5, 1 to 5 in version 6.)
+/// Half-open runs, in order.
 fn group_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, mark: usize, index: usize) -> Vec<(usize, usize)> {
     let view = view_of(ctx, hwnd);
     let count = with_list(ctx, hwnd, |list| list.items.len());
     let (low, high) = (mark.min(index), mark.max(index).min(count.saturating_sub(1)));
-    if view == LVS_REPORT || view == LVS_LIST || low > high {
+    let version_6 = ctx.shared.borrow().uxtheme.themed;
+    if view == LVS_REPORT || view == LVS_LIST || version_6 || low > high {
         return vec![(low, high + 1)];
     }
     let grid = grid_of(ctx, memory, hwnd);
@@ -12485,6 +12490,131 @@ mod tests {
             }
             assert_eq!([1, 3].map(|index| lv_position(&ctx, &mut program, list, index)), [(1, one), (1, three)], "view {view}, images {size}");
             assert_eq!(lv_position(&ctx, &mut program, list, 4).0, 0, "no such item");
+        }
+    }
+
+    /// #1058 (Windows, lv1058.c, run 50529942212): WinForms' ListView in
+    /// View.SmallIcon (LVS_SMALLICON | LVS_AUTOARRANGE |
+    /// LVS_SHAREIMAGELISTS, a 3D border) with a 16 x 16 ImageList and
+    /// three items lays them in cells of 112, one to a row until two fit
+    /// across: down in 140 x 80 and 200 x 80, two to a row from 230, three
+    /// in 360. Version 5's rows are 17 apart; version 6's are 19 (OTW's
+    /// stay 17, #1066: only the cells across are checked against it).
+    #[test]
+    fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
+        const V5: &str = include_str!("testdata/lv1058-windows.txt");
+        const V6: &str = include_str!("testdata/lv1058v6-windows.txt");
+        // "item i at x,y" of a line of the run.
+        let places = |oracle: &str, prefix: &str| -> Vec<(i32, i32)> {
+            let line = oracle.lines().find(|line| line.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}"));
+            line.split("; item ")
+                .skip(1)
+                .map(|item| {
+                    let at = item.split(" at ").nth(1).unwrap().split(' ').next().unwrap();
+                    let (x, y) = at.split_once(',').unwrap();
+                    (x.parse().unwrap(), y.parse().unwrap())
+                })
+                .collect()
+        };
+        let (ctx, mut program, _) = program_list(4, 0);
+        let images = image_list_of(&ctx, 0x00AA_1058, 16);
+        for width in [140, 200, 230, 240, 260, 300, 360] {
+            let list = sized_list(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, width, 80);
+            listview_proc(&ctx, &mut program, list, 0x1003, 1, images);
+            for (index, label) in ["One", "Two", "Three"].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), index as u32, 0, 0);
+            }
+            let got: Vec<(i32, i32)> = (0..3).map(|index| lv_position(&ctx, &mut program, list, index).1).collect();
+            assert_eq!(got, places(V5, &format!("system font, {width} x 80, 3 items:")), "version 5, {width} wide");
+            let rows = |places: Vec<(i32, i32)>, apart: i32| places.into_iter().map(|(x, y)| (x, y / apart)).collect::<Vec<_>>();
+            assert_eq!(rows(got, 17), rows(places(V6, &format!("Segoe UI 9, {width} x 80, 3 items:")), 19), "version 6, {width} wide");
+        }
+    }
+
+    /// #1058 (the same run): Shift with an arrow, End, Home or a click
+    /// selects, from the selection mark, the rectangle of the grid's cells
+    /// in version 5's icon views, every item between in version 6's.
+    /// WinForms' small icons, six items in rows of two (260 x 120) and
+    /// five and six in rows of three (380 x 120).
+    #[test]
+    fn shift_selects_a_rectangle_in_version_5s_icon_views_and_a_range_in_version_6s() {
+        const V5: &str = include_str!("testdata/lv1058-windows.txt");
+        const V6: &str = include_str!("testdata/lv1058v6-windows.txt");
+        // "N selected: a b c; focus F" of a line of the run.
+        let selected = |oracle: &str, prefix: &str| -> (Vec<usize>, Option<usize>) {
+            let line = oracle.lines().find(|line| line.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}"));
+            let (items, rest) = line[prefix.len()..].split_once(" selected:").unwrap().1.split_once("; focus ").unwrap();
+            (items.split_whitespace().map(|i| i.parse().unwrap()).collect(), rest.split(',').next().unwrap().parse().ok())
+        };
+        let (ctx, mut program, _) = program_list(4, 0);
+        let images = image_list_of(&ctx, 0x00AA_1059, 16);
+        let list_styled = |ctx: &ApiContext, program: &mut Program, style: u32, width: i32, count: usize| {
+            let list = sized_list(ctx, program, style, width, 120);
+            listview_proc(ctx, program, list, 0x1003, 1, images);
+            for (index, label) in ["One", "Two", "Three", "Four", "Five", "Six"].into_iter().take(count).enumerate() {
+                insert_item(ctx, program, list, Some(label), index as u32, 0, 0);
+            }
+            list
+        };
+        let list_of = |ctx: &ApiContext, program: &mut Program, width: i32, count: usize| {
+            list_styled(ctx, program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, width, count)
+        };
+        // The mark and the focus on one item, it alone selected.
+        let pick = |ctx: &ApiContext, program: &mut Program, list: u32, index: u32| {
+            set_item_state(ctx, program, list, u32::MAX, 0, LVIS_SELECTED | LVIS_FOCUSED);
+            set_item_state(ctx, program, list, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            listview_proc(ctx, program, list, 0x1043, 0, index);
+        };
+        let click = |ctx: &ApiContext, program: &mut Program, list: u32, index: usize, keys: u32| {
+            let rect = item_rects(ctx, program, list, index).unwrap().icon;
+            let point = at((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+            send(ctx, program, list, 0x0201, 1 | keys, point);
+            send(ctx, program, list, 0x0202, keys, point);
+        };
+        for (version, oracle) in [(5, V5), (6, V6)] {
+            ctx.shared.borrow_mut().uxtheme.themed = version == 6;
+            for (width, count) in [(260, 5), (260, 6), (380, 5), (380, 6)] {
+                for mark in 0..3 {
+                    let list = list_of(&ctx, &mut program, width, count);
+                    pick(&ctx, &mut program, list, mark);
+                    key(&ctx, &mut program, list, 0x23, true, false);
+                    let prefix = format!("Segoe UI 9, {width} x 120, {count} items, mark {mark}, Shift+End: ");
+                    assert_eq!(selection(&ctx, &mut program, list), selected(oracle, &prefix), "version {version}: {prefix}");
+                }
+            }
+            let list = list_styled(&ctx, &mut program, LVS_SMALLICON | 0x40, 260, 6);
+            pick(&ctx, &mut program, list, 1);
+            key(&ctx, &mut program, list, 0x23, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), selected(oracle, "no LVS_AUTOARRANGE, 260 x 120, 6 items, mark 1, Shift+End: "), "version {version}");
+            pick(&ctx, &mut program, list, 4);
+            key(&ctx, &mut program, list, 0x24, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), selected(oracle, "no LVS_AUTOARRANGE, 260 x 120, 6 items, mark 4, Shift+Home: "), "version {version}: Shift+Home");
+            let list = list_of(&ctx, &mut program, 260, 6);
+            pick(&ctx, &mut program, list, 0);
+            key(&ctx, &mut program, list, 0x28, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), selected(oracle, "round 2, mark 0, Shift+Down: "), "version {version}: Shift+Down");
+            key(&ctx, &mut program, list, 0x27, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), selected(oracle, "round 2, then Shift+Right: "), "version {version}: Shift+Right");
+            for (first, second) in [(1, 4), (1, 5), (0, 3), (5, 0)] {
+                click(&ctx, &mut program, list, first, 0);
+                assert_eq!(selection(&ctx, &mut program, list), selected(oracle, &format!("round 2, click {first}: ")), "version {version}");
+                click(&ctx, &mut program, list, second, MK_SHIFT);
+                let prefix = format!("round 2, click {first}, Shift+click {second}: ");
+                assert_eq!(selection(&ctx, &mut program, list), selected(oracle, &prefix), "version {version}: {prefix}");
+            }
+        }
+        // WinForms' own list (140 x 80, one to a row): Shift+End from the
+        // first selects all three in both.
+        for (version, oracle) in [(5, V5), (6, V6)] {
+            ctx.shared.borrow_mut().uxtheme.themed = version == 6;
+            let list = sized_list(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, 140, 80);
+            listview_proc(&ctx, &mut program, list, 0x1003, 1, images);
+            for (index, label) in ["One", "Two", "Three"].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), index as u32, 0, 0);
+            }
+            pick(&ctx, &mut program, list, 0);
+            key(&ctx, &mut program, list, 0x23, true, false);
+            assert_eq!(selection(&ctx, &mut program, list), selected(oracle, "WinForms' list, mark 0, Shift+End: "), "version {version}");
         }
     }
 

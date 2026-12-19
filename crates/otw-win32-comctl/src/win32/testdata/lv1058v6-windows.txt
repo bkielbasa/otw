@@ -1,0 +1,63 @@
+comctl32 version 6
+system font, 140 x 80, 3 items: style 56010142 client 136 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 0,19 bounds 0 21 42 40; item 2 at 0,38 bounds 0 40 50 59;
+system font, 200 x 80, 3 items: style 56010142 client 196 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 0,19 bounds 0 21 42 40; item 2 at 0,38 bounds 0 40 50 59;
+system font, 230 x 80, 3 items: style 56010142 client 226 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+system font, 240 x 80, 3 items: style 56010142 client 236 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+system font, 260 x 80, 3 items: style 56010142 client 256 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+system font, 300 x 80, 3 items: style 56010142 client 296 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+system font, 360 x 80, 3 items: style 56010142 client 356 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 224,0 bounds 224 2 274 21;
+system font, Explorer, 140 x 80, 3 items: style 56010142 client 136 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 0,20 bounds 0 22 46 41; item 2 at 0,40 bounds 0 42 54 61;
+system font, Explorer, 200 x 80, 3 items: style 56010142 client 196 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 0,20 bounds 0 22 46 41; item 2 at 0,40 bounds 0 42 54 61;
+system font, Explorer, 230 x 80, 3 items: style 56010142 client 226 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+system font, Explorer, 240 x 80, 3 items: style 56010142 client 236 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+system font, Explorer, 260 x 80, 3 items: style 56010142 client 256 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+system font, Explorer, 300 x 80, 3 items: style 56010142 client 296 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+system font, Explorer, 360 x 80, 3 items: style 56010142 client 356 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 224,0 bounds 224 2 278 21;
+Segoe UI 9, 140 x 80, 3 items: style 56010142 client 136 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 0,19 bounds 0 21 42 40; item 2 at 0,38 bounds 0 40 50 59;
+Segoe UI 9, 200 x 80, 3 items: style 56010142 client 196 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 0,19 bounds 0 21 42 40; item 2 at 0,38 bounds 0 40 50 59;
+Segoe UI 9, 230 x 80, 3 items: style 56010142 client 226 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+Segoe UI 9, 240 x 80, 3 items: style 56010142 client 236 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+Segoe UI 9, 260 x 80, 3 items: style 56010142 client 256 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+Segoe UI 9, 300 x 80, 3 items: style 56010142 client 296 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40;
+Segoe UI 9, 360 x 80, 3 items: style 56010142 client 356 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 224,0 bounds 224 2 274 21;
+Segoe UI 9, Explorer, 140 x 80, 3 items: style 56010142 client 136 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 0,20 bounds 0 22 46 41; item 2 at 0,40 bounds 0 42 54 61;
+Segoe UI 9, Explorer, 200 x 80, 3 items: style 56010142 client 196 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 0,20 bounds 0 22 46 41; item 2 at 0,40 bounds 0 42 54 61;
+Segoe UI 9, Explorer, 230 x 80, 3 items: style 56010142 client 226 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+Segoe UI 9, Explorer, 240 x 80, 3 items: style 56010142 client 236 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+Segoe UI 9, Explorer, 260 x 80, 3 items: style 56010142 client 256 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+Segoe UI 9, Explorer, 300 x 80, 3 items: style 56010142 client 296 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 0,20 bounds 0 22 54 41;
+Segoe UI 9, Explorer, 360 x 80, 3 items: style 56010142 client 356 x 76 small spacing 112 x 20; item 0 at 0,0 bounds 0 2 46 21; item 1 at 112,0 bounds 112 2 158 21; item 2 at 224,0 bounds 224 2 278 21;
+Segoe UI 9, 300 x 80, a long label then Two: style 56010142 client 296 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 208 21; item 1 at 0,19 bounds 0 21 42 40;
+WinForms' list: style 56010142 client 136 x 76 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 0,19 bounds 0 21 42 40; item 2 at 0,38 bounds 0 40 50 59;
+WinForms' list, mark 0, Shift+End: 3 selected: 0 1 2; focus 2, mark 0
+Segoe UI 9, 260 x 120, 5 items: style 56010142 client 256 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40; item 3 at 112,19 bounds 112 21 156 40; item 4 at 0,38 bounds 0 40 41 59;
+Segoe UI 9, 260 x 120, 5 items, mark 0, Shift+End: 5 selected: 0 1 2 3 4; focus 4, mark 0
+Segoe UI 9, 260 x 120, 5 items, mark 1, Shift+End: 4 selected: 1 2 3 4; focus 4, mark 1
+Segoe UI 9, 260 x 120, 5 items, mark 2, Shift+End: 3 selected: 2 3 4; focus 4, mark 2
+Segoe UI 9, 260 x 120, 6 items: style 56010142 client 256 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40; item 3 at 112,19 bounds 112 21 156 40; item 4 at 0,38 bounds 0 40 41 59; item 5 at 112,38 bounds 112 40 146 59;
+Segoe UI 9, 260 x 120, 6 items, mark 0, Shift+End: 6 selected: 0 1 2 3 4 5; focus 5, mark 0
+Segoe UI 9, 260 x 120, 6 items, mark 1, Shift+End: 5 selected: 1 2 3 4 5; focus 5, mark 1
+Segoe UI 9, 260 x 120, 6 items, mark 2, Shift+End: 4 selected: 2 3 4 5; focus 5, mark 2
+Segoe UI 9, 380 x 120, 5 items: style 56010142 client 376 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 224,0 bounds 224 2 274 21; item 3 at 0,19 bounds 0 21 44 40; item 4 at 112,19 bounds 112 21 153 40;
+Segoe UI 9, 380 x 120, 5 items, mark 0, Shift+End: 5 selected: 0 1 2 3 4; focus 4, mark 0
+Segoe UI 9, 380 x 120, 5 items, mark 1, Shift+End: 4 selected: 1 2 3 4; focus 4, mark 1
+Segoe UI 9, 380 x 120, 5 items, mark 2, Shift+End: 3 selected: 2 3 4; focus 4, mark 2
+Segoe UI 9, 380 x 120, 6 items: style 56010142 client 376 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 224,0 bounds 224 2 274 21; item 3 at 0,19 bounds 0 21 44 40; item 4 at 112,19 bounds 112 21 153 40; item 5 at 224,19 bounds 224 21 258 40;
+Segoe UI 9, 380 x 120, 6 items, mark 0, Shift+End: 6 selected: 0 1 2 3 4 5; focus 5, mark 0
+Segoe UI 9, 380 x 120, 6 items, mark 1, Shift+End: 5 selected: 1 2 3 4 5; focus 5, mark 1
+Segoe UI 9, 380 x 120, 6 items, mark 2, Shift+End: 4 selected: 2 3 4 5; focus 5, mark 2
+no LVS_AUTOARRANGE, 260 x 120, 6 items: style 56010042 client 256 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40; item 3 at 112,19 bounds 112 21 156 40; item 4 at 0,38 bounds 0 40 41 59; item 5 at 112,38 bounds 112 40 146 59;
+no LVS_AUTOARRANGE, 260 x 120, 6 items, mark 1, Shift+End: 5 selected: 1 2 3 4 5; focus 5, mark 1
+no LVS_AUTOARRANGE, 260 x 120, 6 items, mark 4, Shift+Home: 5 selected: 0 1 2 3 4; focus 0, mark 4
+round 2, 260 x 120, 6 items: style 56010142 client 256 x 116 small spacing 112 x 19; item 0 at 0,0 bounds 0 2 42 21; item 1 at 112,0 bounds 112 2 154 21; item 2 at 0,19 bounds 0 21 50 40; item 3 at 112,19 bounds 112 21 156 40; item 4 at 0,38 bounds 0 40 41 59; item 5 at 112,38 bounds 112 40 146 59;
+round 2, mark 0, Shift+Down: 3 selected: 0 1 2; focus 2, mark 0
+round 2, then Shift+Right: 4 selected: 0 1 2 3; focus 3, mark 0
+round 2, click 1: 1 selected: 1; focus 1, mark 1
+round 2, click 1, Shift+click 4: 4 selected: 1 2 3 4; focus 4, mark 1
+round 2, click 1: 1 selected: 1; focus 1, mark 1
+round 2, click 1, Shift+click 5: 5 selected: 1 2 3 4 5; focus 5, mark 1
+round 2, click 0: 1 selected: 0; focus 0, mark 0
+round 2, click 0, Shift+click 3: 4 selected: 0 1 2 3; focus 3, mark 0
+round 2, click 5: 1 selected: 5; focus 5, mark 5
+round 2, click 5, Shift+click 0: 6 selected: 0 1 2 3 4 5; focus 0, mark 5
+done
