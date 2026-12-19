@@ -2583,6 +2583,15 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
     };
     match msg {
         0x0001 => {
+            // The name it is made with is its first part's text
+            // (CreateWindowEx(STATUSCLASSNAME, "Ready", ...) shows
+            // "Ready" on Windows: the MIRROR guest's run 50470740686).
+            let title = ctx.shared.borrow().gui.window(hwnd).map(|w| unicode::title_units(&w.title)).unwrap_or_default();
+            if !title.is_empty() {
+                with_status(ctx, hwnd, |s| {
+                    s.texts.entry(0).or_insert((title, 0));
+                });
+            }
             place_status(ctx, memory, hwnd);
             0
         }
@@ -3082,6 +3091,20 @@ mod tests {
             status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000);
             assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units, "{ptr}: WM_SETTEXTW's text whole");
         }
+    }
+
+    /// A status bar made with a name shows it in its first part (found
+    /// with the MIRROR guest, #845: Windows shows "Ready" for
+    /// CreateWindowEx(STATUSCLASSNAME, "Ready", ...), run 50470740686).
+    #[test]
+    fn a_status_bars_name_is_its_first_parts_text() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_statusbar32".into(), title: "Ready".into(), ..Default::default() });
+        status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000); // SB_GETTEXTW
+        assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), "Ready".encode_utf16().collect::<Vec<_>>());
     }
 
     /// #717: a status bar's part is drawn whole: its text laid out in the
