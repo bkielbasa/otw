@@ -432,6 +432,26 @@ pub fn system_icon(id: u32) -> Option<Icon> {
             "kkkkkkkkkkkkkkkk",
             "................",
         ),
+        // IDI_SHIELD: a shield quartered blue and yellow (a button's
+        // BCM_SETSHIELD, #959).
+        32518 => concat!(
+            ".......kk.......",
+            ".....kkbykk.....",
+            "..kkkbbbyyykkk..",
+            "..kbbbbbyyyyyk..",
+            "..kbbbbbyyyyyk..",
+            "..kbbbbbyyyyyk..",
+            "..kbbbbbyyyyyk..",
+            "..kkkkkkkkkkkk..",
+            "..kyyyyybbbbbk..",
+            "..kyyyyybbbbbk..",
+            "...kyyyybbbbk...",
+            "...kyyyybbbbk...",
+            "....kyyybbbk....",
+            ".....kyybbk.....",
+            "......kkkk......",
+            "................",
+        ),
         _ => return None,
     };
     let pixels = art

@@ -754,6 +754,38 @@ pub struct ControlState {
     /// (the input code page it was last typed in; 0: the ANSI code page),
     /// #696.
     pub code_page: u32,
+    /// BUTTON: what comctl32 version 6's button keeps beside its label
+    /// (#959).
+    pub button: ButtonExtras,
+}
+
+/// What a comctl32 version 6 button keeps beside its label (#959).
+#[derive(Clone, Debug, Default)]
+pub struct ButtonExtras {
+    /// BM_SETIMAGE's image: IMAGE_BITMAP (0) or IMAGE_ICON (1), and its
+    /// handle (0: none).
+    pub image: (u32, u32),
+    /// BCM_SETIMAGELIST's list.
+    pub list: Option<ButtonImageList>,
+    /// A command link's note (BCM_SETNOTE).
+    pub note: Vec<u16>,
+    /// BCM_SETSHIELD: the shield shown.
+    pub shield: bool,
+    /// A command link drawn without its arrow: a task dialog's with
+    /// TDF_USE_COMMAND_LINKS_NO_ICON.
+    pub no_glyph: bool,
+}
+
+/// BCM_SETIMAGELIST's BUTTON_IMAGELIST, with the size of the list's
+/// images when it was given.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ButtonImageList {
+    pub list: u32,
+    pub size: (i32, i32),
+    /// Left, top, right, bottom.
+    pub margins: [i32; 4],
+    /// BUTTON_IMAGELIST_ALIGN_*: left, right, top, bottom, centre.
+    pub align: u32,
 }
 
 /// A classic Win32 `MSG` structure as the guest sees it.

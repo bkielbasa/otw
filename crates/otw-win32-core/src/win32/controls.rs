@@ -323,6 +323,179 @@ fn with_client<R>(
 
 // ── Button ───────────────────────────────────────────────────────────────
 
+/// Draw a button's image (`button_image`) with its top left at (x, y):
+/// BM_SETIMAGE's icon or bitmap, or its image list's image for the
+/// button's state (the first, when the list has one).
+fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, window: &crate::win32::GuestWindow, x: i32, y: i32, disabled: bool) {
+    let extras = &window.control.button;
+    if let Some(list) = extras.list.filter(|l| l.list != 0) {
+        let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "COMCTL32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value);
+        let count = call(memory, "ImageList_GetImageCount", &[list.list]);
+        // PBS_NORMAL 1, PBS_DISABLED 4: an image a state, else the one.
+        let index = if count >= 4 && disabled { 3 } else { 0 };
+        call(memory, "ImageList_Draw", &[list.list, index, hdc, x as u32, y as u32, 0]);
+        return;
+    }
+    let (kind, handle) = extras.image;
+    if kind == IMAGE_ICON {
+        let image = ctx.shared.borrow().gui.icons.get(&handle).map(|i| i.large.clone());
+        if let Some(image) = image {
+            crate::win32::icon::draw_image(ctx, memory, hdc, x, y, &image, None, disabled);
+        }
+        return;
+    }
+    let Some(source) = ctx.shared.borrow().gdi.bitmap_surface(handle).cloned() else { return };
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let params = gfx::BlitParams {
+            dest: dctx.rect(x, y, x + source.width, y + source.height),
+            src_x: 0,
+            src_y: 0,
+            src_width: source.width,
+            src_height: source.height,
+            rop: 0xCC,
+            fill: &dctx.fill,
+            origin: dctx.brush_origin(),
+            dest_colors: dctx.mono,
+            src_background: 0xFFFFFF,
+        };
+        gfx::blit(target.surface, target.clip, Some(&source), &params);
+    });
+}
+
+/// A push button's face with an image or the shield (#959; `taskdlg.c`
+/// round 959, run 50496667160, where the ink fell): with BS_ICON or
+/// BS_BITMAP the image alone in the middle; else the image (or the
+/// shield, 16 pixels) and the label after it, the two centred together
+/// (an image list's margins round its image, its alignment putting it
+/// to the right, above or below instead). False when the button has
+/// neither, to draw its label alone.
+fn paint_push_content(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, window: &crate::win32::GuestWindow, rect: Rect, units: &[u16], offset: i32) -> bool {
+    let image = button_image(ctx, window);
+    let shield = window.control.button.shield;
+    if image.is_none() && !shield {
+        return false;
+    }
+    let disabled = window.disabled;
+    let label = without_mnemonic(units);
+    let alone = window.style & (BS_ICON | BS_BITMAP) != 0;
+    let (lw, lh) = if alone || label.is_empty() { (0, 0) } else { label_extent(ctx, hdc, &label) };
+    let (cx, cy) = ((rect.left + rect.right) / 2 + offset, (rect.top + rect.bottom) / 2 + offset);
+    if let Some(((iw, ih), m, align)) = image {
+        let (aw, ah) = (iw + m[0] + m[2], ih + m[1] + m[3]);
+        let (ix, iy, label_rect) = match align {
+            // BUTTON_IMAGELIST_ALIGN_RIGHT, _TOP, _BOTTOM, _CENTER.
+            1 => {
+                let left = cx - (lw + aw) / 2;
+                (left + lw + m[0], cy - ih / 2, Rect::new(left, rect.top, left + lw, rect.bottom))
+            }
+            2 => {
+                let top = cy - (ah + lh) / 2;
+                (cx - iw / 2, top + m[1], Rect::new(rect.left, top + ah, rect.right, top + ah + lh))
+            }
+            3 => {
+                let top = cy - (ah + lh) / 2;
+                (cx - iw / 2, top + lh + m[1], Rect::new(rect.left, top, rect.right, top + lh))
+            }
+            4 => (cx - iw / 2, cy - ih / 2, Rect::new(0, 0, 0, 0)),
+            _ => {
+                let left = cx - (lw + aw) / 2;
+                (left + m[0], cy - ih / 2, Rect::new(left + aw, rect.top, left + aw + lw, rect.bottom))
+            }
+        };
+        draw_button_image(ctx, memory, hdc, window, ix, iy, disabled);
+        if lw > 0 && align != 4 {
+            let format = if matches!(align, 2 | 3) { 0x1 | 0x20 } else { 0x4 | 0x20 };
+            control_text(ctx, memory, hdc, label_rect, units, format);
+        }
+        return true;
+    }
+    // The shield, 16 pixels, before the label.
+    let left = cx - (LINK_SHIELD + lw) / 2;
+    if let Some(icon) = crate::win32::icon::system_icon(32518) {
+        crate::win32::icon::draw_image(ctx, memory, hdc, left, cy - LINK_SHIELD / 2, &icon.small, None, disabled);
+    }
+    if lw > 0 {
+        control_text(ctx, memory, hdc, Rect::new(left + LINK_SHIELD, rect.top, left + LINK_SHIELD + lw, rect.bottom), units, 0x4 | 0x20);
+    }
+    true
+}
+
+/// A command link (BS_COMMANDLINK, BS_DEFCOMMANDLINK; #959), as the
+/// theme draws one (`taskdlg.c` round 959, run 50496667160): no face
+/// until pressed, hot or focused (then the theme's push button's); its
+/// arrow (or the shield) 7 from the left, 10 from the top; the title
+/// after it in "Segoe UI" 16 pixels in the theme's blue (#0078D7; grey
+/// #7E859C disabled), the note below in "Segoe UI" 12 in the button's
+/// text colour, both broken into the room left as `command_link_ideal`.
+fn paint_command_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, window: &crate::win32::GuestWindow) {
+    let (cw, ch) = client_size(window);
+    let rect = Rect::new(0, 0, cw, ch);
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let disabled = window.disabled;
+    let pressed = window.control.pressed;
+    let extras = window.control.button.clone();
+    let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
+    let face = (pressed || focused || window.style & 0xF == 0xF)
+        .then(|| crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, themed_push_state(disabled, pressed, true)))
+        .flatten();
+    with_client(ctx, hwnd, |p| {
+        if let gfx::Fill::Solid(color) = fill {
+            p.fill(rect, color);
+        }
+        if let Some(look) = &face {
+            crate::win32::uxtheme::draw::draw(p, look, rect);
+        }
+    });
+    let (glyph, left) = match (extras.no_glyph, extras.shield) {
+        (true, _) => (0, LINK_MARGIN),
+        (false, true) => (LINK_SHIELD, LINK_MARGIN + LINK_SHIELD + LINK_GAP),
+        (false, false) => (LINK_GLYPH, LINK_MARGIN + LINK_GLYPH + LINK_GAP),
+    };
+    if extras.shield && glyph > 0 {
+        if let Some(icon) = crate::win32::icon::system_icon(32518) {
+            crate::win32::icon::draw_image(ctx, memory, hdc, LINK_MARGIN, LINK_TOP + 2, &icon.small, None, disabled);
+        }
+    } else if glyph > 0 {
+        // The arrow: a shaft and a head pointing right, in the title's blue.
+        let blue = if disabled { 0x7E859C } else { 0x0078D7 };
+        with_client(ctx, hwnd, |p| {
+            let (x, y) = (LINK_MARGIN, LINK_TOP);
+            p.fill(Rect::new(x + 3, y + 9, x + 15, y + 11), blue);
+            for d in 0..7 {
+                p.fill(Rect::new(x + 9 + d, y + 3 + d, x + 11 + d, y + 5 + d), blue);
+                p.fill(Rect::new(x + 9 + d, y + 15 - d, x + 11 + d, y + 17 - d), blue);
+            }
+        });
+    }
+    let title = without_mnemonic(&crate::win32::unicode::title_units(&window.title));
+    let (title_font, note_font) = command_link_fonts(ctx);
+    let room = (cw - left - LINK_MARGIN).max(1);
+    let saved = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| (dc.attrs.font, dc.attrs.text_color));
+    let set = |font: u32, color: u32| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = font;
+            dc.attrs.text_color = gfx::rgb_to_colorref(color);
+        }
+    };
+    let offset = i32::from(pressed);
+    set(title_font, if disabled { 0x7E859C } else { 0x0078D7 });
+    let (_, title_lines) = word_wrapped_extent(&|piece: &[u16]| label_extent(ctx, hdc, piece).0, &title, room);
+    // DT_WORDBREAK | DT_NOPREFIX | DT_LEFT.
+    control_text(ctx, memory, hdc, Rect::new(left + offset, LINK_TOP + offset, cw - LINK_MARGIN + offset, ch), &title, 0x10 | 0x800);
+    if !extras.note.is_empty() {
+        set(note_font, if disabled { sys_color(17) } else { sys_color(18) });
+        let top = LINK_TOP + title_lines * LINK_TITLE_LINE + 1;
+        control_text(ctx, memory, hdc, Rect::new(left + offset, top + offset, cw - LINK_MARGIN + offset, ch), &extras.note, 0x10 | 0x800);
+    }
+    if let (Some((font, color)), Some(dc)) = (saved, ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc)) {
+        dc.attrs.font = font;
+        dc.attrs.text_color = color;
+    }
+    if focused {
+        with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
+    }
+}
+
 fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
@@ -338,6 +511,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
     let text = crate::win32::unicode::ansi_per_unit(&units);
     select_font(ctx, hwnd, hdc);
     match kind {
+        0xE | 0xF => paint_command_link(ctx, memory, hwnd, hdc, &window),
         0 | 1 if ctx.shared.borrow().uxtheme.themed => {
             // A themed program (comctl32 6): the theme's push button.
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
@@ -357,7 +531,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
-            control_text(ctx, memory, hdc, rect, &units, 0x1 | 0x4 | 0x20);
+            if !paint_push_content(ctx, memory, hdc, &window, rect, &units, 0) {
+                control_text(ctx, memory, hdc, rect, &units, 0x1 | 0x4 | 0x20);
+            }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
             }
@@ -393,14 +569,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
-            control_text(
-                ctx,
-                memory,
-                hdc,
-                rect.offset(offset, offset),
-                &units,
-                0x1 | 0x4 | 0x20,
-            );
+            if !paint_push_content(ctx, memory, hdc, &window, rect, &units, offset) {
+                control_text(ctx, memory, hdc, rect.offset(offset, offset), &units, 0x1 | 0x4 | 0x20);
+            }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-4, -4)));
             }
@@ -747,7 +918,159 @@ pub fn wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) ->
     (widest, lines)
 }
 
+/// The lines DrawText breaks `text` into in `room` pixels with
+/// DT_WORDBREAK alone (no DT_EDITCONTROL), and the widest, as a command
+/// link measures its title and note (#959; `taskdlg.c` round 959, run
+/// 50496667160, the "command link wrapping" lines): unlike
+/// `wrapped_extent` a word wider than the room is not cut but has a
+/// line of its own, counted whole; the text's last word, though, counts
+/// only the characters of it that fit (two at least: "nnnnnnnnnnnnnnnnnnnnnnnn"
+/// alone in 20 pixels is 18 wide, in 16 as wide as it is). A line's
+/// blank before the break counts when it fits.
+pub fn word_wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> (i32, i32) {
+    let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
+    let (mut widest, mut lines) = (0, 0);
+    let paragraphs: Vec<&[u16]> = text.split(|u| *u == newline).collect();
+    for (p, paragraph) in paragraphs.iter().enumerate() {
+        let paragraph = paragraph.strip_suffix(&[u16::from(b'\r')]).unwrap_or(paragraph);
+        let words: Vec<&[u16]> = paragraph.split(|u| *u == space).collect();
+        let mut line: Vec<u16> = Vec::new();
+        let close = |line: &[u16], last: bool| -> i32 {
+            let full = width(line);
+            if !last || full <= room || line.contains(&space) {
+                return full;
+            }
+            // The last word, cut to the characters that fit.
+            let fit = (1..=line.len()).rev().find(|n| width(&line[..*n]) <= room).unwrap_or(0);
+            if fit >= 2 { width(&line[..fit]) } else { full }
+        };
+        for word in &words {
+            let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
+            if line.is_empty() || width(&joined) <= room {
+                line = joined;
+                continue;
+            }
+            let with_blank = width(&[line.as_slice(), &[space]].concat());
+            widest = widest.max(if with_blank <= room { with_blank } else { width(&line) });
+            lines += 1;
+            line = word.to_vec();
+        }
+        widest = widest.max(close(&line, p + 1 == paragraphs.len()));
+        lines += 1;
+    }
+    (widest, lines)
+}
+
+/// A command link's parts (#959; `taskdlg.c` round 959, run
+/// 50496667160, the theme's BP_COMMANDLINK: content margins 7 7 10 10,
+/// its arrow BP_COMMANDLINKGLYPH 20 x 20): the arrow, or the shield in
+/// its place (16), 7 from the left and 6 before the texts; the texts 7
+/// from the right; the title's lines 10 from the top in the theme's
+/// font, "Segoe UI" 16 pixels (lines of 21), whatever font the button
+/// was given; the note a pixel below them in "Segoe UI" 12 (lines of
+/// 15), and 10 below the last line.
+pub const LINK_MARGIN: i32 = 7;
+pub const LINK_GLYPH: i32 = 20;
+pub const LINK_SHIELD: i32 = 16;
+pub const LINK_GAP: i32 = 6;
+pub const LINK_TOP: i32 = 10;
+pub const LINK_TITLE_LINE: i32 = 21;
+pub const LINK_NOTE_LINE: i32 = 15;
+
+/// What surrounds a command link's texts across: its margins, and its
+/// arrow (or shield) and the gap after it (40, 36 with the shield, 14
+/// without either: a task dialog's TDF_USE_COMMAND_LINKS_NO_ICON).
+pub fn command_link_padding(shield: bool, glyph: bool) -> i32 {
+    2 * LINK_MARGIN + match (glyph, shield) {
+        (false, _) => 0,
+        (true, true) => LINK_SHIELD + LINK_GAP,
+        (true, false) => LINK_GLYPH + LINK_GAP,
+    }
+}
+
+/// BCM_GETIDEALSIZE of a command link (#959; `taskdlg.c`, runs
+/// 50481261240 and 50496667160, in five fonts given, all alike): given
+/// a width more than what surrounds the texts (`padding`), the title and
+/// the note break into the room left (`word_wrapped_extent`) and the
+/// answer is the wider of them with that round it, no wider than the
+/// width given; given less (0 among them), the texts stay on their own
+/// lines and the answer is the width given. The height: 10, the title's
+/// lines, a pixel and the note's lines when there is a note, 10; 41 at
+/// least. A link without a title answers the width given.
+/// `title_width` and `note_width` measure in the two fonts.
+pub fn command_link_ideal(title: &[u16], note: &[u16], padding: i32, given: i32, title_width: &dyn Fn(&[u16]) -> i32, note_width: &dyn Fn(&[u16]) -> i32) -> (i32, i32) {
+    let wrapping = given > padding;
+    let room = if wrapping { given - padding } else { i32::MAX };
+    let measure = |text: &[u16], width: &dyn Fn(&[u16]) -> i32| if text.is_empty() { (0, 0) } else { word_wrapped_extent(&|piece: &[u16]| if piece.is_empty() { 0 } else { width(piece) }, text, room) };
+    let (title_w, title_lines) = measure(title, title_width);
+    let (note_w, note_lines) = measure(note, note_width);
+    let height = 2 * LINK_TOP + title_lines * LINK_TITLE_LINE + if note_lines > 0 { 1 + note_lines * LINK_NOTE_LINE } else { 0 };
+    let width = if wrapping && !title.is_empty() { given.min(title_w.max(note_w) + padding) } else { given };
+    (width, height.max(2 * LINK_TOP + LINK_TITLE_LINE))
+}
+
+/// The fonts of a command link's title and note: "Segoe UI" 16 and 12
+/// pixels (the theme's BP_COMMANDLINK font, and its note's), made once
+/// a process.
+#[derive(Clone, Copy, Debug, Default)]
+struct LinkFonts(u32, u32);
+
+pub fn command_link_fonts(ctx: &ApiContext) -> (u32, u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let made = *shared.gui.ext.get::<LinkFonts>();
+    if made.0 != 0 && shared.gdi.objects.contains_key(&made.0) && shared.gdi.objects.contains_key(&made.1) {
+        return (made.0, made.1);
+    }
+    let font = |height: i32| GdiObject::Font(LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 1, pitch: 0, quality: 0, face: b"Segoe UI".to_vec() });
+    let fonts = (shared.gdi.insert(font(-16)), shared.gdi.insert(font(-12)));
+    *shared.gui.ext.get_mut::<LinkFonts>() = LinkFonts(fonts.0, fonts.1);
+    fonts
+}
+
+/// What of a button's image is measured and drawn (#959): BM_SETIMAGE's
+/// image (a push button's always, a check box's or a radio button's
+/// with BS_ICON or BS_BITMAP), or BCM_SETIMAGELIST's list in its place:
+/// its size, margins (left, top, right, bottom) and alignment.
+pub fn button_image(ctx: &ApiContext, window: &crate::win32::GuestWindow) -> Option<((i32, i32), [i32; 4], u32)> {
+    let extras = &window.control.button;
+    if let Some(list) = extras.list.filter(|l| l.list != 0) {
+        return Some((list.size, list.margins, list.align));
+    }
+    let (kind, handle) = extras.image;
+    let push = matches!(window.style & 0xF, 0 | 1 | 0xC | 0xD) || window.style & 0x1000 != 0;
+    if handle == 0 || !(push || window.style & (BS_ICON | BS_BITMAP) != 0) {
+        return None;
+    }
+    let size = if kind == IMAGE_ICON {
+        ctx.shared.borrow().gui.icons.get(&handle).map(|i| (i.large.width, i.large.height))
+    } else {
+        ctx.shared.borrow().gdi.bitmap_surface(handle).map(|s| (s.width, s.height))
+    }?;
+    Some((size, [0; 4], 0))
+}
+
+/// A button's ideal size with its image (#959; `taskdlg.c`, run
+/// 50481261240, the "ideal image" lines): `plain` the size without it,
+/// `push` whether the button is drawn as a push button (6 more round
+/// the image then). Aligned left or right the image and its left and
+/// right margins widen it, and it is as high as the image and its top
+/// and bottom margins if that is more; on top or below they make it
+/// higher and it is as wide as they are if that is more; centred the
+/// image alone. (BM_SETIMAGE's image: no margins, at the left.)
+pub fn ideal_with_image(plain: (i32, i32), image: (i32, i32), margins: [i32; 4], align: u32, push: bool) -> (i32, i32) {
+    let pad = if push { 6 } else { 0 };
+    let (across, down) = (image.0 + margins[0] + margins[2], image.1 + margins[1] + margins[3]);
+    match align {
+        2 | 3 => (plain.0.max(across + pad), plain.1 + down),
+        4 => (across + pad, down + pad),
+        _ => (plain.0 + across, plain.1.max(down + pad)),
+    }
+}
+
 const BS_MULTILINE: u32 = 0x2000;
+const BS_ICON: u32 = 0x40;
+const BS_BITMAP: u32 = 0x80;
+const IMAGE_ICON: u32 = 1;
 
 /// BCM_GETIDEALSIZE's answer (#887, #908): the size a button fits its
 /// label in, of comctl32 version 6's button only (version 5's answers 0
@@ -773,8 +1096,9 @@ const BS_MULTILINE: u32 = 0x2000;
 ///   button), it answers that width, and the height given or 6 if that
 ///   is more (13 with a mark, 19 push-like): -1 x 6, 0 x 500.
 ///
-/// (Not measured into OTW: a button with an image or an image list and
-/// a command link, which OTW's button does not have.)
+/// With an image or an image list, `ideal_with_image`; with the shield
+/// (BCM_SETSHIELD) a push or split button is 16 wider (run 50496667160:
+/// 158 x 27 is 174 x 27); a command link: `command_link_ideal` (#959).
 pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -> Option<(i32, i32)> {
     if !crate::win32::uxtheme::themed(ctx) {
         return None;
@@ -782,6 +1106,9 @@ pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -
     let window = ctx.shared.borrow().gui.window(hwnd).cloned()?;
     let units = without_mnemonic(&crate::win32::unicode::title_units(&window.title));
     let (kind, push_like) = (window.style & 0xF, window.style & 0x1000 != 0);
+    if matches!(kind, 0xE | 0xF) {
+        return Some(command_link_size(ctx, &window, given.0));
+    }
     let (mark, split) = (matches!(kind, 2 | 3 | 4 | 9), matches!(kind, 0xC | 0xD));
     if units.is_empty() || !(mark || split || matches!(kind, 0 | 1)) {
         return Some(client_size(&window));
@@ -807,13 +1134,152 @@ pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -
         (widest + around, (lines * line + above).max(if mark && !push_like { 13 } else { 0 }))
     };
     ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
-    Some(size)
+    let size = match button_image(ctx, &window) {
+        Some((image, margins, align)) => ideal_with_image(size, image, margins, align, !mark || push_like),
+        None => size,
+    };
+    let shield = window.control.button.shield && (split || matches!(kind, 0 | 1));
+    Some((size.0 + if shield { LINK_SHIELD } else { 0 }, size.1))
+}
+
+/// A command link's ideal size given a width (`command_link_ideal`), in
+/// its fonts (`command_link_fonts`).
+pub fn command_link_size(ctx: &ApiContext, window: &crate::win32::GuestWindow, given: i32) -> (i32, i32) {
+    let title = without_mnemonic(&crate::win32::unicode::title_units(&window.title));
+    let extras = &window.control.button;
+    let (title_font, note_font) = command_link_fonts(ctx);
+    let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
+    let in_font = |font: u32, piece: &[u16]| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = font;
+        }
+        label_extent(ctx, hdc, piece).0
+    };
+    let size = command_link_ideal(&title, &extras.note, command_link_padding(extras.shield, !extras.no_glyph), given, &|p| in_font(title_font, p), &|p| in_font(note_font, p));
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    size
 }
 
 /// [`button_ideal_size_given`] with a SIZE of 0 x 0: the label on its
 /// own lines.
 pub fn button_ideal_size(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
     button_ideal_size_given(ctx, hwnd, (0, 0))
+}
+
+const BM_GETIMAGE: u32 = 0x00F6;
+const BM_SETIMAGE: u32 = 0x00F7;
+const BCM_SETIMAGELIST: u32 = 0x1602;
+const BCM_GETIMAGELIST: u32 = 0x1603;
+const BCM_SETNOTE: u32 = 0x1609;
+const BCM_GETNOTE: u32 = 0x160A;
+const BCM_GETNOTELENGTH: u32 = 0x160B;
+const BCM_SETSHIELD: u32 = 0x160C;
+
+/// A button's image, image list, note and shield (#959), as Windows'
+/// version 6 button answers (`taskdlg.c` round 959, run 50496667160):
+///
+/// - BM_SETIMAGE keeps an IMAGE_BITMAP's or IMAGE_ICON's handle and
+///   answers the one before (another type: 0, nothing kept); BM_GETIMAGE
+///   answers the image of either type;
+/// - BCM_SETIMAGELIST keeps the BUTTON_IMAGELIST (the list, its margins
+///   and alignment) and answers 1; BCM_GETIMAGELIST writes it back;
+/// - BCM_SETNOTE is a command link's only (others: 0 and
+///   ERROR_NOT_SUPPORTED); BCM_GETNOTELENGTH its length; BCM_GETNOTE
+///   copies it into a buffer of the size wParam points to, or as much
+///   of it as fits with its NUL, says the size needed and answers 0 with
+///   ERROR_INSUFFICIENT_BUFFER; without a note 0 and
+///   ERROR_INVALID_PARAMETER;
+/// - BCM_SETSHIELD shows or hides a push button's, a split button's or
+///   a command link's shield and answers whether it was shown (Windows
+///   answers the first 0, and nonzero values of no meaning after); other
+///   buttons 0.
+fn button_extras_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let Some((style, extras)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.control.button.clone())) else { return 0 };
+    let kind = style & 0xF;
+    let set = |f: &dyn Fn(&mut crate::win32::ButtonExtras)| {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            f(&mut w.control.button);
+        }
+    };
+    let x64 = memory.ptr_size() == 8;
+    let answer = match msg {
+        BM_SETIMAGE if wparam <= IMAGE_ICON => {
+            set(&|b| b.image = (wparam, lparam));
+            extras.image.1
+        }
+        BM_SETIMAGE => return 0,
+        BM_GETIMAGE => return extras.image.1,
+        BCM_SETIMAGELIST => {
+            if lparam == 0 {
+                return 0;
+            }
+            let at = if x64 { 8 } else { 4 };
+            let list = memory.read_u32(lparam).unwrap_or(0);
+            let margins = [0, 1, 2, 3].map(|i| memory.read_u32(lparam + at + 4 * i).unwrap_or(0) as i32);
+            let align = memory.read_u32(lparam + at + 16).unwrap_or(0);
+            // The images' size, from the list (COMCTL32's).
+            let out = user::scratch(ctx, 8);
+            let _ = memory.write_u32(out, 0);
+            let _ = memory.write_u32(out + 4, 0);
+            let _ = crate::win32::dispatch_with_memory(ctx, memory, "COMCTL32.dll", &crate::kernel::pe::ImportName::ByName("ImageList_GetIconSize".into()), &[list, out, out + 4], 0);
+            let size = (memory.read_u32(out).unwrap_or(0) as i32, memory.read_u32(out + 4).unwrap_or(0) as i32);
+            user::free_scratch(ctx, out);
+            set(&|b| b.list = Some(crate::win32::ButtonImageList { list, size, margins, align }));
+            1
+        }
+        BCM_GETIMAGELIST => {
+            if lparam == 0 {
+                return 0;
+            }
+            let list = extras.list.unwrap_or_default();
+            let at = if x64 { 8 } else { 4 };
+            let _ = memory.write_u32(lparam, list.list);
+            if x64 {
+                let _ = memory.write_u32(lparam + 4, 0);
+            }
+            for (i, margin) in list.margins.iter().enumerate() {
+                let _ = memory.write_u32(lparam + at + 4 * i as u32, *margin as u32);
+            }
+            let _ = memory.write_u32(lparam + at + 16, list.align);
+            return 1;
+        }
+        BCM_SETNOTE if matches!(kind, 0xE | 0xF) => {
+            let note = if lparam == 0 { Vec::new() } else { crate::win32::unicode::read_wstr(memory, lparam) };
+            set(&|b| b.note = note.clone());
+            1
+        }
+        BCM_SETNOTE => {
+            ctx.shared.borrow_mut().last_error = 50; // ERROR_NOT_SUPPORTED
+            return 0;
+        }
+        BCM_GETNOTELENGTH => return extras.note.len() as u32,
+        BCM_GETNOTE => {
+            let size = if wparam == 0 { 0 } else { memory.read_u32(wparam).unwrap_or(0) };
+            if extras.note.is_empty() || wparam == 0 || lparam == 0 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return 0;
+            }
+            let needed = extras.note.len() as u32 + 1;
+            let fits = size.min(needed);
+            if fits > 0 {
+                let bytes: Vec<u8> = extras.note.iter().take(fits as usize - 1).chain(core::iter::once(&0)).flat_map(|u| u.to_le_bytes()).collect();
+                let _ = memory.write_bytes(lparam, &bytes);
+            }
+            if size < needed {
+                let _ = memory.write_u32(wparam, needed);
+                ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+                return 0;
+            }
+            return 1;
+        }
+        BCM_SETSHIELD if matches!(kind, 0 | 1 | 0xC | 0xD | 0xE | 0xF) => {
+            set(&|b| b.shield = lparam != 0);
+            u32::from(extras.shield)
+        }
+        _ => return 0,
+    };
+    redraw(ctx, hwnd);
+    answer
 }
 
 fn button_proc(
@@ -834,6 +1300,7 @@ fn button_proc(
             }
             None => 0,
         },
+        BM_SETIMAGE | BM_GETIMAGE | BCM_SETIMAGELIST | BCM_GETIMAGELIST | BCM_SETNOTE | BCM_GETNOTE | BCM_GETNOTELENGTH | BCM_SETSHIELD => button_extras_message(ctx, memory, hwnd, msg, wparam, lparam),
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -8740,6 +9207,225 @@ mod tests {
     /// a three-state box, a group box and a button without a label the
     /// size they have. Version 5's button answers 0 and leaves the SIZE
     /// alone.
+    /// Segoe UI's widths of "n", "m" and the blank at 16 and 12 pixels
+    /// (`taskdlg.c` round 959, run 50496667160: "nnnnn mm nnnnnn" 135 and
+    /// 105, each the sum of its letters').
+    fn segoe_width(text: &[u16], n: i32, m: i32, blank: i32) -> i32 {
+        text.iter().map(|u| match *u as u8 { b'n' => n, b'm' => m, b' ' => blank, other => panic!("no width for {:?}", other as char) }).sum()
+    }
+
+    /// "60:58x41" tokens: the width given and the answer.
+    fn given_answers(answers: &str) -> Vec<(i32, (i32, i32))> {
+        answers
+            .split_whitespace()
+            .filter_map(|token| {
+                let (given, size) = token.split_once(':')?;
+                let (w, h) = size.split('(').next()?.split_once('x')?;
+                Some((given.parse().ok()?, (w.parse().ok()?, h.parse().ok()?)))
+            })
+            .collect()
+    }
+
+    /// #959: BCM_GETIDEALSIZE of a command link, every answer Windows
+    /// gave for a title and a note of "n", "m" and blanks, whatever font
+    /// the button had (`command_link_ideal`): the texts in the theme's
+    /// fonts broken into what is left of the width given, 41 high at
+    /// least; a title wider than the room cut to the letters that fit
+    /// when it is one word; the shield's 16 pixels in the arrow's place.
+    #[test]
+    fn a_command_links_ideal_size_is_what_windows_measured() {
+        let title_width = |t: &[u16]| segoe_width(t, 9, 14, 4);
+        let note_width = |t: &[u16]| segoe_width(t, 7, 11, 3);
+        let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        let plain = |s: &str| s.chars().all(|c| matches!(c, 'n' | 'm' | ' '));
+        let mut checked = 0;
+        for line in include_str!("testdata/button-ideal-windows.txt").lines() {
+            let Some(rest) = line.strip_prefix("r959 b command link") else { continue };
+            // ", font F, title "T", note "N": answers", or " wrapping, title "T": answers".
+            let Some((head, answers)) = rest.split_once("\": ") else { continue };
+            let Some((_, title)) = head.split_once("title \"") else { continue };
+            let (title, note) = match title.split_once("\", note \"") {
+                Some((title, note)) => (title, if note == "(none)" { "" } else { note }),
+                None => (title, ""),
+            };
+            if !plain(title) || !plain(note) {
+                continue;
+            }
+            for (given, size) in given_answers(answers) {
+                assert_eq!(command_link_ideal(&units(title), &units(note), command_link_padding(false, true), given, &title_width, &note_width), size, "{title:?} {note:?} given {given}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 514, "the answers replayed");
+        // The shield: "nnnnn mm nnnnnn" given 100 is 90 x 83 (94 x 83 with the arrow).
+        assert_eq!(command_link_ideal(&units("nnnnn mm nnnnnn"), &[], command_link_padding(true, true), 100, &title_width, &note_width), (90, 83));
+        assert_eq!(command_link_padding(false, false), 14, "no arrow (a task dialog's TDF_USE_COMMAND_LINKS_NO_ICON)");
+    }
+
+    /// #959: a button with an image (BM_SETIMAGE, or BCM_SETIMAGELIST's
+    /// list) and with the shield, as Windows measured them
+    /// (`taskdlg.c`, run 50481261240, the "ideal image" lines; round
+    /// 959, run 50496667160, the "shield" lines): the image beside the
+    /// label (and 6 round it in a push button), above or below it, or
+    /// alone; a check box's BM_SETIMAGE image only with BS_ICON or
+    /// BS_BITMAP; the shield 16 pixels more in a push or split button.
+    #[test]
+    fn a_buttons_ideal_size_counts_its_image_and_shield() {
+        let ctx = ApiContext::default();
+        if dejavu(&ctx).is_none() {
+            return;
+        }
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let icon = |size: i32| {
+            let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![None; (size * size) as usize] };
+            let handle = 0x0050_1000 + size as u32;
+            ctx.shared.borrow_mut().gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+            handle
+        };
+        let button = |style: u32, title: &str, extras: crate::win32::ButtonExtras| {
+            let hwnd = 0x900 + ctx.shared.borrow().gui.windows.len() as u32 * 4;
+            let font = font_handle(&ctx, "DejaVu Sans", -16);
+            let mut window = crate::win32::GuestWindow { hwnd, class: "Button".into(), style: WS_CHILD | style, title: title.into(), font, width: 50, height: 20, ..Default::default() };
+            window.control.button = extras;
+            ctx.shared.borrow_mut().gui.windows.push(window);
+            hwnd
+        };
+        let mut checked = 0;
+        for line in include_str!("testdata/button-ideal-windows.txt").lines() {
+            // "ideal image list: push, images 16 x 16, margins 1 2 3 4, align 2, with a label 150 wide: set 1, returned 1, 158x49; ..."
+            // "ideal image: check box BS_ICON, icon 16, with a label 150 wide: returned 1, 202x32; ..."
+            let (list, rest) = match (line.strip_prefix("ideal image list: "), line.strip_prefix("ideal image: ")) {
+                (Some(rest), _) => (true, rest),
+                (None, Some(rest)) => (false, rest),
+                _ => continue,
+            };
+            let fields: Vec<&str> = rest.split(", ").collect();
+            let label = if rest.contains("with a label") { "nnnnn mm nnnnnn" } else { "" };
+            let kind = fields[0];
+            let mut style = if kind.starts_with("push") { 0 } else { 3 };
+            if kind.ends_with("BS_ICON") {
+                style |= BS_ICON;
+            } else if kind.ends_with("BS_BITMAP") {
+                style |= BS_BITMAP;
+            }
+            let size = rest.split("returned 1, ").nth(1).and_then(|s| s.split(';').next()).and_then(|s| s.split_once('x')).map(|(w, h)| (w.parse::<i32>().unwrap(), h.parse::<i32>().unwrap())).unwrap();
+            let mut extras = crate::win32::ButtonExtras::default();
+            if list {
+                let numbers = |field: &str, key: &str| -> Vec<i32> { field.trim_start_matches(key).split([' ', 'x']).filter_map(|n| n.parse().ok()).collect() };
+                let images = numbers(fields[1], "images ");
+                let margins = numbers(fields[2], "margins ");
+                let align = numbers(fields[3], "align ")[0] as u32;
+                extras.list = Some(crate::win32::ButtonImageList { list: 1, size: (images[0], images[1]), margins: [margins[0], margins[1], margins[2], margins[3]], align });
+            } else if fields[1].contains("bitmap") || fields[1] == "no image" {
+                // (A bitmap's lines: `ideal_with_image` below.)
+                if fields[1] == "no image" {
+                    assert_eq!(button_ideal_size(&ctx, button(style, label, extras)), Some(size), "{line}");
+                    checked += 1;
+                }
+                continue;
+            } else {
+                // LoadIcon's icons, whatever size asked: 32 x 32.
+                extras.image = (IMAGE_ICON, icon(32));
+            }
+            assert_eq!(button_ideal_size(&ctx, button(style, label, extras)), Some(size), "{line}");
+            checked += 1;
+        }
+        assert_eq!(checked, 50, "the lines replayed");
+        // A bitmap 24 x 18: a push button 182 x 27, a BS_BITMAP check box 194 x 21.
+        assert_eq!(ideal_with_image((158, 27), (24, 18), [0; 4], 0, true), (182, 27));
+        assert_eq!(ideal_with_image((170, 21), (24, 18), [0; 4], 0, false), (194, 21));
+        // The shield.
+        let shielded = crate::win32::ButtonExtras { shield: true, ..Default::default() };
+        for (style, size) in [(0x0, (174, 27)), (0xC, (206, 27)), (0x3, (170, 21)), (0x3 | 0x1000, (46, 27))] {
+            let title = if style & 0x1000 != 0 { "nn" } else { "nnnnn mm nnnnnn" };
+            assert_eq!(button_ideal_size(&ctx, button(style, title, shielded.clone())), Some(size), "style {style:#x}");
+        }
+        assert_eq!(button_ideal_size_given(&ctx, button(BS_MULTILINE, "nnnnn mm nnnnnn", shielded.clone()), (100, 0)), Some((114, 46)), "after the label is broken");
+        assert_eq!(button_ideal_size(&ctx, button(0, "", shielded)), Some((50, 20)), "no label: the button's size");
+    }
+
+    /// #959: BM_SETIMAGE, BCM_SETNOTE, BCM_GETNOTE and BCM_SETSHIELD
+    /// answer as Windows' (`taskdlg.c` round 959, run 50496667160).
+    #[test]
+    fn a_buttons_image_note_and_shield_messages_answer_as_windows() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let make = |style: u32| {
+            let hwnd = 0x900 + ctx.shared.borrow().gui.windows.len() as u32 * 4;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Button".into(), style: WS_CHILD | style, width: 50, height: 20, ..Default::default() });
+            hwnd
+        };
+        let push = make(0);
+        // BM_SETIMAGE answers the image before; BM_GETIMAGE the image, whatever the type asked.
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_SETIMAGE, IMAGE_ICON, 0x11), 0);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_SETIMAGE, IMAGE_ICON, 0x22), 0x11);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_GETIMAGE, 0, 0), 0x22);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_SETIMAGE, 0, 0x33), 0x22);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_GETIMAGE, IMAGE_ICON, 0), 0x33);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_SETIMAGE, 7, 0x44), 0, "another type");
+        assert_eq!(button_proc(&ctx, &mut memory, push, BM_GETIMAGE, 0, 0), 0x33);
+        // The shield: the state before.
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_SETSHIELD, 0, 1), 0);
+        assert_ne!(button_proc(&ctx, &mut memory, push, BCM_SETSHIELD, 0, 1), 0);
+        let check = make(3);
+        assert_eq!(button_proc(&ctx, &mut memory, check, BCM_SETSHIELD, 0, 1), 0);
+        assert_eq!(button_proc(&ctx, &mut memory, check, BCM_SETSHIELD, 0, 1), 0, "a check box has none");
+        // A note: a command link's only.
+        let note: Vec<u8> = "A note under it\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let _ = memory.write_bytes(0x5000, &note);
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_SETNOTE, 0, 0x5000), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 50);
+        let link = make(0xE);
+        let get = |memory: &mut Sparse, size: u32| {
+            let _ = memory.write_u32(0x6000, size);
+            let _ = memory.write_bytes(0x7000, &[b'#'; 80]);
+            ctx.shared.borrow_mut().last_error = 0;
+            let answer = button_proc(&ctx, memory, link, BCM_GETNOTE, 0x6000, 0x7000);
+            let units: Vec<u16> = memory.read_bytes(0x7000, 80).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let text = String::from_utf16_lossy(&units[..units.iter().position(|u| *u == 0).unwrap_or(0)]);
+            (answer, memory.read_u32(0x6000).unwrap(), ctx.shared.borrow().last_error, text)
+        };
+        assert_eq!(get(&mut memory, 40).0, 0);
+        assert_eq!(get(&mut memory, 40).2, 87, "no note");
+        assert_eq!(button_proc(&ctx, &mut memory, link, BCM_SETNOTE, 0, 0x5000), 1);
+        assert_eq!(button_proc(&ctx, &mut memory, link, BCM_GETNOTELENGTH, 0, 0), 15);
+        assert_eq!(get(&mut memory, 1), (0, 16, 122, String::new()));
+        assert_eq!(get(&mut memory, 5), (0, 16, 122, "A no".into()));
+        assert_eq!(get(&mut memory, 15), (0, 16, 122, "A note under i".into()));
+        assert_eq!(get(&mut memory, 16), (1, 16, 0, "A note under it".into()));
+        assert_eq!(get(&mut memory, 40), (1, 40, 0, "A note under it".into()));
+        assert_eq!(button_proc(&ctx, &mut memory, link, BCM_SETNOTE, 0, 0), 1);
+        assert_eq!(button_proc(&ctx, &mut memory, link, BCM_GETNOTELENGTH, 0, 0), 0);
+        // BCM_SETIMAGELIST keeps the list, margins and alignment (64-bit layout).
+        let _ = memory.write_u32(0x8000, 0xABC);
+        let x64 = memory.ptr_size() == 8;
+        let at = if x64 { 0x8008 } else { 0x8004 };
+        for (i, v) in [1u32, 2, 3, 4, 2].iter().enumerate() {
+            let _ = memory.write_u32(at + 4 * i as u32, *v);
+        }
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_SETIMAGELIST, 0, 0x8000), 1);
+        let kept = ctx.shared.borrow().gui.window(push).unwrap().control.button.list.unwrap();
+        assert_eq!((kept.list, kept.margins, kept.align), (0xABC, [1, 2, 3, 4], 2));
+        assert_eq!(button_proc(&ctx, &mut memory, push, BCM_GETIMAGELIST, 0, 0x9000), 1);
+        assert_eq!(memory.read_u32(0x9000), Some(0xABC));
+        assert_eq!(memory.read_u32(at - 0x8000 + 0x9000 + 16), Some(2));
+    }
+
+    /// #959: a command link's title and note break as DrawText's
+    /// DT_WORDBREAK without DT_EDITCONTROL: a word too wide whole on a
+    /// line of its own, the text's last word cut to the letters that fit.
+    #[test]
+    fn word_wrapped_extent_keeps_a_wide_word_whole_and_cuts_the_last() {
+        let width = |t: &[u16]| segoe_width(t, 9, 14, 4);
+        let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnn mm nnnnnn"), 46), (45, 3), "nnnnnn cut to five letters");
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnn mm nnnnnn"), 44), (45, 3), "nnnnn whole");
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnn mm nnnnnn"), 50), (49, 3), "the blank after nnnnn");
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnnnnnnnnnnnnnnnnnnnnn"), 20), (18, 1));
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnnnnnnnnnnnnnnnnnnnnn"), 16), (216, 1), "not two letters: whole");
+        assert_eq!(word_wrapped_extent(&width, &units("nnnnn mm"), 500), (77, 1));
+    }
+
     #[test]
     fn bcm_getidealsize_fits_a_button_to_its_label() {
         let ctx = ApiContext::default();
@@ -8794,8 +9480,7 @@ mod tests {
     /// buttons, check boxes, radio buttons, push-like ones and split
     /// buttons, with and without BS_MULTILINE, six labels, thirty widths
     /// given, heights given, and two fonts. (The lines of buttons with
-    /// images and of command links are in the file for the day OTW's
-    /// button has them.)
+    /// images and of command links: the tests of #959 below.)
     #[test]
     fn bcm_getidealsize_answers_what_windows_measured() {
         let ctx = ApiContext::default();
