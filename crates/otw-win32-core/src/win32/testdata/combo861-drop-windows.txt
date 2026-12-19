@@ -1,0 +1,1096 @@
+combo861: a combo box 150 x 120 at 10,150 of a frameless window at 100,100, 400 x 300 (pointer size 8, screen 1024 x 768)
+the foreground window is the window 1
+ CBS_DROPDOWNLIST:
+  rows of 16
+   WM_LBUTTONDOWN at 140,10 sent to the combo box:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 0
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+   so: dropped 1, the capture is the combo box, the focus is the combo box, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the window with the capture:
+    the combo box: WM_LBUTTONUP 0
+    the combo box: WM_CAPTURECHANGED 0
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the second item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN on the second item sent to the list:
+    the list: WM_LBUTTONDOWN 1
+    the list: WM_CAPTURECHANGED 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP on the second item sent to the list:
+    the list: WM_LBUTTONUP 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, then SetCapture(the combo box):
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_CAPTURECHANGED 0
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is the combo box, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the combo box, then ReleaseCapture:
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is the combo box, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+    the combo box: WM_CAPTURECHANGED 0
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN outside (60 left of the list, 90 above) sent to the list:
+    the list: WM_LBUTTONDOWN 1
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONUP on the third item sent to the list (no press before it):
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONUP 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the first item, then WM_LBUTTONDOWN outside sent to the list:
+    the list: WM_MOUSEMOVE 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP outside sent to the window with the capture:
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then SetCapture(the window):
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 3
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 0, the capture is the window, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4 sent to the focus window:
+    the combo box: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_DOWN:
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_GETDLGCODE of the focus window: 81; with a WM_KEYDOWN VK_ESCAPE message: 85; VK_RETURN: 85
+   WM_KEYDOWN VK_ESCAPE:
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4, VK_DOWN:
+    the combo box: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 2
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_RETURN:
+    the combo box: WM_KEYDOWN d
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4, VK_UP:
+    the combo box: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 2
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the combo box: WM_KEYDOWN 26
+    the list: WM_KEYDOWN 26
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4 again:
+    the combo box: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_DOWN, the list not dropped:
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_GETDLGCODE of the focus window, not dropped, with a WM_KEYDOWN VK_ESCAPE message: 81; VK_RETURN: 81
+   SetFocus(the window) with the list dropped:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 2
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   (dropped)
+    the combo box: WM_LBUTTONUP 0
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 4
+   so: dropped 0, the capture is none, the focus is the window, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   CB_RESETCONTENT, then CB_SHOWDROPDOWN TRUE:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 0
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the window, CB_GETCURSEL -1, LB_GETCURSEL -1, LB_GETCARETINDEX -1, LB_GETTOPINDEX 0, the text "", the list visible 1 at 0 24 150 106 of the combo box
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+ CBS_DROPDOWN:
+  rows of 16
+   WM_LBUTTONDOWN at 140,10 sent to the combo box:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 0
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+   so: dropped 1, the capture is the combo box, the focus is the edit, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the window with the capture:
+    the combo box: WM_LBUTTONUP 0
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 0
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the combo box: WM_CAPTURECHANGED 0
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the second item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN on the second item sent to the list:
+    the list: WM_LBUTTONDOWN 1
+    the list: WM_CAPTURECHANGED 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP on the second item sent to the list:
+    the list: WM_LBUTTONUP 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, then SetCapture(the combo box):
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_CAPTURECHANGED 0
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is the combo box, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the combo box, then ReleaseCapture:
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is the combo box, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+    the combo box: WM_CAPTURECHANGED 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the list:
+    the list: WM_MOUSEMOVE 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN outside (60 left of the list, 90 above) sent to the list:
+    the list: WM_LBUTTONDOWN 1
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONUP on the third item sent to the list (no press before it):
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONUP 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the first item, then WM_LBUTTONDOWN outside sent to the list:
+    the list: WM_MOUSEMOVE 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP outside sent to the window with the capture:
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then SetCapture(the window):
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 3
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is the window, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4 sent to the focus window:
+    the edit: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_DOWN:
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_GETDLGCODE of the focus window: 89; with a WM_KEYDOWN VK_ESCAPE message: 8d; VK_RETURN: 8d
+   WM_KEYDOWN VK_ESCAPE:
+    the edit: WM_KEYDOWN 1b
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4, VK_DOWN:
+    the edit: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_RETURN:
+    the edit: WM_KEYDOWN d
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4, VK_UP:
+    the edit: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 2
+    the list: LB_SETCARETINDEX 2
+    the list: LB_SETTOPINDEX 2
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the edit: WM_KEYDOWN 26
+    the list: WM_KEYDOWN 26
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_F4 again:
+    the edit: WM_KEYDOWN 73
+    the list: WM_KEYDOWN 73
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_DOWN, the list not dropped:
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   WM_GETDLGCODE of the focus window, not dropped, with a WM_KEYDOWN VK_ESCAPE message: 89; VK_RETURN: 89
+   the edit's text "se", then CB_SHOWDROPDOWN TRUE:
+    the edit: WM_SETTEXT 0
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the list: LB_FINDSTRING ffffffff
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN FALSE:
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   the edit's text "", then CB_SHOWDROPDOWN TRUE:
+    the edit: WM_SETTEXT 0
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETCURSEL ffffffff
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL -1, LB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "", the list visible 1 at 0 24 150 74 of the combo box
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   SetFocus(the window) with the list dropped:
+    the edit: WM_KILLFOCUS 301c8
+    the combo box: WM_LBUTTONUP 0
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 4
+    the edit: WM_SETFOCUS 301c8
+    the combo box: WM_COMMAND id 1001 code 256
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 3
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETCURSEL ffffffff
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   (dropped)
+    the edit: WM_KILLFOCUS 301fa
+    the combo box: WM_LBUTTONUP 0
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 4
+   so: dropped 0, the capture is none, the focus is the window, CB_GETCURSEL -1, LB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "", the list visible 0 at 0 24 150 74 of the combo box
+   CB_RESETCONTENT, then CB_SHOWDROPDOWN TRUE:
+    the edit: WM_SETTEXT 0
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETCURSEL ffffffff
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+   so: dropped 1, the capture is the list, the focus is the window, CB_GETCURSEL -1, LB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "", the list visible 1 at 0 24 150 106 of the combo box
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+ CBS_DROPDOWNLIST, more:
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, then WM_MOUSEMOVE at 140,20 with the button:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 0
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_MOUSEMOVE 1
+   so: dropped 1, the capture is the combo box, the focus is the combo box, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the combo box, with the button:
+    the combo box: WM_MOUSEMOVE 1
+    the combo box: WM_CAPTURECHANGED 0
+    the list: WM_LBUTTONDOWN 1
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the second item sent to the window with the capture, with the button:
+    the list: WM_MOUSEMOVE 1
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the window with the capture:
+    the list: WM_LBUTTONUP 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONDOWN at 300,100 of the window sent to the list:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP there sent to the window with the capture:
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONDOWN at 140,10 of the combo box sent to the list:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP there sent to the window with the capture, else the combo box:
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, WM_LBUTTONUP, then WM_LBUTTONDOWN there sent to the combo box again:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_LBUTTONUP 0
+    the combo box: WM_CAPTURECHANGED 0
+    the list: 01ae 0
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the third item, then WM_KEYDOWN VK_RETURN posted to the focus window, translated and dispatched:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_MOUSEMOVE 0
+    the combo box: WM_KEYDOWN d
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the combo box: WM_CHAR d
+    the list: WM_CHAR d
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_KEYDOWN VK_UP posted:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 2
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the combo box: WM_KEYDOWN 26
+    the list: WM_KEYDOWN 26
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_ESCAPE posted:
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+    the combo box: WM_CHAR 1b
+    the list: WM_CHAR 1b
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_CHAR 0x1b sent to the focus window:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the combo box: WM_CHAR 1b
+    the list: WM_CHAR 1b
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_CHAR 0x0d sent to the focus window:
+    the combo box: WM_CHAR d
+    the list: WM_CHAR d
+   so: dropped 1, the capture is the list, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the first item, then WM_KEYDOWN VK_ESCAPE posted:
+    the list: WM_MOUSEMOVE 0
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+    the combo box: WM_CHAR 1b
+    the list: WM_CHAR 1b
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then ReleaseCapture:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_MOUSEMOVE 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 3
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+   so: dropped 0, the capture is none, the focus is the combo box, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+ CBS_DROPDOWN, more:
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, then WM_MOUSEMOVE at 140,20 with the button:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 0
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_MOUSEMOVE 1
+   so: dropped 1, the capture is the combo box, the focus is the edit, CB_GETCURSEL 0, LB_GETCURSEL 0, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the third item sent to the combo box, with the button:
+    the combo box: WM_MOUSEMOVE 1
+    the combo box: WM_CAPTURECHANGED 0
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 0
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+    the list: WM_LBUTTONDOWN 1
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_MOUSEMOVE over the second item sent to the window with the capture, with the button:
+    the list: WM_MOUSEMOVE 1
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "first", the list visible 1 at 0 24 150 74 of the combo box
+   WM_LBUTTONUP there sent to the window with the capture:
+    the list: WM_LBUTTONUP 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONDOWN at 300,100 of the window sent to the list:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP there sent to the window with the capture:
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_LBUTTONDOWN at 140,10 of the combo box sent to the list:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   in the queue: no mouse message
+   WM_LBUTTONUP there sent to the window with the capture, else the combo box:
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   WM_LBUTTONDOWN at 140,10 sent to the combo box, WM_LBUTTONUP, then WM_LBUTTONDOWN there sent to the combo box again:
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the combo box: WM_LBUTTONUP 0
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the combo box: WM_CAPTURECHANGED 0
+    the list: 01ae 0
+    the combo box: WM_LBUTTONDOWN 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+    the combo box: WM_LBUTTONUP 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the third item, then WM_KEYDOWN VK_RETURN posted to the focus window, translated and dispatched:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_MOUSEMOVE 0
+    the edit: WM_KEYDOWN d
+    the edit: WM_CHAR d
+    the combo box: WM_KEYDOWN d
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_KEYDOWN VK_UP posted:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 2
+    the list: LB_SETCARETINDEX 2
+    the list: LB_SETTOPINDEX 2
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the edit: WM_KEYDOWN 26
+    the list: WM_KEYDOWN 26
+    the combo box: WM_COMMAND id 1000 code 1
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 1, the capture is the list, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 1 at 0 24 150 74 of the combo box
+   WM_KEYDOWN VK_ESCAPE posted:
+    the edit: WM_KEYDOWN 1b
+    the edit: WM_CHAR 1b
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_CHAR 0x1b sent to the focus window:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the edit: WM_CHAR 1b
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then WM_CHAR 0x0d sent to the focus window:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the edit: WM_CHAR d
+    the combo box: WM_KEYDOWN d
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, WM_MOUSEMOVE over the first item, then WM_KEYDOWN VK_ESCAPE posted:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_MOUSEMOVE 0
+    the edit: WM_KEYDOWN 1b
+    the edit: WM_CHAR 1b
+    the combo box: WM_KEYDOWN 1b
+  the window: WM_COMMAND id 40 code 10
+    the list: 01af 0
+    the list: WM_CAPTURECHANGED 0
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 1, LB_GETCURSEL 1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the text "second", the list visible 0 at 0 24 150 74 of the combo box
+   CB_SHOWDROPDOWN TRUE, then ReleaseCapture:
+  the window: WM_COMMAND id 40 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+    the list: WM_MOUSEMOVE 0
+    the list: WM_CAPTURECHANGED 0
+    the combo box: WM_COMMAND id 1000 code 3
+  the window: WM_COMMAND id 40 code 9
+    the list: 01af 1
+    the list: WM_SHOWWINDOW 0
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+  the window: WM_COMMAND id 40 code 8
+  the window: WM_COMMAND id 40 code 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+   so: dropped 0, the capture is none, the focus is the edit, CB_GETCURSEL 2, LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the text "third", the list visible 0 at 0 24 150 74 of the combo box
+ where the list drops:
+  CBS_DROPDOWNLIST, made 120 high (24 now), 3 items: the list at 0 24 150 74 of the combo box, client 148 x 48, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 24 high (24 now), 3 items: the list at 0 24 150 26 of the combo box, client 148 x 0, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 24 high (24 now), 40 items: the list at 0 24 150 26 of the combo box, client 148 x 0, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 30 high (24 now), 3 items: the list at 0 24 150 26 of the combo box, client 148 x 0, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 45 high (24 now), 3 items: the list at 0 24 150 42 of the combo box, client 148 x 16, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high (24 now), 40 items: the list at 0 24 150 26 of the combo box, client 148 x 0, style 54a08041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 120 high (24 now), 40 items: the list at 0 24 150 106 of the combo box, client 148 x 80, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST, made 120 high (24 now), 0 items: the list at 0 24 150 106 of the combo box, client 148 x 80, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWN, made 24 high (24 now), 3 items: the list at 0 24 150 26 of the combo box, client 148 x 0, style 54808041, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high (24 now), 3 items: the list at 0 24 150 74 of the combo box, client 148 x 48, style 54808141, rows of 16, the combo box's top at 250 of a screen 768 high
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high (24 now), 40 items: the list at 0 24 150 120 of the combo box, client 148 x 94, style 54808141, rows of 16, the combo box's top at 250 of a screen 768 high
+ the window at 100,568:
+  CBS_DROPDOWNLIST, made 120 high (24 now), 3 items: the list at 0 -50 150 0 of the combo box, client 148 x 48, style 54808041, rows of 16, the combo box's top at 718 of a screen 768 high
+  CBS_DROPDOWNLIST, made 120 high (24 now), 40 items: the list at 0 -82 150 0 of the combo box, client 148 x 80, style 54808041, rows of 16, the combo box's top at 718 of a screen 768 high
+ CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS:
+  the window: WM_MEASUREITEM type 3 id 42 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 42 item -334462213, height 16
+  the list's style 44808051, the combo box's 50000213
+   CB_ADDSTRING twice, CB_SETCURSEL 1:
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+   CB_SHOWDROPDOWN TRUE and the list painted:
+  the window: WM_COMMAND id 42 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 0 action 1 state 0, hwndItem is the combo box 1, the list 0, at 0 0 148 20
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+   so: the list at 0 26 150 68 of the combo box, LB_GETITEMHEIGHT 20, CB_GETITEMHEIGHT 0 20, -1 20
+ CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED:
+  the window: WM_MEASUREITEM type 3 id 42 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 42 item -334462213, height 16
+  the list's style 44808011, the combo box's 50000013
+   CB_ADDSTRING twice, CB_SETCURSEL 1:
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+   CB_SHOWDROPDOWN TRUE and the list painted:
+  the window: WM_COMMAND id 42 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 0 action 1 state 0, hwndItem is the combo box 1, the list 0, at 0 0 148 20
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+   so: the list at 0 26 150 68 of the combo box, LB_GETITEMHEIGHT 20, CB_GETITEMHEIGHT 0 20, -1 20
+ CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS:
+  the window: WM_MEASUREITEM type 3 id 42 item -1, height 18
+  the list's style 44808061, the combo box's 50000223
+   CB_ADDSTRING twice, CB_SETCURSEL 1:
+  the window: WM_MEASUREITEM type 3 id 42 item 0, height 16
+  the window: WM_MEASUREITEM type 3 id 42 item 1, height 16
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+   CB_SHOWDROPDOWN TRUE and the list painted:
+  the window: WM_COMMAND id 42 code 7
+    the list: LB_SETTOPINDEX 1
+    the list: 01a3 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1000, hwndItem is the combo box 1, the list 0, at 3 3 130 23
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 0 action 1 state 0, hwndItem is the combo box 1, the list 0, at 0 0 148 20
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 4 state 11, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+   so: the list at 0 26 150 68 of the combo box, LB_GETITEMHEIGHT 20, CB_GETITEMHEIGHT 0 20, -1 20
+ CBS_DROPDOWN | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS:
+  the window: WM_MEASUREITEM type 3 id 42 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 42 item -334462213, height 16
+  the list's style 44808051, the combo box's 50000212
+   CB_ADDSTRING twice, CB_SETCURSEL 1:
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+   CB_SHOWDROPDOWN TRUE and the list painted:
+  the window: WM_COMMAND id 42 code 7
+    the list: LB_FINDSTRING ffffffff
+    the list: LB_SETCURSEL 1
+    the list: LB_SETCARETINDEX 1
+    the list: LB_SETTOPINDEX 1
+    the edit: WM_SETTEXT 0
+    the edit: EM_SETSEL 0
+    the list: LB_GETITEMHEIGHT 0
+    the list: LB_GETCOUNT 0
+    the list: WM_SHOWWINDOW 1
+    the list: 01ae 0
+  the window: WM_DRAWITEM type 3 id 42 item 0 action 1 state 0, hwndItem is the combo box 1, the list 0, at 0 0 148 20
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+  the window: WM_DRAWITEM type 3 id 42 item 1 action 1 state 1, hwndItem is the combo box 1, the list 0, at 0 20 148 40
+   so: the list at 0 26 150 68 of the combo box, LB_GETITEMHEIGHT 20, CB_GETITEMHEIGHT 0 20, -1 20
+ a list box (LBS_NOTIFY, single selection):
+  LB_SETCURSEL 1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+  LB_SETCARETINDEX 2 returns -1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+  LB_SETCURSEL -1: LB_GETCURSEL -1, LB_GETCARETINDEX 1

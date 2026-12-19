@@ -158,7 +158,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // The button at (10, 240), 100 x 30, the ListView's first item at
     // (92, 12). Two clicks on the button, one on the first item, then
     // Escape. Then a click on the ComboBox at (250, 470) opens its list,
-    // a second screenshot, Escape closes it. The screenshot waits for the form's red, lime and blue
+    // a second screenshot, a press outside the list (on the label) closes
+    // it and goes no further (#861: the list is a window with the mouse,
+    // and Escape is the form's, which closes on it: KeyPreview). The
+    // screenshot waits for the form's red, lime and blue
     // (the picture, the list's squares, the swatches, the panel's star)
     // to be drawn, not a fixed time (#476).
     // Then the details view's header (#534; the list's client area at
@@ -191,7 +194,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let (window_x, window_y) = FORM_AT;
     let script = format!(
         "f OTW 300; t 2; m 60 255; d; u; t 1; m 60 255; d; u; t 1; m 106 18; d; u; \
-         p {window_x} {window_y} 500 330 FF0000 1500 300; p {window_x} {window_y} 500 330 00FF00 2000 300; p {window_x} {window_y} 500 330 0000FF 1500 300; s {}; m 336 480; d; u; t 2; s {}; k 27; t 1; \
+         p {window_x} {window_y} 500 330 FF0000 1500 300; p {window_x} {window_y} 500 330 00FF00 2000 300; p {window_x} {window_y} 500 330 0000FF 1500 300; s {}; m 336 480; d; u; t 2; s {}; m 256 255; d; u; t 1; \
          m 152 388; d; u; t 1; m 131 388; d; m 141 388; m 161 388; u; t 1; s {}; \
          m 22 {LABEL_CLICK_Y}; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
          m 522 20; d; m 532 20; m 606 20; m 682 20; u; t 2; s {}; m 672 {FULLROW_CLICK_Y}; d; u; t 2; s {}; \
@@ -459,7 +462,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let at = |x: i32, y: i32| list_pixels[y as usize * list_width + x as usize];
         let [cx, cy, ..] = places["combo"];
         let column = cx + 180;
-        let top = (cy + 10..cy + 60).find(|&y| at(column, y) == 0).expect("the list's frame under the combo");
+        // (The list is a window with a WS_BORDER frame: COLOR_WINDOWFRAME, #861.)
+        let top = (cy + 10..cy + 60).find(|&y| at(column, y) == 0x646464).expect("the list's frame under the combo");
         let highlight = at(column, top + 1);
         assert_ne!(highlight, 0xFFFFFF, "the first item is highlighted");
         let run = (top + 1..).take_while(|&y| at(column, y) == highlight).count() as i32;
