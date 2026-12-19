@@ -5232,7 +5232,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).or(current);
             let next = match wparam {
                 0x21..=0x28 => {
-                    let Some(next) = grid_of(ctx, memory, hwnd).key(wparam, focused) else { return 0 };
+                    // (A mirrored list's Left and Right the other way
+                    // round, #845.)
+                    let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
+                    let Some(next) = grid_of(ctx, memory, hwnd).key(crate::win32::listselect::turned(wparam, mirrored), focused) else { return 0 };
                     next
                 }
                 // Space: the focused item's checkbox toggles, and it is

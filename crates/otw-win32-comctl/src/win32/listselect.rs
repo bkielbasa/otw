@@ -128,6 +128,21 @@ pub const VK_UP: u32 = 0x26;
 pub const VK_RIGHT: u32 = 0x27;
 pub const VK_DOWN: u32 = 0x28;
 
+/// The key a mirrored (WS_EX_LAYOUTRTL) list view takes `vk` for: its
+/// items run from its right, so Left goes on to the next column and
+/// Right back, each to the item on that side of the screen.
+///
+/// Windows Server 2022 and 2025 (the MIRROR guest's run 50470740686,
+/// #845), an LVS_LIST view of six items in six columns, item 0 focused:
+/// Right, Left, Left focus 1, 0, 0; in a WS_EX_LAYOUTRTL window 0, 1, 2.
+pub fn turned(vk: u32, mirrored: bool) -> u32 {
+    match vk {
+        VK_LEFT if mirrored => VK_RIGHT,
+        VK_RIGHT if mirrored => VK_LEFT,
+        other => other,
+    }
+}
+
 /// LVM_GETNEXTITEM's directions.
 pub const LVNI_ABOVE: u32 = 0x100;
 pub const LVNI_BELOW: u32 = 0x200;
@@ -363,6 +378,19 @@ mod tests {
         assert_eq!((report.key(VK_DOWN, None), report.key(VK_UP, None)), (Some(0), Some(0)));
         assert_eq!((report.key(VK_HOME, Some(5)), report.key(VK_END, Some(5))), (Some(0), Some(9)));
         assert_eq!(report.key(0x41, Some(5)), None);
+        // #845: a mirrored list's Left and Right (Windows: six columns
+        // of one item, from item 0 Right, Left, Left).
+        let columns = Grid { view: LVS_LIST, count: 6, per_row: 1, per_column: 1, top: 0 };
+        let walk = |mirrored: bool| {
+            let mut at = Some(0);
+            [VK_RIGHT, VK_LEFT, VK_LEFT].map(|vk| {
+                at = columns.key(turned(vk, mirrored), at).or(at);
+                at.unwrap()
+            })
+        };
+        assert_eq!(walk(false), [1, 0, 0]);
+        assert_eq!(walk(true), [0, 1, 2]);
+        assert_eq!((turned(VK_UP, true), turned(VK_HOME, true), turned(VK_LEFT, false)), (VK_UP, VK_HOME, VK_LEFT));
         assert_eq!(Grid { count: 0, ..report }.key(VK_DOWN, None), None);
         // LVM_GETNEXTITEM's directions from no item.
         assert_eq!((icons.next(None, LVNI_TORIGHT), report.next(None, LVNI_TORIGHT), icons.next(None, LVNI_ABOVE)), (Some(0), None, None));
