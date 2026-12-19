@@ -1448,6 +1448,118 @@ impl EditFont {
     }
 }
 
+/// A line of an edit control as Uniscribe lays it out in a TrueType
+/// font (#884): Windows' edit places, hits and draws its text with
+/// ScriptStringAnalyse's line, kerned and with the font's ligatures, as
+/// DrawText's line is (`gdi::draw_text_line`), not a character after
+/// another as GetTextExtentPoint32W measures. Measured on Windows Server
+/// 2025 and 2022 (scripts/windows-oracle/edit884.c, run 50471923468), in
+/// DejaVu Sans at 16: "AVATAR To office" has EM_POSFROMCHAR and the
+/// caret at ScriptStringCPtoX's 0 10 20 30 38 49 ... 119 from the
+/// formatting rectangle's left where the extents are 0 11 22 33 42 53
+/// ... 127, and ends at 128 for 136.
+pub(crate) struct Placed {
+    /// Each code unit's leading and trailing edge from the line's left
+    /// (ScriptStringCPtoX's).
+    edges: Vec<(i32, i32)>,
+    /// The clusters, left to right: their first unit and the one after
+    /// their last, their left and right edge, and whether a caret stops
+    /// between their characters (a ligature's, each a share of its
+    /// width; not a letter and its combining mark's).
+    clusters: Vec<(usize, usize, i32, i32, bool)>,
+    /// The line's width.
+    pub(crate) width: i32,
+}
+
+impl Placed {
+    /// Where the caret before unit `index` is, from the line's left: the
+    /// trailing edge of the unit before it (in "A\u{301}V" 0, 11 and 11:
+    /// the mark has no place of its own).
+    pub(crate) fn x(&self, index: usize) -> i32 {
+        match index {
+            0 => self.edges.first().map_or(0, |edge| edge.0),
+            _ => self.edges.get(index - 1).map_or(self.width, |edge| edge.1),
+        }
+    }
+
+    /// Unit `index`'s leading edge: where its highlight starts. A
+    /// combining mark's is its letter's (selected alone, "A\u{301}"'s
+    /// mark is highlighted from the A's left to the cluster's right).
+    pub(crate) fn leading(&self, index: usize) -> i32 {
+        self.edges.get(index).map_or(self.width, |edge| edge.0)
+    }
+
+    /// The caret place nearest `x` (from the line's left), as
+    /// ScriptStringXtoCP has it: in a cluster, the character whose share
+    /// of the width holds `x`, and the next one from that share's middle
+    /// on. Windows' EM_CHARFROMPOS: a character 10 wide from 0 answers
+    /// the next from 5, one 11 wide from 6, one 5 wide from 3; the "fi"
+    /// ligature, 9 wide from 82, answers "i" from 85 (a quarter of 9
+    /// rounded up) and the character after it from 89. A letter with its
+    /// combining mark answers the character after the mark from past its
+    /// middle: "A\u{301}", 11 wide, from 6, and 16 wide (at 24 pixels)
+    /// from 9, where a character 16 wide alone answers the next from 8.
+    pub(crate) fn hit(&self, x: i32) -> usize {
+        for &(first, end, left, right, divided) in &self.clusters {
+            let (width, parts) = (i64::from(right - left), if divided { (end - first) as i64 } else { 1 });
+            if width <= 0 || x >= right {
+                continue;
+            }
+            let at = i64::from((x - left).max(0));
+            let part = (at * parts / width).min(parts - 1);
+            let trailing = if divided || end - first == 1 { (at * parts - part * width) * 2 >= width } else { at * 2 > width };
+            return match (divided, trailing) {
+                (true, _) => first + part as usize + usize::from(trailing),
+                (false, false) => first,
+                (false, true) => end,
+            };
+        }
+        self.edges.len()
+    }
+}
+
+impl EditFont {
+    /// `units` (a line, or a piece of one between tabs) as Uniscribe
+    /// places it: None in a bitmap face, for text the font has no glyph
+    /// for (it is drawn with linked fonts, a character after another),
+    /// right-to-left text (`EditLayout::visual`), a line of more than
+    /// 4096 units, or when no shaper is registered.
+    pub(crate) fn placed(&self, units: &[u16]) -> Option<Placed> {
+        use crate::win32::ttfont::{Linked, LinkedGlyph};
+        let font = self.font.as_ref().filter(|_| self.truetype && !units.is_empty() && units.len() <= 4096)?;
+        let (mut glyphs, mut starts) = (Vec::with_capacity(units.len()), Vec::with_capacity(units.len()));
+        for (start, code) in crate::win32::fontlink::code_points(units) {
+            let glyph = font.glyph(code);
+            if glyph == 0 || code < 0x20 {
+                return None;
+            }
+            glyphs.push(LinkedGlyph { font: 0, glyph, visible: true });
+            starts.push(start);
+        }
+        let linked = Linked { fonts: vec![font.clone()], glyphs, starts };
+        let how = crate::win32::lpk::Shaping { force: true, ..Default::default() };
+        let line = crate::win32::lpk::shape_with(&linked, units, &how)?;
+        if line.edges.len() != units.len() || line.levels.iter().any(|level| level % 2 == 1) {
+            return None;
+        }
+        let mut firsts = line.owners.clone();
+        firsts.sort_unstable();
+        firsts.dedup();
+        if firsts.first() != Some(&0) || firsts.iter().any(|&first| first >= units.len()) {
+            return None;
+        }
+        let clusters = firsts
+            .iter()
+            .enumerate()
+            .map(|(i, &first)| {
+                let end = firsts.get(i + 1).copied().unwrap_or(units.len());
+                (first, end, line.edges[first].0, line.edges[end - 1].1, end - first > 1 && line.edges[first] != line.edges[first + 1])
+            })
+            .collect();
+        Some(Placed { width: line.width(), edges: line.edges, clusters })
+    }
+}
+
 /// An edit control's text as UTF-16, one unit for each byte of its ANSI
 /// `text` (#668): the UTF-16 text it keeps, unless something changed its
 /// ANSI text without it since (then that, through the code page).
@@ -1664,9 +1776,41 @@ struct EditLayout {
     room: i32,
     /// WS_EX_RTLREADING: the paragraph is right to left.
     rtl_reading: bool,
+    /// The rows laid out so far (`row`).
+    rows: core::cell::RefCell<Vec<(usize, Option<std::rc::Rc<Placed>>)>>,
 }
 
 impl EditLayout {
+    /// Line `row` as Uniscribe places it (`Placed`), None where the edit
+    /// has it a character after another: a bitmap face, a right-to-left
+    /// paragraph (`visual`), a line with a tab.
+    fn row(&self, row: usize) -> Option<std::rc::Rc<Placed>> {
+        if let Some(known) = self.rows.borrow().iter().find(|known| known.0 == row) {
+            return known.1.clone();
+        }
+        let placed = match self.lines.get(row) {
+            Some(&(start, end)) if !self.rtl_reading => self.units.get(start..end).and_then(|units| self.font.placed(units)).map(std::rc::Rc::new),
+            _ => None,
+        };
+        self.rows.borrow_mut().push((row, placed.clone()));
+        placed
+    }
+
+    /// How far units `start..index` of line `row` (which starts at
+    /// `start`) reach from the line's left.
+    fn reach(&self, row: usize, start: usize, index: usize) -> i32 {
+        match self.row(row) {
+            Some(placed) => placed.x(index.saturating_sub(start)),
+            None => self.font.units_width(&self.units, start, index),
+        }
+    }
+
+    /// Line `row`'s width.
+    fn row_width(&self, row: usize) -> i32 {
+        let Some(&(start, end)) = self.lines.get(row) else { return 0 };
+        self.row(row).map_or_else(|| self.font.units_width(&self.units, start, end), |placed| placed.width)
+    }
+
     fn of(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> Self {
         let font = edit_font(shared, w);
         let lines = edit_lines_in(&font, w);
@@ -1675,19 +1819,20 @@ impl EditLayout {
         let units = if w.style & 0x20 != 0 { vec![u16::from(b'*'); w.text.len()] } else { edit_units(w) };
         let (cw, ch) = client_size(w);
         let (left, right) = edit_margins(w);
-        let mut x = left;
+        let y = edit_text_top(w, ch, font.height);
+        let caret = w.control.caret.min(display.len());
+        let mut layout = Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x: left, y, align: edit_align(w.style, w.ex_style), room: cw - left - right, rtl_reading: w.ex_style & 0x2000 != 0, rows: Default::default() };
         if !multiline {
             // A single-line field scrolls sideways to keep the caret in
             // view.
-            let caret_x = font.units_width(&units, 0, w.control.caret.min(display.len()));
+            let caret_x = layout.reach(0, 0, caret);
             let room = cw - left - right - 2;
             if caret_x > room {
-                x -= caret_x - room;
+                layout.x -= caret_x - room;
+                layout.room = 0;
             }
         }
-        let y = edit_text_top(w, ch, font.height);
-        let room = if x == left { cw - left - right } else { 0 };
-        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y, align: edit_align(w.style, w.ex_style), room, rtl_reading: w.ex_style & 0x2000 != 0 }
+        layout
     }
 
     /// Where line `row` starts: the text's left edge, or with ES_RIGHT
@@ -1698,8 +1843,10 @@ impl EditLayout {
     /// characters 0, 3 and 5 at x 102, 125 and 141, ending at
     /// EM_GETRECT's right, 145 (run 50310332519 of the MIRROR guest).
     fn line_x(&self, row: usize) -> i32 {
-        let Some(&(start, end)) = self.lines.get(row) else { return self.x };
-        let spare = (self.room - self.font.units_width(&self.units, start, end)).max(0);
+        if self.lines.get(row).is_none() {
+            return self.x;
+        }
+        let spare = (self.room - self.row_width(row)).max(0);
         self.x + match self.align {
             2 => spare,
             1 => spare / 2,
@@ -1733,7 +1880,7 @@ impl EditLayout {
                 pen += advance;
             }
         }
-        (self.line_x(row) + self.font.units_width(&self.units, start, index), y)
+        (self.line_x(row) + self.reach(row, start, index), y)
     }
 
     /// Line `row` of a right-to-left paragraph (WS_EX_RTLREADING) as it
@@ -1809,6 +1956,9 @@ impl EditLayout {
             // that ends there, else of the line's first.)
             let before = cells.iter().find(|c| !c.1 && c.3 == x).or(cells.first());
             return (before.map_or(end, |c| c.0 + 1), row);
+        }
+        if let Some(placed) = self.row(row) {
+            return (start + placed.hit(x - pen), row);
         }
         for index in start..end {
             let advance = self.font.unit_advance(&self.units, index);
@@ -1890,6 +2040,10 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     // selected).
     let units = &layout.units;
     let mut runs: Vec<(i32, i32, Vec<u16>, gfx::Rgb, bool)> = Vec::new();
+    // Lines drawn as Uniscribe's: (x, y, the line, rgb, the columns the
+    // piece is cut to, the selection's background columns).
+    #[allow(clippy::type_complexity)]
+    let mut shaped: Vec<(i32, i32, Vec<u16>, gfx::Rgb, (i32, i32), Option<(i32, i32)>)> = Vec::new();
     for (row, &(start, end)) in layout.lines.iter().enumerate().skip(layout.scroll_line) {
         let y = layout.y + (row - layout.scroll_line) as i32 * font.height;
         if y > ch {
@@ -1903,6 +2057,26 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         };
         let is_selected = |at: usize| focused && at >= selection_start && at < selection_end;
         let mut x = layout.line_x(row);
+        if layout.row(row).is_some() {
+            // Uniscribe's line (#884): drawn whole for each piece of one
+            // colour, cut to the piece. The selection's background runs
+            // from the caret place before its first character to the one
+            // after its last, and a pixel on (Windows: "AVATAR To office"
+            // selected from 3 to 16 is highlighted from 37 to 135, the
+            // text from 7), inside the formatting rectangle.
+            let (from, to) = (selection_start.clamp(start, end), selection_end.clamp(start, end));
+            let line = units[start..end].to_vec();
+            let (rect_left, rect_right) = (edit_margins(&window).0, cw - edit_margins(&window).1);
+            if let (Some(placed), true) = (layout.row(row), focused && from < to) {
+                let (left, right) = (x + placed.leading(from - start), x + placed.x(to - start));
+                shaped.push((x, y, line.clone(), text_rgb, (0, left), None));
+                shaped.push((x, y, line.clone(), sys_color(14), (left, right), Some((left.max(rect_left), (right + 1).min(rect_right + 1)))));
+                shaped.push((x, y, line, text_rgb, (right, cw), None));
+            } else {
+                shaped.push((x, y, line, text_rgb, (0, cw), None));
+            }
+            continue;
+        }
         let mut index = 0;
         while index < cells.len() {
             let selected = is_selected(cells[index].0);
@@ -1927,6 +2101,11 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             let frame = gfx::Fill::Solid(sys_color(6));
             for (left, top, right, bottom) in [(0, 0, cw, 1), (0, ch - 1, cw, ch), (0, 0, 1, ch), (cw - 1, 0, cw, ch)] {
                 target.fill_rect(dctx.rect(left, top, right, bottom), &frame, gfx::R2_COPYPEN, (0, 0), dctx.mono);
+            }
+        }
+        for (_, y, _, _, _, selection) in &shaped {
+            if let Some((left, right)) = selection {
+                target.fill_rect(dctx.rect(*left, *y, *right, *y + font.height), &gfx::Fill::Solid(sys_color(13)), gfx::R2_COPYPEN, (0, 0), dctx.mono);
             }
         }
         for (x, y, run, rgb, selected) in &runs {
@@ -1965,6 +2144,11 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     });
     for (x, y, piece, rgb) in &lacking {
         crate::win32::ttfont::draw_text_at(ctx, memory, hdc, *x, *y, piece, gfx::rgb_to_colorref(*rgb));
+    }
+    for (x, y, line, rgb, (left, right), _) in &shaped {
+        if left < right {
+            gdi::draw_text_line(ctx, memory, hdc, *x, *y, line, gfx::rgb_to_colorref(*rgb), Some(Rect::new(*left, *y, *right, *y + font.height)));
+        }
     }
     if font.truetype {
         // The TrueType face as ExtTextOut draws it, each piece of text
@@ -2280,7 +2464,15 @@ fn edit_place_caret(ctx: &ApiContext, hwnd: u32) {
         }
         let Some(w) = shared.gui.window(hwnd) else { return };
         let layout = EditLayout::of(&shared, w);
-        let (x, y) = layout.position(w.control.caret);
+        let (mut x, y) = layout.position(w.control.caret);
+        if !layout.multiline && layout.row(0).is_some() {
+            // (A single-line edit keeps its caret 3 inside its
+            // formatting rectangle's right edge: Windows, #884, run
+            // 50471923468: a right-aligned line that ends at the edge,
+            // 293, has the caret after it at 290; in a rectangle to 83
+            // the places 81, 82 and 83 have it at 80.)
+            x = x.min(client_size(w).0 - edit_margins(w).1 - 3);
+        }
         (x, y, layout.font.height)
     };
     let (x, y, height) = place;

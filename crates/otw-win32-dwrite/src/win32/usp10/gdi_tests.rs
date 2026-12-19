@@ -2541,3 +2541,177 @@ fn a_fitted_arabic_line_is_drawn_with_its_kashidas() {
     let gap = columns[first..=last].split(|&c| c).map(<[bool]>::len).max().unwrap_or(0);
     assert!(gap < kw as usize, "a gap of {gap} in the fitted line");
 }
+
+/// One edit of scripts/windows-oracle/edit884.c's output: its kind, the
+/// font's height, the text, and each line of numbers by its name.
+struct Edit884 {
+    kind: String,
+    height: i32,
+    text: Vec<u16>,
+    rect: Vec<i32>,
+    lines: Vec<(String, String)>,
+}
+
+impl Edit884 {
+    fn numbers(&self, name: &str) -> Vec<i32> {
+        let line = self.lines.iter().find(|line| line.0 == name).unwrap_or_else(|| panic!("no {name} line"));
+        line.1.split_whitespace().map_while(|n| n.parse().ok()).collect()
+    }
+}
+
+fn edit884() -> Vec<Edit884> {
+    let mut edits: Vec<Edit884> = Vec::new();
+    for line in include_str!("testdata/edit884-windows.txt").lines() {
+        let Some((name, rest)) = line.split_once(' ') else { continue };
+        if name == "edit" {
+            let mut parts = rest.splitn(3, ' ');
+            let (kind, height, rest) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+            let (text, rest) = rest[1..].split_once("\" client ").unwrap();
+            let mut units = Vec::new();
+            let mut chars = text.chars();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    assert_eq!(chars.next(), Some('u'));
+                    units.push(u16::from_str_radix(&chars.by_ref().take(4).collect::<String>(), 16).unwrap());
+                } else {
+                    units.push(c as u16);
+                }
+            }
+            let rect = rest.split_once("rect ").unwrap().1.split_once(' ').unwrap().0.split(',').map(|n| n.parse().unwrap()).collect();
+            edits.push(Edit884 { kind: kind.into(), height: height.parse().unwrap(), text: units, rect, lines: Vec::new() });
+        } else if let Some(edit) = edits.last_mut().filter(|_| name != "font") {
+            edit.lines.push((name.into(), rest.into()));
+        }
+    }
+    edits
+}
+
+/// An edit control's characters are where Uniscribe puts them (#884):
+/// EM_POSFROMCHAR, EM_CHARFROMPOS, the caret and the selection's
+/// background of the edits scripts/windows-oracle/edit884.c made on
+/// Windows Server 2025 and 2022 (run 50471923468): single-line with and
+/// without a border, centred, right-aligned, multiline, and 90 wide, in
+/// DejaVu Sans at 16, 11 and 24 pixels, with kerned text ("AVATAR To
+/// office"), ligatures ("fi ffl"), a combining mark and text that kerns
+/// nowhere. The edit's own `ssa` line is ScriptStringCPtoX's of the same
+/// text: its places are those from the formatting rectangle's left.
+#[test]
+fn an_edits_text_is_placed_as_uniscribe_places_it() {
+    use crate::win32::user as core_user;
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let edits = edit884();
+    assert_eq!(edits.len(), 55);
+    let (_, mut memory) = crate::win32::nt6::testing::x86();
+    // (The Edit class's procedure has an address here.)
+    let ctx = ApiContext {
+        builtin: std::rc::Rc::new([("OTW_EditProc".to_string(), 0x7000_0100)].into_iter().collect()),
+        procs: std::rc::Rc::new([(0x7000_0100, "OTW_EditProc".to_string())].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    let top = 0x100;
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: top, width: 700, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    core_user::ensure_surface(&mut ctx.shared.borrow_mut(), top);
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for edit in &edits {
+        let what = format!("{} {} {:?}", edit.kind, edit.height, String::from_utf16_lossy(&edit.text));
+        let mut logfont = vec![0u8; 60];
+        logfont[..4].copy_from_slice(&edit.height.to_le_bytes());
+        logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
+        logfont[28..39].copy_from_slice(b"DejaVu Sans");
+        let _ = memory.write_bytes(0x200, &logfont);
+        let font = gdi(&ctx, &mut memory, "CreateFontIndirectA", &[0x200]);
+        // (WS_CHILD | WS_VISIBLE | ES_NOHIDESEL, and the kind's styles.)
+        let (style, width, height) = match edit.kind.as_str() {
+            "single" => (0x80 | 0x0080_0000, 300, 26),
+            "plain" => (0x80, 300, 22),
+            "center" => (0x80 | 0x1 | 0x0080_0000, 300, 26),
+            "right" => (0x80 | 0x2 | 0x0080_0000, 300, 26),
+            "multi" => (0x4 | 0x0080_0000, 300, 60),
+            "multicenter" => (0x4 | 0x1 | 0x0080_0000, 300, 60),
+            "narrow" => (0x80 | 0x0080_0000, 90, 26),
+            other => panic!("{other}"),
+        };
+        let params = core_user::CreateParams { class: "Edit".into(), style: 0x5000_0100 | style, parent: top, x: 10, y: 10, width, height, wide: true, title_wide: Some(edit.text.clone()), ..Default::default() };
+        let hwnd = core_user::create_window(&ctx, &mut memory, params);
+        assert_ne!(hwnd, 0);
+        let mut send = |msg: u32, wparam: u32, lparam: u32| core_user::send(&ctx, &mut memory, hwnd, msg, wparam, lparam);
+        send(0x30, font, 1); // WM_SETFONT
+        send(0xB2, 0, 0x900); // EM_GETRECT
+        let n = edit.text.len();
+        // EM_POSFROMCHAR: each character's place; the end has none.
+        let pos: Vec<i32> = (0..=n).map(|i| send(0xD6, i as u32, 0)).map(|at| if at == u32::MAX { -9999 } else { at as u16 as i16 as i32 }).collect();
+        if pos != edit.numbers("pos") {
+            wrong.push(format!("{what}: EM_POSFROMCHAR {pos:?}, Windows {:?}", edit.numbers("pos")));
+        }
+        let y = (send(0xD6, 0, 0) >> 16) as u16 as i16 as i32;
+        assert_eq!(y, edit.numbers("posy")[0], "{what}: its y");
+        // EM_CHARFROMPOS along the line: where the answer changes.
+        let mut hits: Vec<String> = Vec::new();
+        let mut last = u32::MAX;
+        let row = edit.rect[1] + 2;
+        for x in 0..width {
+            let at = send(0xD7, 0, (x as u32 & 0xFFFF) | (row as u32) << 16) & 0xFFFF;
+            if at != last {
+                hits.push(format!("{x}:{at}"));
+                last = at;
+            }
+        }
+        let wanted = edit.lines.iter().find(|line| line.0 == "hit").unwrap().1.clone();
+        if hits.join(" ") != wanted {
+            wrong.push(format!("{what}: EM_CHARFROMPOS {}, Windows {wanted}", hits.join(" ")));
+        }
+        drop(send);
+        // The caret with the selection at each place (the 90 wide edit
+        // scrolls its text sideways on the way, by Windows' rule, which
+        // OTW has not: #965).
+        core_user::set_focus(&ctx, &mut memory, hwnd);
+        if edit.kind != "narrow" {
+            let carets: Vec<i32> = (0..=n)
+                .map(|i| {
+                    core_user::send(&ctx, &mut memory, hwnd, 0xB1, i as u32, i as u32); // EM_SETSEL
+                    let caret = ctx.shared.borrow().gui.caret;
+                    assert_eq!((caret.0, caret.2), (hwnd, edit.rect[1].max(edit.numbers("carety")[0])), "{what}: the caret's y at {i}");
+                    caret.1
+                })
+                .collect();
+            if carets != edit.numbers("caret") {
+                wrong.push(format!("{what}: the caret {carets:?}, Windows {:?}", edit.numbers("caret")));
+            }
+        }
+        // The selection's background: its first and last column.
+        for line in edit.lines.iter().filter(|line| line.0 == "sel") {
+            let v: Vec<i32> = line.1.split_whitespace().map(|n| n.parse().unwrap()).collect();
+            if edit.kind == "narrow" && v[1] as usize == n {
+                continue;
+            }
+            core_user::send(&ctx, &mut memory, hwnd, 0xB1, v[0] as u32, v[1] as u32);
+            let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+            let bitmap = gdi(&ctx, &mut memory, "CreateBitmap", &[width as u32, height as u32, 1, 32, 0]);
+            gdi(&ctx, &mut memory, "SelectObject", &[dc, bitmap]);
+            core_user::send(&ctx, &mut memory, hwnd, 0x0318, dc, 4); // WM_PRINTCLIENT, PRF_CLIENT
+            let picture = ctx.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap();
+            let wanted = crate::win32::gdi::sys_color(13) & 0xFF_FFFF;
+            let columns: Vec<i32> = (0..width).filter(|&x| (0..height).any(|y| picture.get(x, y).is_some_and(|pixel| pixel & 0xFF_FFFF == wanted))).collect();
+            if (columns.first().copied(), columns.last().copied()) != (Some(v[2]), Some(v[3])) {
+                wrong.push(format!("{what}: selection {} to {} at {:?}..{:?}, Windows {}..{}", v[0], v[1], columns.first(), columns.last(), v[2], v[3]));
+            }
+            gdi(&ctx, &mut memory, "DeleteDC", &[dc]);
+            gdi(&ctx, &mut memory, "DeleteObject", &[bitmap]);
+        }
+        core_user::destroy_window(&ctx, &mut memory, hwnd);
+        checked += 1;
+    }
+    assert_eq!(checked, 55);
+    // All of it but the line that ends "Ty.": Windows' edit (and
+    // DT_CALCRECT) has the y kerned to the full stop, 2 narrower at 16,
+    // which ScriptStringAnalyse(SSA_GLYPHS) of the same text on Windows
+    // has not, and OTW's line has not either (#964): 63 of that text's
+    // lines in the 11 edits with it.
+    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.contains("Ty."));
+    assert!(other.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(known.len(), 63, "{}", wrong.join("\n"));
+}
