@@ -1003,7 +1003,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         }
     }
     let types = controls::dialog_item_of(ctx, dialog, TYPE_ID);
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(types) {
+    // (A combo box's items are its list window's, #861.)
+    let types_list = controls::list_of(ctx, types);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(types_list) {
         window.control.items = types_shown.iter().map(|d| controls::list_item(d.encode_utf16().collect(), 0)).collect();
     }
     if !types_shown.is_empty() && types != 0 {
@@ -1448,7 +1450,8 @@ fn fill_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     with_state(ctx, dialog, |s| s.entries = entries);
     let (look_in, current) = look_in_entries(ctx, &folder);
     let combo = controls::dialog_item_of(ctx, dialog, LOOK_IN_ID);
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(combo) {
+    let combo_list = controls::list_of(ctx, combo);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(combo_list) {
         window.control.items = look_in.iter().map(|(text, _)| controls::list_item(text.encode_utf16().collect(), 0)).collect();
     }
     with_state(ctx, dialog, |s| s.look_in = look_in.into_iter().map(|(_, path)| path).collect());
@@ -1468,7 +1471,8 @@ fn fill_split(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, folde
     let mut folder_items: Vec<(String, String)> = folders.iter().map(|(name, _)| (format!("[{name}]"), join(folder, name))).collect();
     folder_items.extend(drives.iter().map(|d| (format!("[-{}-]", d.to_ascii_lowercase()), format!("{d}:\\"))));
     let set_items = |hwnd: u32, items: Vec<String>| {
-        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        let holder = controls::list_of(ctx, hwnd);
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(holder) {
             window.control.items = items.iter().map(|t| controls::list_item(t.encode_utf16().collect(), 0)).collect();
             window.control.selected = -1;
             window.control.marked.clear();
@@ -2327,11 +2331,11 @@ mod tests {
         assert!(crate::win32::misc::is_window_unicode(&ctx, edit));
         assert_eq!(file_name(&ctx, dialog), "Zażółć 😀.txt");
         let items = |id: u32| -> Vec<String> {
-            let list = controls::dialog_item_of(&ctx, dialog, id);
+            let list = controls::list_of(&ctx, controls::dialog_item_of(&ctx, dialog, id));
             window(list).control.items.iter().map(|item| String::from_utf16_lossy(&controls::item_units(item))).collect()
         };
         let look_in = || {
-            let combo = window(controls::dialog_item_of(&ctx, dialog, LOOK_IN_ID));
+            let combo = window(controls::list_of(&ctx, controls::dialog_item_of(&ctx, dialog, LOOK_IN_ID)));
             String::from_utf16_lossy(&controls::item_units(&combo.control.items[combo.control.selected as usize])).trim().to_string()
         };
         assert_eq!(items(FILE_LIST_ID), ["[..]", "[Żółw]", "notatki.TXT", "Żaba.txt", "Zażółć gęślą.txt"], "Ż beside Z, not after it");
@@ -3275,7 +3279,7 @@ mod tests {
 
     /// The items of the list or combo `id` of `dialog`.
     fn items_of(ctx: &ApiContext, dialog: u32, id: u32) -> Vec<String> {
-        let list = controls::dialog_item_of(ctx, dialog, id);
+        let list = controls::list_of(ctx, controls::dialog_item_of(ctx, dialog, id));
         ctx.shared.borrow().gui.window(list).unwrap().control.items.iter().map(|i| String::from_utf16_lossy(&controls::item_units(i))).collect()
     }
 

@@ -803,10 +803,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetComboBoxInfo" => {
             let combo = {
                 let shared = ctx.shared.borrow();
-                shared.gui.window(args[0]).map(|w| {
-                    let list = shared.gui.windows.iter().find(|l| l.owner == args[0] && l.class == "ComboLBox").map_or(0, |l| l.hwnd);
-                    (w.width, w.height, w.style, list)
-                })
+                // (Its list window, there from its first message: #861.)
+                shared.gui.window(args[0]).map(|w| (w.width, w.height, w.style, w.control.combo_list))
             };
             let Some((w, h, style, list)) = combo else { return ok(0) };
             let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);
@@ -1256,14 +1254,14 @@ pub struct ComboBoxInfo {
 }
 
 /// GetComboBoxInfo of the combo box `combo`, `width` x `height`, its
-/// field `closed` high and its dropped list `list` (0: none). As
+/// field `closed` high and its list window `list`. As
 /// Windows says it of one 150 x 24 (#844: Server 2022 and 2025, run
 /// 50324295889): the item 3,3 to 130,21 and the button 131,2 to 148,22;
 /// a CBS_SIMPLE one's item to 147,21, no button (all zeros,
-/// STATE_SYSTEM_INVISIBLE); hwndItem none for a CBS_DROPDOWNLIST. (On
-/// Windows hwndItem is the combo's edit control and hwndList its list
-/// window, always there; here the field is the combo's own, so hwndItem
-/// is the combo box, and the list is a window only while dropped.)
+/// STATE_SYSTEM_INVISIBLE); hwndItem none for a CBS_DROPDOWNLIST;
+/// hwndList its ComboLBox, dropped or not (#861). (On Windows hwndItem
+/// is the combo's edit control; here the field is the combo's own, so
+/// hwndItem is the combo box.)
 pub fn combo_box_info(combo: u32, style: u32, width: i32, height: i32, closed: i32, list: u32) -> ComboBoxInfo {
     const CBS_SIMPLE: u32 = 1;
     const CBS_DROPDOWNLIST: u32 = 3;

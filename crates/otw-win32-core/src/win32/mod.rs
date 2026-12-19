@@ -728,6 +728,19 @@ pub struct ControlState {
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).
     pub field_height: i32,
+    /// COMBOBOX: its list window (class ComboLBox, GetComboBoxInfo's
+    /// hwndList), which holds its items and selection, and its edit
+    /// control (hwndItem; 0: a CBS_DROPDOWNLIST has none), made with the
+    /// combo's first message (`combo_parts`), #861.
+    pub combo_list: u32,
+    pub combo_edit: u32,
+    pub combo_parts: bool,
+    /// A combo box's ComboLBox and Edit: the combo box (0: a window of
+    /// its own).
+    pub combo_of: u32,
+    /// COMBOBOX: the height its list may take, what it was made or last
+    /// sized with less its closed height then (#861).
+    pub drop_height: i32,
     /// EDIT and COMBOBOX: its text as UTF-16, one unit for each byte of
     /// the window's ANSI `text` (which holds '?' where the code page lacks
     /// the character), #668, #677. Stale (and not used) once `text` was

@@ -204,19 +204,23 @@ fn use_dialog_font(ctx: &ApiContext, dialog: u32, font: u32) {
         if let Some(w) = gui.window_mut(hwnd) {
             if w.font == 0 {
                 w.font = font;
-                if is_combo_window(w) && w.style & 3 >= 2 {
-                    combos.push(hwnd);
+                if is_combo_window(w) {
+                    combos.push((hwnd, w.style & 3 >= 2));
                 }
             }
         }
     }
     drop(shared);
-    // A drop-down combo closes to the new font's field (#569).
-    for hwnd in combos {
-        let height = combo_closed_height(ctx, hwnd);
-        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-            w.height = height;
+    for (hwnd, drop_down) in combos {
+        // A drop-down combo closes to the new font's field (#569).
+        if drop_down {
+            let height = combo_closed_height(ctx, hwnd);
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.height = height;
+            }
         }
+        // Its list (no child of a drop-down's) has the font too (#861).
+        sync_combo_list_font(ctx, hwnd);
     }
 }
 
@@ -2832,9 +2836,9 @@ const ODS_FOCUS: u32 = 0x10;
 /// A list box's item height: what LB_SETITEMHEIGHT gave, else the font's
 /// (a list box with no font is in the System font, 16 pixels, #549).
 fn lb_item_height(window: &crate::win32::GuestWindow) -> i32 {
-    if window.control.item_height > 0 && !is_combo_window(window) {
+    if window.control.item_height > 0 {
         window.control.item_height
-    } else if window.font == 0 && !is_combo_window(window) {
+    } else if window.font == 0 {
         LB_ITEM_HEIGHT.max(gfx::system_face().height)
     } else {
         LB_ITEM_HEIGHT
@@ -2848,7 +2852,7 @@ fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     let (show, range) = {
         let shared = ctx.shared.borrow();
         let Some(w) = shared.gui.window(hwnd) else { return };
-        if !w.control.wants_vscroll || is_combo_window(w) {
+        if !w.control.wants_vscroll {
             return;
         }
         let (_, ch) = client_size(w);
@@ -3035,11 +3039,8 @@ fn list_message(
     Some(match lb_msg {
         0x0180 | 0x0181 => {
             let (text, data, wide) = list_item(read_item(memory), if has_strings { 0 } else { lparam });
-            let sorted =
-                window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180 && !is_combo(ctx, hwnd)
-                    || (is_combo(ctx, hwnd)
-                        && window_style(ctx, hwnd) & 0x100 != 0
-                        && lb_msg == 0x0180);
+            // (LBS_SORT: a combo box's list has it for CBS_SORT, #861.)
+            let sorted = window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180;
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(hwnd)?;
             let index = if lb_msg == 0x0181 && wparam as i32 >= 0 {
@@ -3106,19 +3107,12 @@ fn list_message(
             if lb_multi(w) {
                 w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
             }
-            if !is_combo_window(w) {
-                let (_, ch) = client_size(w);
-                let visible = (ch / lb_item_height(w)).max(1);
-                if index >= 0 && index < w.control.top {
-                    w.control.top = index;
-                } else if index >= w.control.top + visible {
-                    w.control.top = index - visible + 1;
-                }
-            }
-            if is_combo_window(w) {
-                // The field shows the item (whole, #677).
-                let units = w.control.items.get(index.max(0) as usize).filter(|_| index >= 0).map(item_units).unwrap_or_default();
-                set_edit_units(w, units);
+            let (_, ch) = client_size(w);
+            let visible = (ch / lb_item_height(w)).max(1);
+            if index >= 0 && index < w.control.top {
+                w.control.top = index;
+            } else if index >= w.control.top + visible {
+                w.control.top = index - visible + 1;
             }
             drop(shared);
             redraw(ctx, hwnd);
@@ -3274,6 +3268,12 @@ fn list_message(
         0x0197 => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.top = wparam as i32;
+                if w.control.combo_of != 0 {
+                    // (A combo box sends it with each selection: its
+                    // list scrolls no further than its last rows, #861.)
+                    let rows = (client_size(w).1 / lb_item_height(w)).max(1);
+                    w.control.top = w.control.top.min(w.control.items.len() as i32 - rows).max(0);
+                }
             }
             redraw(ctx, hwnd);
             0
@@ -3420,6 +3420,9 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 /// field, which CBEM_GETEDITCONTROL hands out) taking COMBOBOXEXITEMs.
 /// Item images are not drawn.
 pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    ensure_combo_parts(ctx, memory, hwnd, msg);
+    // (Its items are its list window's, #861.)
+    let list = list_of(ctx, hwnd);
     let field = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
     match msg {
         // CBEM_GETCOMBOCONTROL, CBEM_GETEDITCONTROL: the control itself.
@@ -3445,7 +3448,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let (text, data, wide_text) = list_item(units, data);
             let at = {
                 let mut shared = ctx.shared.borrow_mut();
-                let Some(w) = shared.gui.window_mut(hwnd) else { return u32::MAX };
+                let Some(w) = shared.gui.window_mut(list) else { return u32::MAX };
                 let at = if index < 0 { w.control.items.len() } else { (index as usize).min(w.control.items.len()) };
                 w.control.items.insert(at, (text, data, wide_text));
                 at
@@ -3467,7 +3470,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 ctx.shared
                     .borrow()
                     .gui
-                    .window(hwnd)
+                    .window(list)
                     .and_then(|w| w.control.items.get(index as usize).map(item_units))
                     .unwrap_or_default()
             };
@@ -3499,15 +3502,6 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         _ => combo_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
-}
-
-fn is_combo(ctx: &ApiContext, hwnd: u32) -> bool {
-    ctx.shared
-        .borrow()
-        .gui
-        .window(hwnd)
-        .map(is_combo_window)
-        .unwrap_or(false)
 }
 
 pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
@@ -3598,8 +3592,15 @@ fn listbox_proc(
             0
         }
         WM_ERASEBKGND => 1,
+        // (A combo box's list never takes the activation, #861.)
+        user::WM_MOUSEACTIVATE if combo_of(ctx, hwnd) != 0 => 3, // MA_NOACTIVATE
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            set_focus(ctx, memory, hwnd);
+            // (A combo box's list leaves the focus with the combo box,
+            // #861.)
+            match combo_of(ctx, hwnd) {
+                0 => set_focus(ctx, memory, hwnd),
+                combo => set_focus(ctx, memory, combo),
+            };
             let index = {
                 let shared = ctx.shared.borrow();
                 let w = shared.gui.window(hwnd);
@@ -3805,9 +3806,261 @@ fn fit_combo_to_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
     let Some((width, height, style)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height, w.style)) else { return };
     if style & 3 >= 2 && height != combo_closed_height(ctx, hwnd) {
         // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE: the new height comes
-        // from the combo's own (`closed_combo_height`).
+        // from the combo's own (`closed_combo_height`). Its list's room
+        // stays what it was last sized with (#861).
+        let room = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.control.drop_height);
         user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, width, height, 0x2 | 0x4 | 0x10);
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.drop_height = room;
+        }
     }
+}
+
+const COMBO_LIST_ID: u32 = 1000;
+const LBS_NOTIFY: u32 = 0x1;
+const LBS_SORT: u32 = 0x2;
+const LBS_HASSTRINGS: u32 = 0x40;
+const LBS_COMBOBOX: u32 = 0x8000;
+const CBS_SIMPLE: u32 = 1;
+const CBS_SORT: u32 = 0x100;
+const CBS_HASSTRINGS: u32 = 0x200;
+const CBN_DBLCLK: u32 = 2;
+
+/// The combo box a ComboLBox or an Edit belongs to (0: a window of its
+/// own), #861.
+fn combo_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.control.combo_of)
+}
+
+/// The window that holds `hwnd`'s items and selection: a combo box's
+/// list window (#861), a list box itself.
+pub fn list_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(hwnd, |w| if w.control.combo_list != 0 { w.control.combo_list } else { hwnd })
+}
+
+/// A message to a combo box's list or edit, sent (so a program that
+/// subclassed it sees it, as on Windows, #861). (A window with no
+/// procedure, of a test with no window classes: its control's own.)
+fn part_send(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let Some((proc_va, edit)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.wndproc, w.class.eq_ignore_ascii_case("Edit"))) else { return 0 };
+    if proc_va != 0 {
+        send(ctx, memory, hwnd, msg, wparam, lparam)
+    } else if edit {
+        edit_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    } else {
+        listbox_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    }
+}
+
+/// Make a combo box's list or edit: a window of its class, as
+/// CreateWindowEx makes it. (With no such class, in a test without the
+/// window classes: the window alone, its procedure the control's.)
+fn make_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, params: CreateParams, proc_name: &str) -> u32 {
+    let registered = ctx.shared.borrow().gui.classes.iter().any(|c| c.name.eq_ignore_ascii_case(&params.class) && c.wndproc != 0);
+    let hwnd = if registered {
+        user::create_window(ctx, memory, params)
+    } else {
+        let child = params.style & WS_CHILD != 0;
+        let hwnd = {
+            let mut shared = ctx.shared.borrow_mut();
+            let owner = if child { 0 } else { shared.gui.top_level_for(params.parent).unwrap_or(0) };
+            let hwnd = shared.new_hwnd();
+            let window = crate::win32::GuestWindow {
+                hwnd,
+                thread: memory.current_thread(),
+                class: params.class.clone(),
+                style: params.style & !WS_VISIBLE,
+                ex_style: params.ex_style,
+                visible: params.style & WS_VISIBLE != 0,
+                parent: if child { params.parent } else { 0 },
+                owner,
+                id: if child { params.menu } else { 0 },
+                x: params.x,
+                y: params.y,
+                width: params.width,
+                height: params.height,
+                wndproc: ctx.builtin_proc(proc_name),
+                wide_created: params.wide,
+                ..Default::default()
+            };
+            shared.gui.windows.push(window);
+            if !child {
+                user::ensure_surface(&mut shared, hwnd);
+            }
+            hwnd
+        };
+        part_send(ctx, memory, hwnd, WM_CREATE, 0, 0);
+        hwnd
+    };
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.control.combo_of = combo;
+    }
+    hwnd
+}
+
+/// The rows of `item_height` a combo box's list holds in `room` pixels
+/// with its `frame` (both edges).
+fn combo_list_rows(room: i32, frame: i32, item_height: i32) -> i32 {
+    ((room - frame) / item_height.max(1)).max(0)
+}
+
+/// Where a combo box's list window is while it is not dropped, in its
+/// parent's coordinates (a CBS_SIMPLE combo's client area, else the
+/// screen), as Windows keeps it (#861, the MIRROR guest's "combo boxes",
+/// run 50367855888, for a combo made 150 x 120 in the System font): a
+/// CBS_SIMPLE one's under the field, 0,24 to 150,108, whole rows in its
+/// client edge; a drop-down's at 0,24 of the screen, hidden, 150 x 82,
+/// whole rows in its border. The room is what the combo was made or last
+/// sized with past its field (`drop_height`): 120 x 100 gives 120 x 66,
+/// and 71 (three rows of 23) once the font is Arial -20.
+fn combo_list_rect(ctx: &ApiContext, hwnd: u32) -> Option<Rect> {
+    let (style, width, room) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.width, w.control.drop_height))?;
+    let closed = combo_closed_height(ctx, hwnd);
+    let item_height = combo_list_item_height(ctx, hwnd);
+    let frame = if style & 3 == CBS_SIMPLE { 4 } else { 2 };
+    let rows = combo_list_rows(room, frame, item_height);
+    Some(Rect::sized(0, closed, width, if rows > 0 { rows * item_height + frame } else { 0 }))
+}
+
+/// A combo box's list window follows its font: the rows are as high as
+/// `combo_list_item_height` says.
+fn sync_combo_list_font(ctx: &ApiContext, hwnd: u32) {
+    let list = list_of(ctx, hwnd);
+    if list == hwnd {
+        return;
+    }
+    let height = combo_list_item_height(ctx, hwnd);
+    let font = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
+        w.font = font;
+        w.control.item_height = height;
+    }
+}
+
+/// Put a combo box's list window where `combo_list_rect` says (a
+/// dropped list stays).
+fn place_combo_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let list = list_of(ctx, hwnd);
+    let dropped = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.dropped);
+    if list == hwnd || dropped {
+        return;
+    }
+    if let Some(rect) = combo_list_rect(ctx, hwnd) {
+        // SWP_NOZORDER | SWP_NOACTIVATE
+        user::set_window_pos(ctx, memory, list, 0, rect.left, rect.top, rect.width(), rect.height(), 0x4 | 0x10);
+    }
+}
+
+/// A combo box's windows, made with its first message (#861): its list
+/// (class ComboLBox, id 1000), which holds its items and selection. As
+/// Windows makes it (the MIRROR guest's "combo boxes", run 50367855888):
+/// LBS_COMBOBOX | LBS_NOTIFY | LBS_HASSTRINGS (8041), LBS_SORT (8043)
+/// for CBS_SORT; a CBS_SIMPLE combo's a visible child with a client edge
+/// (style 54008041, ex style 200), a drop-down's a hidden window of the
+/// desktop's with a border (4x808041, ex style WS_EX_TOOLWINDOW), which
+/// here is a popup (WS_POPUP for Windows' WS_CHILD of the desktop).
+fn ensure_combo_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32) {
+    if matches!(msg, user::WM_DESTROY | user::WM_NCDESTROY) {
+        return;
+    }
+    let (style, wide) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(w) = shared.gui.window_mut(hwnd) else { return };
+        // A window the combo's procedure runs for is a combo box,
+        // whatever its class: WinForms' `WindowsForms10.COMBOBOX.app...`
+        // has a managed procedure that passes on to this one through
+        // CallWindowProc (#557, #558).
+        w.combo = true;
+        if w.control.combo_parts {
+            return;
+        }
+        w.control.combo_parts = true;
+        (w.style, w.wide_created)
+    };
+    let simple = style & 3 == CBS_SIMPLE;
+    let closed = combo_closed_height(ctx, hwnd);
+    if simple {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.drop_height = (w.height - closed).max(0);
+        }
+    }
+    let strings = style & 0x30 == 0 || style & CBS_HASSTRINGS != 0;
+    let list_style = LBS_COMBOBOX | LBS_NOTIFY | style & 0x30 | if strings { LBS_HASSTRINGS } else { 0 } | if style & CBS_SORT != 0 { LBS_SORT } else { 0 };
+    let rect = combo_list_rect(ctx, hwnd).unwrap_or_default();
+    let params = CreateParams {
+        class: "ComboLBox".into(),
+        style: list_style | user::WS_CLIPSIBLINGS | if simple { WS_CHILD | WS_VISIBLE } else { WS_POPUP | user::WS_BORDER },
+        ex_style: if simple { user::WS_EX_CLIENTEDGE } else { user::WS_EX_TOOLWINDOW },
+        x: rect.left,
+        y: rect.top,
+        width: rect.width(),
+        height: rect.height(),
+        parent: hwnd,
+        menu: if simple { COMBO_LIST_ID } else { 0 },
+        wide,
+        ..Default::default()
+    };
+    let list = make_part(ctx, memory, hwnd, params, "OTW_ListBoxProc");
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(w) = shared.gui.window_mut(list) {
+            w.id = COMBO_LIST_ID;
+            w.control.selected = -1;
+            // (The combo's WS_VSCROLL is its list's, shown once its
+            // items do not fit.)
+            w.control.wants_vscroll = style & user::WS_VSCROLL != 0;
+        }
+        if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.control.combo_list = list;
+        }
+    }
+    sync_combo_list_font(ctx, hwnd);
+}
+
+/// The text of a combo box's selected item (empty: none), whole (#677).
+fn combo_selected_units(ctx: &ApiContext, hwnd: u32) -> Vec<u16> {
+    let list = list_of(ctx, hwnd);
+    let shared = ctx.shared.borrow();
+    shared.gui.window(list).and_then(|w| usize::try_from(w.control.selected).ok().and_then(|at| w.control.items.get(at)).map(item_units)).unwrap_or_default()
+}
+
+/// The combo box's field shows its selected item (whole, #677).
+fn combo_show_selected(ctx: &ApiContext, hwnd: u32) {
+    let units = combo_selected_units(ctx, hwnd);
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        set_edit_units(w, units);
+    }
+    redraw(ctx, hwnd);
+}
+
+/// CB_SETCURSEL: the list selects the item and shows it (LB_SETCURSEL,
+/// LB_SETTOPINDEX, then the combo asks what is selected: LB_GETCURSEL,
+/// as Windows' combo sends them, #861), and the field shows it.
+fn combo_select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: u32) -> u32 {
+    let list = list_of(ctx, hwnd);
+    let result = part_send(ctx, memory, list, 0x0186, index, 0);
+    if result == u32::MAX && index != u32::MAX {
+        // No such item: nothing changes.
+        return result;
+    }
+    if result != u32::MAX {
+        part_send(ctx, memory, list, 0x0197, index, 0);
+    }
+    // What is selected, and its text for the field (LB_GETTEXTLEN,
+    // LB_GETTEXT; an owner-drawn combo without strings has none).
+    let selected = part_send(ctx, memory, list, 0x0188, 0, 0);
+    if selected != u32::MAX && window_style(ctx, list) & LBS_HASSTRINGS != 0 {
+        let length = part_send(ctx, memory, list, 0x018A, selected, 0);
+        if length != u32::MAX {
+            let buffer = user::scratch(ctx, 2 * length + 2);
+            if buffer != 0 {
+                part_send(ctx, memory, list, 0x0189, selected, buffer);
+                user::free_scratch(ctx, buffer);
+            }
+        }
+    }
+    combo_show_selected(ctx, hwnd);
+    result
 }
 
 fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
@@ -3990,7 +4243,12 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
-    let items = window.control.items.clone();
+    // (A CBS_SIMPLE combo's list is always there.)
+    let popup = list_of(ctx, hwnd);
+    if popup == hwnd || window.style & 3 == CBS_SIMPLE {
+        return;
+    }
+    let (items, selected) = ctx.shared.borrow().gui.window(popup).map(|w| (w.control.items.clone(), w.control.selected)).unwrap_or_default();
     if items.is_empty() || !user::interactive(ctx, memory) {
         notify_parent(ctx, memory, hwnd, CBN_CLOSEUP);
         return;
@@ -3999,26 +4257,20 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let visible = items.len().min(10) as i32;
     let item_height = combo_list_item_height(ctx, hwnd);
     let rect = Rect::sized(sx, sy + combo_closed_height(ctx, hwnd), window.width, visible * item_height + 2);
-    let popup = {
+    // The list window shows under the field, over every other window.
+    {
         let mut shared = ctx.shared.borrow_mut();
-        let popup = shared.new_hwnd();
-        shared.gui.windows.push(crate::win32::GuestWindow {
-            hwnd: popup,
-            class: "ComboLBox".into(),
-            x: rect.left,
-            y: rect.top,
-            width: rect.width(),
-            height: rect.height(),
-            style: WS_POPUP,
-            visible: true,
-            owner: hwnd,
-            font: window.font,
-            ..Default::default()
-        });
+        if let Some(at) = shared.gui.windows.iter().position(|w| w.hwnd == popup) {
+            let mut list = shared.gui.windows.remove(at);
+            (list.x, list.y, list.width, list.height, list.visible) = (rect.left, rect.top, rect.width(), rect.height(), true);
+            shared.gui.windows.push(list);
+        }
+        if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.control.dropped = true;
+        }
         user::ensure_surface(&mut shared, popup);
-        popup
-    };
-    let mut hot = window.control.selected;
+    }
+    let mut hot = selected;
     let mut top = hot.max(0).min((items.len() as i32 - visible).max(0));
     let draw = |ctx: &ApiContext, memory: &mut dyn GuestMemory, hot: i32, top: i32| {
         paint_combo_list(ctx, memory, hwnd, popup, &items, hot, top, visible, item_height);
@@ -4071,17 +4323,22 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             _ => {}
         }
     }
+    // Hidden again, back where it waits.
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.gui.windows.retain(|w| w.hwnd != popup);
-        crate::win32::kobj::remove_window(popup);
-        shared.gdi.surfaces.remove(&popup);
+        if let Some(w) = shared.gui.window_mut(popup) {
+            w.visible = false;
+        }
+        if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.control.dropped = false;
+        }
         shared.gui.mark_dirty();
     }
+    place_combo_list(ctx, memory, hwnd);
     notify_parent(ctx, memory, hwnd, CBN_CLOSEUP);
     if let Some(index) = chosen {
         if index >= 0 {
-            list_message(ctx, memory, hwnd, 0x0186, index as u32, 0, true);
+            combo_select(ctx, memory, hwnd, index as u32);
             notify_parent(ctx, memory, hwnd, CBN_SELENDOK);
             notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
         }
@@ -4097,15 +4354,11 @@ fn combo_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
-    // A window the combo's procedure runs for is a combo box, whatever
-    // its class: WinForms' `WindowsForms10.COMBOBOX.app...` has a managed
-    // procedure that passes on to this one through CallWindowProc (#557,
-    // #558).
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        w.combo = true;
-    }
-    let has_strings =
-        window_style(ctx, hwnd) & 0x30 != 0x10 || window_style(ctx, hwnd) & 0x200 != 0;
+    ensure_combo_parts(ctx, memory, hwnd, msg);
+    // Its items and selection are its list window's (#861): CB_* go on
+    // to it as LB_*, sent, as Windows' combo sends them (a program that
+    // subclassed the list sees them).
+    let list = list_of(ctx, hwnd);
     // Map CB_* to LB_* equivalents.
     let mapped = match msg {
         0x0143 => Some(0x0180),
@@ -4125,12 +4378,23 @@ fn combo_proc(
         _ => None,
     };
     if let Some(lb) = mapped {
-        let result =
-            list_message(ctx, memory, hwnd, lb, wparam, lparam, has_strings).unwrap_or(u32::MAX);
-        if lb == 0x0184 {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.text.clear();
+        if list == hwnd {
+            return u32::MAX;
+        }
+        if lb == 0x0186 {
+            return combo_select(ctx, memory, hwnd, wparam);
+        }
+        let result = part_send(ctx, memory, list, lb, wparam, lparam);
+        match lb {
+            0x0184 => {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.text.clear();
+                }
+                redraw(ctx, hwnd);
             }
+            // CB_SELECTSTRING: the field shows the item found.
+            0x018C if result != u32::MAX => combo_show_selected(ctx, hwnd),
+            _ => {}
         }
         return result;
     }
@@ -4185,12 +4449,12 @@ fn combo_proc(
                         .shared
                         .borrow()
                         .gui
-                        .window(hwnd)
+                        .window(list)
                         .map(|w| (w.control.selected, w.control.items.len() as i32))
                         .unwrap_or((-1, 0));
                     let next = (selected + if wparam == 0x26 { -1 } else { 1 }).clamp(0, count - 1);
                     if next != selected && count > 0 {
-                        list_message(ctx, memory, hwnd, 0x0186, next as u32, 0, true);
+                        combo_select(ctx, memory, hwnd, next as u32);
                         notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
                     }
                 }
@@ -4249,8 +4513,54 @@ fn combo_proc(
         }
         WM_SETFONT => {
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            // (The list gets the font too, and both find their places
+            // again: #861.)
+            if list != hwnd {
+                part_send(ctx, memory, list, WM_SETFONT, wparam, lparam);
+            }
+            sync_combo_list_font(ctx, hwnd);
             fit_combo_to_field(ctx, memory, hwnd);
+            place_combo_list(ctx, memory, hwnd);
             0
+        }
+        user::WM_SIZE => {
+            // A CBS_SIMPLE combo's list has what is under the field.
+            if window_style(ctx, hwnd) & 3 == CBS_SIMPLE {
+                let closed = combo_closed_height(ctx, hwnd);
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.drop_height = (w.height - closed).max(0);
+                }
+            }
+            place_combo_list(ctx, memory, hwnd);
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // Its list is enabled and disabled with it.
+        WM_ENABLE => {
+            if list != hwnd {
+                user::enable_window(ctx, memory, list, wparam != 0);
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        // A CBS_SIMPLE combo's list (its child) chose an item: the field
+        // shows it, and the combo's parent hears of it.
+        WM_COMMAND if lparam == list && list != hwnd => {
+            match wparam >> 16 {
+                LBN_SELCHANGE => {
+                    combo_show_selected(ctx, hwnd);
+                    notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
+                }
+                LBN_DBLCLK => notify_parent(ctx, memory, hwnd, CBN_DBLCLK),
+                _ => {}
+            }
+            0
+        }
+        // Its list goes with it (a drop-down's is no child of its).
+        user::WM_NCDESTROY => {
+            if list != hwnd {
+                user::destroy_window(ctx, memory, list);
+            }
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         0x0141 | 0x0142 | 0x0153 | 0x0155 => 1,
         // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's (#569).
@@ -6718,6 +7028,9 @@ pub fn dispatch(
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod combo_tests;
 
 #[cfg(test)]
 mod tests {
@@ -9424,8 +9737,10 @@ mod tests {
         let state = |hwnd: u32| {
             let shared = ctx.shared.borrow();
             let w = shared.gui.window(hwnd).unwrap();
-            let items: Vec<String> = w.control.items.iter().map(|(t, _, _)| String::from_utf8_lossy(t).into_owned()).collect();
-            (items, w.control.selected, String::from_utf8_lossy(&w.text).into_owned())
+            // (Its items and selection are its list window's, #861.)
+            let list = shared.gui.window(w.control.combo_list).unwrap();
+            let items: Vec<String> = list.control.items.iter().map(|(t, _, _)| String::from_utf8_lossy(t).into_owned()).collect();
+            (items, list.control.selected, String::from_utf8_lossy(&w.text).into_owned())
         };
         assert_eq!(state(0x31), (vec!["Wil mm".into(), "Second item".into(), "Third".into()], 0, "Wil mm".into()), "in the order added");
         assert_eq!(state(0x32), (vec!["Second item".into(), "Third".into(), "Wil mm".into()], 0, "Second item".into()), "CBS_SORT");

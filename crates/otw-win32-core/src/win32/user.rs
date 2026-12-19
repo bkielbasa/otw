@@ -3954,7 +3954,11 @@ pub fn create_window(
     }
     let (mut x, mut y, mut width, mut height) = (params.x, params.y, params.width, params.height);
     let combo = combo_class(ctx, &class_record.name, class_record.wndproc);
+    // (What a drop-down combo box is made with past its field is its
+    // list's room, #861.)
+    let mut drop_height = 0;
     if let Some(closed) = closed_combo_height(ctx, 0, combo, style) {
+        drop_height = height.saturating_sub(closed).max(0);
         height = closed;
     }
     // (A scroll bar control's alignment styles and a size box: #859.)
@@ -4083,6 +4087,7 @@ pub fn create_window(
                 },
                 code_page: if is_edit && !params.wide { input_code_page } else { 0 },
                 border: edit_border,
+                drop_height,
                 ..Default::default()
             },
             wide_created: params.wide,
@@ -5633,7 +5638,17 @@ pub fn set_window_pos(
     }
     if flags & SWP_NOSIZE == 0 {
         let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::controls::is_combo_window);
-        let cy = closed_combo_height(ctx, hwnd, combo, style).unwrap_or(cy);
+        let cy = match closed_combo_height(ctx, hwnd, combo, style) {
+            Some(closed) => {
+                // (The height asked for past the field: its list's room,
+                // #861.)
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.drop_height = cy.saturating_sub(closed).max(0);
+                }
+                closed
+            }
+            None => cy,
+        };
         new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
     }
     let moved = new.left != old.left || new.top != old.top;
