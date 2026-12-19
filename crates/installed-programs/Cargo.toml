@@ -9,4 +9,9 @@ publish = false
 
 # No dependencies: no_std with alloc, for the bare-metal shell as well as
 # the App Center's Windows programs.
+# None of its doc comments is a test: rustdoc, run for each crate,
+# cost the test run seconds for nothing (#937).
+[lib]
+doctest = false
+
 [dependencies]

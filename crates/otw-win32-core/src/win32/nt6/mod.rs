@@ -219,7 +219,7 @@ pub mod testing {
     use crate::win32::{ApiContext, GuestMemory};
 
     /// Memory anywhere, made as it is written, of a 32- or 64-bit process.
-    pub struct Sparse(pub std::collections::BTreeMap<u32, u8>, pub u32);
+    pub struct Sparse(pub Bytes, pub u32);
 
     impl Sparse {
         pub fn new(ptr_size: u32) -> Self {
@@ -227,13 +227,65 @@ pub mod testing {
         }
     }
 
+    const PAGE: usize = 0x1000;
+
+    /// A page of [`Bytes`]: its bytes, and which of them were written.
+    #[derive(Clone)]
+    struct Page {
+        bytes: [u8; PAGE],
+        written: [u64; PAGE / 64],
+    }
+
+    /// The bytes written to a [`Sparse`] memory (0 where none was), kept
+    /// in pages: a picture's pixels read and written a byte at a time in
+    /// a map of bytes made the drawing tests take seconds each (#937).
+    #[derive(Clone, Default)]
+    pub struct Bytes(std::collections::BTreeMap<u32, Box<Page>>);
+
+    impl Bytes {
+        /// Whether the byte at `va` was written.
+        pub fn contains_key(&self, va: &u32) -> bool {
+            let at = *va as usize % PAGE;
+            self.0.get(&(va / PAGE as u32)).is_some_and(|p| p.written[at / 64] >> (at % 64) & 1 != 0)
+        }
+
+        /// How many bytes were written.
+        pub fn len(&self) -> usize {
+            self.0.values().map(|p| p.written.iter().map(|w| w.count_ones() as usize).sum::<usize>()).sum()
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+    }
+
     impl GuestMemory for Sparse {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+            let mut out = vec![0; len];
+            let mut done = 0;
+            while done < len {
+                let at = va.wrapping_add(done as u32);
+                let offset = at as usize % PAGE;
+                let n = (PAGE - offset).min(len - done);
+                if let Some(page) = self.0 .0.get(&(at / PAGE as u32)) {
+                    out[done..done + n].copy_from_slice(&page.bytes[offset..offset + n]);
+                }
+                done += n;
+            }
+            Some(out)
         }
         fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-            for (i, &b) in bytes.iter().enumerate() {
-                self.0.insert(va + i as u32, b);
+            let mut done = 0;
+            while done < bytes.len() {
+                let at = va.wrapping_add(done as u32);
+                let offset = at as usize % PAGE;
+                let n = (PAGE - offset).min(bytes.len() - done);
+                let page = self.0 .0.entry(at / PAGE as u32).or_insert_with(|| Box::new(Page { bytes: [0; PAGE], written: [0; PAGE / 64] }));
+                page.bytes[offset..offset + n].copy_from_slice(&bytes[done..done + n]);
+                for i in offset..offset + n {
+                    page.written[i / 64] |= 1 << (i % 64);
+                }
+                done += n;
             }
             Some(())
         }
@@ -344,6 +396,39 @@ pub mod testing {
 
     pub fn read_wide(memory: &mut Sparse, va: u32) -> String {
         String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[allow(unused_imports)]
+        use crate::platform as std;
+        #[allow(unused_imports)]
+        use crate::platform::prelude::*;
+        use super::*;
+
+        #[test]
+        fn sparse_memory_reads_what_was_written_across_pages_and_0_elsewhere() {
+            let mut memory = Sparse::new(4);
+            assert!(memory.0.is_empty());
+            // Across a page's end, and at the top of the address space.
+            let bytes: Vec<u8> = (0..300u32).map(|i| i as u8 | 1).collect();
+            memory.write_bytes(0x1F00, &bytes).unwrap();
+            memory.write_bytes(0xFFFF_FFFE, &[7, 8]).unwrap();
+            assert_eq!(memory.read_bytes(0x1F00, 300).unwrap(), bytes);
+            assert_eq!(memory.read_bytes(0x1EFE, 4).unwrap(), [0, 0, 1, 1]);
+            assert_eq!(memory.read_bytes(0x202B, 2).unwrap(), [bytes[299], 0]);
+            assert_eq!(memory.read_bytes(0xFFFF_FFFE, 2).unwrap(), [7, 8]);
+            assert_eq!(memory.read_bytes(0x9000, 3).unwrap(), [0; 3], "never written");
+            // Which bytes were written, a 0 too.
+            memory.write_bytes(0x5000, &[0]).unwrap();
+            assert!(memory.0.contains_key(&0x5000) && memory.0.contains_key(&0x202B));
+            assert!(!memory.0.contains_key(&0x5001) && !memory.0.contains_key(&0x202C) && !memory.0.contains_key(&0x1EFF));
+            assert_eq!(memory.0.len(), 303);
+            // Written again: counted once.
+            memory.write_u32(0x1F00, 0xAABB_CCDD).unwrap();
+            assert_eq!(memory.read_bytes(0x1F00, 4).unwrap(), [0xDD, 0xCC, 0xBB, 0xAA]);
+            assert_eq!(memory.0.len(), 303);
+        }
     }
 }
 

@@ -841,22 +841,31 @@ mod tests {
         // daylight changes: the local time of the UTC that a local time
         // gives is that local time (a time that happens twice may go to
         // either; one that never happens is not a local time of any UTC).
-        // The places with a history of their own too.
-        for zone in zones().into_iter().chain(places()) {
-            let mut times: Vec<i64> = (utc_of(1971, 1, 1, 0, 0)..utc_of(2036, 12, 31, 0, 0)).step_by(13 * 3600).collect();
-            for year in 1971..=2036 {
-                if let Some((start, end)) = daylight_period(&zone, year) {
-                    for at in [start, end] {
-                        times.extend([at - 3601, at - 1, at, at + 1, at + 1799, at + 3600]);
+        // The places with a history of their own too. (Six million
+        // conversions: the zones go to several threads, #937.)
+        let all: Vec<Zone> = zones().into_iter().chain(places()).collect();
+        let threads = ::std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
+        ::std::thread::scope(|scope| {
+            for part in all.chunks(all.len().div_ceil(threads)) {
+                scope.spawn(move || {
+                    for zone in part {
+                        let mut times: Vec<i64> = (utc_of(1971, 1, 1, 0, 0)..utc_of(2036, 12, 31, 0, 0)).step_by(13 * 3600).collect();
+                        for year in 1971..=2036 {
+                            if let Some((start, end)) = daylight_period(zone, year) {
+                                for at in [start, end] {
+                                    times.extend([at - 3601, at - 1, at, at + 1, at + 1799, at + 3600]);
+                                }
+                            }
+                        }
+                        for utc in times {
+                            let local = to_local_us(zone, utc * 1_000_000);
+                            let back = to_utc_us(zone, local);
+                            assert_eq!(to_local_us(zone, back), local, "{} at {utc}", zone.key);
+                        }
                     }
-                }
+                });
             }
-            for utc in times {
-                let local = to_local_us(&zone, utc * 1_000_000);
-                let back = to_utc_us(&zone, local);
-                assert_eq!(to_local_us(&zone, back), local, "{} at {utc}", zone.key);
-            }
-        }
+        });
     }
 
     #[test]

@@ -6,6 +6,11 @@ description = "OTW: what the rest of OTW needs from the system it runs on: the s
 license = "GPL-2.0-only"
 publish = false
 
+# None of its doc comments is a test: rustdoc, run for each crate,
+# cost the test run seconds for nothing (#937).
+[lib]
+doctest = false
+
 [dependencies]
 # Hash maps without std (the bare-metal build; unused with std).
 hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }

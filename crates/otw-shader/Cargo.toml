@@ -6,6 +6,11 @@ description = "OTW: the GPU code Direct3D 11, OpenGL and the HLSL compiler share
 license = "GPL-2.0-only"
 publish = false
 
+# None of its doc comments is a test: rustdoc, run for each crate,
+# cost the test run seconds for nothing (#937).
+[lib]
+doctest = false
+
 [dependencies]
 otw-platform = { path = "../otw-platform", default-features = false }
 

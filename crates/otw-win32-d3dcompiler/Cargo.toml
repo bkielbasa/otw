@@ -6,6 +6,11 @@ description = "OTW's HLSL compiler (D3DCompiler_47): HLSL to DXBC shader bytecod
 license = "GPL-2.0-only"
 publish = false
 
+# None of its doc comments is a test: rustdoc, run for each crate,
+# cost the test run seconds for nothing (#937).
+[lib]
+doctest = false
+
 [dependencies]
 otw-platform = { path = "../otw-platform", default-features = false }
 otw-win32-core = { path = "../otw-win32-core", default-features = false }
