@@ -72,6 +72,7 @@ compare with it.
 | `tthint966.py` (Python with fontTools, ctypes; no build) | the TrueType interpreter's arithmetic (#966): a font it builds, one glyph per probe whose program measures one thing (GETINFO's answers; SPVTL, SFVTL, SDPVTL and SPVFS's vectors; GC and MD along slanted vectors; MSIRP, SHPIX, MDRP, MIRP and ALIGNRP along a slanted freedom vector; IUP and IP at sizes where a unit is not a whole 64th; SHP, SHC and SHZ by a reference point's move; the halves of each rounding; ALIGNPTS, ISECT, twilight points, MIAP and the super roundings), and GGO_NATIVE's points of each. What it showed: a unit vector from two points is rounded to the nearest 2.14 and SPVFS's is taken as given; a projection rounds each product on its own, halves up; a move along a freedom vector divides by its product with the projection vector, x biased by half the product before a cut-off division, y to the nearest, SHP's to the nearest; where that product is one (SFVTPV, an axis on itself, a product under 1/16 made one) the distance is multiplied instead; IUP interpolates in font units with one rounded division; ALIGNPTS gives the first point the half rounded down; GETINFO's version is 42 | `crates/otw-win32-core/src/win32/tthint/testdata/tthint966-windows.txt`, replayed by `tthint::windows_tests` |
 | `selawik966.py` (Python, ctypes; no build) | `fonts/selawk.ttf`, a font without instructions, at the heights where OTW's boxes were a pixel off (cells of 16 and 20, ems of 24, 10, 12 and 9) in lfQuality 3 and 4: TEXTMETRIC, GGO_METRICS, GGO_NATIVE and GGO_BITMAP of U+0021..U+007E (#966). What it showed: the outline is drawn at the em rounded to a whole pixel (12 for the cell of 16, whose widths are at 12.03), each point to the nearest 64th, halves up, a composite's components each scaled on their own before their transform and offset (a mirrored `)` is not `(`'s points mirrored and then rounded); lfQuality 4 gives the same outlines | `crates/otw-win32-core/src/win32/ttfont/testdata/selawik966-windows.txt` (the `font`, `m`, `b` lines and lfQuality 3's `o` lines in 64ths), compared by `ttfont/ink_tests.rs` |
 | `theme552.c` | the light and dark themes as programs see them (#552): the values under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (names, types, data), what a Unicode and an ANSI top-level window get after a program writes `AppsUseLightTheme` and `SystemUsesLightTheme` and when `WM_SETTINGCHANGE` "ImmersiveColorSet" is broadcast with SendMessageTimeoutW, SendMessageTimeoutA and SendNotifyMessageW, and uxtheme's ShouldAppsUseDarkMode (ordinal 132) before and after | `crates/otw-win32-core/src/win32/testdata/theme552-windows.txt` (Server 2022), replayed by `theme::tests::the_values_and_the_message_are_windows` |
+| `uspprobe.c` round `sj1012` (`uspprobe.exe FONTS sj1012`) | (#943) ScriptJustify with no kashida used (iMinKashida 0 or 200) of 6000 random lines in which a diacritic with a blank's (even lines, no characters) or a character's class (odd lines), one or two before a KASHIDA, SEEN or SEEN_M, takes that letter's kashida; iDx 1 to 400; each line in a child process as `sj945` | `crates/otw-win32-core/src/win32/testdata/justify1012-windows.txt` (all 6000, and `sj60` lines 1006, 1908 and 2369), replayed by `lpk::tests::a_lost_diacritic_past_the_limit_is_windows` |
 
 Runs 50471923468 (2026-12-19, Windows Server 2025 and 2022, branch
 `ci-904`; the same on both but one pixel of DejaVu Sans' `v` at 16) and
@@ -1641,6 +1642,15 @@ taker (the first diacritic before a KASHIDA, SEEN or SEEN_M, that the
 word before them gives its width to as well): the second is no point
 at all when it is in the line's last word, and a point whose share is
 lost when another word follows.
+
+Run 50517668098 (2026-12-19, Windows Server 2025 10.0.26100.34034,
+`uspprobe.exe FONTS sj1012`, from a workflow of its own on the throwaway
+branch `ci-1012`; 6000 lines, none hung): #943. With no kashida used, a
+diacritic with a blank's class that takes the kashida of the letter after
+it: past the blanks' limit with no character, every blank has the limit
+and the diacritic's goes with the rest to the other blanks; one with a
+character's class counts among the characters for the rest's quarter
+though it takes nothing. 291 of the lines differed from the rule before.
 
 Runs 50509662092, 50510136646 and 50510467198 (2026-12-19, Windows
 Server 2025 10.0.26100 and Server 2022 10.0.20348, a workflow of its own

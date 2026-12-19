@@ -397,12 +397,18 @@ fn share(out: &mut [i32], takers: &[usize], amount: i32) {
 /// `justified_kashida`). Such a blank is first among the blanks, and
 /// what it would have goes evenly to the other takers; with blanks in
 /// the line such a character is no taker, with none it is the first
-/// taker and its share goes to no glyph.
+/// taker and its share goes to no glyph. Past the blanks' limit every
+/// blank has the limit and the lost one's goes with the rest: to the
+/// other blanks when there is no character, else as a rest that counts
+/// the lost characters among the characters (#943).
 fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, lost: &dyn Fn(usize) -> bool, average: i32, dx: i32) -> bool {
     let n = out.len();
     let mut takers: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| parts_words(class(i))).collect();
     takers.sort_by_key(|&i| !lost(i));
     let blanks: Vec<usize> = takers.iter().copied().filter(|&i| class(i) != JUSTIFY_CHARACTER).collect();
+    // (A character that is no taker still counts among the characters
+    // for the rest's quarter, #943.)
+    let lost_characters = takers.iter().filter(|&&i| class(i) == JUSTIFY_CHARACTER && lost(i)).count();
     if !blanks.is_empty() {
         takers.retain(|&i| class(i) != JUSTIFY_CHARACTER || !lost(i));
     }
@@ -413,7 +419,7 @@ fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, lost: &dyn Fn(usize) -> b
     let mut rest = dx;
     if !blanks.is_empty() {
         let limit = 3 * average;
-        let all = characters.is_empty() || dx <= limit * blanks.len() as i32;
+        let all = dx <= limit * blanks.len() as i32;
         let mut theirs = vec![0; n];
         if all {
             share(&mut theirs, &blanks, dx);
@@ -434,7 +440,14 @@ fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, lost: &dyn Fn(usize) -> b
             return over > 0 && takers.is_empty();
         }
         rest = dx - limit * blanks.len() as i32 + over;
-        let count = characters.len() as i32;
+        if characters.is_empty() {
+            // Past the limit with no character: the rest to the blanks
+            // (which, with no lost one among them, is as if they had
+            // shared it all).
+            share(out, &takers, rest);
+            return takers.is_empty();
+        }
+        let count = (characters.len() + lost_characters) as i32;
         if rest / count < (average + 2) / 4 {
             let odd = rest % count;
             share(out, &takers, rest - odd);
@@ -638,17 +651,26 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 /// kashida of the KASHIDA, SEEN or SEEN_M after it (ScriptShape makes
 /// none: a mark's class is 0) keeps nothing of the blanks' and
 /// characters' width (#930; runs 50470916569 and 50481723269, the
-/// `sj6` and `sj60` lines, every one of the 12151 Windows returned for
-/// but 3 with iMinKashida 0 or 200 where a second diacritic stands
-/// between it and the letter, #943):
+/// `sj6` and `sj60` lines, every one of the 12151 Windows returned for;
+/// #943, the 6000 random `sj1012` lines of run 50517668098, kept in
+/// `testdata/justify1012-windows.txt`, every one too):
 /// - as a blank it is the first of the blanks, and what would be its
 ///   share goes evenly to the other blanks and characters ("4 4 12 1d
 ///   15" 58 wider with iMinKashida 0: 19 19 20 among three blanks, the
-///   diacritic's 19 then 9 and 10 to the two others: 28 30). With no
+///   diacritic's 19 then 9 and 10 to the two others: 28 30). Past the
+///   blanks' limit (three times the average) with no character every
+///   blank has the limit, the diacritic's and the rest going evenly to
+///   the others ("8 0 4 1 1d 8 10z 4" of 11 18 11 4 18 8 10 12 94 wider:
+///   the limit 24, then 23 more to each of the two others: 47 47). With no
 ///   other blank or character before the last glyph Windows'
 ///   ScriptJustify never returns (all 235 such lines measured, and no
 ///   other); here the line is left as it is;
-/// - as a character in a line with blanks it is no taker; with no
+/// - as a character in a line with blanks it is no taker, but it counts
+///   among the characters for the rest past the blanks' limit ("0 1 1 0
+///   2 2d 8 1z" of 12 13 14 12 14 2 8 6 83 wider: the blanks 39 each,
+///   the rest 5 under a quarter of the average for each of two
+///   characters, so 4 to the three takers and the odd one to the
+///   character: 40 40 3); with no
 ///   blank it is the first of the characters and its share goes to no
 ///   glyph ("11 2 2d 8" 85 wider with iMinKashida 0: 42 lost, 43 to
 ///   the character before it; "7 2d 8" 43 wider with iMinKashida 200:
@@ -1504,6 +1526,46 @@ mod tests {
         assert_eq!(gained(&[7, 0, 1, 8], &[13, 5, 6, 12]), [0, 89, 0, 0]);
         // Before it: two shares, the letter's lost.
         assert_eq!(gained(&[7, 0, 1, 8, 2, 7], &[13, 5, 6, 12, 9, 10]), [0, 45, 0, 0, 0, 0]);
+    }
+
+    /// A diacritic with a blank's or a character's class that has the
+    /// kashida of the letter after it, with no kashida used (#943), as
+    /// Windows 10.0.26100 justified it (`testdata/justify1012-windows.txt`:
+    /// run 50517668098's 6000 random `sj1012` lines, and `sj60` lines
+    /// 1006, 1908 and 2369 of run 50481723269): past the blanks' limit
+    /// with no character, every blank has the limit, the diacritic's goes
+    /// with the rest to the other blanks; a character that is no taker
+    /// still counts for the rest's quarter.
+    #[test]
+    fn a_lost_diacritic_past_the_limit_is_windows() {
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for line in include_str!("testdata/justify1012-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let (out, stuck) = justified_or_stuck(&kinds, &zero, &diacritics, &advances, dx, min);
+            let got: Vec<i32> = out.iter().zip(&advances).map(|(o, a)| o - a).collect();
+            checked += 1;
+            if stuck || justify_does_nothing(&kinds, &diacritics, dx) || got != numbers(line.split_once(": ").unwrap().1) {
+                wrong.push(format!("{line} | OTW {got:?} stuck {stuck}"));
+            }
+        }
+        assert_eq!(checked, 6003);
+        assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+        let gained = |kinds: &[u8], diacritics: &[usize], advances: &[i32], dx: i32| -> Vec<i32> {
+            let d: Vec<bool> = (0..kinds.len()).map(|i| diacritics.contains(&i)).collect();
+            justified_kashida(kinds, &[], &d, advances, dx, 0).iter().zip(advances).map(|(o, a)| o - a).collect()
+        };
+        // The average 8, the limit 24: 24 each to the blanks, the
+        // diacritic's 24 and the 22 over shared by the two others.
+        assert_eq!(gained(&[8, 0, 4, 1, 1, 8, 10, 4], &[4], &[11, 18, 11, 4, 18, 8, 10, 12], 94), [0, 0, 47, 47, 0, 0, 0, 0]);
+        // Two blanks at the limit 39, the rest 5 for one character and
+        // the diacritic: under a quarter of the average each, so the odd
+        // one to the character.
+        assert_eq!(gained(&[0, 1, 1, 0, 2, 2, 8, 1], &[5], &[12, 13, 14, 12, 14, 2, 8, 6], 83), [0, 40, 40, 0, 3, 0, 0, 0]);
     }
 
     /// A diacritic with a class of its own before a letter that takes

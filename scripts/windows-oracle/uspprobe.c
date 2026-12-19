@@ -3827,6 +3827,8 @@ static int line1002b(int k, int *c, int *a, int *min) {
     return n;
 }
 
+static void line1012(int k);
+
 static void line1002(int k) {
     static const int x_[] = {7, 13, 10, 11, 8, 14, 15}, d_[] = {0, 1, 2, 4}, l_[] = {8, 14, 15}, after_[] = {-1, 2, 4, 7, 0}, before_[] = {-1, 2, 4}, min_[] = {1, 7};
     int i = k, mode = 0;
@@ -3897,30 +3899,31 @@ run:
     fflush(stdout);
 }
 
-static void child1002(int first, int count, const char *state) {
+static void child1002(int first, int count, const char *state, void (*line)(int)) {
     for (int k = first; k < count; k++) {
         FILE *f = fopen(state, "w");
         if (f) {
             fprintf(f, "%d\n", k);
             fclose(f);
         }
-        line1002(k);
+        line(k);
     }
 }
 
-/* `flagged945` for `line1002`. */
-static void flagged1002(const char *self, const char *fonts, int first, int count) {
-    const char *state = "sj1002.state";
+/* `flagged945` for `line1002` (round "sj1002") and `line1012` ("sj1012"). */
+static void flagged1002(const char *self, const char *fonts, int first, int count, const char *round) {
+    char state[32];
+    snprintf(state, sizeof state, "%s.state", round);
     int hangs = 0;
     DeleteFileA(state);
     while (first < count && hangs < 3000) {
         char command[2 * MAX_PATH + 64];
         STARTUPINFOA si = {sizeof si};
         PROCESS_INFORMATION pi;
-        snprintf(command, sizeof command, "\"%s\" \"%s\" sj1002child %d %d %s", self, fonts, first, count, state);
+        snprintf(command, sizeof command, "\"%s\" \"%s\" %schild %d %d %s", self, fonts, round, first, count, state);
         fflush(stdout);
         if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
-            printf("sj1002 CreateProcess failed %lu\n", GetLastError());
+            printf("%s CreateProcess failed %lu\n", round, GetLastError());
             return;
         }
         int at = -1, still = 0, waited = 0, done = 0;
@@ -3956,7 +3959,7 @@ static void flagged1002(const char *self, const char *fonts, int first, int coun
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
         if (at < first) {
-            printf("sj1002 child did not start\n");
+            printf("%s child did not start\n", round);
             return;
         }
         printf(" HANG\n");
@@ -3964,7 +3967,84 @@ static void flagged1002(const char *self, const char *fonts, int first, int coun
         hangs++;
         first = at + 1;
     }
-    printf("sj1002: lines to %d, %d did not return\n", count, hangs);
+    printf("%s: lines to %d, %d did not return\n", round, count, hangs);
+}
+
+/* The round `sj1012` (#943): ScriptJustify with no kashida used
+ * (iMinKashida 0 or 200) of random lines in which a diacritic with a
+ * blank's class (even k) or a character's (odd k), one or two before a
+ * KASHIDA, SEEN or SEEN_M, takes that letter's kashida: blanks and
+ * characters around it (none in the even lines), other glyphs of every
+ * class, iDx from 1 to 400 (past the blanks' limit too). Every line has
+ * another blank or character than the diacritic before its last glyph,
+ * so none should hang; each in a child process all the same. */
+#define LINES1012 6000
+
+static unsigned rand1012(unsigned *s) {
+    *s = *s * 1103515245u + 12345u;
+    return (*s >> 16) & 0x7FFF;
+}
+
+static int glyph1012(unsigned *s, int characters) {
+    static const int other[] = {0, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    unsigned r = rand1012(s) % 10;
+    if (r < 4)
+        return rand1012(s) % 2 ? 4 : 1;
+    if (r < 6 && characters)
+        return 2;
+    return other[rand1012(s) % 10];
+}
+
+static void line1012(int k) {
+    static const int letter[] = {8, 14, 15};
+    unsigned s = 1012u + (unsigned)k * 2654435761u;
+    int characters = k % 2, c[16], a[16], out[16], n = 0, taker = 0;
+    SCRIPT_VISATTR va[16];
+    int before = rand1012(&s) % 4, after = 1 + rand1012(&s) % 3, two = rand1012(&s) % 2;
+    /* A blank (or character) that stays one. */
+    c[n] = characters && rand1012(&s) % 2 ? 2 : 4;
+    a[n++] = 1 + rand1012(&s) % 20;
+    for (int i = 0; i < before; i++)
+        c[n] = glyph1012(&s, characters), a[n++] = 1 + rand1012(&s) % 20;
+    taker = n;
+    c[n] = (characters ? 2 : (rand1012(&s) % 2 ? 4 : 1)) | 0x200;
+    a[n++] = 1 + rand1012(&s) % 20;
+    if (two) {
+        static const int second[] = {0, 1, 2, 4};
+        int d = second[rand1012(&s) % 4];
+        if (!characters && d == 2)
+            d = 0;
+        c[n] = d | 0x200, a[n++] = 1 + rand1012(&s) % 20;
+    }
+    c[n] = letter[rand1012(&s) % 3], a[n++] = 1 + rand1012(&s) % 20;
+    for (int i = 0; i < after; i++)
+        c[n] = glyph1012(&s, characters), a[n++] = 1 + rand1012(&s) % 20;
+    if (rand1012(&s) % 4 == 0)
+        c[n] = 0x400 | (characters ? 2 : 4), a[n++] = 0;
+    int dx = rand1012(&s) % 2 ? 1 + rand1012(&s) % 300 : 100 + rand1012(&s) % 300;
+    int min = rand1012(&s) % 2 ? 0 : 200;
+    (void)taker;
+    memset(va, 0, sizeof va);
+    for (int g = 0; g < n; g++) {
+        va[g].uJustification = c[g] & 15;
+        va[g].fClusterStart = 1;
+        va[g].fDiacritic = (c[g] & 0x200) != 0;
+        va[g].fZeroWidth = (c[g] & 0x400) != 0;
+    }
+    printf("sj1012 %d c", k);
+    for (int g = 0; g < n; g++)
+        printf(" %d", c[g]);
+    printf(" a");
+    for (int g = 0; g < n; g++)
+        printf(" %d", a[g]);
+    printf(" dx %d min %d", dx, min);
+    fflush(stdout);
+    HRESULT hr = ScriptJustify(va, a, n, dx, min, out);
+    printf(" hr=%lx:", hr);
+    for (int g = 0; g < n; g++)
+        printf(" %d", out[g] - a[g]);
+    printf("\n");
+    fflush(stdout);
 }
 
 /* #946: SSA_FIT and GCP_KASHIDA in a font with Arabic and no kashida
@@ -4080,7 +4160,11 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc > 5 && !strcmp(argv[2], "sj1002child")) {
-        child1002(atoi(argv[3]), atoi(argv[4]), argv[5]);
+        child1002(atoi(argv[3]), atoi(argv[4]), argv[5], line1002);
+        return 0;
+    }
+    if (argc > 5 && !strcmp(argv[2], "sj1012child")) {
+        child1002(atoi(argv[3]), atoi(argv[4]), argv[5], line1012);
         return 0;
     }
     if (argc > 5 && !strcmp(argv[2], "sj945child")) {
@@ -4115,15 +4199,19 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "sj1002c")) {
-        flagged1002(argv[0], argv[1], LINES1002 + LINES1002B, LINES1002 + LINES1002B + LINES1002C);
+        flagged1002(argv[0], argv[1], LINES1002 + LINES1002B, LINES1002 + LINES1002B + LINES1002C, "sj1002");
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "sj1002b")) {
-        flagged1002(argv[0], argv[1], LINES1002, LINES1002 + LINES1002B);
+        flagged1002(argv[0], argv[1], LINES1002, LINES1002 + LINES1002B, "sj1002");
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "sj1002")) {
-        flagged1002(argv[0], argv[1], 0, LINES1002);
+        flagged1002(argv[0], argv[1], 0, LINES1002, "sj1002");
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "sj1012")) {
+        flagged1002(argv[0], argv[1], 0, LINES1012, "sj1012");
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "r949")) {
