@@ -94,19 +94,26 @@ def fetch(cache):
 # ── CLDR ────────────────────────────────────────────────────────────────
 
 def windows_zones(path):
-    """[(key, golden IANA zone, [(territory, first IANA zone)])] in file order."""
+    """[(key, golden IANA zone, [(territory, first IANA zone)], [(territory,
+    IANA zone)] every zone of the key)] in file order."""
     keys = {}
     order = []
     for m in ET.parse(path).getroot().iter("mapZone"):
         key, territory, zones = m.get("other"), m.get("territory"), m.get("type").split()
         if key not in keys:
-            keys[key] = {"golden": None, "others": []}
+            keys[key] = {"golden": None, "others": [], "all": []}
             order.append(key)
         if territory == "001":
             keys[key]["golden"] = zones[0]
         elif territory != "ZZ":
             keys[key]["others"].append((territory, zones[0]))
-    return [(k, keys[k]["golden"], keys[k]["others"]) for k in order]
+            keys[key]["all"] += [(territory, z) for z in zones]
+    return [(k, keys[k]["golden"], keys[k]["others"], keys[k]["all"]) for k in order]
+
+
+def country_of(zone, every):
+    """The territory (ISO 3166 code) CLDR puts `zone` in, or ""."""
+    return next((t for t, z in every if z == zone), "")
 
 
 def exemplar_cities(path):
@@ -250,7 +257,10 @@ def week_form(local_secs, year, end_of_year=False, start_of_year=False):
     d = local_parts(local_secs)
     if d.year != year:
         return None
-    assert d.second == 0, d
+    if d.second:
+        # An offset in seconds (Monrovia's -0:44:30 until 1972): Windows'
+        # minutes cannot say it.
+        return None
     last = (dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1) - dt.timedelta(days=1)).day
     week = 5 if d.day + 7 > last else (d.day - 1) // 7 + 1
     return (d.month, (d.weekday() + 1) % 7, week, d.hour * 60 + d.minute, False)
@@ -281,8 +291,9 @@ def when_in_year(form, year):
     return (first + day - 1) * 86400 + minutes * 60 + (86400 if eod else 0)
 
 
-def year_rule(trans, before, year, prev_rule):
-    """The Windows rule for `year`, and the seconds it is wrong for."""
+def year_rule(trans, before, year, prev_rule, prefer=None):
+    """The Windows rule for `year`, and the seconds it is wrong for:
+    `prefer` (a place's key's rule that year) when it is right."""
     # The year's UTC span, by the offset at its start.
     approx = days_from_civil(year, 1, 1) * 86400
     o_start = offset_at(trans, before, approx)[0]
@@ -319,6 +330,8 @@ def year_rule(trans, before, year, prev_rule):
                 wrong += b - a
         return wrong
 
+    if prefer is not None and error(prefer) == 0:
+        return prefer, 0
     best = None
     if len(offs) == 1:
         rule = (-offs[0] // 60, 0, None, None)
@@ -403,18 +416,34 @@ def main():
         zones = []
         lossy = []
         offsets_of = {}
-        for key, golden, others in keys:
-            trans, before = offsets(os.path.join(out, golden))
-            offsets_of[golden] = (trans, before)
+        places = []
+        place_lossy = []
+
+        def years_of(key, zone, lossy, prefer=None):
+            trans, before = offsets(os.path.join(out, zone))
+            offsets_of[zone] = (trans, before)
             years = []
             prev = None
             for year in range(FIRST_YEAR, LAST_YEAR + 1):
-                rule, wrong = year_rule(trans, before, year, prev)
+                rule, wrong = year_rule(trans, before, year, prev, prefer and prefer[year - FIRST_YEAR][1])
                 if wrong:
-                    lossy.append((key, golden, year, wrong))
+                    lossy.append((key, zone, year, wrong))
                 years.append((year, rule))
                 prev = rule
-            zones.append((key, golden, others, years))
+            return years
+
+        for key, golden, others, every in keys:
+            years = years_of(key, golden, lossy)
+            zones.append((key, golden, others, every, years))
+            # The key's other places whose history is not the main city's
+            # (Almaty: UTC+6 until 2024 under Tashkent's key): a zone of
+            # their own, which OTW alone knows.
+            for territory, zone in every:
+                if zone == golden or zone in offsets_of:
+                    continue
+                own = years_of(key, zone, place_lossy, years)
+                if own != years:
+                    places.append((zone, territory, key, own))
     rules = []
     rule_index = {}
 
@@ -428,7 +457,7 @@ def main():
 
     entries = []
     mismatches = []
-    for key, golden, others, years in zones:
+    for key, golden, others, every, years in zones:
         mismatches += check(key, years, *offsets_of[golden])
         changes = []
         for year, rule in years:
@@ -436,9 +465,21 @@ def main():
                 changes.append((year, rule))
         current = changes[-1][1]
         display = display_of(key, golden, others, current[0], cities)
-        entries.append((current[0], display, key, golden, [(y, index_of(r)) for y, r in changes]))
+        entries.append((current[0], display, key, golden, country_of(golden, every), [(y, index_of(r)) for y, r in changes]))
     # West to east, then by name, as Windows lists them.
     entries.sort(key=lambda e: (-e[0], e[1] if not e[1].startswith("(UTC) ") else "(UTC+00:00)", e[2]))
+    position = {e[2]: i for i, e in enumerate(entries)}
+    place_entries = []
+    for zone, territory, key, years in sorted(places):
+        mismatches += check(zone, years, *offsets_of[zone])
+        changes = []
+        for year, rule in years:
+            if not changes or changes[-1][1] != rule:
+                changes.append((year, rule))
+        bias = changes[-1][1][0]
+        name = city(zone, cities)
+        display = display_of(key, zone, [], bias, cities)
+        place_entries.append((zone, name, display, territory, position[key], [(y, index_of(r)) for y, r in changes]))
     lines = [
         "//! Generated by scripts/gen-timezones.py: do not edit.",
         "//!",
@@ -466,22 +507,43 @@ def main():
     lines += [
         "];",
         "",
-        "/// (key, display name, IANA zone, [(from year, rule)]), west to east.",
-        "pub const ZONES: &[(&str, &str, &str, &[(u16, u16)])] = &[",
+        "/// (key, display name, IANA zone, its country (ISO 3166, \"\" for",
+        "/// none), [(from year, rule)]), west to east.",
+        "pub const ZONES: &[(&str, &str, &str, &str, &[(u16, u16)])] = &[",
     ]
-    for _, display, key, golden, changes in entries:
+    for _, display, key, golden, country, changes in entries:
         years = ", ".join(f"({y}, {i})" for y, i in changes)
-        lines.append(f'    ("{key}", "{display}", "{golden}", &[{years}]),')
+        lines.append(f'    ("{key}", "{display}", "{golden}", "{country}", &[{years}]),')
+    lines += [
+        "];",
+        "",
+        "/// Places a key covers whose history is not its main city's (OTW's",
+        "/// own: Windows has no key for them): (IANA zone, city, display",
+        "/// name, country, the key's index in ZONES, [(from year, rule)]).",
+        "pub const PLACES: &[(&str, &str, &str, &str, u16, &[(u16, u16)])] = &[",
+    ]
+    for zone, name, display, territory, key_index, changes in place_entries:
+        years = ", ".join(f"({y}, {i})" for y, i in changes)
+        lines.append(f'    ("{zone}", "{name}", "{display}", "{territory}", {key_index}, &[{years}]),')
     lines += ["];", ""]
     with open(args.out, "w") as f:
         f.write("\n".join(lines))
-    print(f"{len(entries)} zones, {len(rules)} rules, {sum(len(e[4]) for e in entries)} year entries -> {args.out}")
+    print(f"{len(entries)} zones, {len(place_entries)} places of their own, {len(rules)} rules, {sum(len(e[5]) for e in entries)} year entries -> {args.out}")
+    print(f"Places: {len(place_lossy)} years Windows' form cannot tell exactly")
     if lossy:
         print("Years Windows' form cannot tell exactly (wrong for that long):")
         for key, golden, year, wrong in lossy:
             print(f"  {key} ({golden}) {year}: {wrong // 3600} h")
-    lossy_years = {(key, year) for key, _, year, _ in lossy}
+    lossy_years = {(key, year) for key, _, year, _ in lossy} | {(zone, year) for _, zone, year, _ in place_lossy}
     unexpected = [m for m in mismatches if (m[0], m[1]) not in lossy_years and (m[0], m[1] - 1) not in lossy_years]
+    # A place's change in the hour round a new year can fall in the year
+    # zone.rs reads the other side of (Bissau's on 1 January 1975): an
+    # hour off for that hour, which only the places have.
+    place_names = {p[0] for p in place_entries}
+    edges = [m for m in unexpected if m[0] in place_names]
+    unexpected = [m for m in unexpected if m[0] not in place_names]
+    for m in edges:
+        print("   a place's new-year edge:", m)
     print(f"Checked as zone.rs reads the table: {len(mismatches)} points differ, {len(unexpected)} outside the years above")
     for m in unexpected[:20]:
         print("  ", m)
@@ -519,7 +581,9 @@ def check(key, years, trans, before):
     for t in sorted(points):
         want = offset_at(trans, before, t)[0]
         got = zone_rs_offset(years, t)
-        if want != got:
+        # Windows' biases are minutes: an offset in seconds (Monrovia's
+        # -0:44:30 until 1972) is as near as it can be.
+        if abs(want - got) >= 60:
             year = (dt.datetime(1970, 1, 1) + dt.timedelta(seconds=t + want)).year
             out.append((key, year, t, want, got))
     return out

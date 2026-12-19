@@ -130,11 +130,14 @@ fn rule(index: u16) -> Tzi {
     Tzi { bias: bias.into(), standard_bias: 0, daylight_bias: daylight_bias.into(), standard: unpack(standard), daylight: unpack(daylight) }
 }
 
-/// A zone of the database: (from year, rule) for each year its rule
+/// A zone of the table: (from year, rule) for each year its rule
 /// changed, the first for every year before it, the last for every year
-/// after.
+/// after. Indexes past `zones_data::ZONES` are its `PLACES`.
 fn years(index: usize) -> &'static [(u16, u16)] {
-    data::ZONES[index].3
+    match index.checked_sub(data::ZONES.len()) {
+        Some(place) => data::PLACES[place].5,
+        None => data::ZONES[index].4,
+    }
 }
 
 /// The rule of a zone of the database in `year`.
@@ -176,7 +179,10 @@ fn daylight_name(key: &str) -> String {
 }
 
 fn of_index(index: usize) -> Zone {
-    let (key, display, _, years) = data::ZONES[index];
+    if let Some(place) = index.checked_sub(data::ZONES.len()) {
+        return of_place(place);
+    }
+    let (key, display, _, _, years) = data::ZONES[index];
     Zone {
         key: key.into(),
         display: display.into(),
@@ -188,9 +194,56 @@ fn of_index(index: usize) -> Zone {
     }
 }
 
-/// The IANA zone a zone of the database was made from ("America/Los_Angeles").
+/// A place whose history is not its Windows key's main city's (Almaty,
+/// at UTC+6 until 2024 under Tashkent's key): a zone OTW alone has, named
+/// by its IANA zone ("Asia/Almaty"), with the key's standard and daylight
+/// names. Windows converts such a place's past dates by the main city's
+/// rules; OTW's clocks for other places convert them by its own.
+fn of_place(place: usize) -> Zone {
+    let (iana, _, display, _, key, years) = data::PLACES[place];
+    let key = data::ZONES[key as usize].0;
+    Zone {
+        key: iana.into(),
+        display: display.into(),
+        standard_name: standard_name(key),
+        daylight_name: daylight_name(key),
+        tzi: rule(years[years.len() - 1].1),
+        daylight_disabled: false,
+        dynamic: Some(data::ZONES.len() + place),
+    }
+}
+
+/// The IANA zone a zone of the table was made from ("America/Los_Angeles").
 pub fn iana_name(zone: &Zone) -> Option<&'static str> {
-    zone.dynamic.map(|index| data::ZONES[index].2)
+    zone.dynamic.map(|index| match index.checked_sub(data::ZONES.len()) {
+        Some(place) => data::PLACES[place].0,
+        None => data::ZONES[index].2,
+    })
+}
+
+/// The Windows key a zone of the table is (for a place of its own: the
+/// key that covers it, "West Asia Standard Time" for Almaty).
+pub fn windows_key(zone: &Zone) -> &str {
+    match zone.dynamic.and_then(|index| index.checked_sub(data::ZONES.len())) {
+        Some(place) => data::ZONES[data::PLACES[place].4 as usize].0,
+        None => &zone.key,
+    }
+}
+
+/// The country (ISO 3166 code, "KZ") a zone of the table's city is in:
+/// none for a zone of no country (UTC, "UTC-11").
+pub fn country(zone: &Zone) -> Option<&'static str> {
+    let index = zone.dynamic?;
+    let country = match index.checked_sub(data::ZONES.len()) {
+        Some(place) => data::PLACES[place].3,
+        None => data::ZONES[index].3,
+    };
+    (!country.is_empty()).then_some(country)
+}
+
+/// The places with a history of their own, by IANA name.
+pub fn places() -> Vec<Zone> {
+    (0..data::PLACES.len()).map(of_place).collect()
 }
 
 /// Every zone Windows has, west to east.
@@ -202,9 +255,13 @@ fn index_of(key: &str) -> Option<usize> {
     data::ZONES.iter().position(|e| e.0.eq_ignore_ascii_case(key))
 }
 
-/// A zone by its key name (any case).
+/// A zone by its key name (any case), or by an IANA name: a place with
+/// a history of its own ("Asia/Almaty"), or a key's main city
+/// ("Asia/Tashkent").
 pub fn find(key: &str) -> Option<Zone> {
-    index_of(key).map(of_index)
+    let place = || data::PLACES.iter().position(|e| e.0.eq_ignore_ascii_case(key)).map(|i| data::ZONES.len() + i);
+    let main = || data::ZONES.iter().position(|e| e.2.eq_ignore_ascii_case(key));
+    index_of(key).or_else(place).or_else(main).map(of_index)
 }
 
 pub fn utc() -> Zone {
@@ -497,7 +554,8 @@ mod tests {
                 assert!(date.month <= 12 && date.weekday < 7 && date.day <= 5 && date.hour < 24, "{date:?}");
             }
         }
-        for (key, _, _, years) in data::ZONES {
+        let places = data::PLACES.iter().map(|p| (p.0, p.5));
+        for (key, years) in data::ZONES.iter().map(|z| (z.0, z.4)).chain(places) {
             assert!(years.windows(2).all(|w| w[0].0 < w[1].0), "{key}");
             assert_eq!(years[0].0, data::FIRST_YEAR, "{key}");
             assert!(years.iter().all(|&(y, r)| y <= data::LAST_YEAR && (r as usize) < data::RULES.len()), "{key}");
@@ -674,6 +732,57 @@ mod tests {
     }
 
     #[test]
+    fn places_whose_history_is_not_their_keys_convert_past_dates_by_their_own() {
+        // Almaty: under Tashkent's key (UTC+5 since 1991), but UTC+6 until
+        // 1 March 2024 (midnight local, 18:00 UTC the day before), UTC+7
+        // with summer time in the 1990s.
+        let almaty = zone("Asia/Almaty");
+        let tashkent = zone("West Asia Standard Time");
+        assert_eq!((almaty.key.as_str(), almaty.display.as_str()), ("Asia/Almaty", "(UTC+05:00) Almaty"));
+        assert_eq!(windows_key(&almaty), "West Asia Standard Time");
+        assert_eq!((almaty.standard_name.as_str(), iana_name(&almaty), country(&almaty)), ("West Asia Standard Time", Some("Asia/Almaty"), Some("KZ")));
+        assert_eq!(offset(&almaty, 2023, 7, 1, 0, 0), 360);
+        assert_eq!(offset(&tashkent, 2023, 7, 1, 0, 0), 300, "the key's main city");
+        assert_eq!(offset(&almaty, 2024, 2, 29, 17, 59), 360);
+        assert_eq!(offset(&almaty, 2024, 2, 29, 18, 0), 300);
+        assert_eq!(offset(&almaty, 2024, 7, 1, 0, 0), 300);
+        assert_eq!(offset(&almaty, 1995, 7, 1, 0, 0), 420);
+        assert_eq!(offset(&tashkent, 1995, 7, 1, 0, 0), 300);
+        // Local times on 29 February 2024 come back, and midnight of 1 March
+        // is the first hour of UTC+5.
+        let local = (days_from_civil(2024, 2, 29) * 86_400 + 23 * 3600) * 1_000_000;
+        assert_eq!(to_utc_us(&almaty, local), utc_of(2024, 2, 29, 17, 0) * 1_000_000);
+        assert_eq!(to_utc_us(&almaty, local + 3_600_000_000), utc_of(2024, 2, 29, 19, 0) * 1_000_000);
+        let kostanay = zone("asia/qostanay");
+        assert_eq!((offset(&kostanay, 2023, 7, 1, 0, 0), offset(&kostanay, 2024, 7, 1, 0, 0)), (360, 300));
+        // Hong Kong kept summer time in 1979, China in 1986.
+        let (hong_kong, china) = (zone("Asia/Hong_Kong"), zone("China Standard Time"));
+        assert_eq!((offset(&hong_kong, 1979, 7, 1, 0, 0), offset(&china, 1979, 7, 1, 0, 0)), (540, 480));
+        assert_eq!((offset(&hong_kong, 1986, 7, 1, 0, 0), offset(&china, 1986, 7, 1, 0, 0)), (480, 540));
+        // Lisbon was on Central European time in 1993, London on GMT.
+        assert_eq!((offset(&zone("Europe/Lisbon"), 1993, 1, 15, 0, 0), offset(&zone("GMT Standard Time"), 1993, 1, 15, 0, 0)), (60, 0));
+        // A key's main city is its key; a place with the key's history from
+        // 1970 has no zone of its own (Jersey: London's), one without
+        // has (Amsterdam began summer time in 1977, Berlin in 1980).
+        assert_eq!(find("Asia/Tashkent").unwrap().key, "West Asia Standard Time");
+        assert_eq!(windows_key(&tashkent), "West Asia Standard Time");
+        assert_eq!(country(&tashkent), Some("UZ"));
+        assert_eq!(country(&utc()), None);
+        assert!(find("Europe/Jersey").is_none() && find("Europe/Amsterdam").is_some());
+        // The places are OTW's own: Windows' list and the registry's
+        // database have the keys alone.
+        assert!(zones().iter().all(|z| !z.key.contains('/')));
+        let all = places();
+        assert!(all.len() > 100, "{}", all.len());
+        for (i, place) in all.iter().enumerate() {
+            assert!(place.key.contains('/') && place.display.starts_with("(UTC") && place.display.is_ascii(), "{}", place.key);
+            assert!(find(windows_key(place)).is_some(), "{}", place.key);
+            assert!(all[i + 1..].iter().all(|z| z.key != place.key), "{} twice", place.key);
+            assert_eq!(find(&place.key).as_ref(), Some(place));
+        }
+    }
+
+    #[test]
     fn half_and_quarter_hour_zones() {
         assert_eq!(offset(&zone("India Standard Time"), 2026, 1, 1, 0, 0), 330);
         assert_eq!(offset(&zone("Nepal Standard Time"), 2026, 1, 1, 0, 0), 345);
@@ -732,7 +841,8 @@ mod tests {
         // daylight changes: the local time of the UTC that a local time
         // gives is that local time (a time that happens twice may go to
         // either; one that never happens is not a local time of any UTC).
-        for zone in zones() {
+        // The places with a history of their own too.
+        for zone in zones().into_iter().chain(places()) {
             let mut times: Vec<i64> = (utc_of(1971, 1, 1, 0, 0)..utc_of(2036, 12, 31, 0, 0)).step_by(13 * 3600).collect();
             for year in 1971..=2036 {
                 if let Some((start, end)) = daylight_period(&zone, year) {

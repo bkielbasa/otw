@@ -174,16 +174,27 @@ pub struct Place {
 /// the zone's name or its offset; without case or accents, `fold`; all
 /// when it is empty): those whose name starts with it first, then those
 /// whose name has it, then the rest of their zones, each by name; with
-/// accents before without.
+/// accents before without. A place whose history is not its zone's main
+/// city's (Almaty under Tashkent's key) is its own zone ("Asia/Almaty"),
+/// so its clock converts its past dates by its own rules.
 pub fn find_places(filter: &str) -> Vec<Place> {
     let filter = filter.trim();
+    let found = |texts: &[&str]| filter.is_empty() || texts.iter().any(|t| fold::contains(t, filter).is_some());
+    let own = zone::places();
     let mut all: Vec<Place> = Vec::new();
     for zone in zone::zones() {
         let offset = zone_offset(&zone.display);
         for name in places(&zone.display) {
-            let found = filter.is_empty() || [name.as_str(), zone.key.as_str(), zone.display.as_str()].iter().any(|t| fold::contains(t, filter).is_some());
-            if found {
+            // Named by a place of its own: that one.
+            let has_own = own.iter().any(|p| zone::windows_key(p) == zone.key && place_of(p) == name);
+            if !has_own && found(&[&name, &zone.key, &zone.display]) {
                 all.push(Place { name, zone: zone.key.clone(), offset: offset.clone() });
+            }
+        }
+        for place in own.iter().filter(|p| zone::windows_key(p) == zone.key) {
+            let name = place_of(place);
+            if found(&[&name, &place.key, &zone.key, &zone.display]) {
+                all.push(Place { name, zone: place.key.clone(), offset: zone_offset(&place.display) });
             }
         }
     }
@@ -1390,6 +1401,11 @@ pub(crate) mod tests {
         assert_eq!(line(&sydney, at(2026, 7, 1, 12, 0, 0)).offset, "8 hours ahead");
         // Early in the morning here, it is still yesterday in New York.
         assert_eq!(line(&new_york, at(2026, 12, 17, 0, 30, 0)).time, "19:30 yesterday");
+        // Almaty, a place with a history of its own (#602): 5 hours ahead
+        // of Warsaw's winter in December 2023 (UTC+6), 4 since March 2024.
+        let almaty = OtherClock { name: "Almaty".into(), zone: "Asia/Almaty".into() };
+        assert_eq!(line(&almaty, at(2023, 12, 17, 12, 0, 0)).offset, "5 hours ahead");
+        assert_eq!(line(&almaty, t).offset, "4 hours ahead");
         // A zone OTW does not know: no line.
         assert_eq!(other_line(&OtherClock { name: "Atlantis".into(), zone: "Atlantis Time".into() }, t, &warsaw, &f), None);
         assert_eq!(offset_words(0), "same time");
@@ -1446,11 +1462,14 @@ pub(crate) mod tests {
         // "Port-au-Prince", "Porto-Novo".
         assert!(all.windows(2).all(|w| crate::win32::collate::compare(&w[0].name, &w[1].name).is_le()));
         let port: Vec<&str> = all.iter().map(|p| p.name.as_str()).filter(|n| n.starts_with("Port")).collect();
-        assert_eq!(port, ["Port Moresby", "Port of Spain", "Port-au-Prince", "Porto-Novo"]);
+        assert_eq!(port, ["Port Moresby", "Port of Spain", "Port-au-Prince", "Porto Velho", "Porto-Novo"]);
         let london = find_places("lond");
         assert_eq!(london[0], Place { name: "London".into(), zone: "GMT Standard Time".into(), offset: "UTC+00:00".into() });
         let names: Vec<&str> = london.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["London", "Canaries", "Dublin", "Faroes", "Guernsey", "Isle of Man", "Jersey", "Lisbon"], "then the others of its zone");
+        assert_eq!(names, ["London", "Canaries", "Dublin", "Faroes", "Guernsey", "Isle of Man", "Jersey", "Lisbon", "Madeira"], "then the others of its zone");
+        // Lisbon, on Central European time in 1992-1996, and Madeira, which
+        // the zone's name leaves out, are zones of their own (#602).
+        assert_eq!(london.iter().filter(|p| p.zone != "GMT Standard Time").map(|p| p.zone.as_str()).collect::<Vec<_>>(), ["Atlantic/Canary", "Atlantic/Faeroe", "Europe/Lisbon", "Atlantic/Madeira"]);
         let tokyo = find_places("tokyo");
         assert_eq!((tokyo[0].name.as_str(), tokyo[0].offset.as_str()), ("Tokyo", "UTC+09:00"), "the place named first, then its zone's others");
         assert_eq!(zone_offset("(UTC) Coordinated Universal Time"), "UTC+00:00");
@@ -1460,8 +1479,16 @@ pub(crate) mod tests {
         assert!(find_places("eastern standard").iter().any(|p| p.name == "New York"));
         // Places whose zone OTW once lacked.
         for (place, key) in [("Casablanca", "Morocco Standard Time"), ("Amman", "Jordan Standard Time"), ("Hong Kong", "China Standard Time"), ("Kamchatka", "Russia Time Zone 11"), ("Chatham Islands", "Chatham Islands Standard Time")] {
-            assert!(find_places(place).iter().any(|p| p.name == place && p.zone == key), "{place}");
+            assert!(find_places(place).iter().any(|p| p.name == place && find(&p.zone).is_some_and(|z| zone::windows_key(&z) == key)), "{place}");
         }
+        // A place whose history is not its zone's main city's is a zone of
+        // its own (#602): Almaty was UTC+6 until 2024, under Tashkent's key.
+        let almaty = find_places("almaty");
+        assert_eq!(almaty[0], Place { name: "Almaty".into(), zone: "Asia/Almaty".into(), offset: "UTC+05:00".into() });
+        assert!(find_places("west asia").iter().any(|p| p.zone == "Asia/Almaty"), "found by its key too");
+        assert_eq!(find_places("Hong Kong")[0].zone, "Asia/Hong_Kong");
+        assert_eq!(find_places("Tashkent")[0].zone, "West Asia Standard Time");
+        assert_eq!(all.iter().filter(|p| p.name == "Oral").count(), 1, "named once, by its own zone");
         assert!(find_places("UTC").iter().any(|p| p.name == "Coordinated Universal Time" && p.zone == "UTC"));
         assert!(find_places("zzzz").is_empty());
         // #690: without case for all of Unicode, and without accents (the

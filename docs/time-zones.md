@@ -50,8 +50,21 @@ functions use every year from 1970.
 
 - One rule per year: years with more than two changes are approximated
   (listed when the generator runs).
-- A key covers several IANA zones; OTW follows the key's main zone (CLDR's
-  `001` territory). Places that share a key but not its history convert past
-  dates by the main zone's: Almaty's move from UTC+6 to UTC+5 in 2024 is not
-  in `West Asia Standard Time` (Tashkent), because Windows has no key for it.
+- A key covers several IANA zones; a key follows its main zone (CLDR's
+  `001` territory), as on Windows. Places that share a key but not its
+  history (Almaty, UTC+6 until 2024 under `West Asia Standard Time`,
+  Tashkent's) get a zone of their own in the table's `PLACES`, named by
+  their IANA zone (`Asia/Almaty`), with the key's standard and daylight
+  names: the generator adds one for each zone CLDR maps to a key whose
+  rules from 1970 to 2037 are not the main zone's (189 in tzdata 2026f).
+  They are OTW's own: Windows' zone list, the registry's database and the
+  machine's zone have the keys alone, and a program that asks Windows'
+  functions gets the key's rules. The clock panel's other clocks use them
+  (`Asia/Almaty` is kept as the clock's `TzRegKeyName`), and `zone::find`
+  takes an IANA name.
+- A few of those places change offset in the hour round a new year that
+  `zone.rs` reads by the other year's rule (Bissau on 1 January 1975,
+  Danmarkshavn on 1 January 1996, Rothera in 1976): that hour is an hour
+  off. Offsets in seconds (Monrovia's -0:44:30 until 1972) are rounded to
+  minutes. The generator prints both.
 - Years after 2037 take 2037's rule.
