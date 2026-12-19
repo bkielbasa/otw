@@ -45,6 +45,7 @@ const I_CALLBACK: i32 = -1;
 const TVIS_SELECTED: u32 = 0x2;
 const TVIS_DROPHILITED: u32 = 0x8;
 const TVIS_EXPANDED: u32 = 0x20;
+const TVIS_EXPANDEDONCE: u32 = 0x40;
 
 const TVS_HASBUTTONS: u32 = 0x1;
 const TVS_HASLINES: u32 = 0x2;
@@ -56,11 +57,18 @@ const TVS_NONEVENHEIGHT: u32 = 0x4000;
 const WM_NOTIFY: u32 = 0x4E;
 const NM_CLICK: u32 = (-2i32) as u32;
 const NM_DBLCLK: u32 = (-3i32) as u32;
+const NM_RETURN: u32 = (-4i32) as u32;
 const TVN_SELCHANGINGA: u32 = (-401i32) as u32;
 const TVN_SELCHANGEDA: u32 = (-402i32) as u32;
 const TVN_ITEMEXPANDINGA: u32 = (-405i32) as u32;
 const TVN_ITEMEXPANDEDA: u32 = (-406i32) as u32;
 const TVN_KEYDOWN: u32 = (-412i32) as u32;
+/// TVN_ITEMCHANGINGA and TVN_ITEMCHANGEDA (comctl32 6); a Unicode parent
+/// hears the W codes, one lower (-417, -419).
+const TVN_ITEMCHANGINGA: u32 = (-416i32) as u32;
+const TVN_ITEMCHANGEDA: u32 = (-418i32) as u32;
+/// NM_TVSTATEIMAGECHANGING (comctl32 6): a check box about to toggle.
+const NM_TVSTATEIMAGECHANGING: u32 = (-24i32) as u32;
 /// TVN_GETDISPINFOA; the W code (-452) for a Unicode parent.
 const TVN_GETDISPINFOA: u32 = (-403i32) as u32;
 const TVN_GETDISPINFOW: u32 = (-452i32) as u32;
@@ -123,6 +131,9 @@ pub struct TreeView {
     /// Normal and state image lists.
     normal_images: u32,
     state_images: u32,
+    /// The state image list a TVS_CHECKBOXES tree made itself (#984; 0:
+    /// none), while it is `state_images`.
+    own_states: u32,
     /// The image lists' widths (0: not known, 16).
     image_width: i32,
     state_width: i32,
@@ -421,13 +432,27 @@ fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let mut x = base;
     let state = x;
     if tree.state_images != 0 || style & TVS_CHECKBOXES != 0 {
-        x += width(tree.state_width);
+        x += state_slot(tree, style);
     }
     let image = x;
     if tree.normal_images != 0 {
         x += width(tree.image_width) + 3;
     }
     (button, state, image, x)
+}
+
+/// The width a row keeps for its state image: its list's images', but
+/// 16 for a TVS_CHECKBOXES tree's own check boxes (version 6's are 13
+/// wide, drawn 3 in, #984) or while it has none yet.
+fn state_slot(tree: &TreeView, style: u32) -> i32 {
+    let own = tree.state_images == 0 || tree.state_images == tree.own_states;
+    if style & TVS_CHECKBOXES != 0 && own {
+        CHECK_SLOT
+    } else if tree.state_width > 0 {
+        tree.state_width
+    } else {
+        CHECK_SLOT
+    }
 }
 
 /// The height of every row (#533): what TVM_SETITEMHEIGHT gave, else
@@ -495,6 +520,9 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, 
         let item = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned());
         if let Some(item) = item {
             let _ = memory.write_u32(block + offset, TVIF_HANDLE_ALL);
+            // The whole state, as Windows gives it (tree984: itemNew's
+            // 1000 at TVN_SELCHANGING, 1002 at TVN_SELCHANGED, #984).
+            View::new(memory, &TVITEM, block + offset).set(memory, 3, 0xFFFF);
             write_item(memory, handle, &item, block + offset, false);
         }
     }
@@ -528,15 +556,15 @@ fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32
     if notify(ctx, memory, hwnd, TVN_SELCHANGINGA, action, old, handle) != 0 {
         return;
     }
-    with_tree(ctx, hwnd, |tree| {
-        if let Some(item) = tree.items.get_mut(&old) {
-            item.state &= !TVIS_SELECTED;
+    // Each item's state through change_state: version 6 tells
+    // TVN_ITEMCHANGING and TVN_ITEMCHANGED for the old item, then the
+    // new (#984; the selection goes on whatever they answer).
+    for (item, on) in [(old, false), (handle, true)] {
+        if let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&item).map(|i| i.state)) {
+            change_state(ctx, memory, hwnd, item, if on { state | TVIS_SELECTED } else { state & !TVIS_SELECTED }, true);
         }
-        if let Some(item) = tree.items.get_mut(&handle) {
-            item.state |= TVIS_SELECTED;
-        }
-        tree.selected = handle;
-    });
+    }
+    with_tree(ctx, hwnd, |tree| tree.selected = handle);
     notify(ctx, memory, hwnd, TVN_SELCHANGEDA, action, old, handle);
     invalidate(ctx, hwnd);
 }
@@ -600,6 +628,11 @@ fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32
     with_tree(ctx, hwnd, |tree| {
         if let Some(item) = tree.items.get_mut(&handle) {
             item.state ^= TVIS_EXPANDED;
+            // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
+            // collapsed 1040).
+            if want {
+                item.state |= TVIS_EXPANDEDONCE;
+            }
         }
     });
     notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
@@ -677,6 +710,11 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     // leaf "0:8 38:4 65:20"; with images of 16 and state images of 16
     // "0:10 19:40 35:2 54:4 84:20".
     let label_end = text + font.width(&label) + 4;
+    // Version 6's check box tree: the row's own parts left of the image
+    // answer 3 further right (tree984: "0:8 3:10 22:40 35:4" where
+    // version 5 has "0:10 19:40 35:4", #984).
+    let shift = if style & TVS_CHECKBOXES != 0 && version6(ctx) && with_tree(ctx, hwnd, |tree| tree.state_images == 0 || tree.state_images == tree.own_states) { CHECK_SLOT - 13 } else { 0 };
+    let (button, state) = (button + shift, state + shift);
     let flags = if x < state {
         if has_button && x >= button {
             0x10 // TVHT_ONITEMBUTTON
@@ -790,6 +828,281 @@ fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, top: i64
 fn state_image(state: u32) -> Option<i32> {
     let index = (state >> 12) & 0xF;
     (index > 0).then_some(index as i32)
+}
+
+// ── Check boxes (TVS_CHECKBOXES, #984) ──────────────────────────────────
+//
+// Windows Server 2025 and 2022, comctl32 version 5 and 6
+// (`scripts/windows-oracle/tree984.c`, runs 50505602664, 50506224320
+// and 50507401205, kept as `testdata/tree984-windows.txt` and
+// `tree984v6-windows.txt`):
+//
+// * The tree makes a state image list of its own, three images (none,
+//   unchecked, checked), 16 x 16 in version 5 and 13 x 13 in version 6,
+//   at its first paint or when the style is added with SetWindowLong; not
+//   when it is made or filled. A list the program set stays; with none
+//   (TVM_SETIMAGELIST 0) the next paint makes another.
+// * An item inserted without a state image gets state image 1, and so
+//   does every item without one when the style is added.
+// * A click on the box (TVHT_ONITEMSTATEICON) tells NM_CLICK and, unless
+//   the parent answered it with nonzero, toggles the box without
+//   selecting the item; the space bar toggles the selected item's after
+//   TVN_KEYDOWN. 1 becomes 2, 2 becomes 1, 3 becomes 2; an item without a
+//   state image keeps none. Version 6 first tells
+//   NM_TVSTATEIMAGECHANGING (nonzero: no toggle).
+// * Version 6 tells TVN_ITEMCHANGING and TVN_ITEMCHANGED round every
+//   change of an item's state (TVM_SETITEM, a toggle, the selection's two
+//   items, the style's state images; not TVIS_EXPANDED), in any tree;
+//   TVN_ITEMCHANGING answered nonzero keeps the old state (but for the
+//   selection, which goes on). Version 5 tells neither.
+// * Version 5 draws a state image at the bottom of its row, version 6 in
+//   the middle; version 6's boxes 3 into their 16 pixels, and a version
+//   6 check box tree's hit test runs 3 to the right of the row's own
+//   parts (TVHT_ONITEMINDENT 0..3, the button column 3..22).
+
+/// The pixels a row keeps for a check box.
+const CHECK_SLOT: i32 = 16;
+
+/// The check boxes' pictures: a palette and rows of letters ('a' the
+/// palette's first colour, '.' no pixel). Version 5's as Windows' own
+/// list holds them; version 6's (the theme's, edged with alpha) as they
+/// come out on COLOR_WINDOW.
+const BOX_V5_1: ([u32; 2], [&str; 16]) = (
+    [0x808080, 0xFFFFFF],
+    [
+        "................",
+        "................",
+        "..aaaaaaaaaaaaa.",
+        "..aaaaaaaaaaaaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aaaaaaaaaaaaa.",
+        "..aaaaaaaaaaaaa.",
+        "................",
+    ],
+);
+const BOX_V5_2: ([u32; 3], [&str; 16]) = (
+    [0x808080, 0xFFFFFF, 0x000000],
+    [
+        "................",
+        "................",
+        "..aaaaaaaaaaaaa.",
+        "..aaaaaaaaaaaaa.",
+        "..aabbbbbbbbbaa.",
+        "..aabbbbbbbcbaa.",
+        "..aabbbbbbccbaa.",
+        "..aabcbbbcccbaa.",
+        "..aabccbcccbbaa.",
+        "..aabcccccbbbaa.",
+        "..aabbcccbbbbaa.",
+        "..aabbbcbbbbbaa.",
+        "..aabbbbbbbbbaa.",
+        "..aaaaaaaaaaaaa.",
+        "..aaaaaaaaaaaaa.",
+        "................",
+    ],
+);
+const BOX_V6_1: ([u32; 10], [&str; 13]) = (
+    [0x989898, 0x666666, 0x626262, 0x8F8F8F, 0x8E8E8E, 0x999999, 0xEAEAEA, 0xF3F3F3, 0xE1E1E1, 0x656565],
+    [
+        ".abcccccccbd.",
+        "efghhhhhhhiaa",
+        "bihhhhhhhhhgb",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "chhhhhhhhhhhc",
+        "bghhhhhhhhhib",
+        "aaihhhhhhhgae",
+        ".djcccccccja.",
+    ],
+);
+const BOX_V6_2: ([u32; 16], [&str; 13]) = (
+    [0x7F97AD, 0x1063B2, 0x005FB8, 0x708EAA, 0x6F8DAA, 0x8098AE, 0x1063B1, 0x5F9BD3, 0xA0C3E5, 0x5F9BD2, 0x5091CE, 0x609BD3, 0x9FC3E4, 0xDFEBF6, 0x1069BC, 0x8097AE],
+    [
+        ".abcccccccbd.",
+        "ecccccccccccf",
+        "bcccccccccccg",
+        "ccccccccccccc",
+        "ccccccccchccc",
+        "ccccccccijccc",
+        "ccckcccijcccc",
+        "ccclmcijccccc",
+        "cccclnjcccccc",
+        "cccccoccccccc",
+        "bcccccccccccg",
+        "fcccccccccccd",
+        ".dbcccccccbp.",
+    ],
+);
+
+/// A picture of letters as an image.
+fn picture(palette: &[u32], rows: &[&str]) -> icon::IconImage {
+    let width = rows.first().map_or(0, |r| r.len()) as i32;
+    let pixels = rows.iter().flat_map(|row| row.bytes().map(|b| (b != b'.').then(|| palette[(b - b'a') as usize]))).collect();
+    icon::IconImage { width, height: rows.len() as i32, pixels }
+}
+
+/// The three state images a TVS_CHECKBOXES tree makes: none, unchecked,
+/// checked; version 6's (`themed`) or 5's.
+fn check_images(themed: bool) -> Vec<icon::IconImage> {
+    let (unchecked, checked) = if themed {
+        (picture(&BOX_V6_1.0, &BOX_V6_1.1), picture(&BOX_V6_2.0, &BOX_V6_2.1))
+    } else {
+        (picture(&BOX_V5_1.0, &BOX_V5_1.1), picture(&BOX_V5_2.0, &BOX_V5_2.1))
+    };
+    let blank = icon::IconImage { width: unchecked.width, height: unchecked.height, pixels: vec![None; unchecked.pixels.len()] };
+    vec![blank, unchecked, checked]
+}
+
+/// Whether the program is a comctl32 version 6 one.
+fn version6(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().uxtheme.themed
+}
+
+/// A TVS_CHECKBOXES tree without a state image list makes its own.
+fn ensure_check_boxes(ctx: &ApiContext, hwnd: u32) {
+    if style(ctx, hwnd) & TVS_CHECKBOXES == 0 || with_tree(ctx, hwnd, |tree| tree.state_images != 0) {
+        return;
+    }
+    let images = check_images(version6(ctx));
+    let side = images[0].width;
+    let mut list = crate::win32::commctrl::ImageList::new(side, side, 0x1 | 0x18, 3, 1); // ILC_MASK | ILC_COLOR24
+    list.push(images);
+    let handle = crate::win32::commctrl::add_image_list(ctx, list);
+    with_tree(ctx, hwnd, |tree| {
+        (tree.state_images, tree.own_states, tree.state_width) = (handle, handle, side);
+    });
+}
+
+/// Send the parent WM_NOTIFY `code` in a block of `size` bytes, its
+/// NMHDR filled and the rest by `fill`; its answer.
+fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, size: u32, fill: impl FnOnce(&mut dyn GuestMemory, u32, u32)) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) => (window.parent, window.id),
+        None => return 0,
+    };
+    if parent == 0 {
+        return 0;
+    }
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    let _ = memory.write_bytes(block, &vec![0; size as usize]);
+    let header = View::new(memory, &NMHDR, block);
+    for (index, value) in [hwnd, id, code].into_iter().enumerate() {
+        header.set(memory, index, value);
+    }
+    let after = NMHDR.size(memory.ptr_size() == 8);
+    fill(memory, block, after);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// TVN_ITEMCHANGING (`changing`) or TVN_ITEMCHANGED: NMTVITEMCHANGE
+/// { NMHDR, uChanged TVIF_STATE, hItem, uStateNew, uStateOld, lParam }.
+fn item_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, (old, new): (u32, u32), changing: bool) -> u32 {
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let code = if changing { TVN_ITEMCHANGINGA } else { TVN_ITEMCHANGEDA };
+    let code = if wide { code.wrapping_sub(1) } else { code };
+    let lparam = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map_or(0, |i| i.lparam));
+    let x64 = memory.ptr_size() == 8;
+    notify_with(ctx, memory, hwnd, code, if x64 { 56 } else { 32 }, |memory, block, at| {
+        let item = if x64 { at + 8 } else { at + 4 };
+        let _ = memory.write_u32(block + at, TVIF_STATE);
+        let _ = memory.write_ptr(block + item, u64::from(handle));
+        let after = item + memory.ptr_size();
+        let _ = memory.write_u32(block + after, new);
+        let _ = memory.write_u32(block + after + 4, old);
+        let _ = memory.write_ptr(block + after + 8, lparam);
+    })
+}
+
+/// Give an item `new` for its state as Windows does: version 6 asks the
+/// parent first (TVN_ITEMCHANGING; nonzero keeps the old one unless
+/// `insist`) and tells it after (TVN_ITEMCHANGED). Whether it changed.
+fn change_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, new: u32, insist: bool) -> bool {
+    let Some(old) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state)) else {
+        return false;
+    };
+    if old == new {
+        return false;
+    }
+    let v6 = version6(ctx);
+    if v6 && item_change(ctx, memory, hwnd, handle, (old, new), true) != 0 && !insist {
+        return false;
+    }
+    with_tree(ctx, hwnd, |tree| {
+        if let Some(item) = tree.items.get_mut(&handle) {
+            item.state = new;
+        }
+    });
+    if v6 {
+        item_change(ctx, memory, hwnd, handle, (old, new), false);
+    }
+    invalidate(ctx, hwnd);
+    true
+}
+
+/// The state image a check box toggles to: 1 to 2, 2 to 1, 3 to 2.
+fn toggled(index: u32) -> u32 {
+    index % 2 + 1
+}
+
+/// Toggle an item's check box (a click on it, the space bar): version 6
+/// asks NM_TVSTATEIMAGECHANGING { NMHDR, hti, iOldStateImageIndex,
+/// iNewStateImageIndex } first.
+fn toggle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32) {
+    if style(ctx, hwnd) & TVS_CHECKBOXES == 0 {
+        return;
+    }
+    let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state)) else {
+        return;
+    };
+    let index = (state >> 12) & 0xF;
+    if index == 0 {
+        return;
+    }
+    let to = toggled(index);
+    if version6(ctx) {
+        let x64 = memory.ptr_size() == 8;
+        let answer = notify_with(ctx, memory, hwnd, NM_TVSTATEIMAGECHANGING, if x64 { 40 } else { 24 }, |memory, block, at| {
+            let _ = memory.write_ptr(block + at, u64::from(handle));
+            let after = at + memory.ptr_size();
+            let _ = memory.write_u32(block + after, index);
+            let _ = memory.write_u32(block + after + 4, to);
+        });
+        if answer != 0 {
+            return;
+        }
+    }
+    change_state(ctx, memory, hwnd, handle, (state & !0xF000) | to << 12, false);
+}
+
+/// The style was given TVS_CHECKBOXES: the tree's own list, and state
+/// image 1 for every item without one.
+fn check_boxes_added(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    ensure_check_boxes(ctx, hwnd);
+    let items = with_tree(ctx, hwnd, |tree| {
+        let mut all: Vec<(u32, u32)> = tree.items.iter().map(|(&h, i)| (h, i.state)).collect();
+        all.sort_unstable();
+        all
+    });
+    for (handle, state) in items {
+        if state & 0xF000 == 0 {
+            change_state(ctx, memory, hwnd, handle, state | 0x1000, true);
+        }
+    }
 }
 
 /// Draw a dotted line as a cosmetic PS_ALTERNATE pen does: every other
@@ -910,6 +1223,8 @@ fn draw_insert_mark(p: &mut user::Painter<'_>, label_left: i32, label_right: i32
 }
 
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    // A check box tree's own list comes with its first paint (#984).
+    ensure_check_boxes(ctx, hwnd);
     sync_scroll(ctx, memory, hwnd);
     let style = style(ctx, hwnd);
     let (width, height) = client_size(ctx, hwnd);
@@ -930,7 +1245,13 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let height = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map_or(16, |l| l.height);
         (row_height - height) / 2
     };
-    let (state_top, image_top) = (image_top(tree.state_images), image_top(tree.normal_images));
+    // A state image: at the bottom of its row in version 5, in the
+    // middle in version 6, and right in its room (version 6's 13 wide
+    // check boxes 3 into their 16, #984).
+    let state_size = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tree.state_images).map_or((16, 16), |l| (l.width, l.height));
+    let state_top = if themed { (row_height - state_size.1) / 2 } else { row_height - state_size.1 };
+    let state_in = (state_slot(&tree, style) - state_size.0).max(0);
+    let image_top = image_top(tree.normal_images);
     let mut images = Vec::new();
     let mut texts = Vec::new();
     // The labels shown measured first: linking fonts reads the shared
@@ -947,7 +1268,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let (_, state, image, text) = layout(&tree, style, depth);
                 draw_lines(p, &tree, style, (handle, depth), y, row_height, themed);
                 if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
-                    images.push((tree.state_images, index, state, y + state_top));
+                    images.push((tree.state_images, index, state + state_in, y + state_top));
                 }
                 if tree.normal_images != 0 {
                     let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
@@ -1154,6 +1475,11 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let after = memory.read_ptr(lparam + size).unwrap_or(0) as u32;
             let mut item = TreeItem::default();
             apply_item(memory, &mut item, lparam + 2 * size, wide);
+            // A check box tree's item has a box, unchecked unless it
+            // came with a state image (#984: given 0, 1; given 2, 2).
+            if style(ctx, hwnd) & TVS_CHECKBOXES != 0 && item.state & 0xF000 == 0 {
+                item.state |= 0x1000;
+            }
             let parent = if parent == TVI_ROOT { 0 } else { parent };
             item.parent = parent;
             let siblings = |tree: &TreeView| if parent == 0 { Some(tree.roots.clone()) } else { tree.items.get(&parent).map(|p| p.children.clone()) };
@@ -1375,8 +1701,12 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let Some(mut item) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) else {
                 return 0;
             };
+            let old_state = item.state;
             apply_item(memory, &mut item, lparam, msg == 0x113F);
+            // The state through TVN_ITEMCHANGING in version 6 (#984).
+            let new_state = std::mem::replace(&mut item.state, old_state);
             with_tree(ctx, hwnd, |tree| tree.items.insert(handle, item));
+            change_state(ctx, memory, hwnd, handle, new_state, false);
             // (TVIS_EXPANDED may have changed the rows.)
             sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
@@ -1507,6 +1837,19 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x1118 | 0x1119 | 0x110F | 0x1116 => 0,
         // The window's size or its font: the scroll bar at once, as Wine's
         // TREEVIEW_Size and TREEVIEW_SetFont (#759).
+        // WM_STYLECHANGED: TVS_CHECKBOXES added brings the check boxes
+        // (#984); taken off, they stay.
+        user::WM_STYLECHANGED => {
+            if wparam as i32 == -16 && lparam != 0 {
+                let (old, new) = (rd(memory, lparam), rd(memory, lparam + 4));
+                if new & TVS_CHECKBOXES != 0 && old & TVS_CHECKBOXES == 0 {
+                    check_boxes_added(ctx, memory, hwnd);
+                }
+                sync_scroll(ctx, memory, hwnd);
+                invalidate(ctx, hwnd);
+            }
+            0
+        }
         user::WM_SIZE => {
             sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
@@ -1573,15 +1916,29 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             user::set_focus(ctx, memory, hwnd);
             let (item, flags) = hit_test(ctx, memory, hwnd, x, y);
-            if item != 0 {
-                if flags & 0x10 != 0 || msg == user::WM_LBUTTONDBLCLK {
-                    expand(ctx, memory, hwnd, item, 3);
-                }
-                if flags & (0x2 | 0x4 | 0x40 | 0x20) != 0 {
+            if item != 0 && (flags & 0x10 != 0 || msg == user::WM_LBUTTONDBLCLK) {
+                expand(ctx, memory, hwnd, item, 3);
+            }
+            let check_box = flags & 0x40 != 0 && style(ctx, hwnd) & TVS_CHECKBOXES != 0;
+            if msg == user::WM_LBUTTONDBLCLK {
+                if item != 0 && flags & (0x2 | 0x4 | 0x40 | 0x20) != 0 && !check_box {
                     select(ctx, memory, hwnd, item, 1); // TVC_BYMOUSE
                 }
+                notify(ctx, memory, hwnd, NM_DBLCLK, 0, 0, 0);
+                return 0;
             }
-            notify(ctx, memory, hwnd, if msg == user::WM_LBUTTONDBLCLK { NM_DBLCLK } else { NM_CLICK }, 0, 0, 0);
+            // A click tells NM_CLICK first, then selects (tree984: a real
+            // click on a label, "-2 -450 -451"); a click on a check box
+            // toggles it unless NM_CLICK was answered, and selects nothing
+            // (#984).
+            let answer = notify(ctx, memory, hwnd, NM_CLICK, 0, 0, 0);
+            if item != 0 && check_box {
+                if answer == 0 {
+                    toggle(ctx, memory, hwnd, item);
+                }
+            } else if item != 0 && flags & (0x2 | 0x4 | 0x40 | 0x20) != 0 {
+                select(ctx, memory, hwnd, item, 1); // TVC_BYMOUSE
+            }
             0
         }
         user::WM_KEYDOWN => {
@@ -1601,6 +1958,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 ctx.shared.borrow_mut().heap.free(block);
             }
             let (selected, rows) = with_tree(ctx, hwnd, |tree| (tree.selected, rows(tree)));
+            // The space bar toggles the selected item's check box (#984).
+            if wparam == 0x20 && selected != 0 {
+                toggle(ctx, memory, hwnd, selected);
+                return 0;
+            }
+            // Enter: NM_RETURN after TVN_KEYDOWN (tree984).
+            if wparam == 0x0D {
+                notify(ctx, memory, hwnd, NM_RETURN, 0, 0, 0);
+                return 0;
+            }
             let index = rows.iter().position(|r| r.0 == selected);
             let target = match (wparam, index) {
                 (0x26, Some(i)) if i > 0 => Some(rows[i - 1].0),
@@ -1833,6 +2200,11 @@ mod tests {
         /// Every notification its window was sent: the code, and an
         /// NMTREEVIEW's action, old item and new item.
         told: Vec<(i32, u32, u32, u32)>,
+        /// The same as tree984.c prints them (#984), the items by their
+        /// place in `order`; and the codes answered with 1.
+        log: Vec<String>,
+        order: Vec<u32>,
+        refuse: Vec<i32>,
     }
 
     /// The program's window that holds the tree, and its procedure.
@@ -1854,7 +2226,7 @@ mod tests {
         fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
             let hwnd = 0x300;
             ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new() }
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new() }
         }
 
         /// Put the tree in the program's window, whose procedure is a
@@ -1881,7 +2253,9 @@ mod tests {
                 let action = self.read_u32(lparam + action_at).unwrap_or(0);
                 let (old, new) = (View::new(self, &TVITEM, lparam + old_at).get32(self, 1), View::new(self, &TVITEM, lparam + new_at).get32(self, 1));
                 self.told.push((code as i32, action, old, new));
-                return 0;
+                let line = self.logged(code as i32, lparam);
+                self.log.push(line);
+                return u32::from(self.refuse.contains(&(code as i32)));
             }
             let item = View::new(self, &TVITEM, lparam + NMHDR.size(x64));
             let (mask, handle) = (item.get32(self, 0), item.get32(self, 1));
@@ -1899,6 +2273,37 @@ mod tests {
                 item.set(self, 0, mask | TVIF_DI_SETITEM);
             }
             0
+        }
+
+        /// A notification as tree984.c prints it.
+        fn logged(&mut self, code: i32, lparam: u32) -> String {
+            let x64 = self.ptr_size == 8;
+            let at = NMHDR.size(x64);
+            let index = |program: &Self, handle: u32| program.order.iter().position(|&h| h == handle).map_or(if handle == 0 { -1 } else { 9 }, |i| i as i32);
+            match code {
+                -419..=-416 => {
+                    let item = if x64 { at + 8 } else { at + 4 };
+                    let handle = self.read_u32(lparam + item).unwrap();
+                    let after = item + self.ptr_size;
+                    let (changed, new, old) = (self.read_u32(lparam + at).unwrap(), self.read_u32(lparam + after).unwrap(), self.read_u32(lparam + after + 4).unwrap());
+                    format!("WM_NOTIFY {code} item {} changed {changed:x} new {new:x} old {old:x}", index(self, handle))
+                }
+                -450 | -451 | -401 | -402 => {
+                    let (action_at, old_at, new_at, _) = nmtreeview_offsets(self);
+                    let action = self.read_u32(lparam + action_at).unwrap();
+                    let (old, new) = (View::new(self, &TVITEM, lparam + old_at).get32(self, 1), View::new(self, &TVITEM, lparam + new_at).get32(self, 1));
+                    let state = View::new(self, &TVITEM, lparam + new_at).get32(self, 2);
+                    format!("WM_NOTIFY {code} action {action} old {} new {} new state {state:x}", index(self, old), index(self, new))
+                }
+                -412 => format!("WM_NOTIFY {code} key {:x}", self.read_u32(lparam + at).unwrap() & 0xFFFF),
+                -24 => {
+                    let handle = self.read_u32(lparam + at).unwrap();
+                    let after = at + self.ptr_size;
+                    let (old, new) = (self.read_u32(lparam + after).unwrap(), self.read_u32(lparam + after + 4).unwrap());
+                    format!("WM_NOTIFY {code} item {} old {old} new {new}", index(self, handle))
+                }
+                _ => format!("WM_NOTIFY {code}"),
+            }
         }
 
         /// TVM_INSERTITEMA of an item whose text, image and children are
@@ -2154,9 +2559,10 @@ mod tests {
     /// a sort left: with "banana" selected and the top items sorted
     /// ("Apple", "apple", "banana", "pear"), banana is the third row and
     /// a click on the second row's label selects "apple": the parent is
-    /// told TVN_SELCHANGING then TVN_SELCHANGED (TVC_BYMOUSE, the old
-    /// item, the new one; the W codes to a Unicode parent, as WinForms
-    /// is), then NM_CLICK. A click on the selected row tells NM_CLICK
+    /// told NM_CLICK, then TVN_SELCHANGING and TVN_SELCHANGED (TVC_BYMOUSE,
+    /// the old item, the new one; the W codes to a Unicode parent, as
+    /// WinForms is), as tree984.c's real click on a label showed on
+    /// Windows (#984). A click on the selected row tells NM_CLICK
     /// alone. Both layouts.
     #[test]
     fn a_click_on_a_row_selects_the_item_drawn_there_and_tells_the_parent() {
@@ -2186,7 +2592,7 @@ mod tests {
             program.send(user::WM_LBUTTONDOWN, 1, at);
             assert_eq!(program.send(0x110A, 9, 0), apple, "{ptr_size}: the caret");
             let (changing, changed) = if wide { (-450, -451) } else { (-401, -402) };
-            assert_eq!(program.told, [(changing, 1, banana, apple), (changed, 1, banana, apple), (-2, 0, 0, 0)], "{ptr_size}, wide {wide}");
+            assert_eq!(program.told, [(-2, 0, 0, 0), (changing, 1, banana, apple), (changed, 1, banana, apple)], "{ptr_size}, wide {wide}");
             assert_eq!(program.send(0x1127, banana, TVIS_SELECTED), 0, "{ptr_size}: the old one no longer");
             program.told.clear();
             program.send(user::WM_LBUTTONDOWN, 1, at);
@@ -3450,5 +3856,349 @@ mod tests {
             trees += 1;
         }
         assert_eq!(trees, 11 + 12 + 2);
+    }
+
+    // ── #984: check boxes, replayed from tree984.c ─────────────────────
+
+    const TREE984: &str = include_str!("testdata/tree984-windows.txt");
+    const TREE984_V6: &str = include_str!("testdata/tree984v6-windows.txt");
+
+    /// tree984.c's tree in a Unicode program of comctl32 version 6 or 5:
+    /// "Root" with "Child one" and "Child two" (expanded) and "Second",
+    /// rows 18 high as Windows' were, visible in its window at 0,0.
+    fn tree984(ctx: &ApiContext, style: u32, v6: bool) -> Program<'_> {
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let mut program = Program::new(ctx, 4);
+        program.parented(true);
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            let tree = gui.window_mut(program.hwnd).unwrap();
+            (tree.style, tree.visible, tree.width, tree.height) = (0x4000_0000 | style, true, 198, 148);
+            gui.window_mut(PARENT).unwrap().visible = true;
+        }
+        program.send(0x111B, 18, 0);
+        let root = program.insert(TVI_ROOT, TVI_LAST, "Root", 0);
+        let one = program.insert(root, TVI_LAST, "Child one", 0);
+        let two = program.insert(root, TVI_LAST, "Child two", 0);
+        let second = program.insert(TVI_ROOT, TVI_LAST, "Second", 0);
+        program.send(0x1102, 2, root);
+        program.order = vec![root, one, two, second];
+        program.log.clear();
+        program
+    }
+
+    fn states984(program: &mut Program) -> String {
+        let order = program.order.clone();
+        order.iter().map(|&h| format!(" {:x}", program.send(0x1127, h, 0xFFFF))).collect()
+    }
+
+    /// TVM_SETITEMW of an item's state (`mask`): its answer.
+    fn set_state984(program: &mut Program, item: u32, state: u32, mask: u32) -> u32 {
+        let block = 0x1_4000;
+        let view = View::new(program, &TVITEM, block);
+        for (field, value) in [(0, TVIF_STATE), (1, item), (2, state), (3, mask)] {
+            view.set(program, field, value);
+        }
+        program.send(0x113F, 0, block)
+    }
+
+    /// The oracle's section that starts with `head`, to the next one.
+    fn section984<'a>(oracle: &'a str, head: &str) -> Vec<&'a str> {
+        let mut lines = oracle.lines().skip_while(|l| *l != head);
+        lines.next().unwrap_or_else(|| panic!("{head}"));
+        lines.take_while(|l| l.starts_with("   ")).collect()
+    }
+
+    /// What the program was told since last asked, as tree984.c prints it.
+    fn told984(program: &mut Program, out: &mut Vec<String>) {
+        out.extend(program.log.drain(..).map(|l| format!("     {l}")));
+    }
+
+    /// #984: a TVS_CHECKBOXES tree as tree984.c drove it on Windows, in
+    /// comctl32 version 5 and 6, with and without lines and buttons:
+    /// state image 1 for every item inserted, the tree's own state list
+    /// made at its first paint (3 images, 16 or 13 square), and from the
+    /// selection on every step the probe took (TVM_SELECTITEM, clicks on
+    /// the boxes and a label, the space bar, Enter, TVM_SETITEM, the
+    /// parent answering NM_CLICK or TVN_ITEMCHANGING with 1) what the
+    /// parent was told and the items' states, line for line. (Windows'
+    /// NM_SETCURSOR, which only a real pointer brings, is left out.)
+    #[test]
+    fn a_check_box_tree_toggles_and_tells_as_windows_does() {
+        for (oracle, v6) in [(TREE984, false), (TREE984_V6, true)] {
+            for (name, style) in [("TVS_CHECKBOXES", TVS_CHECKBOXES), ("TVS_CHECKBOXES | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS", TVS_CHECKBOXES | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS)] {
+                let lines = section984(oracle, &format!("  a tree made with {name}:"));
+                let ctx = ApiContext::default();
+                let mut program = tree984(&ctx, style, v6);
+                let at = |prefix: &str| lines.iter().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}")).to_string();
+                // Made and filled: no list yet, every item state image 1.
+                assert!(at("    filled: state list").contains("state list none"));
+                assert_eq!(program.send(0x1108, 2, 0), 0, "{v6} {name}: no list before the paint");
+                assert_eq!(format!("    filled: states{}", states984(&mut program)), at("    filled: states"), "{v6} {name}");
+                paint_of(&mut program);
+                let list = program.send(0x1108, 2, 0);
+                let made = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| (l.images.len(), l.width, l.height));
+                let (count, side) = (made.unwrap().0, made.unwrap().1);
+                assert_eq!(at("    painted: state list"), format!("    painted: state list made, {count} images {side} x {}; item height 18, indent 19", made.unwrap().2), "{v6} {name}");
+
+                // Windows' SetFocus selected the first item unasked.
+                let first = program.order[0];
+                let hwnd = program.hwnd;
+                select(&ctx, &mut program, hwnd, first, 0);
+                program.log.clear();
+                let start = lines.iter().position(|l| l.starts_with("   TVM_SELECTITEM TVGN_CARET")).unwrap();
+                let expected: Vec<&str> = lines[start..].iter().copied().filter(|l| !l.contains("WM_NOTIFY -17") && !l.starts_with("    pixels") && !l.starts_with("      ")).collect();
+                let mut ours = Vec::new();
+                for head in expected.iter().filter(|l| l.starts_with("   ") && !l.starts_with("    ")) {
+                    ours.push(head.to_string());
+                    let number = |after: &str| head.split_once(after).map(|(_, r)| r.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<u32>().unwrap());
+                    let item = number("item ").map(|i| program.order[i as usize]);
+                    program.refuse = [(-2, "NM_CLICK answered 1"), (-417, "TVN_ITEMCHANGING answered 1")].iter().filter(|(_, t)| head.contains(t)).map(|c| c.0).collect();
+                    if head.starts_with("   TVM_SELECTITEM") {
+                        program.send(0x110B, 9, item.unwrap());
+                        told984(&mut program, &mut ours);
+                    } else if head.contains(" at ") {
+                        let (x, y) = head.rsplit_once(" at ").unwrap().1.split([':', ' ']).next().unwrap().split_once(',').unwrap();
+                        let point = x.parse::<u32>().unwrap() | y.parse::<u32>().unwrap() << 16;
+                        program.send(user::WM_LBUTTONDOWN, 1, point);
+                        program.send(0x0202, 0, point);
+                        told984(&mut program, &mut ours);
+                        if !head.contains("SendInput") {
+                            ours.push("    (down sent)".into());
+                        }
+                    } else if head.contains("space bar") || head.contains("Enter") {
+                        if head.contains("item 2 selected") {
+                            program.send(0x110B, 9, program.order[2]);
+                            program.log.clear();
+                        }
+                        let vk = if head.contains("Enter") { 0x0D } else { 0x20 };
+                        program.send(user::WM_KEYDOWN, vk, 1);
+                        told984(&mut program, &mut ours);
+                        ours.push("    (WM_KEYDOWN)".into());
+                        ours.push(format!("    between: states{}", states984(&mut program)));
+                        if vk == 0x20 {
+                            program.send(0x0102, 0x20, 1);
+                            told984(&mut program, &mut ours);
+                            ours.push("    (WM_CHAR)".into());
+                            ours.push(format!("    between: states{}", states984(&mut program)));
+                        }
+                        program.send(0x0101, vk, 0xC000_0001);
+                        told984(&mut program, &mut ours);
+                        ours.push("    (WM_KEYUP)".into());
+                    } else if head.starts_with("   TVM_SETITEM") {
+                        let (state, mask) = match number("state image ") {
+                            Some(image) => (image << 12, 0xF000),
+                            None => (0x10, 0x10), // TVIS_BOLD
+                        };
+                        let answer = set_state984(&mut program, item.unwrap(), state, mask);
+                        told984(&mut program, &mut ours);
+                        ours.push(format!("    answered {answer}"));
+                    } else {
+                        panic!("{head}");
+                    }
+                    ours.push(format!("    after: states{}", states984(&mut program)));
+                }
+                let expected: Vec<String> = expected.iter().map(|l| l.to_string()).collect();
+                for (i, (o, e)) in ours.iter().zip(&expected).enumerate() {
+                    assert_eq!(o, e, "v6 {v6}, {name}, line {i}: ours {:#?}", &ours[i.saturating_sub(6)..(i + 2).min(ours.len())]);
+                }
+                assert_eq!(ours.len(), expected.len(), "v6 {v6}, {name}");
+            }
+        }
+    }
+
+    /// The pixels of a painted tree, a rectangle of them in tree984's
+    /// form (rows of COLORREFs in hex).
+    fn pixels984(s: &crate::win32::gfx::Surface, (x0, y0, w, h): (i32, i32, i32, i32)) -> Vec<String> {
+        (y0..y0 + h).map(|y| (x0..x0 + w).map(|x| format!(" {:06x}", crate::win32::gfx::rgb_to_colorref(at(s, x, y)))).collect::<String>()).collect()
+    }
+
+    /// #984: the check boxes are Windows' own pixel for pixel (the
+    /// first 16 columns of row 0, the state image's room, before and
+    /// after the click that checks it), and drawn at the bottom of a
+    /// row in version 5, in its middle in version 6, whatever its height
+    /// (the "where the box is drawn" lines: the box's ink in rows 16 to
+    /// 40 high, TVS_NONEVENHEIGHT or not).
+    #[test]
+    fn check_boxes_are_drawn_as_windows_draws_them() {
+        for (oracle, v6) in [(TREE984, false), (TREE984_V6, true)] {
+            let lines = section984(oracle, "  a tree made with TVS_CHECKBOXES:");
+            let rows = |head: &str| -> Vec<String> {
+                let at = lines.iter().position(|l| l.starts_with(head)).unwrap();
+                lines[at + 1..at + 19].iter().map(|l| l.trim_start().split(' ').take(16).map(|p| format!(" {p}")).collect()).collect()
+            };
+            let ctx = ApiContext::default();
+            let mut program = tree984(&ctx, TVS_CHECKBOXES, v6);
+            let s = paint_of(&mut program);
+            assert_eq!(pixels984(&s, (0, 0, 16, 18)), rows("    pixels of row 0 unchecked"), "v6 {v6}");
+            let root = program.order[0];
+            let hwnd = program.hwnd;
+            toggle(&ctx, &mut program, hwnd, root);
+            let s = paint_of(&mut program);
+            assert_eq!(pixels984(&s, (0, 0, 16, 18)), rows("    pixels of row 0 after"), "v6 {v6}");
+
+            let mut checked = 0;
+            for line in section984(oracle, "  where the box is drawn by the row's height:") {
+                // "TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 17 (item height 17): row 0 is 0..17 high, its label from 16; the box's ink x 2..14, y 3..15"
+                let style = TVS_CHECKBOXES | if line.contains("TVS_NONEVENHEIGHT") { TVS_NONEVENHEIGHT } else { 0 };
+                let number = |after: &str| line.split_once(after).unwrap().1.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<i32>().unwrap();
+                let (asked, height) = (number("TVM_SETITEMHEIGHT "), number("(item height "));
+                let ctx = ApiContext::default();
+                let mut program = tree984(&ctx, style, v6);
+                if asked != 0 {
+                    program.send(0x111B, asked as u32, 0);
+                }
+                assert_eq!(program.send(0x111C, 0, 0) as i32, height, "{line}");
+                let s = paint_of(&mut program);
+                let back = at(&s, 15, 0);
+                let ink: Vec<(i32, i32)> = (0..height).flat_map(|y| (0..16).map(move |x| (x, y))).filter(|&(x, y)| at(&s, x, y) != back).collect();
+                let (xs, ys) = (ink.iter().map(|p| p.0), ink.iter().map(|p| p.1));
+                let found = format!("x {}..{}, y {}..{}", xs.clone().min().unwrap(), xs.max().unwrap(), ys.clone().min().unwrap(), ys.max().unwrap());
+                assert_eq!(found, line.rsplit_once("the box's ink ").unwrap().1, "v6 {v6}: {line}");
+                checked += 1;
+            }
+            assert_eq!(checked, 16);
+        }
+    }
+
+    /// #984: TVM_HITTEST along tree984's rows: the check box from the
+    /// row's own start (version 6: 3 further right, the button column
+    /// too), the label after it.
+    #[test]
+    fn a_check_box_is_hit_where_windows_hits_it() {
+        for (oracle, v6) in [(TREE984, false), (TREE984_V6, true)] {
+            for (name, style) in [("TVS_CHECKBOXES", TVS_CHECKBOXES), ("TVS_CHECKBOXES | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS", TVS_CHECKBOXES | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS)] {
+                let ctx = ApiContext::default();
+                let mut program = tree984(&ctx, style, v6);
+                paint_of(&mut program);
+                for line in section984(oracle, &format!("  a tree made with {name}:")).iter().filter(|l| l.starts_with("    TVM_HITTEST along row")) {
+                    // "TVM_HITTEST along row 1 (label 35..90, 18..36) at y 27: 0:8 19:40 35:4 91:20"
+                    let row: usize = line["    TVM_HITTEST along row ".len()..].split(' ').next().unwrap().parse().unwrap();
+                    let y: u32 = line.split_once(" at y ").unwrap().1.split(':').next().unwrap().parse().unwrap();
+                    let windows: Vec<&str> = line.rsplit_once(": ").unwrap().1.split(' ').collect();
+                    let to_label = windows.iter().position(|w| w.ends_with(":4")).unwrap();
+                    let mut found = Vec::new();
+                    let mut last = u32::MAX;
+                    for x in 0..120 {
+                        let _ = program.write_u32(0x3_0000, x);
+                        let _ = program.write_u32(0x3_0004, y);
+                        assert_eq!(program.send(0x1111, 0, 0x3_0000), program.order[row]);
+                        let flags = program.read_u32(0x3_0008).unwrap();
+                        if flags != last {
+                            found.push(format!("{x}:{flags:x}"));
+                            last = flags;
+                        }
+                    }
+                    assert_eq!(found[..=to_label], windows[..=to_label], "v6 {v6}: {line}");
+                }
+            }
+        }
+    }
+
+    /// #984: TVS_CHECKBOXES added with SetWindowLong after the items
+    /// gives each without a state image state image 1 (version 6
+    /// telling TVN_ITEMCHANGING and TVN_ITEMCHANGED for each; Windows'
+    /// hidden root item's, "item 9", has no twin here) and the tree its
+    /// list at once; taken off, the states stay. A list the program set
+    /// stays the tree's; taken away, the next paint makes another. The
+    /// parent's NM_TVSTATEIMAGECHANGING answered 1 keeps a version 6 box
+    /// as it was, and TVN_ITEMCHANGING answered 1 an item's state.
+    #[test]
+    fn the_style_and_the_parents_answers_shape_the_check_boxes_as_on_windows() {
+        for (oracle, v6) in [(TREE984, false), (TREE984_V6, true)] {
+            let lines = section984(oracle, "  the style added after the items:");
+            let ctx = ApiContext::default();
+            let mut program = tree984(&ctx, TVS_HASLINES, v6);
+            let hwnd = program.hwnd;
+            assert_eq!(format!("    filled without it: states{}", states984(&mut program)), lines[0]);
+            let restyle = |program: &mut Program, on: bool| {
+                let old = program.ctx.shared.borrow().gui.window(hwnd).unwrap().style;
+                let new = if on { old | TVS_CHECKBOXES } else { old & !TVS_CHECKBOXES };
+                program.ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style = new;
+                let _ = program.write_u32(0x5_0000, old);
+                let _ = program.write_u32(0x5_0004, new);
+                program.send(user::WM_STYLECHANGED, (-16i32) as u32, 0x5_0000);
+            };
+            let mut ours = vec![lines[0].to_string(), lines[1].to_string()];
+            restyle(&mut program, true);
+            told984(&mut program, &mut ours);
+            ours.push(format!("    the style added: states{}", states984(&mut program)));
+            ours.push("   TVM_SETITEM item 1 state image 0:".into());
+            let one = program.order[1];
+            let answer = set_state984(&mut program, one, 0, 0xF000);
+            told984(&mut program, &mut ours);
+            ours.push(format!("    answered {answer}"));
+            ours.push(format!("    after: states{}", states984(&mut program)));
+            restyle(&mut program, false);
+            told984(&mut program, &mut ours);
+            ours.push(format!("    taken off: states{}", states984(&mut program)));
+            restyle(&mut program, true);
+            told984(&mut program, &mut ours);
+            ours.push(format!("    added again: states{}", states984(&mut program)));
+            let expected: Vec<String> = lines.iter().filter(|l| !l.contains("item 9") && !l.contains("state list")).map(|l| l.to_string()).collect();
+            let ours: Vec<String> = ours.into_iter().filter(|l| !l.contains("state list")).collect();
+            assert_eq!(ours, expected, "v6 {v6}");
+            let list = program.send(0x1108, 2, 0);
+            assert_eq!(ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>()[&list].images.len(), 3, "v6 {v6}: made with the style");
+
+            // The program's list stays; with none the next paint makes one.
+            let ctx = ApiContext::default();
+            let mut program = tree984(&ctx, TVS_CHECKBOXES, v6);
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(0x00A1_0007, crate::win32::commctrl::ImageList { width: 13, height: 13, ..Default::default() });
+            assert_eq!(program.send(0x1109, 2, 0x00A1_0007), 0, "TVM_SETIMAGELIST answered 0");
+            paint_of(&mut program);
+            assert_eq!(program.send(0x1108, 2, 0), 0x00A1_0007, "v6 {v6}: the program's");
+            assert_eq!(program.send(0x1109, 2, 0), 0x00A1_0007);
+            paint_of(&mut program);
+            let own = program.send(0x1108, 2, 0);
+            assert_ne!(own, 0, "v6 {v6}: made again");
+            assert_eq!(program.send(0x1109, 2, 0), own, "its own given back");
+            paint_of(&mut program);
+            assert!(program.send(0x1108, 2, 0) != 0);
+
+            // NM_TVSTATEIMAGECHANGING answered 1: version 6 keeps the box
+            // (version 5 does not ask). TVN_ITEMCHANGING answered 1: version
+            // 6 keeps the state, version 5 does not ask.
+            let ctx = ApiContext::default();
+            let mut program = tree984(&ctx, TVS_CHECKBOXES, v6);
+            let (root, one) = (program.order[0], program.order[1]);
+            program.refuse = vec![-24];
+            program.send(user::WM_LBUTTONDOWN, 1, 8 | 9 << 16);
+            assert_eq!(program.send(0x1127, root, 0xF000), if v6 { 0x1000 } else { 0x2000 }, "v6 {v6}");
+            program.refuse = vec![-417];
+            assert_eq!(set_state984(&mut program, one, 0x2010, 0xF010), 1);
+            assert_eq!(program.send(0x1127, one, 0xFFFF), if v6 { 0x1000 } else { 0x2010 }, "v6 {v6}");
+        }
+    }
+
+    /// #984: without TVS_CHECKBOXES an item has no state image, the space
+    /// bar toggles nothing, and version 6 still tells TVN_ITEMCHANGING
+    /// and TVN_ITEMCHANGED round the selection and TVM_SETITEM.
+    #[test]
+    fn a_tree_without_check_boxes_tells_item_changes_in_version_6() {
+        for (oracle, v6) in [(TREE984, false), (TREE984_V6, true)] {
+            let lines = section984(oracle, "  a tree without TVS_CHECKBOXES:");
+            let ctx = ApiContext::default();
+            let mut program = tree984(&ctx, TVS_HASLINES, v6);
+            let mut ours = vec![format!("    filled: states{}", states984(&mut program)), "   TVM_SELECTITEM item 2:".into()];
+            program.send(0x110B, 9, program.order[2]);
+            told984(&mut program, &mut ours);
+            ours.push("   TVM_SETITEM item 1 state image 2:".into());
+            let one = program.order[1];
+            let answer = set_state984(&mut program, one, 0x2000, 0xF000);
+            told984(&mut program, &mut ours);
+            ours.push(format!("    answered {answer}"));
+            ours.push(format!("    after: states{}", states984(&mut program)));
+            let expected: Vec<String> = lines.iter().take(ours.len()).map(|l| l.to_string()).collect();
+            assert_eq!(ours, expected, "v6 {v6}");
+            program.send(user::WM_KEYDOWN, 0x20, 1);
+            assert_eq!(format!("    after: states{}", states984(&mut program)), *lines.last().unwrap(), "v6 {v6}: the space bar");
+        }
+    }
+
+    /// #984: a check box toggles 1 to 2, 2 to 1, 3 to 2.
+    #[test]
+    fn a_check_box_toggles_between_its_two_images() {
+        assert_eq!([1, 2, 3].map(toggled), [2, 1, 2]);
     }
 }

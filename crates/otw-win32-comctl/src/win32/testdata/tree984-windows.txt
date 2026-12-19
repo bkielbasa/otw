@@ -1,0 +1,416 @@
+tree984 (comctl32 version 5): Windows 6.2.9200
+  a tree made with TVS_CHECKBOXES:
+    made: state list none, 0 images 0 x 0; item height 18, indent 19
+    filled: state list none, 0 images 0 x 0; item height 18, indent 19
+    filled: states 1060 1000 1000 1000
+    painted: state list made, 3 images 16 x 16; item height 18, indent 19
+    painted: states 1060 1000 1000 1000
+    TVM_HITTEST along row 0 (label 16..45, 0..18) at y 9: 0:40 16:4 46:20
+    TVM_HITTEST along row 1 (label 35..90, 18..36) at y 27: 0:8 19:40 35:4 91:20
+    state image 0 (mask yes):
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+    state image 1 (mask yes):
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+    state image 2 (mask yes):
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff 000000 ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff 000000 000000 ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff 000000 ffffff ffffff ffffff 000000 000000 000000 ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff 000000 000000 ffffff 000000 000000 000000 ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff 000000 000000 000000 000000 000000 ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff 000000 000000 000000 ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff 000000 ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ff00ff
+      ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff ff00ff
+    pixels of row 0 unchecked (0,0 18 x 18):
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+   TVM_SELECTITEM TVGN_CARET item 1:
+     WM_NOTIFY -450 action 0 old 0 new 1 new state 1000
+     WM_NOTIFY -451 action 0 old 0 new 1 new state 1002
+    after: states 1060 1002 1000 1000
+   a posted click on the box on item 0 at 8,9:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 2060 1002 1000 1000
+    pixels of row 0 after (0,0 18 x 18):
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff 000000 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff 000000 ffffff ffffff ffffff 000000 000000 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff 000000 000000 ffffff 000000 000000 000000 ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff 000000 000000 000000 000000 000000 ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff 000000 000000 000000 ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff 000000 ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+   again on item 0 at 8,9:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 1002 1000 1000
+   a real click on the box on item 2 at 27,45 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -17
+    after: states 1060 1002 2000 1000
+   again on item 2 at 27,45 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -17
+    after: states 1060 1002 1000 1000
+   a real click on the label on item 3 at 38,63 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -450 action 1 old 1 new 3 new state 1000
+     WM_NOTIFY -451 action 1 old 1 new 3 new state 1002
+     WM_NOTIFY -17
+    after: states 1060 1000 1000 1002
+   the space bar, item 3 selected:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 2002
+    (WM_CHAR)
+    between: states 1060 1000 1000 2002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 2002
+   the space bar again:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 1002
+    (WM_CHAR)
+    between: states 1060 1000 1000 1002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 1002
+   Enter:
+     WM_NOTIFY -412 key d
+     WM_NOTIFY -4
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 1002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 1002
+   TVM_SETITEM item 1 state image 2:
+    answered 1
+    after: states 1060 2000 1000 1002
+   TVM_SETITEM item 1 state image 0:
+    answered 1
+    after: states 1060 0 1000 1002
+   TVM_SETITEM item 1 TVIS_BOLD:
+    answered 1
+    after: states 1060 10 1000 1002
+   a posted click on the box of item 1 (state image 0) on item 1 at 11,27:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 10 1000 1002
+   TVM_SETITEM item 1 state image 3:
+    answered 1
+    after: states 1060 3010 1000 1002
+   a posted click on the box of item 1 (state image 3) on item 1 at 27,27:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 1000 1002
+   a posted click, NM_CLICK answered 1 on item 2 at 27,45:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 1000 1002
+   a posted click, TVN_ITEMCHANGING answered 1 on item 2 at 27,45:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 2000 1002
+   the space bar, item 2 selected, TVN_ITEMCHANGING answered 1:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 2010 1002 1000
+    (WM_CHAR)
+    between: states 1060 2010 1002 1000
+    (WM_KEYUP)
+    after: states 1060 2010 1002 1000
+  a tree made with TVS_CHECKBOXES | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS:
+    made: state list none, 0 images 0 x 0; item height 18, indent 19
+    filled: state list none, 0 images 0 x 0; item height 18, indent 19
+    filled: states 1060 1000 1000 1000
+    painted: state list made, 3 images 16 x 16; item height 18, indent 19
+    painted: states 1060 1000 1000 1000
+    TVM_HITTEST along row 0 (label 35..64, 0..18) at y 9: 0:10 19:40 35:4 65:20
+    TVM_HITTEST along row 1 (label 54..109, 18..36) at y 27: 0:8 38:40 54:4 110:20
+    pixels of row 0 unchecked (0,0 37 x 18):
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff 000000 000000 000000 000000 000000 ffffff 6d6d6d ffffff 6d6d6d ffffff 6d6d6d ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+   TVM_SELECTITEM TVGN_CARET item 1:
+     WM_NOTIFY -450 action 0 old 0 new 1 new state 1000
+     WM_NOTIFY -451 action 0 old 0 new 1 new state 1002
+    after: states 1060 1002 1000 1000
+   a posted click on the box on item 0 at 27,9:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 2060 1002 1000 1000
+    pixels of row 0 after (0,0 37 x 18):
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff 000000 000000 000000 000000 000000 ffffff 6d6d6d ffffff 6d6d6d ffffff 6d6d6d ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff 000000 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff 000000 ffffff ffffff ffffff 000000 000000 000000 ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff 000000 000000 ffffff 000000 000000 000000 ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff 000000 000000 000000 000000 000000 ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff 000000 000000 000000 ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff 000000 ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 808080 ffffff ffffff ffffff
+      ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+   again on item 0 at 27,9:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 1002 1000 1000
+   a real click on the box on item 2 at 46,45 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -17
+    after: states 1060 1002 2000 1000
+   again on item 2 at 46,45 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -17
+    after: states 1060 1002 1000 1000
+   a real click on the label on item 3 at 57,63 (SendInput):
+     WM_NOTIFY -17
+     WM_NOTIFY -2
+     WM_NOTIFY -450 action 1 old 1 new 3 new state 1000
+     WM_NOTIFY -451 action 1 old 1 new 3 new state 1002
+     WM_NOTIFY -17
+    after: states 1060 1000 1000 1002
+   the space bar, item 3 selected:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 2002
+    (WM_CHAR)
+    between: states 1060 1000 1000 2002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 2002
+   the space bar again:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 1002
+    (WM_CHAR)
+    between: states 1060 1000 1000 1002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 1002
+   Enter:
+     WM_NOTIFY -412 key d
+     WM_NOTIFY -4
+    (WM_KEYDOWN)
+    between: states 1060 1000 1000 1002
+    (WM_KEYUP)
+    after: states 1060 1000 1000 1002
+   TVM_SETITEM item 1 state image 2:
+    answered 1
+    after: states 1060 2000 1000 1002
+   TVM_SETITEM item 1 state image 0:
+    answered 1
+    after: states 1060 0 1000 1002
+   TVM_SETITEM item 1 TVIS_BOLD:
+    answered 1
+    after: states 1060 10 1000 1002
+   a posted click on the box of item 1 (state image 0) on item 1 at 30,27:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 10 1000 1002
+   TVM_SETITEM item 1 state image 3:
+    answered 1
+    after: states 1060 3010 1000 1002
+   a posted click on the box of item 1 (state image 3) on item 1 at 46,27:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 1000 1002
+   a posted click, NM_CLICK answered 1 on item 2 at 46,45:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 1000 1002
+   a posted click, TVN_ITEMCHANGING answered 1 on item 2 at 46,45:
+     WM_NOTIFY -2
+    (down sent)
+    after: states 1060 2010 2000 1002
+   the space bar, item 2 selected, TVN_ITEMCHANGING answered 1:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 1060 2010 1002 1000
+    (WM_CHAR)
+    between: states 1060 2010 1002 1000
+    (WM_KEYUP)
+    after: states 1060 2010 1002 1000
+  inserted with a state:
+    inserted: states 2000 1000 1010 1000
+  TVS_CHECKBOXES set with SetWindowLong:
+    made without: state list none, 0 images 0 x 0; item height 18, indent 19
+    then the style: state list made, 3 images 16 x 16; item height 18, indent 19
+    filled: state list made, 3 images 16 x 16; item height 18, indent 19
+    filled: states 1060 1000 1000 1000
+    filled, then the style: state list made, 3 images 16 x 16; item height 18, indent 19
+    filled, then the style: states 1060 1000 1000 1000
+    painted: states 1060 1000 1000 1000
+    the style taken off: state list made, 3 images 16 x 16; item height 18, indent 19
+    the style taken off: states 1060 1000 1000 1000
+  a program's state list on a TVS_CHECKBOXES tree:
+    made: state list none, 0 images 0 x 0; item height 18, indent 19
+    TVM_SETIMAGELIST answered 0
+    set: state list made, 0 images 13 x 13; item height 18, indent 19
+    filled: states 1060 1000 1000 1000
+  where the box is drawn by the row's height:
+    TVM_SETITEMHEIGHT 0 (item height 18): row 0 is 0..18 high, its label from 16; the box's ink x 2..14, y 4..16
+    TVM_SETITEMHEIGHT 16 (item height 16): row 0 is 0..16 high, its label from 16; the box's ink x 2..14, y 2..14
+    TVM_SETITEMHEIGHT 17 (item height 16): row 0 is 0..16 high, its label from 16; the box's ink x 2..14, y 2..14
+    TVM_SETITEMHEIGHT 20 (item height 20): row 0 is 0..20 high, its label from 16; the box's ink x 2..14, y 6..18
+    TVM_SETITEMHEIGHT 24 (item height 24): row 0 is 0..24 high, its label from 16; the box's ink x 2..14, y 10..22
+    TVM_SETITEMHEIGHT 25 (item height 24): row 0 is 0..24 high, its label from 16; the box's ink x 2..14, y 10..22
+    TVM_SETITEMHEIGHT 31 (item height 30): row 0 is 0..30 high, its label from 16; the box's ink x 2..14, y 16..28
+    TVM_SETITEMHEIGHT 40 (item height 40): row 0 is 0..40 high, its label from 16; the box's ink x 2..14, y 26..38
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 0 (item height 18): row 0 is 0..18 high, its label from 16; the box's ink x 2..14, y 4..16
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 16 (item height 16): row 0 is 0..16 high, its label from 16; the box's ink x 2..14, y 2..14
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 17 (item height 17): row 0 is 0..17 high, its label from 16; the box's ink x 2..14, y 3..15
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 20 (item height 20): row 0 is 0..20 high, its label from 16; the box's ink x 2..14, y 6..18
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 24 (item height 24): row 0 is 0..24 high, its label from 16; the box's ink x 2..14, y 10..22
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 25 (item height 25): row 0 is 0..25 high, its label from 16; the box's ink x 2..14, y 11..23
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 31 (item height 31): row 0 is 0..31 high, its label from 16; the box's ink x 2..14, y 17..29
+    TVS_NONEVENHEIGHT, TVM_SETITEMHEIGHT 40 (item height 40): row 0 is 0..40 high, its label from 16; the box's ink x 2..14, y 26..38
+  the style added after the items:
+    filled without it: states 60 0 0 0
+    filled without it: state list none, 0 images 0 x 0; item height 18, indent 19
+    the style added: states 1060 1000 1000 1000
+   TVM_SETITEM item 1 state image 0:
+    answered 1
+    after: states 1060 0 1000 1000
+    taken off: states 1060 0 1000 1000
+    added again: states 1060 1000 1000 1000
+    added again: state list made, 3 images 16 x 16; item height 18, indent 19
+  a program's state list set before the first paint:
+    painted: the state list is the program's
+    TVM_SETIMAGELIST 0 answered the program's
+    then painted: state list made, 3 images 16 x 16; item height 18, indent 19
+  the tree's own list taken away:
+    TVM_SETIMAGELIST 0 answered its list; ImageList_GetImageCount of it 3
+    then painted: state list made, 3 images 16 x 16; item height 18, indent 19
+  answers:
+   NM_TVSTATEIMAGECHANGING answered 1, a posted click on item 0 at 8,9:
+     WM_NOTIFY -2
+     WM_NOTIFY -450 action 4096 old -1 new 0 new state 2060
+     WM_NOTIFY -451 action 4096 old -1 new 0 new state 2062
+     WM_NOTIFY -7
+    (down sent)
+    after: states 2062 1000 1000 1000
+   NM_TVSTATEIMAGECHANGING answered 1, the space bar:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 2060 1000 1000 2002
+    (WM_CHAR)
+    between: states 2060 1000 1000 2002
+    (WM_KEYUP)
+    after: states 2060 1000 1000 2002
+   TVN_ITEMCHANGING answered 1, TVM_SETITEM item 1 state image 2:
+    answered 1
+    after: states 2060 2000 1000 2002
+   TVN_ITEMCHANGING answered 1, TVM_SETITEM item 1 TVIS_BOLD:
+    answered 1
+    after: states 2060 2010 1000 2002
+   TVN_ITEMCHANGING answered 1, TVM_SELECTITEM item 1:
+     WM_NOTIFY -450 action 0 old 3 new 1 new state 2010
+     WM_NOTIFY -451 action 0 old 3 new 1 new state 2012
+    after: states 2060 2012 1000 2000
+   TVM_EXPAND collapse item 0:
+    after: states 2042 2010 1000 2000
+  a tree without TVS_CHECKBOXES:
+    filled: states 60 0 0 0
+   TVM_SELECTITEM item 2:
+     WM_NOTIFY -450 action 0 old -1 new 2 new state 0
+     WM_NOTIFY -451 action 0 old -1 new 2 new state 2
+   TVM_SETITEM item 1 state image 2:
+    answered 1
+    after: states 60 2000 2 0
+   the space bar, item 2 selected:
+     WM_NOTIFY -412 key 20
+    (WM_KEYDOWN)
+    between: states 60 2000 2 0
+    (WM_CHAR)
+    between: states 60 2000 2 0
+    (WM_KEYUP)
+    after: states 60 2000 2 0
+done
