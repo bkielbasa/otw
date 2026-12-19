@@ -37,7 +37,7 @@ impl From<&Program> for InstalledApp {
             arch: p.view.wow32.then_some(Arch::X86),
             msi: p.msi,
             uninstall: p.uninstall.clone(),
-            icon: p.icon.clone(),
+            icon: p.icon_file(),
         }
     }
 }

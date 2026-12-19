@@ -1097,6 +1097,63 @@ mod tests {
     }
 
     #[test]
+    fn rows_show_icons_from_the_uninstall_entries() {
+        // #613: the updated programs as their uninstall keys tell of
+        // them: DisplayIcon with an index, none (so the uninstaller's).
+        let entry = |key: &str, values: &[(&str, &str)]| {
+            let values: Vec<(String, crate::upgrade::RegValue)> = values
+                .iter()
+                .map(|(n, v)| (n.to_string(), crate::upgrade::RegValue::Text(v.to_string())))
+                .collect();
+            InstalledApp::from_values(key, &values, crate::upgrade::Scope::Machine, None).unwrap()
+        };
+        let npp = entry(
+            "Notepad++",
+            &[
+                ("DisplayName", "Notepad++ (64-bit x64)"),
+                ("DisplayVersion", "8.9.8"),
+                (
+                    "DisplayIcon",
+                    "\"C:\\Program Files\\Notepad++\\notepad++.exe\",0",
+                ),
+                (
+                    "UninstallString",
+                    "\"C:\\Program Files\\Notepad++\\uninstall.exe\"",
+                ),
+            ],
+        );
+        let seven = entry(
+            "7-Zip",
+            &[
+                ("DisplayName", "7-Zip 24.09 (x64)"),
+                ("DisplayVersion", "24.09"),
+                (
+                    "UninstallString",
+                    "\"C:\\Program Files\\7-Zip\\Uninstall.exe\"",
+                ),
+            ],
+        );
+        let (mut app, _) = started();
+        app.on_event(Event::UpdatesChecked(Ok(Checked {
+            updates: vec![
+                available(npp, "Notepad++.Notepad++", "8.9.9.1"),
+                available(seven, "7zip.7zip", "26.06"),
+            ],
+            state: State::default(),
+        })));
+        app.show_page(Page::Updates);
+        let v = app.updates_view();
+        assert_eq!(
+            row(&v, NPP).icon,
+            Some(("C:\\Program Files\\Notepad++\\notepad++.exe".into(), 0))
+        );
+        assert_eq!(
+            row(&v, SEVEN).icon,
+            Some(("C:\\Program Files\\7-Zip\\Uninstall.exe".into(), 0))
+        );
+    }
+
+    #[test]
     fn the_list_shows_versions_sizes_and_icons() {
         let app = listed();
         let v = app.updates_view();

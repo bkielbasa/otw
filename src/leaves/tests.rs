@@ -236,6 +236,124 @@ fn an_icon_picture_renders_through_draw_icon_ex() {
     }
 }
 
+// The App Center's rows (#613): an installed program's uninstall entry
+// names its icon (`installed_programs`), SHELL32's ExtractIconEx (the
+// core) reads it from the program file, not loaded, and the row draws it
+// 40 x 40 with USER32's DrawIconEx (COMCTL32).
+
+/// An icon image's DIB, `side` pixels, every pixel `rgb` and opaque.
+fn icon_dib(side: i32, rgb: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in [40u32, side as u32, (side * 2) as u32] {
+        out.extend(value.to_le_bytes());
+    }
+    out.extend([1, 0, 32, 0]);
+    out.extend([0u8; 24]);
+    for _ in 0..side * side {
+        out.extend([rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8, 0xFF]);
+    }
+    out.extend(vec![0u8; ((side as usize + 31) / 32) * 4 * side as usize]);
+    out
+}
+
+/// A program file whose icon groups (RT_GROUP_ICON 1, 2, ...) each have
+/// a 16- and a 32-pixel image of the colours given.
+fn program_with_icons(groups: &[(u32, u32)]) -> Vec<u8> {
+    let mut resources = Vec::new();
+    for (g, &(small, large)) in groups.iter().enumerate() {
+        let mut group = vec![0, 0, 1, 0, 2, 0];
+        for (i, (side, rgb)) in [(16, small), (32, large)].into_iter().enumerate() {
+            let id = (g * 2 + i + 1) as u32;
+            let dib = icon_dib(side, rgb);
+            group.extend([side as u8, side as u8, 0, 0, 1, 0, 32, 0]);
+            group.extend((dib.len() as u32).to_le_bytes());
+            group.extend((id as u16).to_le_bytes());
+            resources.push((3, id, dib));
+        }
+        resources.push((14, g as u32 + 1, group));
+    }
+    crate::kernel::resources::testing::image_with(true, &resources)
+}
+
+#[test]
+fn the_app_centers_rows_show_a_programs_own_icons() {
+    use installed_programs::{Value, VIEWS};
+    let root = crate::win32::crt::TestDir::drive("app-center-icons").kept();
+    let folder = root.join("Program Files").join("App");
+    std::fs::create_dir_all(&folder).unwrap();
+    // The program: two groups; its uninstaller: one of its own.
+    std::fs::write(folder.join("app.exe"), program_with_icons(&[(0x102030, 0x2040C0), (0x405060, 0x30A050)])).unwrap();
+    std::fs::write(folder.join("uninstall.exe"), program_with_icons(&[(0x708090, 0xC08010)])).unwrap();
+    std::fs::write(folder.join("plain.exe"), crate::kernel::resources::testing::image_with(true, &[])).unwrap();
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(8);
+    let shell = |m: &mut Sparse, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(&ctx, m, "SHELL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+    };
+    let dc = gdi(&ctx, &mut m, "CreateCompatibleDC", &[0]);
+    let canvas = crate::win32::gdi::insert_bitmap(&ctx, crate::win32::gfx::Surface::new(48, 48, 32));
+    gdi(&ctx, &mut m, "SelectObject", &[dc, canvas]);
+    let uninstall = ("UninstallString", "\"C:\\Program Files\\App\\uninstall.exe\" /allusers");
+    // (DisplayIcon, the large and small colours as COLORREFs, or no icon.)
+    let cases: [(Option<&str>, &str, Option<(u32, u32)>); 5] = [
+        (Some("C:\\Program Files\\App\\app.exe"), uninstall.1, Some((0xC04020, 0x302010))),
+        (Some("\"C:\\Program Files\\App\\app.exe\",1"), uninstall.1, Some((0x50A030, 0x605040))),
+        (None, uninstall.1, Some((0x1080C0, 0x908070))),
+        // No icon: the row's default (the App Center's letter tile).
+        (Some("C:\\Program Files\\App\\plain.exe"), uninstall.1, None),
+        (None, "MsiExec.exe /X{23170F69-40C1-2702-2301-000001000000}", None),
+    ];
+    for (display_icon, command, want) in cases {
+        let mut values = vec![("DisplayName".to_string(), Value::Text("App".into())), (uninstall.0.to_string(), Value::Text(command.into()))];
+        if let Some(icon) = display_icon {
+            values.push(("DisplayIcon".into(), Value::Text(icon.into())));
+        }
+        let program = installed_programs::from_values("App", &values, VIEWS[0]).unwrap();
+        let what = format!("{display_icon:?} {command}");
+        let Some((file, index)) = program.icon_file() else {
+            assert_eq!(want, None, "{what}");
+            continue;
+        };
+        unicode_path(&mut m, 0x4000, &file);
+        m.write_u64(0x5000, 0xAAAA).unwrap();
+        m.write_u64(0x5008, 0xBBBB).unwrap();
+        let n = shell(&mut m, "ExtractIconExW", &[0x4000, index as u32, 0x5000, 0x5008, 1]);
+        let (large, small) = (m.read_u64(0x5000).unwrap() as u32, m.read_u64(0x5008).unwrap() as u32);
+        let Some((large_colour, small_colour)) = want else {
+            assert_eq!((n, large, small), (0, 0, 0), "{what}: no icons, null handles");
+            continue;
+        };
+        assert_eq!(n, 1, "{what}");
+        // The system's sizes: 32 x 32 and 16 x 16.
+        for (handle, side) in [(large, 32), (small, 16)] {
+            let icon = ctx.shared.borrow().gui.icons.get(&handle).cloned().expect("an icon");
+            let image = if side == 32 { icon.large } else { icon.small };
+            assert_eq!((image.width, image.height), (side, side), "{what}");
+        }
+        // The row: a white card, the large icon drawn 40 x 40 at (4, 4)
+        // (DrawIconEx, DI_NORMAL), as the App Center's rows draw it.
+        gdi(&ctx, &mut m, "PatBlt", &[dc, 0, 0, 48, 48, 0x00FF_0062]);
+        assert_eq!(user(&ctx, &mut m, "DrawIconEx", &[dc, 4, 4, large, 40, 40, 0, 0, 3]), 1);
+        let pixel = |m: &mut Sparse, x: u32, y: u32| gdi(&ctx, m, "GetPixel", &[dc, x, y]);
+        let got = [pixel(&mut m, 4, 4), pixel(&mut m, 24, 24), pixel(&mut m, 43, 43), pixel(&mut m, 3, 3), pixel(&mut m, 44, 44)];
+        assert_eq!(got, [large_colour, large_colour, large_colour, 0xFFFFFF, 0xFFFFFF], "{what}: {got:06x?}");
+        // The small one with no size: its own, 16 x 16; with
+        // DI_DEFAULTSIZE, the system's 32 x 32.
+        gdi(&ctx, &mut m, "PatBlt", &[dc, 0, 0, 48, 48, 0x00FF_0062]);
+        assert_eq!(user(&ctx, &mut m, "DrawIconEx", &[dc, 0, 0, small, 0, 0, 0, 0, 3]), 1);
+        assert_eq!([pixel(&mut m, 0, 0), pixel(&mut m, 15, 15), pixel(&mut m, 16, 16)], [small_colour, small_colour, 0xFFFFFF], "{what}");
+        gdi(&ctx, &mut m, "PatBlt", &[dc, 0, 0, 48, 48, 0x00FF_0062]);
+        assert_eq!(user(&ctx, &mut m, "DrawIconEx", &[dc, 0, 0, small, 0, 0, 0, 0, 0xB]), 1);
+        assert_eq!([pixel(&mut m, 31, 31), pixel(&mut m, 32, 32)], [small_colour, 0xFFFFFF], "{what}");
+    }
+}
+
+fn unicode_path(m: &mut Sparse, va: u32, path: &str) {
+    let mut bytes: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    bytes.extend([0, 0]);
+    m.write_bytes(va, &bytes).unwrap();
+}
+
 // Argument counts the core's chains get from the leaves (`win32`'s,
 // `win32::x86`'s, `win32::nt6`'s and `win32::x64`'s tests).
 

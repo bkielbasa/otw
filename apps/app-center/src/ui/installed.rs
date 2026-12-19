@@ -421,7 +421,7 @@ impl Installed {
             id: id.clone(),
             name: p.name.clone(),
             details: details.join(" · "),
-            icon: p.icon.clone(),
+            icon: p.icon_file(),
             tile_id: r
                 .entry
                 .package
@@ -705,6 +705,36 @@ mod tests {
     }
 
     #[test]
+    fn rows_show_each_programs_own_icon() {
+        // #613: DisplayIcon as a path and with an index; none, so the
+        // uninstaller's; an MSI product: none, the letter tile.
+        let mut page = listed();
+        let npp = "C:\\Program Files\\Notepad++\\notepad++.exe";
+        let vlc = "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe";
+        page.rows[0].entry.program.icon = Some((npp.into(), 0));
+        page.rows[2].entry.program.icon = Some((vlc.into(), -101));
+        let mut msi = entry("7-Zip", 1, None);
+        msi.program.uninstall = Some("MsiExec.exe /I{23170F69-40C1-2702-2301-000001000000}".into());
+        page.rows.push(Row {
+            entry: msi,
+            phase: Phase::Idle,
+        });
+        let v = page.view();
+        let icons: Vec<Option<(String, i32)>> = v.rows.iter().map(|r| r.icon.clone()).collect();
+        let uninstaller = "C:\\Program Files\\NotepadNext\\uninstall.exe";
+        assert_eq!(
+            icons,
+            [
+                Some((npp.into(), 0)),
+                Some((uninstaller.into(), 0)),
+                Some((vlc.into(), -101)),
+                None,
+            ]
+        );
+        assert_eq!(v.rows[3].tile_id, "7-Zip", "the letter tile's seed");
+    }
+
+    #[test]
     fn uninstall_asks_first_and_says_what_will_happen() {
         let mut page = listed();
         let npp = id(&page, 0);
@@ -836,7 +866,6 @@ mod tests {
     fn programs_that_cannot_be_uninstalled_have_no_button() {
         let mut page = listed();
         page.rows[1].entry.program.uninstall = None;
-        page.rows[1].entry.program.quiet = None;
         page.rows[2].entry.program.no_remove = true;
         let v = page.view();
         assert!(v.rows[1].buttons.is_empty() && v.rows[2].buttons.is_empty());

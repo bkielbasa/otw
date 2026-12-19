@@ -3079,10 +3079,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "DrawIconEx" => {
             // DrawIconEx(dc, x, y, icon, cx, cy, step, background brush, flags)
+            // A 0 width or height: the system's icon size with
+            // DI_DEFAULTSIZE (8), else the icon's own (a 16 x 16 handle,
+            // as ExtractIconEx's small ones, stays 16 x 16).
+            const DI_DEFAULTSIZE: u32 = 0x0008;
             let (cx, cy) = (args[4] as i32, args[5] as i32);
-            let want = if cx > 0 { cx } else if args[8] & 0x10 != 0 { 32 } else { 32 };
-            if let Some(image) = icon_image(ctx, args[3], want) {
-                draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, Some((cx, cy)), false);
+            let default = args[8] & DI_DEFAULTSIZE != 0;
+            let image = match (cx > 0, default) {
+                (true, _) => icon_image(ctx, args[3], cx),
+                (false, true) => icon_image(ctx, args[3], 32),
+                (false, false) => ctx.shared.borrow().gui.icons.get(&args[3]).map(|icon| icon.large.clone()),
+            };
+            if let Some(image) = image {
+                let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
+                let size = (side(cx, image.width), side(cy, image.height));
+                draw_image(ctx, memory, args[0], args[1] as i32, args[2] as i32, &image, Some(size), false);
             }
             ok(1)
         }

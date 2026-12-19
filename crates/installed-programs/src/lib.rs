@@ -331,6 +331,20 @@ impl Program {
         product_code_in(command).map(|c| c.to_ascii_uppercase())
     }
 
+    /// Where its icon is: its `DisplayIcon`, else its uninstaller's own
+    /// icon (the program of its `UninstallString`, a full path to an
+    /// `.exe`; not `msiexec`, whose icon is Windows Installer's). None
+    /// when it has neither: a list draws its default for it.
+    pub fn icon_file(&self) -> Option<(String, i32)> {
+        if let Some(icon) = &self.icon {
+            return Some(icon.clone());
+        }
+        let (program, _) = split_command(self.uninstall.as_deref().or(self.quiet.as_deref())?);
+        let file = program.rsplit(['\\', '/']).next().unwrap_or(&program).to_ascii_lowercase();
+        let full = (program.len() > 2 && program.as_bytes()[1] == b':') || program.starts_with("\\\\");
+        (full && file.ends_with(".exe") && file != "msiexec.exe").then_some((program, 0))
+    }
+
     /// Whether it can be uninstalled from a list (it registered how, and
     /// did not say it cannot be).
     pub fn can_uninstall(&self) -> bool {
@@ -540,6 +554,29 @@ mod tests {
         assert!(read(&r, MACHINE, "Notepad++").is_some());
         r.keys.retain(|_, (p, _)| !p.ends_with("\\Notepad++"));
         assert!(read(&r, MACHINE, "Notepad++").is_none());
+    }
+
+    #[test]
+    fn a_programs_icon_is_its_display_icon_else_its_uninstallers() {
+        // The App Center's rows (#613): DisplayIcon as a path, as a path
+        // with an index; none, so the uninstaller's icon; an MSI product
+        // or a bare command: none, the list's default.
+        let icon = |values: &[(&str, &str)]| {
+            let values: Vec<(String, Value)> = values.iter().map(|(n, v)| (n.to_string(), Value::Text(v.to_string()))).collect();
+            from_values("Key", &values, MACHINE).unwrap().icon_file()
+        };
+        let name = ("DisplayName", "App");
+        assert_eq!(icon(&[name, ("DisplayIcon", "C:\\Program Files\\App\\app.exe"), ("UninstallString", "C:\\Program Files\\App\\uninst.exe")]), Some(("C:\\Program Files\\App\\app.exe".into(), 0)));
+        assert_eq!(icon(&[name, ("DisplayIcon", "\"C:\\Program Files\\App\\app.exe\",-7")]), Some(("C:\\Program Files\\App\\app.exe".into(), -7)));
+        assert_eq!(icon(&[name, ("DisplayIcon", "C:\\Program Files\\App\\app.exe,1")]), Some(("C:\\Program Files\\App\\app.exe".into(), 1)));
+        assert_eq!(icon(&[name, ("UninstallString", "\"C:\\Program Files\\App\\uninst.exe\" /allusers")]), Some(("C:\\Program Files\\App\\uninst.exe".into(), 0)));
+        assert_eq!(icon(&[name, ("UninstallString", "C:\\Program Files\\App\\Uninstall App.exe /S")]), Some(("C:\\Program Files\\App\\Uninstall App.exe".into(), 0)));
+        assert_eq!(icon(&[name, ("QuietUninstallString", "\"C:\\Users\\ann\\App\\Uninstall.exe\" /S")]), Some(("C:\\Users\\ann\\App\\Uninstall.exe".into(), 0)), "only a quiet one");
+        assert_eq!(icon(&[name, ("UninstallString", "MsiExec.exe /I{23170F69-40C1-2702-2301-000001000000}")]), None);
+        assert_eq!(icon(&[name, ("UninstallString", "C:\\Windows\\System32\\msiexec.exe /x {X}")]), None);
+        assert_eq!(icon(&[name, ("UninstallString", "uninst.exe")]), None, "not a full path");
+        assert_eq!(icon(&[name, ("UninstallString", "rundll32.exe x.dll,Uninstall")]), None);
+        assert_eq!(icon(&[name]), None);
     }
 
     #[test]
