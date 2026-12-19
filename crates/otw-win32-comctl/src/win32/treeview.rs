@@ -50,6 +50,7 @@ const TVS_HASBUTTONS: u32 = 0x1;
 const TVS_HASLINES: u32 = 0x2;
 const TVS_LINESATROOT: u32 = 0x4;
 const TVS_SHOWSELALWAYS: u32 = 0x20;
+const TVS_CHECKBOXES: u32 = 0x100;
 const TVS_NONEVENHEIGHT: u32 = 0x4000;
 
 const WM_NOTIFY: u32 = 0x4E;
@@ -407,6 +408,10 @@ fn lines_at_root(style: u32) -> bool {
 /// TVS_HASLINES | TVS_LINESATROOT; with an image list of 16 x 16 at 19
 /// and 38, with a state image list of 16 at 16 and 35, of 13 and images
 /// of 16 at 32 and 51, with images of 32 (the indent 35) at 35 and 70.
+/// A TVS_CHECKBOXES tree keeps 16 for its check box whether or not the
+/// program set a state image list (#970: "TVS_HASLINES | TVS_LINESATROOT
+/// | TVS_HASBUTTONS | TVS_CHECKBOXES", the label at 35, the check box's
+/// TVHT_ONITEMSTATEICON from 19).
 fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let root_offset = i32::from(lines_at_root(style));
     // (Scrolled sideways, the rows start left of the client area, #899.)
@@ -415,7 +420,7 @@ fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     let width = |known: i32| if known > 0 { known } else { 16 };
     let mut x = base;
     let state = x;
-    if tree.state_images != 0 {
+    if tree.state_images != 0 || style & TVS_CHECKBOXES != 0 {
         x += width(tree.state_width);
     }
     let image = x;
@@ -3361,8 +3366,9 @@ mod tests {
 
     /// #918: where a row's parts lie and what TVM_HITTEST says along it:
     /// every tree tabs917 made on Windows (Server 2022 and 2025,
-    /// comctl32 version 5, run 50482346371) but the TVS_CHECKBOXES one:
-    /// eleven sets of styles, image and state image lists of several
+    /// comctl32 version 5, run 50482346371): eleven sets of styles,
+    /// TVS_CHECKBOXES (its check box 16 wide with no state image list
+    /// set, #970), image and state image lists of several
     /// sizes, TVM_SETINDENT. "Root" (25 wide there) and under it "Leaf"
     /// (22 wide): each row's label rectangle's left and right
     /// (TVM_GETITEMRECT) and where the hit test's flags change. The
@@ -3378,10 +3384,7 @@ mod tests {
             let (name, rest) = head.trim_start().rsplit_once(": indent ").unwrap();
             let indent: u32 = rest.split(',').next().unwrap().parse().unwrap();
             let rows = [lines.next().unwrap(), lines.next().unwrap()];
-            if name.contains("TVS_CHECKBOXES") {
-                continue;
-            }
-            let style = [("TVS_HASBUTTONS", TVS_HASBUTTONS), ("TVS_HASLINES", TVS_HASLINES), ("TVS_LINESATROOT", TVS_LINESATROOT), ("TVS_FULLROWSELECT", 0x1000)].iter().filter(|(n, _)| name.contains(n)).fold(0, |all, (_, bit)| all | bit);
+            let style = [("TVS_HASBUTTONS", TVS_HASBUTTONS), ("TVS_CHECKBOXES", TVS_CHECKBOXES), ("TVS_HASLINES", TVS_HASLINES), ("TVS_LINESATROOT", TVS_LINESATROOT), ("TVS_FULLROWSELECT", 0x1000)].iter().filter(|(n, _)| name.contains(n)).fold(0, |all, (_, bit)| all | bit);
             let number = |after: &str| name.split_once(after).map_or(0, |(_, r)| r.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<i32>().unwrap());
             let (images, state_images, set_indent) = (number(", images "), number("state images "), number("TVM_SETINDENT "));
 
@@ -3446,6 +3449,6 @@ mod tests {
             }
             trees += 1;
         }
-        assert_eq!(trees, 10 + 12 + 2);
+        assert_eq!(trees, 11 + 12 + 2);
     }
 }
