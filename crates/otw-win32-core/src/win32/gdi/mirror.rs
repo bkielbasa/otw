@@ -61,7 +61,7 @@ pub fn width(shared: &SharedState, dc: &Dc) -> i32 {
     match &dc.target {
         DcTarget::Window { hwnd, client, .. } => crate::win32::user::dc_width(&shared.gui, *hwnd, *client).unwrap_or(0),
         DcTarget::Memory => shared.gdi.bitmap_surface(dc.attrs.bitmap).map_or(1, |surface| surface.width),
-        DcTarget::Screen => shared.gdi.screen.width,
+        DcTarget::Screen => shared.gui.screen.0,
         DcTarget::Info => 0,
     }
 }

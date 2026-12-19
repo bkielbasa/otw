@@ -88,6 +88,24 @@ fn set_layout_says_the_old_layout_and_get_map_mode_says_anisotropic() {
     assert_eq!(gdi(&ctx, &mut memory, "GetLayout", &[hdc]), LAYOUT_RTL);
 }
 
+/// #958: a fresh screen DC, read from by nothing yet, is mirrored in the
+/// screen's width, not in its 1-wide surface's.
+#[test]
+fn a_fresh_screen_dc_is_mirrored_in_the_screens_width() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    ctx.shared.borrow_mut().gui.screen = (640, 480);
+    let _ = memory.write_bytes(0x100, b"DISPLAY\0");
+    let display = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    let screen = call(&ctx, &mut memory, "USER32.dll", "GetDC", &[0]);
+    for hdc in [display, screen] {
+        assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[hdc, LAYOUT_RTL]), 0);
+        let _ = memory.write_bytes(0x500, &[0; 8]);
+        gdi(&ctx, &mut memory, "LPtoDP", &[hdc, 0x500, 1]);
+        assert_eq!(memory.read_bytes(0x500, 4).unwrap(), 639i32.to_le_bytes(), "x' = 640 - 1 - 0");
+    }
+}
+
 #[test]
 fn lp_to_dp_mirrors_x_in_the_bitmaps_width() {
     let ctx = ApiContext::default();
