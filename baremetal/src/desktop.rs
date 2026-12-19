@@ -2545,16 +2545,8 @@ static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mut
 /// its lock.
 fn read_shown(surface: &mut Surface, rows: core::ops::Range<i32>) {
     let shown = SHOWN.lock().unwrap();
-    let (width, height) = (shown.width as i32, shown.height as i32);
-    if (surface.width, surface.height, surface.bits_per_pixel) != (width, height, 24) {
-        *surface = Surface::new(width, height, 24);
-    }
-    let from = rows.start.clamp(0, height) as usize * shown.width;
-    let to = (rows.end.clamp(0, height) as usize * shown.width).max(from);
-    for (target, &p) in surface.pixels[from..to].iter_mut().zip(&shown.pixels[from..to]) {
-        // (0xFF00_0000 before the first frame: black.)
-        *target = if shown.bgr { p & 0xFF_FFFF } else { (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF) };
-    }
+    // (0xFF00_0000 before the first frame: black.)
+    otw_vm::win32::gdi::screen::shown_rows(surface, rows, (shown.width, shown.height), shown.bgr, &shown.pixels);
 }
 
 /// What is on the screen (without the pointer), so that a frame writes only

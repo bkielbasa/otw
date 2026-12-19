@@ -18,6 +18,7 @@ pub mod mirror;
 pub mod mixed;
 pub mod printer;
 pub mod rtlrun;
+pub mod screen;
 
 use crate::{
     kernel::pe::ImportName,
