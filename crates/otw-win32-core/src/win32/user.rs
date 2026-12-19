@@ -6551,9 +6551,11 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                     send(ctx, memory, parent, WM_PARENTNOTIFY, WM_MOUSEMOVE + msg_base, make_long(px, py));
                     at = parent;
                 }
-                // (WM_MOUSEACTIVATE for every press, in the active window
-                // too: #882, run 50393678413.)
-                if !is_menu {
+                // (WM_MOUSEACTIVATE for a press on a child window, in the
+                // active window too: #882, run 50393678413. A press on
+                // the active top-level window itself asks nothing: #895,
+                // run 50468784227.)
+                if !is_menu && (top != active || target != top) {
                     let result = send(
                         ctx,
                         memory,
@@ -15063,6 +15065,216 @@ mod tests {
         let rows = state().0;
         assert!(rows > 1);
         assert_eq!(state(), (rows, top + rows * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)));
+    }
+
+    /// A program of an owner "A" (0x10), a popup "P" (0x20) and P's
+    /// child (0x30), their procedure DefWindowProc: what #895's
+    /// measurement printed of each message, in its words. P answers
+    /// WM_MOUSEACTIVATE with `answer` when it has one.
+    struct ClickProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        said: Vec<String>,
+        answer: Option<u32>,
+    }
+
+    fn click_name(hwnd: u32) -> &'static str {
+        match hwnd {
+            0x10 => "A",
+            0x20 => "P",
+            0x30 => "P's child",
+            _ => "another",
+        }
+    }
+
+    impl GuestMemory for ClickProgram<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+            let (ctx, name) = (self.ctx, click_name(hwnd));
+            match msg {
+                WM_MOUSEACTIVATE => {
+                    let (result, how) = match self.answer.filter(|_| hwnd == 0x20) {
+                        Some(answer) => (answer, "answered"),
+                        None => (def_window_proc(ctx, self, hwnd, msg, wparam, lparam), "DefWindowProc answers"),
+                    };
+                    self.said.push(format!("{name}: WM_MOUSEACTIVATE hit {} message {:04x}, {how} {result}", lo(lparam), hi(lparam)));
+                    return Some(result);
+                }
+                WM_NCACTIVATE => self.said.push(format!("{name}: WM_NCACTIVATE {wparam}")),
+                WM_ACTIVATE => self.said.push(format!("{name}: WM_ACTIVATE {} (minimized {}) other \"{}\"", wparam & 0xFFFF, wparam >> 16, click_name(lparam))),
+                WM_KILLFOCUS => self.said.push(format!("{name}: WM_KILLFOCUS")),
+                WM_SETFOCUS => self.said.push(format!("{name}: WM_SETFOCUS")),
+                WM_PARENTNOTIFY => self.said.push(format!("{name}: WM_PARENTNOTIFY {:04x}", wparam & 0xFFFF)),
+                _ => {}
+            }
+            Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    impl ClickProgram<'_> {
+        /// The messages waiting, from `min` to `max`, taken.
+        fn take(&mut self, min: u32, max: u32) {
+            let ctx = self.ctx;
+            for _ in 0..8 {
+                let Some(m) = fetch_message(ctx, self, 0, min, max, true, false) else { break };
+                let name = click_name(m.hwnd);
+                match m.message {
+                    WM_LBUTTONDOWN => self.said.push(format!("{name}: WM_LBUTTONDOWN")),
+                    WM_LBUTTONUP => self.said.push(format!("{name}: WM_LBUTTONUP")),
+                    WM_RBUTTONDOWN => self.said.push(format!("{name}: WM_RBUTTONDOWN")),
+                    WM_RBUTTONUP => self.said.push(format!("{name}: WM_RBUTTONUP")),
+                    WM_KEYDOWN => self.said.push(format!("{name}: WM_KEYDOWN {:02X}", m.wparam)),
+                    WM_KEYUP => self.said.push(format!("{name}: WM_KEYUP {:02X}", m.wparam)),
+                    _ => {}
+                }
+            }
+        }
+
+        /// A click of `button` at (x, y) on the screen.
+        fn click(&mut self, x: i32, y: i32, button: u8) {
+            let ctx = self.ctx;
+            for down in [true, false] {
+                route_input(ctx, self, RawInput::Button { x, y, button, down });
+                self.take(WM_LBUTTONDOWN, WM_RBUTTONUP);
+            }
+        }
+
+        /// The key X, pressed and let go.
+        fn key(&mut self) {
+            let ctx = self.ctx;
+            for down in [true, false] {
+                route_input(ctx, self, RawInput::Key { vk: 0x58, down, ch: down.then_some(0x78), origin: None, given: None });
+                self.take(WM_KEYDOWN, WM_KEYUP);
+            }
+        }
+
+        /// The active window, the one with the focus and the foreground
+        /// one (the active one: there is one desktop).
+        fn active(&mut self) {
+            let (active, focus) = {
+                let shared = self.ctx.shared.borrow();
+                (shared.gui.active_hwnd, shared.gui.focus_hwnd)
+            };
+            self.said.push(format!("(active \"{0}\", focus \"{1}\", foreground \"{0}\")", click_name(active), click_name(focus)));
+        }
+    }
+
+    /// The owner A (WS_OVERLAPPEDWINDOW, 250 x 150 at 100,100, active,
+    /// with the focus) and a hidden P of `style` and `ex_style`, 120 x 80
+    /// at 400,120, `owned` by A or by nobody, with a child with `child`.
+    fn click_program(ctx: &ApiContext, style: u32, ex_style: u32, owned: bool, child: bool) -> ClickProgram<'_> {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.screen = (1024, 768);
+        let window = |hwnd: u32, style: u32, x: i32, y: i32, width: i32, height: i32| GuestWindow { hwnd, class: "Wrap897".into(), style, wndproc: PROGRAM_PROC, x, y, width, height, ..Default::default() };
+        shared.gui.windows.push(GuestWindow { visible: true, ..window(0x10, FRAME_WINDOW | WS_VISIBLE, 100, 100, 250, 150) });
+        shared.gui.windows.push(GuestWindow { ex_style, owner: if owned { 0x10 } else { 0 }, ..window(0x20, style, 400, 120, 120, 80) });
+        if child {
+            shared.gui.windows.push(GuestWindow { parent: 0x20, visible: true, ..window(0x30, WS_CHILD | WS_VISIBLE, 10, 10, 50, 30) });
+        }
+        shared.gui.active_hwnd = 0x10;
+        shared.gui.focus_hwnd = 0x10;
+        ClickProgram { ctx, memory: crate::win32::nt6::testing::Sparse::new(4), said: Vec::new(), answer: None }
+    }
+
+    /// The lines of #895's measurement under `title`, without the
+    /// window positions (the owner's follow its popup's here as they
+    /// do not on Windows) and WM_CHAR (TranslateMessage's).
+    fn oracle_895(title: &str) -> Vec<&'static str> {
+        const ORACLE: &str = include_str!("testdata/wrap897-windows.txt");
+        let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with(title));
+        assert!(lines.next().is_some(), "no section {title:?}");
+        lines.take_while(|l| l.starts_with("  ")).map(|l| l.trim()).filter(|l| !l.contains("WM_WINDOWPOS") && !l.contains("WM_CHAR")).collect()
+    }
+
+    /// #895 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227 of scripts/windows-oracle/wrap897.c): a click into a
+    /// window with WS_EX_NOACTIVATE whose procedure is DefWindowProc
+    /// activates it, as it does one without the style. DefWindowProc
+    /// answers WM_MOUSEACTIVATE with MA_ACTIVATE; the active window gets
+    /// WM_NCACTIVATE 0 and WM_ACTIVATE 0, the popup WM_NCACTIVATE 1 and
+    /// WM_ACTIVATE 2, the focus goes over, the popup gets the button,
+    /// and the keys after that. So for a popup owned or not, a tool
+    /// window or not, topmost, one with a caption, and for a click on
+    /// its child (the child is asked, its parent told first and asked
+    /// by DefWindowProc). A press on the active window itself asks
+    /// nothing (the right click that follows); the next click into the
+    /// owner activates that. Shown with SW_SHOWNA the popup is not
+    /// active; SW_SHOW activates it, WS_EX_NOACTIVATE or not.
+    #[test]
+    fn a_click_into_a_window_that_does_not_activate_activates_it() {
+        const NOACTIVATE: u32 = 0x0800_0000;
+        const TOOL: u32 = 0x80;
+        const BORDER: u32 = 0x0080_0000;
+        for (title, style, ex_style, owned, child, show) in [
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A (style", WS_POPUP | BORDER, NOACTIVATE | TOOL, true, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE, owned by A (style", WS_POPUP | BORDER, NOACTIVATE, true, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, not owned (style", WS_POPUP | BORDER, NOACTIVATE | TOOL, false, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, not owned (style", WS_POPUP | BORDER, NOACTIVATE | TOOL | WS_EX_TOPMOST, false, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_TOOLWINDOW (no WS_EX_NOACTIVATE), owned by A (style", WS_POPUP | BORDER, TOOL, true, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A, the click on a child of it (style", WS_POPUP | BORDER, NOACTIVATE | TOOL, true, true, 8),
+            (" WS_OVERLAPPEDWINDOW, WS_EX_NOACTIVATE, not owned (style", FRAME_WINDOW, NOACTIVATE, false, false, 8),
+            (" WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A, shown with SW_SHOW (style", WS_POPUP | BORDER, NOACTIVATE | TOOL, true, false, 5),
+        ] {
+            let windows = oracle_895(title);
+            let end = windows.iter().position(|l| *l == "(a left click in A's client area)").unwrap();
+            let end = end + windows[end..].iter().position(|l| l.starts_with("(active")).unwrap();
+            let ctx = ApiContext::default();
+            let mut program = click_program(&ctx, style, ex_style, owned, child);
+            program.said.push("(it is shown)".into());
+            show_window(&ctx, &mut program, 0x20, show);
+            program.active();
+            // (In the popup's client area, on its child when it has one.)
+            let at = if child { (425, 140) } else { (450, 160) };
+            program.said.push("(a left click in it)".into());
+            program.click(at.0, at.1, 0);
+            program.active();
+            program.said.push("(the key X)".into());
+            program.key();
+            program.said.push("(a right click in it)".into());
+            program.click(at.0, at.1, 1);
+            program.active();
+            program.said.push("(a left click in A's client area)".into());
+            program.click(150, 200, 0);
+            program.active();
+            assert_eq!(program.said, windows[..=end], "{title}");
+        }
+    }
+
+    /// #895 (the same run): what the window's own answer to
+    /// WM_MOUSEACTIVATE does, with WS_EX_NOACTIVATE and without alike.
+    /// MA_ACTIVATE (1): activated, and it gets the button.
+    /// MA_ACTIVATEANDEAT (2): activated, the press is not given to it
+    /// (the release is). MA_NOACTIVATE (3): not activated, it gets the
+    /// button, and the keys stay with the active window.
+    /// MA_NOACTIVATEANDEAT (4): neither.
+    #[test]
+    fn a_windows_answer_to_wm_mouseactivate_decides_the_activation_and_the_press() {
+        for answer in 1..=4 {
+            for (title, ex_style) in [("WS_EX_NOACTIVATE", 0x0800_0080), ("without WS_EX_NOACTIVATE", 0x80)] {
+                let windows = oracle_895(&format!(" answer {answer}, {title}:"));
+                let ctx = ApiContext::default();
+                let mut program = click_program(&ctx, WS_POPUP | 0x0080_0000, ex_style, true, false);
+                program.answer = Some(answer);
+                show_window(&ctx, &mut program, 0x20, 8);
+                program.click(450, 160, 0);
+                program.active();
+                program.key();
+                assert_eq!(program.said, windows, "answer {answer}, {title}");
+                let activated = answer < 3;
+                assert_eq!(ctx.shared.borrow().gui.active_hwnd, if activated { 0x20 } else { 0x10 });
+                assert_eq!(program.said.contains(&"P: WM_LBUTTONDOWN".to_string()), answer % 2 == 1, "eaten by 2 and 4");
+            }
+        }
     }
 
     /// "the window" 0x10 (a WS_POPUP, on show, active, with the focus)
