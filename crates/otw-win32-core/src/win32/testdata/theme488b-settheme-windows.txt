@@ -1,0 +1,96 @@
+windows 10.0.20348
+IsThemeActive 1 IsAppThemed 1 IsCompositionActive 1
+DwmIsCompositionEnabled hr=0 1
+== settheme
+top 0000000000020096 child 00000000000200A8 grandchild 00000000000200DC
+no window: TreeView parts=0x4 Explorer::TreeView parts=0x16
+opened Button on top: 1, GetWindowTheme same=1
+  [top ("Explorer", NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top ("Explorer", NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top ("Explorer", NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top ("Explorer", NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top ("Explorer", NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top again ("Explorer", NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top again ("Explorer", NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top again ("Explorer", NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top again ("Explorer", NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top again ("Explorer", NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top ("DarkMode_Explorer", NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top ("DarkMode_Explorer", NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top ("DarkMode_Explorer", NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top ("DarkMode_Explorer", NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top ("DarkMode_Explorer", NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top (NULL, NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top (NULL, NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top (NULL, NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top (NULL, NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top (NULL, NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top ("", "")] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme top ("", "") = 0
+  window theme before=1 after=0; TreeView opens=0 parts=0; Button opens=0 parts=0; GetWindowTheme now=0
+  [top again ("", "")] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme top again ("", "") = 0
+  [posted] 0000000000020096 msg 0x31f wp=0 lp=0
+  [posted] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecff0c0
+  [posted] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecff090
+  [posted] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecff0c0
+  window theme before=0 after=0; TreeView opens=0 parts=0; Button opens=0 parts=0; GetWindowTheme now=0
+  [top (NULL, NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top (NULL, NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top (NULL, NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top (NULL, NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top (NULL, NULL) = 0
+  [posted] 0000000000020096 msg 0x31f wp=0x1 lp=0
+  window theme before=0 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top ("", NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top ("", NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top ("", NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top ("", NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top ("", NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top (NULL, "")] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme top (NULL, "") = 0
+  window theme before=1 after=0; TreeView opens=0 parts=0; Button opens=0 parts=0; GetWindowTheme now=0
+  [top (NULL, "TreeView")] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top (NULL, "TreeView")] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top (NULL, "TreeView")] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top (NULL, "TreeView")] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top (NULL, "TreeView") = 0
+  window theme before=0 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0x4; GetWindowTheme now=1
+  [top ("Explorer", "TreeView;ListView")] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top ("Explorer", "TreeView;ListView")] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top ("Explorer", "TreeView;ListView")] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top ("Explorer", "TreeView;ListView")] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top ("Explorer", "TreeView;ListView") = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0x16; GetWindowTheme now=1
+  [top ("NoSuchApp", NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top ("NoSuchApp", NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top ("NoSuchApp", NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top ("NoSuchApp", NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top ("NoSuchApp", NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [top (NULL, NULL)] 0000000000020096 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+  [top (NULL, NULL)] 0000000000020096 msg 0x46 wp=0 lp=0xd04ecfee30
+  [top (NULL, NULL)] 0000000000020096 msg 0x83 wp=0x1 lp=0xd04ecfee00
+  [top (NULL, NULL)] 0000000000020096 msg 0x47 wp=0 lp=0xd04ecfee30
+SetWindowTheme top (NULL, NULL) = 0
+  window theme before=1 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [child ("Explorer", NULL)] 00000000000200A8 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme child ("Explorer", NULL) = 0
+  window theme before=0 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0xfde; GetWindowTheme now=1
+  [child ("", "")] 00000000000200A8 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme child ("", "") = 0
+  window theme before=1 after=1; TreeView opens=0 parts=0; Button opens=0 parts=0; GetWindowTheme now=0
+  [child (NULL, NULL)] 00000000000200A8 msg 0x31a wp=0xffffffffffffffff lp=0x80000001
+SetWindowTheme child (NULL, NULL) = 0
+  window theme before=0 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=1
+SetWindowTheme null ("Explorer", NULL) = 0x80070006
+  window theme before=0 after=0; TreeView opens=1 parts=0x4; Button opens=1 parts=0xfde; GetWindowTheme now=0
+SetWindowTheme destroyed ("Explorer", NULL) = 0x80070006
+  window theme before=0 after=0; TreeView opens=0 parts=0; Button opens=0 parts=0; GetWindowTheme now=0
+SetWindowTheme desktop ("Explorer", NULL) = 0
+  window theme before=0 after=0; TreeView opens=1 parts=0x16; Button opens=1 parts=0xfde; GetWindowTheme now=1

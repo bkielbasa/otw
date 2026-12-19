@@ -70,9 +70,19 @@ fn theme_handles_name_the_first_class_of_the_list_the_style_has() {
     assert_eq!(ux(&ctx, &mut memory, "CloseThemeData", &[theme]), S_OK);
 }
 
+/// Windows a unit test's SetWindowTheme can name: a top-level one at
+/// 0x50, another at 0x60 and a child of the first at 0x70.
+fn some_windows(ctx: &ApiContext) {
+    let gui = &mut ctx.shared.borrow_mut().gui;
+    gui.windows.push(crate::win32::GuestWindow { hwnd: 0x50, ..Default::default() });
+    gui.windows.push(crate::win32::GuestWindow { hwnd: 0x60, ..Default::default() });
+    gui.windows.push(crate::win32::GuestWindow { hwnd: 0x70, parent: 0x50, style: crate::win32::user::WS_CHILD, ..Default::default() });
+}
+
 #[test]
 fn set_window_theme_with_empty_names_and_app_properties_turn_theming_off() {
     let ctx = themed_ctx();
+    some_windows(&ctx);
     let mut memory = Sparse::new(4);
     let list = wide(&mut memory, 0x100, "BUTTON");
     let empty = wide(&mut memory, 0x180, "");
@@ -85,6 +95,89 @@ fn set_window_theme_with_empty_names_and_app_properties_turn_theming_off() {
     ux(&ctx, &mut memory, "SetThemeAppProperties", &[1]);
     assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 1);
     assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, list]), 0, "controls not allowed");
+}
+
+/// SetWindowTheme replayed call by call from Windows (#1046,
+/// scripts/windows-oracle/theme488b.c "settheme", Server 2022; Server
+/// 2025 answered the same): its result, whether the window was sent
+/// WM_THEMECHANGED (wParam -1, lParam 0x80000001) and nothing to its
+/// children, GetWindowTheme after it, and what the window's
+/// OpenThemeData(hwnd, "TreeView") and (hwnd, "Button") then open: no
+/// theme after an empty sub-id list, the sub-id list's class for any
+/// class asked.
+#[test]
+fn set_window_theme_replays_windows() {
+    const SETTHEME: &str = include_str!("../testdata/theme488b-settheme-windows.txt");
+    let ctx = themed_ctx();
+    some_windows(&ctx);
+    let mut memory = Sparse::new(4);
+    let (top, child) = (0x50, 0x70);
+    let tree = wide(&mut memory, 0x100, "TreeView");
+    let button = wide(&mut memory, 0x140, "Button");
+    // A window that opened a theme first.
+    assert_ne!(ux(&ctx, &mut memory, "OpenThemeData", &[top, button]), 0);
+    let parts = |ctx: &ApiContext, memory: &mut Sparse, theme: u32| -> u32 {
+        (0..16).filter(|&part| ux(ctx, memory, "IsThemePartDefined", &[theme, part, 0]) != 0).fold(0, |bits, part| bits | 1 << part)
+    };
+    let mut messages = Vec::new();
+    let mut calls = 0;
+    let mut lines = SETTHEME.lines();
+    while let Some(line) = lines.next() {
+        if let Some(rest) = line.strip_prefix("  [") {
+            if rest.contains(" msg 0x31a ") {
+                assert!(rest.ends_with("wp=0xffffffffffffffff lp=0x80000001"), "{line}");
+                messages.push(rest.split(']').next().unwrap().to_string());
+            }
+            continue;
+        }
+        let Some(call) = line.strip_prefix("SetWindowTheme ") else { continue };
+        let (label, hr) = call.rsplit_once(" = ").unwrap();
+        let (what, names) = label.split_once(" (").unwrap();
+        let (app, ids) = names.trim_end_matches(')').split_once(", ").unwrap();
+        let mut name = |text: &str, at: u32| match text {
+            "NULL" => 0,
+            quoted => wide(&mut memory, at, quoted.trim_matches('"')),
+        };
+        let (app, ids) = (name(app, 0x200), name(ids, 0x280));
+        let hwnd = match what.trim_end_matches(" again") {
+            "top" => top,
+            "child" => child,
+            "null" => 0,
+            "desktop" => crate::win32::user::DESKTOP_HWND,
+            _ => 0x7_7770,
+        };
+        ctx.shared.borrow_mut().uxtheme.sent.clear();
+        let got = ux(&ctx, &mut memory, "SetWindowTheme", &[hwnd, app, ids]);
+        assert_eq!(got, number(hr) as u32, "{line}");
+        let sent: Vec<(u32, u32, u32, u32)> = core::mem::take(&mut ctx.shared.borrow_mut().uxtheme.sent);
+        let want: Vec<(u32, u32, u32, u32)> =
+            messages.drain(..).map(|_| (hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM)).collect();
+        assert_eq!(sent, want, "{line}");
+        // "  window theme before=B after=A; TreeView opens=T parts=P;
+        // Button opens=U parts=Q; ..."
+        // (Messages posted after it: the frame's, from DWM.)
+        let after = lines.by_ref().find(|l| l.starts_with("  window theme")).unwrap();
+        let value = |key: &str| number(after.split(key).nth(1).unwrap().split([';', ' ']).next().unwrap());
+        if got == S_OK && hwnd != child {
+            assert_eq!(ux(&ctx, &mut memory, "GetWindowTheme", &[hwnd]), 0, "the window's theme is dropped: {line}");
+        }
+        for (list, opens, parts_key) in [(tree, "TreeView opens=", "TreeView opens=1 parts="), (button, "Button opens=", "Button opens=1 parts=")] {
+            if hwnd == 0x7_7770 {
+                continue; // (OTW opens themes for windows it does not know)
+            }
+            let theme = ux(&ctx, &mut memory, "OpenThemeData", &[hwnd, list]);
+            assert_eq!(u64::from(theme != 0), value(opens), "{line}: {after}");
+            if theme != 0 {
+                let want = value(parts_key) as u32;
+                // (Sub-application variants: #1047.)
+                if [0x4, 0xFDE].contains(&want) {
+                    assert_eq!(parts(&ctx, &mut memory, theme), want, "{line}: {after}");
+                }
+            }
+        }
+        calls += 1;
+    }
+    assert_eq!(calls, 19);
 }
 
 #[test]
@@ -374,6 +467,14 @@ const WINDOWS_2025: &str = include_str!("../testdata/theme488-windows2025.txt");
 /// A `name=value` field of a line, as a number (`0x..` or decimal).
 fn field(line: &str, name: &str) -> u64 {
     let text = line.split_whitespace().find_map(|w| w.strip_prefix(name).and_then(|w| w.strip_prefix('='))).unwrap_or_else(|| panic!("{name} in {line}"));
+    match text.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).unwrap(),
+        None => text.parse().unwrap(),
+    }
+}
+
+/// A number as the probes print it: `0x..` or decimal.
+fn number(text: &str) -> u64 {
     match text.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16).unwrap(),
         None => text.parse().unwrap(),

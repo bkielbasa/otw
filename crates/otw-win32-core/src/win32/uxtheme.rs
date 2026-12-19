@@ -68,6 +68,14 @@ pub struct State {
     pub app_mode: u32,
     /// Windows `AllowDarkModeForWindow` (ordinal 133) allowed dark mode.
     pub dark_windows: BTreeSet<u32>,
+    /// What `SetWindowTheme` gave each window: its sub-application name
+    /// and sub-id list (None: NULL). A sub-id list stands for the class
+    /// list the window's control opens its theme with.
+    pub window_names: BTreeMap<u32, (Option<String>, Option<String>)>,
+    /// The theme-changed notices sent (hwnd, message, wParam, lParam), for
+    /// the unit tests.
+    #[cfg(test)]
+    pub sent: Vec<(u32, u32, u32, u32)>,
 }
 
 impl State {
@@ -85,6 +93,62 @@ impl State {
     pub fn window_themed(&self, hwnd: u32) -> bool {
         self.themed && !self.unthemed_windows.contains(&hwnd)
     }
+
+    /// The class list a window's `OpenThemeData(hwnd, list)` opens: the
+    /// window's sub-id list (`SetWindowTheme`) stands for `list`.
+    pub fn class_list(&self, hwnd: u32, list: &str) -> String {
+        match self.window_names.get(&hwnd) {
+            Some((_, Some(ids))) if !ids.is_empty() => ids.clone(),
+            _ => list.into(),
+        }
+    }
+}
+
+/// WM_THEMECHANGED, and what `SetWindowTheme` sends with it: wParam -1
+/// and lParam 0x80000001 (measured, scripts/windows-oracle/theme488b.c).
+pub const WM_THEMECHANGED: u32 = 0x031A;
+pub const SET_WINDOW_THEME_WPARAM: u32 = u32::MAX;
+pub const SET_WINDOW_THEME_LPARAM: u32 = 0x8000_0001;
+
+/// SetWindowTheme(hwnd, sub-application, sub-id list) as Windows does it
+/// (#1046, measured on Server 2022 and 2025): no window (NULL, destroyed)
+/// fails with E_HANDLE; an empty sub-id list (whatever the sub-application)
+/// turns the window's theme off, anything else on, and both names replace
+/// what the window had. The window's open theme is dropped
+/// (GetWindowTheme answers NULL until its control opens one again), and
+/// the window, not its children, is sent WM_THEMECHANGED (wParam -1,
+/// lParam 0x80000001) at once; a top-level window that stays themed also
+/// has its frame calculated again (SWP_FRAMECHANGED: WM_WINDOWPOSCHANGING,
+/// WM_NCCALCSIZE, WM_WINDOWPOSCHANGED). The desktop takes it and gets
+/// nothing.
+pub fn set_window_theme(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, app: Option<String>, ids: Option<String>) -> u32 {
+    let desktop = hwnd == crate::win32::user::DESKTOP_HWND;
+    if hwnd == 0 || !(desktop || crate::win32::user::is_window(ctx, hwnd) || crate::win32::xmsg::other_process(ctx, hwnd).is_some()) {
+        return E_HANDLE;
+    }
+    let off = ids.as_deref() == Some("");
+    {
+        let state = &mut ctx.shared.borrow_mut().uxtheme;
+        if off {
+            state.unthemed_windows.insert(hwnd);
+        } else {
+            state.unthemed_windows.remove(&hwnd);
+        }
+        state.window_themes.remove(&hwnd);
+        state.window_names.insert(hwnd, (app, ids));
+    }
+    if desktop {
+        return S_OK;
+    }
+    let top_level = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & crate::win32::user::WS_CHILD == 0);
+    #[cfg(test)]
+    ctx.shared.borrow_mut().uxtheme.sent.push((hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM));
+    crate::win32::user::send(ctx, memory, hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM);
+    if top_level && !off {
+        // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED.
+        crate::win32::user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, 0x37);
+    }
+    S_OK
 }
 
 /// The handle of a class.
@@ -687,6 +751,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let list = wide_string(memory, args[1]);
             let opened = {
                 let state = &ctx.shared.borrow().uxtheme;
+                let list = state.class_list(hwnd, &list);
                 let allowed = state.app_properties() & STAP_ALLOW_CONTROLS != 0 && !state.unthemed_windows.contains(&hwnd);
                 if allowed { class_in_list(&list).map(handle) } else { None }
             };
@@ -706,17 +771,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "CloseThemeData" => S_OK,
         "GetWindowTheme" => ctx.shared.borrow().uxtheme.window_themes.get(&args[0]).copied().unwrap_or(0),
         "SetWindowTheme" => {
-            // (hwnd, sub-application, sub-id list): both empty strings
-            // turn the window's theme off; anything else leaves it on.
-            let off = args[1] != 0 && args[2] != 0 && wide_string(memory, args[1]).is_empty() && wide_string(memory, args[2]).is_empty();
-            let mut shared = ctx.shared.borrow_mut();
-            if off {
-                shared.uxtheme.unthemed_windows.insert(args[0]);
-                shared.uxtheme.window_themes.remove(&args[0]);
-            } else {
-                shared.uxtheme.unthemed_windows.remove(&args[0]);
-            }
-            S_OK
+            let name = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| wide_string(memory, va));
+            let (app, ids) = (name(memory, args[1]), name(memory, args[2]));
+            set_window_theme(ctx, memory, args[0], app, ids)
         }
         // Windows' parts (the state is not looked at).
         "IsThemePartDefined" => u32::from(class().is_some_and(|class| parts::defined(class.name(), int(1)))),
