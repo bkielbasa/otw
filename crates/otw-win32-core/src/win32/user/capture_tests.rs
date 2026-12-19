@@ -54,6 +54,21 @@ pub(super) struct Logged<'a> {
     /// Its `edit_rects`: WM_SIZING's left edge snapped to 50s and bottom
     /// to 40s, WM_MOVING's top kept at 150 or below.
     pub edit_rects: bool,
+    /// probe999.c's `outline` (#1011): at each message it prints there,
+    /// the outline on the screen (`outline_shown`).
+    pub outlines: Option<Vec<String>>,
+}
+
+/// The move/size loop's outline on the screen as probe999.c prints it:
+/// "none", or "outline L T R B width W W W W", the box of the inverted
+/// pixels and how wide its left, top, right and bottom bands are.
+pub(super) fn outline_shown(ctx: &ApiContext) -> String {
+    let shared = ctx.shared.borrow();
+    let ink = &shared.gdi.ink;
+    let Some(r) = ink.bounds() else { return "none".into() };
+    let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    let run = |x: i32, y: i32, dx: i32, dy: i32| (0..).take_while(|i| ink.has(x + i * dx, y + i * dy)).count();
+    format!("outline {} {} {} {} width {} {} {} {}", r.left, r.top, r.right, r.bottom, run(r.left, my, 1, 0), run(mx, r.top, 0, 1), run(r.right - 1, my, -1, 0), run(mx, r.bottom - 1, 0, -1))
 }
 
 impl GuestMemory for Logged<'_> {
@@ -81,6 +96,20 @@ impl GuestMemory for Logged<'_> {
         let ints = |memory: &mut Sparse, n: usize| -> Vec<i32> { (0..n as u32).map(|i| memory.read_u32(lparam + 4 * i).unwrap_or(0) as i32).collect() };
         let rect = |memory: &mut Sparse| -> Rect { crate::win32::gdi::read_rect(memory, lparam).unwrap_or_default() };
         let shown = |r: Rect| format!("{} {} {} {}", r.left, r.top, r.right, r.bottom);
+        if hwnd == TOP && self.outlines.is_some() {
+            let name = match msg {
+                WM_ENTERSIZEMOVE => Some("WM_ENTERSIZEMOVE".to_string()),
+                WM_CAPTURECHANGED => Some("WM_CAPTURECHANGED".to_string()),
+                WM_WINDOWPOSCHANGING if self.memory.read_u32(lparam + 24).unwrap_or(0) & 0x3 != 0x3 => Some("WM_WINDOWPOSCHANGING".to_string()),
+                WM_MOVING => Some(format!("WM_MOVING {}", shown(rect(&mut self.memory)))),
+                WM_SIZING => Some(format!("WM_SIZING {}", shown(rect(&mut self.memory)))),
+                _ => None,
+            };
+            if let Some(name) = name {
+                let line = format!("{name}: {}", outline_shown(ctx));
+                self.outlines.as_mut().unwrap().push(line);
+            }
+        }
         match msg {
             WM_NCLBUTTONDOWN if self.all => self.lines.push(format!("{me}: WM_NCLBUTTONDOWN hit {wparam}, GetCapture {}", capture())),
             WM_SYSCOMMAND if self.all => self.lines.push(format!("{me}: WM_SYSCOMMAND {:04x}, GetCapture {}", wparam & 0xFFF0, capture())),
@@ -189,7 +218,7 @@ pub(super) fn context(style: u32) -> ApiContext {
 }
 
 pub(super) fn program(ctx: &ApiContext) -> Logged<'_> {
-    Logged { ctx, memory: Sparse::new(4), lines: Vec::new(), mode: 0, all: false, edit_rects: false }
+    Logged { ctx, memory: Sparse::new(4), lines: Vec::new(), mode: 0, all: false, edit_rects: false, outlines: None }
 }
 
 pub(super) fn call(program: &mut Logged<'_>, name: &'static str, args: &[u32]) -> u32 {

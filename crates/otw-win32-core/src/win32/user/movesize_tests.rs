@@ -72,11 +72,20 @@ fn key(name: &str) -> u32 {
 /// One step of the probe's: a drag typed, or SC_MOVE or SC_SIZE sent
 /// with keys typed; OTW's lines and the window's rectangle then.
 fn run(full: bool, edit_rects: bool, heading: &str) -> Vec<String> {
+    run_watched(full, edit_rects, heading, None)
+}
+
+/// `run`, and with `outlines` the outline on the screen at each message
+/// probe999.c's `outline` prints it at.
+fn run_watched(full: bool, edit_rects: bool, heading: &str, outlines: Option<&mut Vec<String>>) -> Vec<String> {
     let ctx = context(0x00CF_0000);
     ctx.shared.borrow_mut().gui.drag_outline = !full;
     let mut program: Logged<'_> = program(&ctx);
     program.all = true;
     program.edit_rects = edit_rects;
+    if outlines.is_some() {
+        program.outlines = Some(Vec::new());
+    }
     let push = |event: RawInput| ctx.shared.borrow_mut().gui.push_input(event);
     let typed = |vk: u32| {
         for down in [true, false] {
@@ -111,9 +120,52 @@ fn run(full: bool, edit_rects: bool, heading: &str) -> Vec<String> {
     }
     ctx.shared.borrow_mut().gui.input.clear();
     let (x, y, w, h) = ctx.shared.borrow().gui.window(TOP).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+    if let Some(outlines) = outlines {
+        *outlines = program.outlines.take().unwrap_or_default();
+        outlines.push(format!("after: {}", super::capture_tests::outline_shown(&ctx)));
+    }
     let mut lines = program.lines;
     lines.push(format!("then: window {x} {y} {} {}", x + w, y + h));
     lines
+}
+
+/// #1011: probe999.c's `outline` (`testdata/probe999-outline-windows.txt`,
+/// run 50509892105): with SPI_GETDRAGFULLWINDOWS 0 the loop draws the
+/// window's edge inverted, four wide, where the last step left it: none
+/// until the rectangle first differs from the window's, moved at each
+/// step that changes it, gone before WM_CAPTURECHANGED at the end, the
+/// screen as it was after. Windows' outline is DWM's frame, 7 inside the
+/// window's rectangle at the left, right and bottom; OTW's at the
+/// rectangle's edge, where its frame is.
+#[test]
+fn the_outline_moves_with_each_step_as_on_windows() {
+    let oracle = include_str!("../testdata/probe999-outline-windows.txt");
+    let lines: Vec<&str> = oracle.lines().filter(|line| line.starts_with("  ")).collect();
+    let mut index = 0;
+    let mut steps = 0;
+    while index < lines.len() {
+        let heading = lines[index].trim();
+        let windows: Vec<String> = lines[index + 1..]
+            .iter()
+            .take_while(|line| line.starts_with("    "))
+            .map(|line| {
+                let (what, outline) = line.trim().split_once(": ").unwrap();
+                let Some(numbers) = outline.strip_prefix("outline ") else { return line.trim().to_string() };
+                let n: Vec<i32> = numbers.split(' ').filter_map(|word| word.parse().ok()).collect();
+                format!("{what}: outline {} {} {} {} width {} {} {} {}", n[0] - 7, n[1], n[2] + 7, n[3] + 7, n[4], n[5], n[6], n[7])
+            })
+            .collect();
+        index += 1 + windows.len();
+        if heading.starts_with("a WS_OVERLAPPEDWINDOW") {
+            continue;
+        }
+        let mut ours = Vec::new();
+        run_watched(false, false, heading, Some(&mut ours));
+        assert_eq!(ours.pop().as_deref(), Some("after: none"), "{heading}");
+        assert_eq!(ours, windows, "{heading}");
+        steps += 1;
+    }
+    assert_eq!(steps, 5);
 }
 
 /// #994: every drag and every key of user940.c's `994` sections, with

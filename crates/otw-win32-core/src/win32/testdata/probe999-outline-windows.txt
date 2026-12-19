@@ -1,0 +1,55 @@
+# The move/size loop's outline without SPI_GETDRAGFULLWINDOWS (#1011):
+# scripts/windows-oracle/probe999.c run as `probe999.exe outline` on
+# Windows Server 2025 10.0.26100 and Server 2022 10.0.20348 (the same),
+# GitHub Actions run https://github.com/bkielbasa/otw/actions/runs/50509892105.
+# The probe prints, at each message, the pixels of two areas of the screen
+# that differ from before the loop; kept here through
+# its filter: "none", or the box of the inverted pixels (every one XORed
+# with ffffff, nothing else changed) and how wide its left, top, right and
+# bottom bands are. SM_CXFRAME 4, SM_CXPADDEDBORDER 4.
+# Replayed by user::movesize_tests::the_outline_moves_with_each_step_as_on_windows.
+outline: screen 1024 x 768, SPI_GETDRAGFULLWINDOWS 0
+  a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; areas 40,20 230 x 260 and 430,320 160 x 160
+  a press on the caption at 300,110, moved to 310,120, 320,130, 330,60, let go:
+    WM_CAPTURECHANGED: none
+    WM_ENTERSIZEMOVE: none
+    WM_MOVING 110 110 510 410: none
+    WM_MOVING 120 120 520 420: outline 117 110 503 403 width 4 4 4 4
+    WM_MOVING 130 50 530 350: outline 127 120 513 413 width 4 4 4 4
+    WM_CAPTURECHANGED: none
+    WM_WINDOWPOSCHANGING: none
+  a press on the left edge at 102,250, moved to 150,250, 230,250, let go:
+    WM_ENTERSIZEMOVE: none
+    WM_SIZING 148 100 500 400: none
+    WM_SIZING 228 100 500 400: outline 155 100 493 393 width 4 4 4 4
+    WM_CAPTURECHANGED: none
+    WM_WINDOWPOSCHANGING: none
+  a press on the bottom right corner at 497,397, moved to 530,430, 560,455, let go:
+    WM_ENTERSIZEMOVE: none
+    WM_SIZING 100 100 533 433: none
+    WM_SIZING 100 100 563 458: outline 107 100 526 426 width 4 4 4 4
+    WM_CAPTURECHANGED: none
+    WM_WINDOWPOSCHANGING: none
+  WM_SYSCOMMAND SC_MOVE sent, typed: Right Right Up Enter:
+    WM_ENTERSIZEMOVE: none
+    WM_MOVING 111 100 511 400: none
+    WM_MOVING 111 100 511 400: outline 118 100 504 393 width 4 4 4 4
+    WM_MOVING 122 100 522 400: outline 118 100 504 393 width 4 4 4 4
+    WM_MOVING 122 100 522 400: outline 129 100 515 393 width 4 4 4 4
+    WM_MOVING 122 89 522 389: outline 129 100 515 393 width 4 4 4 4
+    WM_MOVING 122 89 522 389: outline 129 89 515 382 width 4 4 4 4
+    WM_CAPTURECHANGED: none
+    WM_WINDOWPOSCHANGING: none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Right Right Down Down Escape:
+    WM_ENTERSIZEMOVE: none
+    WM_SIZING 100 100 500 400: none
+    WM_SIZING 100 100 500 400: none
+    WM_SIZING 100 100 511 400: none
+    WM_SIZING 100 100 511 400: outline 107 100 504 393 width 4 4 4 4
+    WM_SIZING 100 100 511 400: outline 107 100 504 393 width 4 4 4 4
+    WM_SIZING 100 100 511 400: outline 107 100 504 393 width 4 4 4 4
+    WM_SIZING 100 100 511 411: outline 107 100 504 393 width 4 4 4 4
+    WM_SIZING 100 100 511 411: outline 107 100 504 404 width 4 4 4 4
+    WM_CAPTURECHANGED: none
+    WM_WINDOWPOSCHANGING: none
+done

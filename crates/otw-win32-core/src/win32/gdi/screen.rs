@@ -69,6 +69,26 @@ impl ScreenInk {
         self.serial
     }
 
+    /// Whether the pixel at (`x`, `y`) of the screen is drawn.
+    pub fn has(&self, x: i32, y: i32) -> bool {
+        y >= 0 && x >= 0 && self.rows.get(y as usize).and_then(Option::as_ref).is_some_and(|row| row.iter().any(|d| d.x as i32 == x))
+    }
+
+    /// The box of the pixels drawn; None: none.
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut found: Option<Rect> = None;
+        for (y, row) in self.rows.iter().enumerate() {
+            let Some(row) = row else { continue };
+            let (Some(first), Some(last)) = (row.first(), row.last()) else { continue };
+            let (y, left, right) = (y as i32, first.x as i32, last.x as i32 + 1);
+            found = Some(match found {
+                Some(r) => Rect::new(r.left.min(left), r.top, r.right.max(right), y + 1),
+                None => Rect::new(left, y, right, y + 1),
+            });
+        }
+        found
+    }
+
     /// How many pixels are drawn.
     pub fn len(&self) -> usize {
         self.rows.iter().flatten().map(|row| row.len()).sum()

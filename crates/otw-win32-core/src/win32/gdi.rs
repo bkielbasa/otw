@@ -1560,6 +1560,33 @@ fn drawn_on_screen(shared: &mut SharedState, before: Option<Surface>) {
     }
 }
 
+/// Invert (XOR with white) the pixels of `rects` of the screen (screen
+/// pixels, none twice), as PatBlt(DSTINVERT) on the screen DC does: they
+/// show over the windows until what is under them changes, and the same
+/// call again takes them off. The move/size loop's outline (#1011).
+pub(crate) fn invert_on_screen(shared: &mut SharedState, rects: &[Rect]) {
+    let (w, h) = shared.gui.screen;
+    if rects.iter().all(|rect| rect.intersect(&Rect::new(0, 0, w, h)).is_empty()) {
+        return;
+    }
+    refresh_screen(shared, Rect::new(0, 0, i32::MAX, i32::MAX));
+    let before = shared.gdi.screen.clone();
+    let surface = &mut shared.gdi.screen;
+    let bounds = surface.bounds();
+    let stride = surface.width.max(0) as usize;
+    for rect in rects {
+        let rect = rect.intersect(&bounds);
+        for y in rect.top..rect.bottom {
+            for x in rect.left..rect.right {
+                if let Some(pixel) = surface.pixels.get_mut(y as usize * stride + x as usize) {
+                    *pixel ^= 0xFF_FFFF;
+                }
+            }
+        }
+    }
+    drawn_on_screen(shared, Some(before));
+}
+
 /// Show a frame another process drew for its window `hosted`, a child of
 /// our window `window` (top-level `top`), as `top`'s layer: at (`x`,
 /// `y`) of `top`'s surface, inside `clip`. It stays above what this

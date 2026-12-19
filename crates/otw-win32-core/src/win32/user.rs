@@ -8866,31 +8866,80 @@ struct MoveSize {
     current: Rect,
     outline: bool,
     moving: bool,
+    /// Without SPI_GETDRAGFULLWINDOWS: the rectangle whose outline is on
+    /// the screen (`drag_outline`), and how far the window's rectangle
+    /// is from the screen's origin.
+    drawn: Option<Rect>,
+    origin: (i32, i32),
+}
+
+/// The bands of the outline the move/size loop draws for a window at
+/// `rect` (screen pixels) without SPI_GETDRAGFULLWINDOWS: its edge,
+/// SM_CXFRAME (4) wide, inverted. As Windows Server 2025 and 2022 draw
+/// it (#1011, scripts/windows-oracle/probe999.c `outline`, run
+/// 50509892105, `testdata/probe999-outline-windows.txt`): every pixel
+/// of the bands XORed with white, no pattern, four wide each side, at
+/// the window's edge as shown (DWM's frame, 7 inside the window's
+/// rectangle at the left, right and bottom there; an OTW window shows
+/// its frame to its rectangle's edge). Top and bottom across, the sides
+/// between them, so no pixel is inverted twice.
+fn drag_outline(rect: Rect) -> [Rect; 4] {
+    let width = SIZE_FRAME.min(rect.width() / 2).min(rect.height() / 2).max(0);
+    [
+        Rect::new(rect.left, rect.top, rect.right, rect.top + width),
+        Rect::new(rect.left, rect.bottom - width, rect.right, rect.bottom),
+        Rect::new(rect.left, rect.top + width, rect.left + width, rect.bottom - width),
+        Rect::new(rect.right - width, rect.top + width, rect.right, rect.bottom - width),
+    ]
 }
 
 impl MoveSize {
     fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: Rect, moving: bool) -> (Self, (i32, i32), (i32, i32)) {
         let (min, max) = sizing_track(ctx, memory, hwnd);
         send(ctx, memory, hwnd, WM_ENTERSIZEMOVE, 0, 0);
-        let outline = ctx.shared.borrow().gui.drag_outline;
-        (MoveSize { hwnd, start, current: start, outline, moving }, min, max)
+        let (outline, origin) = {
+            let shared = ctx.shared.borrow();
+            let (sx, sy) = window_screen_origin(&shared.gui, hwnd);
+            (shared.gui.drag_outline, (sx - start.left, sy - start.top))
+        };
+        (MoveSize { hwnd, start, current: start, outline, moving, drawn: None, origin }, min, max)
+    }
+
+    /// Invert the outline of `rect` on the screen: drawn, or taken off
+    /// when it is there.
+    fn invert(&self, ctx: &ApiContext, rect: Rect) {
+        let bands = drag_outline(rect.offset(self.origin.0, self.origin.1));
+        crate::win32::gdi::invert_on_screen(&mut ctx.shared.borrow_mut(), &bands);
     }
 
     /// One step: `rect` offered to the window (WM_MOVING, or WM_SIZING
-    /// with `edge`); what it left.
+    /// with `edge`); what it left. Without SPI_GETDRAGFULLWINDOWS the
+    /// outline moves there (#1011): none until the rectangle first
+    /// differs from where the window is, then taken off where it was and
+    /// drawn anew each time it changes (Windows, probe999.c `outline`).
     fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, edge: Option<u32>, rect: Rect) -> Rect {
         let left = ask_moving_rect(ctx, memory, self.hwnd, if self.moving { None } else { edge }, rect);
         if !self.outline && left != self.current {
             set_window_pos(ctx, memory, self.hwnd, 0, left.left, left.top, left.width(), left.height(), 0x4 | 0x10 | 0x200);
             flush_paints(ctx, memory);
         }
+        if self.outline && left != self.drawn.unwrap_or(self.start) {
+            if let Some(drawn) = self.drawn {
+                self.invert(ctx, drawn);
+            }
+            self.invert(ctx, left);
+            self.drawn = Some(left);
+        }
         self.current = left;
         left
     }
 
-    /// The end: the window placed at `rect`, or where it began if a
-    /// WH_CBT hook refuses (HCBT_MOVESIZE, #801).
-    fn end(self, ctx: &ApiContext, memory: &mut dyn GuestMemory, rect: Rect) {
+    /// The end: the outline taken off, then the window placed at `rect`,
+    /// or where it began if a WH_CBT hook refuses (HCBT_MOVESIZE, #801).
+    fn end(mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, rect: Rect) {
+        if let Some(drawn) = self.drawn.take() {
+            self.invert(ctx, drawn);
+        }
         loop_lost_capture(ctx, memory, self.hwnd);
         let rect = if crate::win32::inputhook::move_size_refused(ctx, memory, self.hwnd, rect) { self.start } else { rect };
         // (SWP_NOSIZE too for a move that followed the pointer.)
