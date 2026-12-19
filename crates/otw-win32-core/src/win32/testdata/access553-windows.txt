@@ -1,0 +1,421 @@
+windows 6.2.9200
+-- registry at the start
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=5
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="126"
+  value High Contrast Scheme type=1 size=2 sz=""
+  value Previous High Contrast Scheme MUI Value type=1 size=2 sz=""
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="510"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038010000000
+default: SPI_GETHIGHCONTRAST r=1 err=0 cbSize=16 flags=0x7e scheme=""
+default: SPI_GETHIGHCONTRAST A r=1 flags=0x7e scheme=
+default: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+default: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+default: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+default: SPI_GETNONCLIENTMETRICS r=1 caption=22 menu=19 message Segoe UI -12 status -12 caption font -12
+default: colours 0=c8c8c8 1=000000 2=d1b499 3=dbcdbf 4=f0f0f0 5=ffffff 6=646464 7=000000 8=000000 9=000000 10=b4b4b4 11=fcf7f4 12=ababab 13=d77800 14=ffffff 15=f0f0f0 16=a0a0a0 17=6d6d6d 18=000000 19=000000 20=ffffff 21=696969 22=e3e3e3 23=000000 24=e1ffff 25=000000 26=cc6600 27=ead1b9 28=f2e4d7 29=d77800 30=f0f0f0
+== argument checks
+SPI_GETHIGHCONTRAST uiParam=0 cbSize=0: r=0 err=0 flags=0
+SPI_GETHIGHCONTRAST uiParam=0 cbSize=ok: r=1 err=0 flags=0x7e
+SPI_GETHIGHCONTRAST uiParam=ok cbSize=0: r=0 err=0 flags=0x7e
+SPI_GETSTICKYKEYS uiParam=0 cbSize=0: r=0 err=0 flags=0
+SPI_GETSTICKYKEYS uiParam=0 cbSize=ok: r=1 err=0 flags=0x1fe
+SPI_GETSTICKYKEYS uiParam=ok cbSize=0: r=0 err=0 flags=0x1fe
+SPI_GETCLIENTAREAANIMATION null: r=0 err=998
+SPI_GETMESSAGEDURATION null: r=0 err=998
+SPI_SETMESSAGEDURATION 0: r=1 err=0
+SPI_SETMESSAGEDURATION 100000: r=1 err=0
+after the argument checks: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+after the argument checks: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+after the argument checks: SPI_GETMESSAGEDURATION r=1 err=0 value=100000
+== SPI_SETCLIENTAREAANIMATION flip
+  [SPI_SETCLIENTAREAANIMATION flip] A WM_SETTINGCHANGE wp=0x1043 lp=""
+  [SPI_SETCLIENTAREAANIMATION flip] W WM_SETTINGCHANGE wp=0x1043 lp=""
+r=1
+after the flip: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=1
+after the flip: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+after the flip: SPI_GETMESSAGEDURATION r=1 err=0 value=100000
+-- registry after the animation flip
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=5
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="126"
+  value High Contrast Scheme type=1 size=2 sz=""
+  value Previous High Contrast Scheme MUI Value type=1 size=2 sz=""
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="510"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038012000000
+== SPI_SETCLIENTAREAANIMATION restore
+  [SPI_SETCLIENTAREAANIMATION restore] A WM_SETTINGCHANGE wp=0x1043 lp=""
+  [SPI_SETCLIENTAREAANIMATION restore] W WM_SETTINGCHANGE wp=0x1043 lp=""
+r=1
+== SPI_SETMESSAGEDURATION 30
+  [SPI_SETMESSAGEDURATION 30] A WM_SETTINGCHANGE wp=0x2017 lp=""
+  [SPI_SETMESSAGEDURATION 30] W WM_SETTINGCHANGE wp=0x2017 lp=""
+r=1
+after 30: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+after 30: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+after 30: SPI_GETMESSAGEDURATION r=1 err=0 value=30
+-- registry after the duration of 30
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=30
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="126"
+  value High Contrast Scheme type=1 size=2 sz=""
+  value Previous High Contrast Scheme MUI Value type=1 size=2 sz=""
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="510"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038010000000
+== SPI_SETMESSAGEDURATION 7 flags 0
+r=1
+after 7 unsaved: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+after 7 unsaved: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+after 7 unsaved: SPI_GETMESSAGEDURATION r=1 err=0 value=7
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=30
+  value MinimumHitRadius type=4 size=4 dword=0
+== registry MessageDuration 12
+write r=0
+after the registry write: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+after the registry write: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+after the registry write: SPI_GETMESSAGEDURATION r=1 err=0 value=7
+== SPI_SETMESSAGEDURATION restore
+  [SPI_SETMESSAGEDURATION restore] A WM_SETTINGCHANGE wp=0x2017 lp=""
+  [SPI_SETMESSAGEDURATION restore] W WM_SETTINGCHANGE wp=0x2017 lp=""
+r=1
+== SPI_SETHIGHCONTRAST on
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0x43 lp=""
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0x43 lp=""
+r=1 err=0
+  [SPI_SETHIGHCONTRAST on] A message 0x15 wp=0 lp=0
+  [SPI_SETHIGHCONTRAST on] W message 0x15 wp=0 lp=0
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0x43 lp=0
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0x43 lp=0
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0x1023 lp=""
+  [SPI_SETHIGHCONTRAST on] A message 0x31a wp=0xe0003 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x31a wp=0xe0003 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0x14 lp=""
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0x1023 lp=""
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0x14 lp=""
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0x87000000 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0x87000000 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A message 0x320 wp=0x87000000 lp=0x1
+  [SPI_SETHIGHCONTRAST on] W message 0x320 wp=0x87000000 lp=0x1
+  [SPI_SETHIGHCONTRAST on] A WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+  [SPI_SETHIGHCONTRAST on] W WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+high contrast on: SPI_GETHIGHCONTRAST r=1 err=0 cbSize=16 flags=0x7f scheme="High Contrast Black"
+high contrast on: SPI_GETHIGHCONTRAST A r=1 flags=0x7f scheme=High Contrast Black
+high contrast on: colours 0=000000 1=000000 2=6e0037 3=2f0000 4=000000 5=000000 6=ffffff 7=ffffff 8=ffffff 9=ffffff 10=00ffff 11=008000 12=000000 13=ffeb1a 14=000000 15=000000 16=808080 17=3ff23f 18=ffffff 19=ffffff 20=c0c0c0 21=ffffff 22=ffffff 23=ffffff 24=000000 25=c0c0c0 26=00ffff 27=800080 28=008000 29=800080 30=000000
+high contrast on: SPI_GETNONCLIENTMETRICS r=1 caption=22 menu=19 message Segoe UI -12 status -12 caption font -12
+-- registry with high contrast on
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=5
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="127"
+  value High Contrast Scheme type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Value type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Ptr type=1 size=36 sz="@themeui.dll,-852"
+  value LastUpdatedThemeId type=4 size=4 dword=3
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="510"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038010000000
+== SPI_SETHIGHCONTRAST off
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0x43 lp=""
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0x43 lp=""
+  [SPI_SETHIGHCONTRAST off] W message 0x15 wp=0 lp=0
+  [SPI_SETHIGHCONTRAST off] A message 0x15 wp=0 lp=0
+r=1 err=0
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0x1023 lp=""
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0x1023 lp=""
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0x14 lp=""
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0x14 lp=""
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0x45000000 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0x45000000 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0x43 lp=0
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0x43 lp=0
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETHIGHCONTRAST off] W message 0x31a wp=0xe0004 lp=0x1
+  [SPI_SETHIGHCONTRAST off] A message 0x31a wp=0xe0004 lp=0x1
+  [SPI_SETHIGHCONTRAST off] W WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+  [SPI_SETHIGHCONTRAST off] A WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+high contrast off: SPI_GETHIGHCONTRAST r=1 err=0 cbSize=16 flags=0x7e scheme="High Contrast Black"
+high contrast off: SPI_GETHIGHCONTRAST A r=1 flags=0x7e scheme=High Contrast Black
+high contrast off: colours 0=c8c8c8 1=000000 2=d1b499 3=dbcdbf 4=f0f0f0 5=ffffff 6=646464 7=000000 8=000000 9=000000 10=b4b4b4 11=fcf7f4 12=ababab 13=d77800 14=ffffff 15=f0f0f0 16=a0a0a0 17=6d6d6d 18=000000 19=000000 20=ffffff 21=696969 22=e3e3e3 23=000000 24=e1ffff 25=000000 26=cc6600 27=ead1b9 28=f2e4d7 29=d77800 30=f0f0f0
+== SPI_SETSTICKYKEYS on
+  [SPI_SETSTICKYKEYS on] W WM_SETTINGCHANGE wp=0x3b lp=""
+  [SPI_SETSTICKYKEYS on] A WM_SETTINGCHANGE wp=0x3b lp=""
+r=1
+sticky on: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+sticky on: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+sticky on: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+-- registry with sticky keys on
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=5
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="126"
+  value High Contrast Scheme type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Value type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Ptr type=1 size=36 sz="@themeui.dll,-852"
+  value LastUpdatedThemeId type=4 size=4 dword=0
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="511"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038010000000
+== typing: shift tapped, a, a
+  [typing: shift tapped, a, a] W key down vk=0x10 lp=0x2a0001 shift=0xff81 ctrl=0 alt=0
+  [typing: shift tapped, a, a] W key up vk=0x10 lp=0xc02a0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift tapped, a, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift tapped, a, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: shift tapped, a, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift tapped, a, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift tapped, a, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: shift tapped, a, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+typing: shift tapped, a, a: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing: shift tapped, a, a: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+typing: shift tapped, a, a: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+== typing: shift twice, a, a, shift, a
+  [typing: shift twice, a, a, shift, a] W key down vk=0x10 lp=0x2a0001 shift=0xff80 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x10 lp=0xc02a0001 shift=0 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key down vk=0x10 lp=0x2a0001 shift=0xff81 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x10 lp=0xc02a0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key down vk=0x10 lp=0x2a0001 shift=0xff80 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x10 lp=0xc02a0001 shift=0 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W key down vk=0x41 lp=0x1e0001 shift=0 ctrl=0 alt=0
+  [typing: shift twice, a, a, shift, a] W char 0x61 shift=0 ctrl=0
+  [typing: shift twice, a, a, shift, a] W key up vk=0x41 lp=0xc01e0001 shift=0 ctrl=0 alt=0
+typing: shift twice, a, a, shift, a: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing: shift twice, a, a, shift, a: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+typing: shift twice, a, a, shift, a: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+== typing: ctrl tapped, c, c
+  [typing: ctrl tapped, c, c] W key down vk=0x11 lp=0x1d0001 shift=0 ctrl=0xff81 alt=0
+  [typing: ctrl tapped, c, c] W key up vk=0x11 lp=0xc01d0001 shift=0 ctrl=0x1 alt=0
+  [typing: ctrl tapped, c, c] W key down vk=0x43 lp=0x2e0001 shift=0 ctrl=0x1 alt=0
+  [typing: ctrl tapped, c, c] W char 0x63 shift=0 ctrl=0x1
+  [typing: ctrl tapped, c, c] W key up vk=0x43 lp=0xc02e0001 shift=0 ctrl=0x1 alt=0
+  [typing: ctrl tapped, c, c] W key down vk=0x43 lp=0x2e0001 shift=0 ctrl=0x1 alt=0
+  [typing: ctrl tapped, c, c] W char 0x63 shift=0 ctrl=0x1
+  [typing: ctrl tapped, c, c] W key up vk=0x43 lp=0xc02e0001 shift=0 ctrl=0x1 alt=0
+typing: ctrl tapped, c, c: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing: ctrl tapped, c, c: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+typing: ctrl tapped, c, c: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+== typing: ctrl, shift, a, a
+  [typing: ctrl, shift, a, a] W key down vk=0x11 lp=0x1d0001 shift=0 ctrl=0xff80 alt=0
+  [typing: ctrl, shift, a, a] W key up vk=0x11 lp=0xc01d0001 shift=0 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W key down vk=0x10 lp=0x2a0001 shift=0xff81 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W key up vk=0x10 lp=0xc02a0001 shift=0x1 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: ctrl, shift, a, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing: ctrl, shift, a, a] W char 0x61 shift=0x1 ctrl=0
+  [typing: ctrl, shift, a, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+typing: ctrl, shift, a, a: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing: ctrl, shift, a, a: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+typing: ctrl, shift, a, a: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+== typing: shift held with b, b
+  [typing: shift held with b, b] W key down vk=0x10 lp=0x2a0001 shift=0xff80 ctrl=0 alt=0
+  [typing: shift held with b, b] W key down vk=0x42 lp=0x300001 shift=0xff80 ctrl=0 alt=0
+  [typing: shift held with b, b] W char 0x42 shift=0xff80 ctrl=0
+  [typing: shift held with b, b] W key up vk=0x42 lp=0xc0300001 shift=0xff80 ctrl=0 alt=0
+  [typing: shift held with b, b] W key up vk=0x10 lp=0xc02a0001 shift=0 ctrl=0 alt=0
+  [typing: shift held with b, b] W key down vk=0x42 lp=0x300001 shift=0 ctrl=0 alt=0
+  [typing: shift held with b, b] W char 0x62 shift=0 ctrl=0
+  [typing: shift held with b, b] W key up vk=0x42 lp=0xc0300001 shift=0 ctrl=0 alt=0
+typing: shift held with b, b: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing: shift held with b, b: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1ff
+typing: shift held with b, b: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+after typing sticky flags=0x1ff
+== SPI_SETSTICKYKEYS restore
+  [SPI_SETSTICKYKEYS restore] W WM_SETTINGCHANGE wp=0x3b lp=""
+  [SPI_SETSTICKYKEYS restore] A WM_SETTINGCHANGE wp=0x3b lp=""
+r=1
+  [SPI_SETSTICKYKEYS restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETSTICKYKEYS restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETSTICKYKEYS restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETSTICKYKEYS restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETSTICKYKEYS restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETSTICKYKEYS restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SPI_SETSTICKYKEYS restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SPI_SETSTICKYKEYS restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+sticky restored: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+sticky restored: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+sticky restored: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+== typing with sticky keys off: shift tapped, a
+  [typing with sticky keys off: shift tapped, a] W key down vk=0x10 lp=0x2a0001 shift=0xff81 ctrl=0 alt=0
+  [typing with sticky keys off: shift tapped, a] W key up vk=0x10 lp=0xc02a0001 shift=0x1 ctrl=0 alt=0
+  [typing with sticky keys off: shift tapped, a] W key down vk=0x41 lp=0x1e0001 shift=0x1 ctrl=0 alt=0
+  [typing with sticky keys off: shift tapped, a] W char 0x61 shift=0x1 ctrl=0
+  [typing with sticky keys off: shift tapped, a] W key up vk=0x41 lp=0xc01e0001 shift=0x1 ctrl=0 alt=0
+typing with sticky keys off: shift tapped, a: SPI_GETCLIENTAREAANIMATION r=1 err=0 value=0
+typing with sticky keys off: shift tapped, a: SPI_GETSTICKYKEYS r=1 err=0 cbSize=8 flags=0x1fe
+typing with sticky keys off: shift tapped, a: SPI_GETMESSAGEDURATION r=1 err=0 value=5
+TextScaleFactor had=2 value=0
+== registry TextScaleFactor 150
+write r=0
+after TextScaleFactor 150: SPI_GETNONCLIENTMETRICS r=1 caption=22 menu=19 message Segoe UI -12 status -12 caption font -12
+-- registry at the end
+key Control Panel\Accessibility open=0
+  value MessageDuration type=4 size=4 dword=5
+  value MinimumHitRadius type=4 size=4 dword=0
+key Control Panel\Accessibility\HighContrast open=0
+  value Flags type=1 size=8 sz="126"
+  value High Contrast Scheme type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Value type=1 size=40 sz="High Contrast Black"
+  value Previous High Contrast Scheme MUI Ptr type=1 size=36 sz="@themeui.dll,-852"
+  value LastUpdatedThemeId type=4 size=4 dword=0
+key Control Panel\Accessibility\StickyKeys open=0
+  value Flags type=1 size=8 sz="510"
+key Control Panel\Accessibility\Keyboard Response open=0
+  value AutoRepeatDelay type=1 size=10 sz="1000"
+  value AutoRepeatRate type=1 size=8 sz="500"
+  value BounceTime type=1 size=4 sz="0"
+  value DelayBeforeAcceptance type=1 size=10 sz="1000"
+  value Flags type=1 size=8 sz="126"
+  value Last BounceKey Setting type=4 size=4 dword=0
+  value Last Valid Delay type=4 size=4 dword=0
+  value Last Valid Repeat type=4 size=4 dword=0
+  value Last Valid Wait type=4 size=4 dword=1000
+key Software\Microsoft\Accessibility open=0
+key Control Panel\Desktop UserPreferencesMask r=0 type=3 bin=9012038010000000

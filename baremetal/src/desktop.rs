@@ -45,6 +45,8 @@ struct Input8042 {
     given: Given,
     /// Ctrl+Alt+Del, by the keys as pressed: no hook takes it (#814).
     secure: crate::keymap::SecureAttention,
+    /// Sticky keys' latched and locked modifiers (#553).
+    sticky: crate::keymap::Sticky,
     /// The buttons as the mice's last report had them: a report's
     /// buttons that differ went down or up. (`buttons` follows the
     /// events carried out: one a hook refused never happened, #814.)
@@ -454,6 +456,7 @@ pub fn run(system: &System) -> ! {
             given: None,
             extended: false,
             secure: crate::keymap::SecureAttention::default(),
+            sticky: crate::keymap::Sticky::default(),
             reported_buttons: 0,
             reported_at: None,
         },
@@ -2079,6 +2082,26 @@ impl Desktop {
         if !extended && matches!(code, 0xFA | 0xFE) {
             return false;
         }
+        // Sticky keys (#553): a modifier let go alone stays down for the
+        // next key (`keymap::Sticky`); only the keyboard's keys, as on
+        // Windows.
+        let sticky = otw_vm::win32::access::sticky_keys();
+        if !sticky && !self.input.sticky.active() {
+            return self.keyboard_key(code, extended);
+        }
+        let step = self.input.sticky.key(code & 0x7F, extended, code & 0x80 != 0, sticky);
+        if step.off {
+            self.shell.sticky_keys_off();
+        }
+        let mut changed = false;
+        for (code, extended) in step.keys {
+            changed |= self.keyboard_key(code, extended);
+        }
+        changed
+    }
+
+    /// A key from the keyboard (after sticky keys).
+    fn keyboard_key(&mut self, code: u8, extended: bool) -> bool {
         let released = code & 0x80 != 0;
         let scan = code & 0x7F;
         if self.input.secure.key(scan, extended, released) {

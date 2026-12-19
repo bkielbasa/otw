@@ -328,8 +328,17 @@ impl Shell {
         set_dword(&saved, "To", u32::from(prefs.hours.to));
         set_dword(&saved, "FullScreen", u32::from(prefs.full_screen));
         set_dword(&saved, "Duplicating", u32::from(prefs.duplicating));
-        set_dword(&format!("{hkcu}\\{ACCESSIBILITY_KEY}"), "MessageDuration", prefs.seconds as u32);
         registry::flush();
+        // "Show notifications for" is what programs read too
+        // (SPI_GETMESSAGEDURATION, #553): kept there, and they are told.
+        let access = crate::win32::access::current();
+        let seconds = prefs.seconds.min(u64::from(u32::MAX)) as u32;
+        if access.message_seconds != seconds {
+            self.set_access(crate::win32::access::Settings { message_seconds: seconds, ..access });
+        } else {
+            set_dword(&format!("{hkcu}\\{ACCESSIBILITY_KEY}"), "MessageDuration", seconds);
+            registry::flush();
+        }
         // Turned off by hand: what came on by itself may come back next
         // time.
         if !prefs.dnd {

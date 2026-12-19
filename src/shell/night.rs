@@ -324,12 +324,12 @@ impl State {
     /// The schedule asked at `utc_us` in `zone`: when what it wants
     /// changed since last asked (its time started or ended), night light
     /// follows it. Returns whether the settings changed (to be kept).
-    pub fn follow_schedule(&mut self, zone: &Zone, utc_us: i64, now: Instant) -> bool {
+    pub fn follow_schedule(&mut self, zone: &Zone, utc_us: i64, now: Instant, at_once: bool) -> bool {
         let wanted = scheduled(self.settings.schedule, zone, utc_us);
         let before = core::mem::replace(&mut self.scheduled, wanted);
         match wanted {
             Some(on) if before != Some(on) && self.settings.on != on => {
-                self.change(Settings { on, ..self.settings }, now, false);
+                self.change(Settings { on, ..self.settings }, now, at_once);
                 true
             }
             _ => false,
@@ -353,7 +353,8 @@ impl super::Shell {
     /// New night light settings (the tile, Settings): shown over
     /// [`RAMP`] and kept as the user's.
     pub(super) fn set_night(&mut self, settings: Settings) {
-        self.night.change(settings, crate::shell::now(), false);
+        // Reduce motion (#553): at once.
+        self.night.change(settings, crate::shell::now(), !crate::win32::access::animation());
         settings.save(&self.quick_key());
     }
 
@@ -397,7 +398,7 @@ impl super::Shell {
             return false;
         }
         self.night_checked = Some(now);
-        let changed = self.night.follow_schedule(&clock::zone::current(), clock::now_us(), now);
+        let changed = self.night.follow_schedule(&clock::zone::current(), clock::now_us(), now, !crate::win32::access::animation());
         if changed {
             self.night.settings.save(&self.quick_key());
         }
@@ -562,19 +563,28 @@ mod tests {
         let zone = clock::zone::utc();
         state.settings.schedule = Schedule::Hours { on: 21 * 60, off: 7 * 60 };
         let now = start + RAMP * 2;
-        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 22, 20, 0), now), "off, and wanted off");
-        assert!(state.follow_schedule(&zone, utc_us(2026, 12, 22, 21, 0), now), "its start: on");
+        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 22, 20, 0), now, false), "off, and wanted off");
+        assert!(state.follow_schedule(&zone, utc_us(2026, 12, 22, 21, 0), now, false), "its start: on");
         assert!(state.settings.on);
         state.change(Settings { on: false, ..state.settings }, now, false);
-        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 22, 23, 0), now), "turned off by hand: stays off");
+        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 22, 23, 0), now, false), "turned off by hand: stays off");
         assert!(!state.settings.on);
-        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 7, 0), now), "its end: off already");
+        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 7, 0), now, false), "its end: off already");
         state.change(Settings { on: true, ..state.settings }, now, false);
-        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 8, 0), now), "turned on by hand in the day: stays");
+        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 8, 0), now, false), "turned on by hand in the day: stays");
         assert!(state.settings.on);
-        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 21, 0), now), "the next start: on already");
-        assert!(state.follow_schedule(&zone, utc_us(2026, 12, 24, 7, 0), now), "its end: off");
+        assert!(!state.follow_schedule(&zone, utc_us(2026, 12, 23, 21, 0), now, false), "the next start: on already");
+        assert!(state.follow_schedule(&zone, utc_us(2026, 12, 24, 7, 0), now, false), "its end: off");
         assert!(!state.settings.on);
+        // The next start: over the ramp, or with reduce motion on (#553)
+        // at once.
+        let later = now + RAMP * 2;
+        let mut ramped = state.clone();
+        assert!(ramped.follow_schedule(&zone, utc_us(2026, 12, 24, 21, 0), later, false));
+        assert!(ramped.changing(later) && ramped.strength(later) == 0);
+        assert!(state.follow_schedule(&zone, utc_us(2026, 12, 24, 21, 0), later, true));
+        assert!(!state.changing(later));
+        assert_eq!(state.strength(later), state.settings.strength);
     }
 
     #[test]

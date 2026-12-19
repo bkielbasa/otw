@@ -2511,6 +2511,8 @@ fn native(
                     result
                 }
             }
+            // HIGHCONTRASTW: its scheme's name is Unicode (#553).
+            0x42 | 0x43 => crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], true).unwrap_or(0),
             _ => call_a(ctx, memory, dll, "SystemParametersInfoA", args, caller),
         },
         "GrayStringW" => {

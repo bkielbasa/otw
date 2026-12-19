@@ -248,6 +248,7 @@ impl Shell {
             layout: self.layouts.active(),
             dark: crate::win32::theme::mode() == crate::win32::theme::Mode::Dark,
             night: self.night.settings.on,
+            access: crate::win32::access::current(),
         }
     }
 
@@ -399,6 +400,10 @@ impl Shell {
             }
             Outcome::NightLight(on) => {
                 self.set_night(super::night::Settings { on, ..self.night.settings });
+                self.refresh_panel();
+            }
+            Outcome::Access(access) => {
+                self.set_access(access);
                 self.refresh_panel();
             }
             Outcome::DarkMode(dark) => {

@@ -309,8 +309,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         "RemoveTextScaleFactorChanged" | "RemoveColorValuesChanged" => ok(S_OK),
-        "AnimationsEnabled" | "CaretBrowsingEnabled" => {
-            let _ = memory.write_u32(p(1), u32::from(method == "AnimationsEnabled"));
+        "AnimationsEnabled" => {
+            let _ = memory.write_u32(p(1), u32::from(crate::win32::access::animation()));
+            ok(S_OK)
+        }
+        "CaretBrowsingEnabled" => {
+            let _ = memory.write_u32(p(1), 0);
             ok(S_OK)
         }
         "CaretBlinkRate" => {
@@ -329,8 +333,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(p(1), 1);
             ok(S_OK)
         }
+        // The accessibility settings (#553), as SystemParametersInfo
+        // answers them.
         "MessageDuration" => {
-            let _ = memory.write_u32(p(1), 5);
+            let _ = memory.write_u32(p(1), crate::win32::access::current().message_seconds);
             ok(S_OK)
         }
         // HandPreference_RightHanded (an enum: 32 bits).

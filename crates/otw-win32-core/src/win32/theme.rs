@@ -207,6 +207,59 @@ pub const LIGHT: Palette = Palette {
     scroll_thumb: 0x8A8A93,
 };
 
+/// High contrast (#553): Windows' "High Contrast Black" — white text on
+/// black, its purple for captions, selections and the hovered item, its
+/// cyan for the accent with black on it, its green for what is disabled
+/// and its yellow for links and the focus ring (the system colours of
+/// `access::HIGH_CONTRAST_COLOURS`, measured). Text passes WCAG AAA
+/// (7:1) wherever it is drawn.
+pub const HIGH_CONTRAST: Palette = Palette {
+    mode: Mode::Dark,
+    taskbar: 0x000000,
+    taskbar_active: 0x37006E,
+    taskbar_flash: 0x37006E,
+    taskbar_flash_line: 0xFFFF00,
+    taskbar_edge: 0xFFFFFF,
+    accent: 0x1AEBFF,
+    accent_strong: 0x1AEBFF,
+    on_accent: 0x000000,
+    desktop: 0x000000,
+    desktop_top: 0x000000,
+    desktop_text: 0xFFFFFF,
+    desktop_selection: 0x37006E,
+    desktop_selection_inactive: 0x00002F,
+    surface: 0x000000,
+    well: 0x000000,
+    raised: 0x000000,
+    border: 0xFFFFFF,
+    text: 0xFFFFFF,
+    text_dim: 0xFFFFFF,
+    text_secondary: 0xFFFFFF,
+    text_disabled: 0x3FF23F,
+    ring: 0xFFFF00,
+    error: 0xFF8A80,
+    warning: 0xFFFF00,
+    success: 0x3FF23F,
+    selection_dim: 0xFFFFFF,
+    selection_hit: 0xFFFF00,
+    selection_raised: 0x000000,
+    faint: 0xC0C0C0,
+    weekend: 0xFFFF00,
+    weekend_face: 0x000000,
+    selection: 0x37006E,
+    selection_inactive: 0x00002F,
+    menu_hot: 0x37006E,
+    caption_active: 0x37006E,
+    caption_inactive: 0x00002F,
+    caption_text_active: 0xFFFFFF,
+    caption_text_inactive: 0xFFFFFF,
+    frame_inactive: 0xC0C0C0,
+    button_pressed: 0x37006E,
+    close_pressed: 0xB00000,
+    scroll_track: 0x000000,
+    scroll_thumb: 0xFFFFFF,
+};
+
 impl Palette {
     pub const fn of(mode: Mode) -> &'static Palette {
         match mode {
@@ -297,8 +350,12 @@ pub fn set_mode(mode: Mode) -> bool {
     MODE.swap(value, core::sync::atomic::Ordering::Relaxed) != value
 }
 
-/// The palette in use.
+/// The palette in use: high contrast's when it is on (#553), else the
+/// look chosen.
 pub fn palette() -> &'static Palette {
+    if crate::win32::access::high_contrast() {
+        return &HIGH_CONTRAST;
+    }
     Palette::of(mode())
 }
 
@@ -793,12 +850,21 @@ mod tests {
     /// scroll bar's thumb) 3:1.
     #[test]
     fn both_palettes_pass_wcag_aa() {
-        for palette in [&DARK, &LIGHT] {
+        for palette in [&DARK, &LIGHT, &HIGH_CONTRAST] {
+            // High contrast (#553): AAA, 7:1.
+            let least = if palette == &HIGH_CONTRAST { 7.0 } else { 4.5 };
             for (name, fg, bg) in palette.text_pairs() {
                 let ratio = contrast(fg, bg);
-                assert!(ratio >= 4.5, "{:?}: {name} {fg:06x} on {bg:06x}: {ratio:.2}", palette.mode);
+                assert!(ratio >= least, "{:?}: {name} {fg:06x} on {bg:06x}: {ratio:.2}", palette.mode);
             }
             for bg in [palette.surface, palette.raised, palette.accent_strong] {
+                // (High contrast's yellow ring and cyan "on" fill cannot
+                // both stand apart from black and from each other; the
+                // panels' ring is drawn a pixel outside its item, on the
+                // black around it.)
+                if palette == &HIGH_CONTRAST && bg == palette.accent_strong {
+                    continue;
+                }
                 assert!(contrast(palette.ring, bg) >= 3.0, "{:?}: the ring on {bg:06x}", palette.mode);
             }
             assert!(contrast(palette.faint, palette.surface) >= 3.0, "{:?}: faint", palette.mode);

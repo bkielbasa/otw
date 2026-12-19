@@ -2459,6 +2459,67 @@ fn the_night_light_tile_warms_the_screen_but_not_the_frame() {
     assert_eq!(f.shell.night_strength(crate::shell::now() + night::RAMP), 0);
 }
 
+/// #553: the Accessibility page's switches act at once: each is kept
+/// where Windows keeps it and told to programs (WM_SETTINGCHANGE with its
+/// SET action); high contrast is what the shell draws in, reduce motion
+/// makes night light change without its ramp, and "longer" notices are
+/// what Settings' Notifications page and SPI_GETMESSAGEDURATION say.
+#[test]
+fn the_accessibility_switches_act_at_once_are_kept_and_told() {
+    use crate::shell::access_page::Switch;
+    use crate::shell::night;
+    use crate::win32::access::{self, SPI_SETCLIENTAREAANIMATION, SPI_SETHIGHCONTRAST, SPI_SETMESSAGEDURATION};
+    let mut f = fixture("access-page");
+    access::test_told();
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    let at = center(quick_item(&f.shell, quick::Id::Tile(quick::Tile::Accessibility)));
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Accessibility);
+    // High contrast: the shell draws in it, programs are told.
+    let at = center(quick_item(&f.shell, quick::Id::Switch(Switch::HighContrast)));
+    click(&mut f.shell, at);
+    assert!(access::high_contrast());
+    assert_eq!(access::test_told(), [SPI_SETHIGHCONTRAST]);
+    let hkcu = Token::legacy().hkcu().join("\\");
+    let flags = crate::win32::registry::query(&format!("{hkcu}\\{}", access::HIGH_CONTRAST_KEY), "Flags").map(|(_, d)| d);
+    assert_eq!(flags, Some(b"127".to_vec()));
+    let mut screen = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut screen, Layer::Top, &[]);
+    assert_eq!(screen.get(600, 690), Some(crate::win32::theme::HIGH_CONTRAST.taskbar));
+    let panel = f.shell.quick.as_ref().unwrap().rect;
+    assert_eq!(screen.get(panel.left + 6, panel.bottom - 6), Some(crate::win32::theme::HIGH_CONTRAST.surface));
+    let state = |shell: &Shell, id| shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == id).unwrap().state;
+    assert_eq!(state(&f.shell, quick::Id::Switch(Switch::HighContrast)), "On", "the page shows it at once");
+    // Reduce motion: night light is at once.
+    let at = center(quick_item(&f.shell, quick::Id::Switch(Switch::ReduceMotion)));
+    click(&mut f.shell, at);
+    assert!(!access::animation());
+    assert_eq!(access::test_told(), [SPI_SETCLIENTAREAANIMATION]);
+    f.shell.set_night(night::Settings { on: true, ..night::Settings::default() });
+    assert_eq!(f.shell.night_strength(crate::shell::now()), night::DEFAULT_STRENGTH, "no ramp");
+    // Longer notices: 30 s, as the Notifications page reads them.
+    let at = center(quick_item(&f.shell, quick::Id::Switch(Switch::LongerNotices)));
+    click(&mut f.shell, at);
+    assert_eq!(access::current().message_seconds, 30);
+    assert_eq!(f.shell.notice_prefs().seconds, 30);
+    assert_eq!(access::test_told(), [SPI_SETMESSAGEDURATION]);
+    // The Notifications page's choice is what programs read too.
+    f.shell.set_notice_prefs(&notice::Prefs { seconds: 7, ..f.shell.notice_prefs() });
+    assert_eq!(access::current().message_seconds, 7);
+    assert_eq!(access::test_told(), [SPI_SETMESSAGEDURATION]);
+    // Back to the tile: what is on, in words. Kept for the next start.
+    let kept = access::current();
+    access::set(access::Settings::default());
+    let again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    drop(again);
+    assert_eq!(access::current(), kept, "loaded at the start");
+    // Sticky keys go off when a modifier is held with a key.
+    access::set(kept.with_sticky_keys(true));
+    f.shell.sticky_keys_off();
+    assert!(!access::sticky_keys());
+}
+
 /// #551: the Display page sets night light's strength and schedule.
 #[test]
 fn the_display_page_sets_night_lights_strength_and_schedule() {

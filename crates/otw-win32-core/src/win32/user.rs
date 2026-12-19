@@ -11932,6 +11932,10 @@ fn dispatch_call(
             if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
                 return ok(answer);
             }
+            // High contrast, sticky keys, animations, notices' time (#553).
+            if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], false) {
+                return ok(answer);
+            }
             match args[0] {
                 0x30 => {
                     let (sw, sh) = ctx.shared.borrow().gui.screen;

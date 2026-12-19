@@ -61,7 +61,11 @@ pub fn sys_color(index: u32) -> Rgb {
     // (black on pale yellow): programs draw content on them, e.g. ILSpy's
     // Light theme gives its whole text view WPF's SystemColors.InfoColor
     // with its syntax colours on top, unreadable on a dark one (#469).
-    // OTW's own tooltips use the theme's colours directly.
+    // OTW's own tooltips use the theme's colours directly. With high
+    // contrast on (#553), Windows' "High Contrast Black" whole.
+    if crate::win32::access::high_contrast() {
+        return crate::win32::access::HIGH_CONTRAST_COLOURS.get(index as usize).copied().unwrap_or(0);
+    }
     match index {
         0 => theme::scroll_track(),           // COLOR_SCROLLBAR
         1 => theme::desktop(),                // COLOR_BACKGROUND

@@ -30,6 +30,7 @@ pub mod vmem;
 pub mod nt;
 pub mod ucrt;
 pub mod theme;
+pub mod access;
 pub mod remote;
 pub mod ntfile;
 pub mod ntnative;

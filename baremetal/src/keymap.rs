@@ -8,6 +8,8 @@
 //! with AltGr and dead keys. Pure, tested on the host
 //! (tests/baremetal_input.rs).
 
+use alloc::vec::Vec;
+
 use otw_vm::shell::{Key, Mods};
 use otw_vm::win32::kbdlayout::{self, Level, Typed};
 use otw_vm::win32::{KeyOrigin, RawInput};
@@ -485,6 +487,148 @@ impl SecureAttention {
     }
 }
 
+/// Sticky keys (#553), on the keyboard's keys (a program's typed keys
+/// pass them by, as on Windows: measured, `win32::access`). As the
+/// STICKYKEYS flags Windows starts with have it:
+/// - a modifier (Shift, Ctrl, Alt, the logo key) pressed and let go
+///   alone stays down for the next key: programs see it go down, and up
+///   only after that key went up;
+/// - pressed twice it is locked (SKF_TRISTATE) until pressed again;
+/// - pressed together with another key it is an ordinary chord, and it
+///   turns sticky keys off (SKF_TWOKEYSOFF), as Windows does.
+///
+/// [`Sticky::key`] takes a key as the keyboard sent it and gives the keys
+/// the desktop carries out instead.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sticky {
+    mods: [Latch; 4],
+}
+
+/// A modifier's state, with the make code (and extended flag) that put it
+/// down, to let the same key go up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Latch {
+    #[default]
+    Up,
+    /// Held; `chord`: another key went down meanwhile.
+    Down { key: (u8, bool), chord: bool },
+    /// Let go alone: down for the next key.
+    Latched((u8, bool)),
+    /// Pressed again while latched: being locked (until it is let go).
+    Locking((u8, bool)),
+    Locked((u8, bool)),
+    /// Pressed while locked: unlocks when let go.
+    Unlocking((u8, bool)),
+}
+
+/// What [`Sticky::key`] makes of a key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StickyStep {
+    /// The keys to carry out, in order: (scan code with 0x80 when it goes
+    /// up, extended).
+    pub keys: Vec<(u8, bool)>,
+    /// A modifier went down with another key: sticky keys go off.
+    pub off: bool,
+}
+
+/// Which modifier a key is (Shift, Ctrl, Alt, logo), if it is one. (E0 2A
+/// and E0 36 are a PS/2 keyboard's pretend shifts, not the user's.)
+fn modifier(scan: u8, extended: bool) -> Option<usize> {
+    match (scan, extended) {
+        (0x2A | 0x36, false) => Some(0),
+        (0x1D, _) => Some(1),
+        (0x38, _) => Some(2),
+        (0x5B | 0x5C, true) => Some(3),
+        _ => None,
+    }
+}
+
+impl Sticky {
+    /// Whether a modifier is latched or locked (down for programs without
+    /// being held).
+    pub fn active(&self) -> bool {
+        self.mods.iter().any(|m| !matches!(m, Latch::Up | Latch::Down { .. }))
+    }
+
+    /// A key as the keyboard sent it. `on`: sticky keys are on; off, the
+    /// modifiers latched or locked go up first and the key passes.
+    pub fn key(&mut self, scan: u8, extended: bool, released: bool, on: bool) -> StickyStep {
+        let code = scan | if released { 0x80 } else { 0 };
+        let mut step = StickyStep::default();
+        if !on {
+            step.keys = self.release();
+            step.keys.push((code, extended));
+            return step;
+        }
+        let Some(index) = modifier(scan, extended) else {
+            if !released {
+                for latch in &mut self.mods {
+                    if let Latch::Down { chord, .. } = latch {
+                        *chord = true;
+                    }
+                }
+            }
+            step.keys.push((code, extended));
+            if released {
+                // The key the latched modifiers were for is done.
+                for latch in &mut self.mods {
+                    if let Latch::Latched((scan, extended)) = *latch {
+                        step.keys.push((scan | 0x80, extended));
+                        *latch = Latch::Up;
+                    }
+                }
+            }
+            return step;
+        };
+        let key = (scan, extended);
+        let latch = &mut self.mods[index];
+        match (*latch, released) {
+            (Latch::Up, false) => {
+                *latch = Latch::Down { key, chord: false };
+                step.keys.push((code, extended));
+            }
+            // A held key repeats.
+            (Latch::Down { .. }, false) => step.keys.push((code, extended)),
+            (Latch::Down { key: down, chord: false }, true) => *latch = Latch::Latched(down),
+            (Latch::Down { key: down, chord: true }, true) => {
+                *latch = Latch::Up;
+                step.keys.push((down.0 | 0x80, down.1));
+                step.off = true;
+            }
+            (Latch::Latched(down), false) => *latch = Latch::Locking(down),
+            (Latch::Locking(down), true) => *latch = Latch::Locked(down),
+            (Latch::Locked(down), false) => *latch = Latch::Unlocking(down),
+            (Latch::Unlocking(down), true) => {
+                *latch = Latch::Up;
+                step.keys.push((down.0 | 0x80, down.1));
+            }
+            // (Repeats while pressing a latched or locked key, and a key
+            // let go that was never seen going down.)
+            _ => {}
+        }
+        if step.off {
+            step.keys.extend(self.release());
+        }
+        step
+    }
+
+    /// Let every latched or locked modifier go up (sticky keys turned
+    /// off): the keys that go up.
+    pub fn release(&mut self) -> Vec<(u8, bool)> {
+        let mut keys = Vec::new();
+        for latch in &mut self.mods {
+            match *latch {
+                Latch::Latched(down) | Latch::Locking(down) | Latch::Locked(down) | Latch::Unlocking(down) => {
+                    keys.push((down.0 | 0x80, down.1));
+                    *latch = Latch::Up;
+                }
+                Latch::Up | Latch::Down { .. } => {}
+            }
+        }
+        keys
+    }
+}
+
 /// The logo key, as Windows has it: alone, it opens the Start menu when
 /// it is let go; with another key (Win+A, Win+B, Win+Alt+D) it is a
 /// shortcut, and the menu does not open. Programs see neither.
@@ -671,6 +815,69 @@ fn keypad_index(scan: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #553: sticky keys, as Windows' STICKYKEYS flags describe them.
+    #[test]
+    fn sticky_keys_latch_lock_and_turn_off_with_a_chord() {
+        const SHIFT: u8 = 0x2A;
+        const CTRL: u8 = 0x1D;
+        const A: u8 = 0x1E;
+        let mut sticky = Sticky::default();
+        let key = |sticky: &mut Sticky, scan: u8, released: bool| sticky.key(scan, false, released, true);
+        // Shift tapped: down for programs, not up.
+        assert_eq!(key(&mut sticky, SHIFT, false).keys, [(SHIFT, false)]);
+        assert_eq!(key(&mut sticky, SHIFT, true).keys, []);
+        assert!(sticky.active());
+        // The next key types with it; Shift goes up after that key does.
+        assert_eq!(key(&mut sticky, A, false).keys, [(A, false)]);
+        assert_eq!(key(&mut sticky, A, true).keys, [(A | 0x80, false), (SHIFT | 0x80, false)]);
+        assert!(!sticky.active());
+        // A key after that is plain.
+        assert_eq!(key(&mut sticky, A, false).keys, [(A, false)]);
+        assert_eq!(key(&mut sticky, A, true).keys, [(A | 0x80, false)]);
+        // Two latched at once (Ctrl, then Shift): both for the next key.
+        key(&mut sticky, CTRL, false);
+        key(&mut sticky, CTRL, true);
+        key(&mut sticky, SHIFT, false);
+        key(&mut sticky, SHIFT, true);
+        key(&mut sticky, A, false);
+        let up = key(&mut sticky, A, true).keys;
+        assert_eq!(up.len(), 3);
+        assert!(up.contains(&(CTRL | 0x80, false)) && up.contains(&(SHIFT | 0x80, false)));
+        // Twice: locked, for every key until pressed again.
+        assert_eq!(key(&mut sticky, SHIFT, false).keys, [(SHIFT, false)]);
+        key(&mut sticky, SHIFT, true);
+        assert_eq!(key(&mut sticky, SHIFT, false).keys, [], "the second press locks");
+        assert_eq!(key(&mut sticky, SHIFT, true).keys, []);
+        for _ in 0..2 {
+            key(&mut sticky, A, false);
+            assert_eq!(key(&mut sticky, A, true).keys, [(A | 0x80, false)], "still down");
+        }
+        assert_eq!(key(&mut sticky, SHIFT, false).keys, []);
+        assert_eq!(key(&mut sticky, SHIFT, true).keys, [(SHIFT | 0x80, false)], "pressed again: up");
+        assert!(!sticky.active());
+        // Held with another key: a chord as without sticky keys, and
+        // sticky keys go off.
+        key(&mut sticky, SHIFT, false);
+        assert_eq!(key(&mut sticky, SHIFT, false).keys, [(SHIFT, false)], "it repeats while held");
+        key(&mut sticky, A, false);
+        key(&mut sticky, A, true);
+        let step = key(&mut sticky, SHIFT, true);
+        assert_eq!(step.keys, [(SHIFT | 0x80, false)]);
+        assert!(step.off);
+        // Turned off with a key latched: it goes up first.
+        key(&mut sticky, CTRL, false);
+        key(&mut sticky, CTRL, true);
+        assert_eq!(sticky.key(A, false, false, false).keys, [(CTRL | 0x80, false), (A, false)]);
+        assert!(!sticky.active());
+        // The right Ctrl (E0 1D) goes up as itself; a PS/2 keyboard's
+        // pretend shift (E0 2A) is no modifier.
+        sticky.key(CTRL, true, false, true);
+        sticky.key(CTRL, true, true, true);
+        assert_eq!(sticky.release(), [(CTRL | 0x80, true)]);
+        assert_eq!(sticky.key(SHIFT, true, false, true).keys, [(SHIFT, true)]);
+        assert!(!sticky.active());
+    }
 
     /// Ctrl+Alt+Del is followed by the keys as pressed (#814): either
     /// Ctrl and Alt, the grey Del or the keypad's; its Del's release is

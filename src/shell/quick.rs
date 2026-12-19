@@ -19,6 +19,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::access_page::Switch;
 use super::bt_panel;
 use super::clock::{self, Calendar};
 use super::net_panel::{self, NetSnap, NetUi};
@@ -29,6 +30,7 @@ use super::settings::Section;
 use super::{sound, Key, Mods};
 use crate::platform::bluetooth::{Request, Status};
 use crate::platform::netcard::CardStatus;
+pub use crate::win32::access::Settings as Access;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -70,6 +72,8 @@ pub enum View {
     Clock,
     /// The keyboard layouts' (the input indicator's, #505).
     Keyboard,
+    /// The accessibility switches (#553).
+    Accessibility,
 }
 
 impl View {
@@ -81,6 +85,7 @@ impl View {
             Self::Sound => "Sound",
             Self::Clock => "Clock",
             Self::Keyboard => "Keyboard layout",
+            Self::Accessibility => "Accessibility",
         }
     }
 }
@@ -100,6 +105,8 @@ pub enum Tile {
     DarkMode,
     /// Night light (#551): the screen warmer.
     NightLight,
+    /// The accessibility switches' page (#553): on the panel always.
+    Accessibility,
 }
 
 impl Tile {
@@ -112,6 +119,7 @@ impl Tile {
             Self::Screenshot => "screenshot",
             Self::DarkMode => "darkmode",
             Self::NightLight => "nightlight",
+            Self::Accessibility => "accessibility",
         }
     }
 
@@ -124,13 +132,15 @@ impl Tile {
             Self::Screenshot => "Screenshot",
             Self::DarkMode => "Dark mode",
             Self::NightLight => "Night light",
+            Self::Accessibility => "Accessibility",
         }
     }
 
-    /// Whether the user may take it off the panel (an accessibility tile
-    /// would not be, #494; every tile there is now may).
+    /// Whether the user may take it off the panel: every tile but
+    /// Accessibility's, which stays where those who need it find it
+    /// (#494, as Windows keeps it).
     pub fn removable(self) -> bool {
-        true
+        self != Self::Accessibility
     }
 
     /// The page its arrow opens, if it has one.
@@ -138,16 +148,19 @@ impl Tile {
         match self {
             Self::Wifi | Self::Network => Some(View::Network),
             Self::Bluetooth => Some(View::Bluetooth),
+            Self::Accessibility => Some(View::Accessibility),
             Self::Airplane | Self::Screenshot | Self::DarkMode | Self::NightLight => None,
         }
     }
 }
 
 /// The tiles, in the order shown when the user chose none.
-pub const DEFAULT_TILES: [Tile; 7] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::NightLight, Tile::DarkMode, Tile::Screenshot];
+pub const DEFAULT_TILES: [Tile; 8] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::NightLight, Tile::DarkMode, Tile::Screenshot, Tile::Accessibility];
 
 /// The tiles the user chose, in their order ("bluetooth,airplane"): names
-/// it does not know are left out; nothing chosen gives the defaults.
+/// it does not know are left out; nothing chosen gives the defaults. A
+/// tile that may not be taken off (Accessibility) is there in any case,
+/// last when the order kept does not have it (kept before it was one).
 pub fn tile_order(saved: Option<&str>) -> Vec<Tile> {
     let Some(saved) = saved.filter(|s| !s.trim().is_empty()) else {
         return DEFAULT_TILES.to_vec();
@@ -158,6 +171,11 @@ pub fn tile_order(saved: Option<&str>) -> Vec<Tile> {
             if !tiles.contains(&tile) {
                 tiles.push(tile);
             }
+        }
+    }
+    for tile in DEFAULT_TILES {
+        if !tile.removable() && !tiles.contains(&tile) {
+            tiles.push(tile);
         }
     }
     tiles
@@ -181,9 +199,10 @@ pub struct Editing {
 }
 
 impl Editing {
-    /// The tiles that are not on the panel, of those this computer has.
+    /// The tiles that are not on the panel, of those this computer has
+    /// (not one that is never taken off: [`tile_order`] puts it back).
     pub fn addable(&self, snap: &Snapshot) -> Vec<Tile> {
-        let missing: Vec<Tile> = DEFAULT_TILES.iter().copied().filter(|t| !self.tiles.contains(t)).collect();
+        let missing: Vec<Tile> = DEFAULT_TILES.iter().copied().filter(|t| t.removable() && !self.tiles.contains(t)).collect();
         snap.tiles(&missing)
     }
 
@@ -255,6 +274,8 @@ pub struct Snapshot {
     pub dark: bool,
     /// Night light is on (#551).
     pub night: bool,
+    /// The accessibility settings (#553), as programs see them.
+    pub access: Access,
 }
 
 impl Snapshot {
@@ -270,7 +291,7 @@ impl Snapshot {
                 Tile::Bluetooth => self.bluetooth.present,
                 // Airplane mode with a radio to turn off.
                 Tile::Airplane => self.bluetooth.present || self.net.wifi.present,
-                Tile::Screenshot | Tile::DarkMode | Tile::NightLight => true,
+                Tile::Screenshot | Tile::DarkMode | Tile::NightLight | Tile::Accessibility => true,
             })
             .collect()
     }
@@ -320,6 +341,8 @@ pub enum Outcome {
     SaveTiles(Vec<Tile>),
     /// Turn night light on or off (#551).
     NightLight(bool),
+    /// The accessibility settings, one switched (#553).
+    Access(Access),
 }
 
 /// The ids of the panel's items.
@@ -354,6 +377,8 @@ pub enum Id {
     Add,
     Done,
     AddTile(Tile),
+    /// An accessibility switch (#553).
+    Switch(Switch),
 }
 
 /// Which way the volume row is laid out.
@@ -475,6 +500,7 @@ impl Quick {
         match self.view {
             View::Bluetooth => Some(Id::More(Tile::Bluetooth)),
             View::Network if self.snap.net.wifi.present => Some(Id::More(Tile::Wifi)),
+            View::Accessibility => Some(Id::Tile(Tile::Accessibility)),
             View::Network => Some(Id::Tile(Tile::Network)),
             View::Sound => Some(Id::SoundMore),
             _ => None,
@@ -639,6 +665,7 @@ impl Quick {
                 match view {
                     View::Bluetooth => y = self.bluetooth_page(&mut items, &mut text, left, right, y),
                     View::Network => y = self.network_page(&mut items, left, right, y),
+                    View::Accessibility => y = self.access_page(&mut items, &mut text, left, right, y),
                     View::Sound => {
                         let output = match &self.snap.output {
                             Some(card) => format!("Speakers on the {card} sound card"),
@@ -684,6 +711,7 @@ impl Quick {
             Tile::Screenshot => vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), "Print Screen")],
             Tile::DarkMode => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.dark { "On" } else { "Off" })],
             Tile::NightLight => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.night { "On" } else { "Off" })],
+            Tile::Accessibility => vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), super::access_page::summary(&self.snap.access))],
             Tile::Bluetooth => {
                 let more = s.px(MORE_W);
                 let main = Rect::new(r.left, r.top, r.right - more, r.bottom);
@@ -785,6 +813,7 @@ impl Quick {
             Id::AllSettings => Outcome::AllSettings,
             Id::Clock(part) => self.clock_activate(part, Mods::default()),
             Id::Layout(hkl) => Outcome::Layout(hkl),
+            Id::Switch(switch) => Outcome::Access(switch.toggled(self.snap.access)),
             Id::Edit | Id::Unpin(_) | Id::Add | Id::Done | Id::AddTile(_) => Outcome::Nothing,
         }
     }
@@ -1092,7 +1121,7 @@ impl Quick {
                     Tile::Airplane => self.snap.airplane,
                     Tile::DarkMode => self.snap.dark,
                     Tile::NightLight => self.snap.night,
-                    Tile::Network | Tile::Screenshot => false,
+                    Tile::Network | Tile::Screenshot | Tile::Accessibility => false,
                 };
                 // A tile with an arrow is drawn whole, the arrow a part of it
                 // (while editing the item is the whole tile).
@@ -1121,13 +1150,14 @@ impl Quick {
                     Tile::Screenshot => icons::builtin(Builtin::Picture),
                     Tile::DarkMode => icons::builtin(Builtin::Moon),
                     Tile::NightLight => icons::builtin(Builtin::Sun),
+                    Tile::Accessibility => icons::builtin(Builtin::Accessibility),
                 };
                 icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
                 let (fg, dim) = if on { (theme::on_accent(), theme::on_accent()) } else { (theme::text(), theme::text_secondary()) };
                 let max = r.width() - s.px(16);
                 panel::text(p, r.left + s.px(10), r.top + s.px(30), &panel::fit(&item.name, max, true, TEXT, s), fg, true, TEXT, s);
                 panel::text(p, r.left + s.px(10), r.top + s.px(46), &panel::fit(&item.state, max, false, TEXT, s), dim, false, TEXT, s);
-                if tile == Tile::Network {
+                if matches!(tile, Tile::Network | Tile::Accessibility) {
                     panel::chevron(p, Rect::new(r.right - s.px(MORE_W), r.top, r.right, r.bottom), Point::Right, dim, s);
                 }
             }
@@ -1167,6 +1197,13 @@ impl Quick {
                 }
                 let size = s.px(16);
                 icons::draw(p, &icons::builtin(Builtin::Settings), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
+            }
+            Id::Switch(switch) => {
+                if hot {
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
+                }
+                panel::text_in(p, r, r.left + s.px(4), switch.name(), theme::text(), true, s);
+                panel::switch(p, Rect::new(r.left, r.top, r.right - s.px(4), r.bottom), switch.on(&self.snap.access), item.enabled, &item.state, s);
             }
             Id::BluetoothSwitch => {
                 if hot {
@@ -1338,7 +1375,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true, night: false }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true, night: false, access: Access::default() }
     }
 
     #[test]
@@ -1395,22 +1432,22 @@ mod tests {
         let quick = open(View::Main, snap(), false);
         assert_eq!(
             ids(&quick),
-            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]
+            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Tile(Tile::Accessibility), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]
         );
         // No adapter: no Bluetooth tile, and no airplane mode (no radio).
         // A screenshot can always be taken.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Tile(Tile::Accessibility), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
         // Nothing at all: night light, dark mode, a screenshot, the volume
         // and settings.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), cards: Vec::new(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::NightLight), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Tile(Tile::Accessibility), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
         // The user's own order, and a tile left out.
         let quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tile_order(Some("airplane, Bluetooth,bogus")), false);
         assert_eq!(ids(&quick)[..3], [Id::Tile(Tile::Airplane), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth)]);
         assert_eq!(tile_order(None), DEFAULT_TILES);
         assert_eq!(tile_order(Some(" ")), DEFAULT_TILES);
-        assert_eq!(tile_order(Some("network,network")), [Tile::Network]);
+        assert_eq!(tile_order(Some("network,network")), [Tile::Network, Tile::Accessibility], "the tile that stays is there");
     }
 
     /// #555: the tiles' order and which are shown, as kept.
@@ -1418,13 +1455,15 @@ mod tests {
     fn the_tiles_are_kept_as_text_and_read_back() {
         let tiles = [Tile::Airplane, Tile::Wifi, Tile::DarkMode];
         assert_eq!(tiles_text(&tiles), "airplane,wifi,darkmode");
-        assert_eq!(tile_order(Some(&tiles_text(&tiles))), tiles);
+        assert_eq!(tile_order(Some(&tiles_text(&tiles))), [Tile::Airplane, Tile::Wifi, Tile::DarkMode, Tile::Accessibility], "the tile that stays, last");
+        assert_eq!(tile_order(Some("accessibility,wifi")), [Tile::Accessibility, Tile::Wifi], "where the user put it");
         assert_eq!(tiles_text(&[]), "");
     }
 
-    /// The tiles the editing tests start from: all but night light.
+    /// The tiles the editing tests start from: all but night light (and
+    /// Accessibility, which has a test of its own).
     fn edited_tiles() -> Vec<Tile> {
-        tile_order(Some("wifi,network,bluetooth,airplane,darkmode,screenshot"))
+        vec![Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Screenshot]
     }
 
     fn editing(tiles: &[Tile]) -> Editing {
@@ -1456,7 +1495,62 @@ mod tests {
         // What can be added: what the computer has and is not shown.
         let e = editing(&[Tile::Network, Tile::Screenshot]);
         assert_eq!(e.addable(&snap()), [Tile::Bluetooth, Tile::Airplane, Tile::NightLight, Tile::DarkMode]);
-        assert!(DEFAULT_TILES.iter().all(|t| t.removable()), "no tile is kept on the panel yet");
+        assert_eq!(DEFAULT_TILES.iter().filter(|t| !t.removable()).collect::<Vec<_>>(), [&Tile::Accessibility], "the one kept on the panel");
+    }
+
+    /// #553 by the keyboard alone: the Accessibility tile opens its page,
+    /// each switch is a switch that says its state, Space turns it,
+    /// Backspace goes back to the tile; while editing the tile has no
+    /// unpin mark and Delete leaves it.
+    #[test]
+    fn the_accessibility_tile_and_its_page_work_by_the_keyboard() {
+        let mut quick = open(View::Main, snap(), true);
+        quick.focus.id = Some(Id::Tile(Tile::Accessibility));
+        assert_eq!(quick.spoken().as_deref(), Some("Accessibility, button, Off"));
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::Redraw);
+        assert_eq!(quick.view, View::Accessibility);
+        assert_eq!(
+            ids(&quick),
+            [Id::Back, Id::Switch(Switch::HighContrast), Id::Switch(Switch::StickyKeys), Id::Switch(Switch::ReduceMotion), Id::Switch(Switch::LongerNotices)]
+        );
+        key(&mut quick, Key::Down);
+        assert_eq!(quick.spoken().as_deref(), Some("High contrast, switch, Off"));
+        let on = match key(&mut quick, Key::Char(' ')) {
+            Outcome::Access(access) => access,
+            other => panic!("{other:?}"),
+        };
+        assert!(on.high_contrast_on() && !on.sticky_keys_on());
+        // The shell reads the system again: the switch says so.
+        quick.show(Snapshot { access: on, ..quick.snap.clone() }, crate::shell::now());
+        assert_eq!(quick.spoken().as_deref(), Some("High contrast, switch, On"));
+        key(&mut quick, Key::Down);
+        assert_eq!(quick.spoken().as_deref(), Some("Sticky keys, switch, Off"));
+        assert!(matches!(key(&mut quick, Key::Enter), Outcome::Access(a) if a.sticky_keys_on() && a.high_contrast_on()));
+        // Each switch's line says what it does.
+        let texts: Vec<String> = quick.items().into_iter().filter(|i| i.role == Role::Text).map(|i| i.name).collect();
+        assert_eq!(texts.len(), 4);
+        assert!(texts[1].starts_with("Shift, Ctrl, Alt and the Windows logo key stay pressed"));
+        // Drawn: the switch's track in the accent.
+        let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        let switch = rect_of(&quick, Id::Switch(Switch::HighContrast));
+        assert_eq!(surface.get(switch.right - s_px(38), switch.top + switch.height() / 2), Some(theme::accent_strong()), "on");
+        // Back to the tile.
+        assert_eq!(key(&mut quick, Key::Backspace), Outcome::Redraw);
+        assert_eq!((quick.view, quick.focus.id), (View::Main, Some(Id::Tile(Tile::Accessibility))));
+        assert_eq!(quick.spoken().as_deref(), Some("Accessibility, button, High contrast"));
+        // Editing: no unpin mark, Delete leaves it.
+        quick.edit();
+        assert!(!ids(&quick).contains(&Id::Unpin(Tile::Accessibility)));
+        assert!(ids(&quick).contains(&Id::Unpin(Tile::Screenshot)));
+        quick.focus = Focus { id: Some(Id::Tile(Tile::Accessibility)), ring: true };
+        key(&mut quick, Key::Delete);
+        assert!(quick.shown_tiles().contains(&Tile::Accessibility));
+    }
+
+    fn s_px(n: i32) -> i32 {
+        Scale::NORMAL.px(n)
     }
 
     /// #555 by the keyboard alone: Edit, Ctrl+arrows, Delete, Add, Done.
@@ -1588,6 +1682,7 @@ mod tests {
                 "Night light, toggle button, Off",
                 "Dark mode, toggle button, On",
                 "Screenshot, button, Print Screen",
+                "Accessibility, button, Off",
                 "Mute, toggle button, Off",
                 "Volume, slider, 50 %",
                 "Sound output and settings, button",
@@ -1698,7 +1793,7 @@ mod tests {
     #[test]
     fn opened_by_the_keyboard_the_focus_is_on_the_first_tile_and_the_keys_reach_everything() {
         // (The tiles of one row and one more.)
-        let tiles = tile_order(Some("wifi,network,bluetooth,airplane,screenshot"));
+        let tiles = vec![Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::Screenshot];
         let mut quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tiles, true);
         assert_eq!(quick.focus, Focus { id: Some(Id::Tile(Tile::Network)), ring: true });
         assert_eq!(quick.spoken().as_deref(), Some("Network, button, Connected"));

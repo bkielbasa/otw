@@ -16,6 +16,7 @@ use crate::platform::prelude::*;
 use glyphs::Draw;
 
 pub mod about;
+pub mod access_page;
 pub mod activation;
 pub mod apps;
 pub mod account;
@@ -1032,6 +1033,7 @@ impl Shell {
         };
         shell.refresh();
         shell.load_look();
+        shell.load_access();
         shell.load_night();
         shell.load_wallpaper();
         shell.restore_volume();
@@ -1177,6 +1179,7 @@ impl Shell {
         self.logons += 1;
         // Their own look and background.
         self.load_look();
+        self.load_access();
         self.load_night();
         self.load_wallpaper();
         self.login = None;

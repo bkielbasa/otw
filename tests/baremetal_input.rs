@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+extern crate alloc;
+
 #[path = "../baremetal/src/ps2mouse.rs"]
 mod ps2mouse;
 #[path = "../baremetal/src/keymap.rs"]
