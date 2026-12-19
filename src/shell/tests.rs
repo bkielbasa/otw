@@ -1563,6 +1563,9 @@ fn a_standard_user_types_an_administrators_password() {
     add_account("Bob", "pw", AccountType::Standard);
     log_on_as(&mut f, 1, "pw");
     assert_eq!(f.shell.user().unwrap().user.name, "Bob");
+    // The session keeps Bob's password's NT hash for NTLM (#651).
+    let nt_hash = |password: &str| crate::win32::hash::md4(&password.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+    assert_eq!(crate::win32::security::store::logon_secret(), Some(nt_hash("pw")));
     admin_program(&f, "SETUP/INSTALL.EXE");
     f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
     let screen = f.shell.elevation_shown().expect("Bob is asked");
@@ -1589,6 +1592,10 @@ fn a_standard_user_types_an_administrators_password() {
     f.shell.open_path(parse_path("C:\\SETUP\\INSTALL.EXE"), 0);
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.elevation_shown().is_none() && f.shell.take_launch().is_none());
+    // An administrator's password typed to elevate is not the session's.
+    assert_eq!(crate::win32::security::store::logon_secret(), Some(nt_hash("pw")));
+    f.shell.log_off();
+    assert_eq!(crate::win32::security::store::logon_secret(), None, "gone at log off");
     end_accounts();
 }
 

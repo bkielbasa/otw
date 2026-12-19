@@ -1,0 +1,349 @@
+//! NTLM (MS-NLMP) for HTTP authentication (#651): the client's three
+//! messages, with NTLMv2 responses, as WinHTTP and WinINet send them.
+//!
+//! An exchange is a NEGOTIATE message (the client's first), the server's
+//! CHALLENGE (its nonce, flags and target information) and the
+//! client's AUTHENTICATE: the user's name and domain, an NTLMv2 response
+//! proving the password, an exported session key encrypted with the
+//! session base key (key exchange), and a MIC over the three messages.
+//! The hashes are those of MS-NLMP section 3.3.2: NTOWFv2 is
+//! HMAC-MD5(MD4(UNICODE(password)), UNICODE(UPPER(user) + domain)),
+//! NTProofStr HMAC-MD5(NTOWFv2, server challenge + the client's blob),
+//! the session base key HMAC-MD5(NTOWFv2, NTProofStr).
+//!
+//! What Windows sends was measured on Windows (Server 2025, build
+//! 26100; `scripts/windows-oracle/auth651.c`, run 50504222517): with a
+//! name and password a NEGOTIATE message of flags 0xE2088297 with no
+//! domain or workstation, and an AUTHENTICATE message whose flags are
+//! the two messages' common flags plus TARGET_INFO, whose layout has a
+//! version and a MIC (the payload at 88: domain, user, workstation, LM
+//! response, NT response, session key), whose LM response is 24 zeros,
+//! and whose NTLMv2 blob is the server's target information with
+//! MsvAvFlags (MIC present; only when the server sent a timestamp),
+//! MsvAvChannelBindings (16 zeros: no TLS binding) and MsvAvTargetName
+//! (`HTTP/` and the host) added. Windows adds MsvAvSingleHost too (a
+//! machine's random identity, optional in MS-NLMP); OTW leaves it out.
+//! The workstation is the computer's host name in lower case.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::hash::{md4, Md5};
+
+// ── Hashes ──
+
+fn md5(parts: &[&[u8]]) -> [u8; 16] {
+    let mut hash = Md5::default();
+    for part in parts {
+        hash.update(part);
+    }
+    hash.finish()
+}
+
+/// HMAC-MD5 (RFC 2104) of the parts, one after the other.
+pub fn hmac_md5(key: &[u8], parts: &[&[u8]]) -> [u8; 16] {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..16].copy_from_slice(&md5(&[key]));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let inner_pad: Vec<u8> = block.iter().map(|b| b ^ 0x36).collect();
+    let outer_pad: Vec<u8> = block.iter().map(|b| b ^ 0x5c).collect();
+    let mut inner = vec![&inner_pad[..]];
+    inner.extend_from_slice(parts);
+    let inner = md5(&inner);
+    md5(&[&outer_pad, &inner])
+}
+
+/// RC4: the session key's encryption (key exchange).
+pub fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut s: [u8; 256] = core::array::from_fn(|i| i as u8);
+    let mut j = 0u8;
+    for i in 0..256 {
+        j = j.wrapping_add(s[i]).wrapping_add(key[i % key.len()]);
+        s.swap(i, j as usize);
+    }
+    let (mut i, mut j) = (0u8, 0u8);
+    data.iter()
+        .map(|byte| {
+            i = i.wrapping_add(1);
+            j = j.wrapping_add(s[i as usize]);
+            s.swap(i as usize, j as usize);
+            byte ^ s[s[i as usize].wrapping_add(s[j as usize]) as usize]
+        })
+        .collect()
+}
+
+fn unicode(text: &str) -> Vec<u8> {
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+/// The NT hash of a password: MD4(UNICODE(password)).
+pub fn nt_hash(password: &str) -> [u8; 16] {
+    md4(&unicode(password))
+}
+
+/// NTOWFv2 (MS-NLMP 3.3.2) from the NT hash.
+pub fn ntowf_v2(nt_hash: &[u8; 16], user: &str, domain: &str) -> [u8; 16] {
+    hmac_md5(nt_hash, &[&unicode(&user.to_uppercase()), &unicode(domain)])
+}
+
+// ── Messages ──
+
+pub const SIGNATURE: &[u8; 8] = b"NTLMSSP\0";
+
+/// NTLMSSP_NEGOTIATE_* (MS-NLMP 2.2.2.5).
+pub const NEGOTIATE_UNICODE: u32 = 0x0000_0001;
+pub const NEGOTIATE_SIGN: u32 = 0x0000_0010;
+pub const NEGOTIATE_TARGET_INFO: u32 = 0x0080_0000;
+pub const NEGOTIATE_KEY_EXCH: u32 = 0x4000_0000;
+pub const NEGOTIATE_VERSION: u32 = 0x0200_0000;
+
+/// The flags of Windows' NEGOTIATE message with a name and password:
+/// 56, KEY_EXCH, 128, VERSION, EXTENDED_SESSIONSECURITY, ALWAYS_SIGN,
+/// NTLM, LM_KEY, SIGN, REQUEST_TARGET, OEM, UNICODE (measured).
+pub const NEGOTIATE_FLAGS: u32 = 0xE208_8297;
+
+/// The version Windows names (10.0.26100, NTLM revision 15).
+pub const VERSION: [u8; 8] = [10, 0, 0xf4, 0x65, 0, 0, 0, 0x0f];
+
+/// MsvAv* (MS-NLMP 2.2.2.1).
+const AV_EOL: u16 = 0;
+const AV_TIMESTAMP: u16 = 7;
+const AV_FLAGS: u16 = 6;
+const AV_TARGET_NAME: u16 = 9;
+const AV_CHANNEL_BINDINGS: u16 = 10;
+/// MsvAvFlags: the AUTHENTICATE message has a MIC.
+const AV_FLAG_MIC: u32 = 0x2;
+
+/// The client's first message.
+pub fn negotiate() -> Vec<u8> {
+    let mut m = Vec::with_capacity(40);
+    m.extend_from_slice(SIGNATURE);
+    m.extend_from_slice(&1u32.to_le_bytes());
+    m.extend_from_slice(&NEGOTIATE_FLAGS.to_le_bytes());
+    // No domain, no workstation: empty fields at offset 0.
+    m.extend_from_slice(&[0; 16]);
+    m.extend_from_slice(&VERSION);
+    m
+}
+
+/// A server's CHALLENGE message, taken apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Challenge {
+    pub flags: u32,
+    pub server_challenge: [u8; 8],
+    pub target_info: Vec<u8>,
+}
+
+/// A message's field (length, room, offset at `at`): its bytes.
+pub(crate) fn field(message: &[u8], at: usize) -> Option<&[u8]> {
+    let length = u16::from_le_bytes(message.get(at..at + 2)?.try_into().ok()?) as usize;
+    let offset = u32::from_le_bytes(message.get(at + 4..at + 8)?.try_into().ok()?) as usize;
+    if length == 0 {
+        return Some(&[]);
+    }
+    message.get(offset..offset.checked_add(length)?)
+}
+
+impl Challenge {
+    pub fn parse(message: &[u8]) -> Option<Challenge> {
+        if message.get(..8)? != SIGNATURE || u32::from_le_bytes(message.get(8..12)?.try_into().ok()?) != 2 {
+            return None;
+        }
+        let flags = u32::from_le_bytes(message.get(20..24)?.try_into().ok()?);
+        let server_challenge = message.get(24..32)?.try_into().ok()?;
+        let target_info = if flags & NEGOTIATE_TARGET_INFO != 0 { field(message, 40)?.to_vec() } else { Vec::new() };
+        Some(Challenge { flags, server_challenge, target_info })
+    }
+
+    /// The target information's pairs (id, value), up to MsvAvEOL.
+    pub fn pairs(&self) -> Vec<(u16, Vec<u8>)> {
+        let mut pairs = Vec::new();
+        let info = &self.target_info;
+        let mut at = 0;
+        while at + 4 <= info.len() {
+            let id = u16::from_le_bytes([info[at], info[at + 1]]);
+            let length = u16::from_le_bytes([info[at + 2], info[at + 3]]) as usize;
+            if id == AV_EOL || at + 4 + length > info.len() {
+                break;
+            }
+            pairs.push((id, info[at + 4..at + 4 + length].to_vec()));
+            at += 4 + length;
+        }
+        pairs
+    }
+
+    /// The server's MsvAvTimestamp (a FILETIME), if it sent one.
+    pub fn timestamp(&self) -> Option<u64> {
+        self.pairs().into_iter().find(|(id, v)| *id == AV_TIMESTAMP && v.len() == 8).map(|(_, v)| u64::from_le_bytes(v[..8].try_into().unwrap()))
+    }
+}
+
+/// Who authenticates: the name and domain sent, and the password's NT
+/// hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub user: String,
+    pub domain: String,
+    pub nt_hash: [u8; 16],
+}
+
+impl Identity {
+    /// A name as a program gives it: `DOMAIN\\user`; a user principal
+    /// name (`user@domain`) goes whole with no domain; a bare name is the
+    /// computer's own account (`local`: its host name), as Windows sends
+    /// them (measured).
+    pub fn new(name: &str, password: &str, local: &str) -> Identity {
+        let (domain, user) = match name.split_once('\\') {
+            Some((domain, user)) => (domain, user),
+            None if name.contains('@') => ("", name),
+            None => (local, name),
+        };
+        Identity { user: user.to_string(), domain: domain.to_string(), nt_hash: nt_hash(password) }
+    }
+}
+
+/// What the client brings to an AUTHENTICATE message besides the
+/// identity: its random numbers, the time when the server gave none, its
+/// workstation, and the service's name (`HTTP/host`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Context {
+    pub client_challenge: [u8; 8],
+    pub exported_session_key: [u8; 16],
+    /// Now, as a FILETIME (used when the challenge has no timestamp).
+    pub now: u64,
+    pub workstation: String,
+    pub target_name: String,
+}
+
+fn pair(out: &mut Vec<u8>, id: u16, value: &[u8]) {
+    out.extend_from_slice(&id.to_le_bytes());
+    out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+    out.extend_from_slice(value);
+}
+
+/// The NTLMv2 client blob's target information: the server's, with
+/// MsvAvFlags (a MIC) when the server sent a timestamp, and
+/// MsvAvChannelBindings and MsvAvTargetName (MS-NLMP 3.1.5.1.2), as
+/// Windows adds them (measured, with a timestamp and without).
+fn client_target_info(challenge: &Challenge, target_name: &str, mic: bool) -> Vec<u8> {
+    let mut info = Vec::new();
+    for (id, value) in challenge.pairs() {
+        if id != AV_FLAGS {
+            pair(&mut info, id, &value);
+        }
+    }
+    if mic {
+        let flags = challenge.pairs().into_iter().find(|(id, v)| *id == AV_FLAGS && v.len() == 4).map_or(0, |(_, v)| u32::from_le_bytes(v[..4].try_into().unwrap()));
+        pair(&mut info, AV_FLAGS, &(flags | AV_FLAG_MIC).to_le_bytes());
+    }
+    pair(&mut info, AV_CHANNEL_BINDINGS, &[0; 16]);
+    pair(&mut info, AV_TARGET_NAME, &unicode(target_name));
+    pair(&mut info, AV_EOL, &[]);
+    info
+}
+
+/// The NTLMv2 response: NTProofStr and the blob it proves, and the
+/// session base key.
+pub fn ntlm_v2_response(response_key: &[u8; 16], server_challenge: &[u8; 8], client_challenge: &[u8; 8], time: u64, target_info: &[u8]) -> (Vec<u8>, [u8; 16]) {
+    let mut blob = vec![1, 1, 0, 0, 0, 0, 0, 0];
+    blob.extend_from_slice(&time.to_le_bytes());
+    blob.extend_from_slice(client_challenge);
+    blob.extend_from_slice(&[0; 4]);
+    blob.extend_from_slice(target_info);
+    blob.extend_from_slice(&[0; 4]);
+    let proof = hmac_md5(response_key, &[server_challenge, &blob]);
+    let session_base_key = hmac_md5(response_key, &[&proof]);
+    let mut response = proof.to_vec();
+    response.extend_from_slice(&blob);
+    (response, session_base_key)
+}
+
+/// LMv2's response: HMAC-MD5(NTOWFv2, server + client challenge) and the
+/// client challenge.
+pub fn lm_v2_response(response_key: &[u8; 16], server_challenge: &[u8; 8], client_challenge: &[u8; 8]) -> Vec<u8> {
+    let mut response = hmac_md5(response_key, &[server_challenge, client_challenge]).to_vec();
+    response.extend_from_slice(client_challenge);
+    response
+}
+
+/// The AUTHENTICATE message answering `challenge_message` (which
+/// answered `negotiate_message`).
+pub fn authenticate(negotiate_message: &[u8], challenge_message: &[u8], identity: &Identity, context: &Context) -> Option<Vec<u8>> {
+    let challenge = Challenge::parse(challenge_message)?;
+    let negotiated = u32::from_le_bytes(negotiate_message.get(12..16)?.try_into().ok()?);
+    let flags = (challenge.flags & negotiated) | (challenge.flags & NEGOTIATE_TARGET_INFO);
+    let response_key = ntowf_v2(&identity.nt_hash, &identity.user, &identity.domain);
+    let timestamp = challenge.timestamp();
+    let info = client_target_info(&challenge, &context.target_name, timestamp.is_some());
+    let (nt, session_base_key) = ntlm_v2_response(&response_key, &challenge.server_challenge, &context.client_challenge, timestamp.unwrap_or(context.now), &info);
+    // Windows sends no LM response (24 zeros) and a MIC, with the
+    // server's timestamp and without (measured).
+    let lm = vec![0; 24];
+    let (key, exported) = if flags & NEGOTIATE_KEY_EXCH != 0 {
+        (rc4(&session_base_key, &context.exported_session_key), context.exported_session_key)
+    } else {
+        (Vec::new(), session_base_key)
+    };
+    let fields: [Vec<u8>; 6] = [
+        lm,
+        nt,
+        unicode(&identity.domain),
+        unicode(&identity.user),
+        unicode(&context.workstation),
+        key,
+    ];
+    let header = 64 + 8 + 16;
+    // Fields in the header's order (LM, NT, domain, user, workstation,
+    // key); the payload in Windows' (domain, user, workstation, LM, NT,
+    // key).
+    let mut offsets = [0usize; 6];
+    let mut at = header;
+    for index in [2, 3, 4, 0, 1, 5] {
+        offsets[index] = at;
+        at += fields[index].len();
+    }
+    let mut m = Vec::with_capacity(at);
+    m.extend_from_slice(SIGNATURE);
+    m.extend_from_slice(&3u32.to_le_bytes());
+    for (value, offset) in fields.iter().zip(offsets) {
+        m.extend_from_slice(&(value.len() as u16).to_le_bytes());
+        m.extend_from_slice(&(value.len() as u16).to_le_bytes());
+        m.extend_from_slice(&(offset as u32).to_le_bytes());
+    }
+    m.extend_from_slice(&flags.to_le_bytes());
+    m.extend_from_slice(&VERSION);
+    m.extend_from_slice(&[0; 16]);
+    for index in [2, 3, 4, 0, 1, 5] {
+        m.extend_from_slice(&fields[index]);
+    }
+    let code = hmac_md5(&exported, &[negotiate_message, challenge_message, &m]);
+    m[72..88].copy_from_slice(&code);
+    Some(m)
+}
+
+/// A random client context for an exchange with `host`, from the
+/// computer whose host name is `local` (its workstation name, in lower
+/// case; `localhost`'s service is named after it, its canonical name, as
+/// Windows names it).
+pub fn context_for(host: &str, local: &str) -> Context {
+    let mut random = [0u8; 24];
+    crate::win32::nt::fill_random(&mut random, 0x4e54);
+    let workstation = local.to_lowercase();
+    let host = if host.eq_ignore_ascii_case("localhost") { workstation.clone() } else { host.to_string() };
+    Context {
+        client_challenge: random[..8].try_into().unwrap(),
+        exported_session_key: random[8..].try_into().unwrap(),
+        now: crate::win32::clock::filetime_of_us(crate::win32::clock::now_us()),
+        workstation,
+        target_name: format!("HTTP/{host}"),
+    }
+}
+
+#[cfg(test)]
+#[path = "ntlm_tests.rs"]
+mod tests;

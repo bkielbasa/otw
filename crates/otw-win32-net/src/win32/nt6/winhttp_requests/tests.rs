@@ -663,13 +663,11 @@ fn a_401_is_answered_with_the_basic_credentials_the_program_sets() {
     assert_eq!(schemes(&ctx, &mut m, request).0, 0);
     assert_eq!(last_error(&ctx), ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
     assert_eq!(round(&ctx, &mut m, request), "401");
-    // Only what OTW answers: Basic, the first of those; the server.
-    assert_eq!(schemes(&ctx, &mut m, request), (1, SCHEME_BASIC, SCHEME_BASIC, TARGET_SERVER));
-    // NTLM and Negotiate refused cleanly; Basic taken.
-    for scheme in [SCHEME_NTLM, SCHEME_NEGOTIATE] {
-        assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, scheme), 0);
-        assert_eq!(last_error(&ctx), 50, "ERROR_NOT_SUPPORTED");
-    }
+    // All three (#651), the first named first; the server.
+    assert_eq!(schemes(&ctx, &mut m, request), (1, SCHEME_NEGOTIATE | SCHEME_NTLM | SCHEME_BASIC, SCHEME_NEGOTIATE, TARGET_SERVER));
+    // Passport refused cleanly, a scheme that is none refused.
+    assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, auth::SCHEME_PASSPORT), 0);
+    assert_eq!(last_error(&ctx), 50, "ERROR_NOT_SUPPORTED");
     assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, 0x40), 0);
     assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
     assert_eq!(set_credentials(&ctx, &mut m, request, TARGET_SERVER, SCHEME_BASIC), 1);
@@ -680,13 +678,129 @@ fn a_401_is_answered_with_the_basic_credentials_the_program_sets() {
     assert_eq!(requests.len(), 2);
     assert!(!requests[0].contains("Authorization"));
     assert!(requests[1].contains(&format!("Authorization: {USER_PW}\r\n")), "{}", requests[1]);
+    // Measured (#651): the credentials went with that send only; sent
+    // again, the request goes bare.
+    assert_eq!(round(&ctx, &mut m, request), "401");
+    assert!(!server.requests.lock().unwrap()[2].contains("Authorization"));
     // A server offering nothing OTW answers.
-    let ntlm = guarded("NTLM|Negotiate");
-    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", ntlm.port, "GET", "/", 0);
+    let passport = guarded("Passport1.4 x|Bearer realm=\"y\"");
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", passport.port, "GET", "/", 0);
     assert_eq!(round(&ctx, &mut m, request), "401");
     assert_eq!(schemes(&ctx, &mut m, request).0, 0);
     assert_eq!(last_error(&ctx), 4317, "ERROR_INVALID_OPERATION");
     assert_eq!(auth::offered(&["Negotiate abc", "NTLM", "Digest realm=x", "Passport1.4 x", "Basic", "Bearer"]), [0x10, 0x2, 0x8, 0x4, 0x1]);
+}
+
+/// WinHttpQueryAuthSchemes of the challenges `auth651.c` measured on
+/// Windows (run 50504222517): (challenge headers, supported, first), or
+/// None where Windows failed with ERROR_INVALID_OPERATION.
+#[test]
+fn query_auth_schemes_answers_as_windows() {
+    let cases: [(&'static str, Option<(u32, u32)>); 8] = [
+        ("Basic realm=\"x\"|NTLM|Negotiate", Some((0x13, 0x1))),
+        ("Negotiate|NTLM", Some((0x12, 0x10))),
+        ("Digest realm=\"r\", nonce=\"n\"|Basic realm=\"x\"", Some((0x9, 0x8))),
+        ("Digest realm=\"r\", nonce=\"n\", algorithm=SHA-256", Some((0x8, 0x8))),
+        ("Negotiate, NTLM", Some((0x12, 0x10))),
+        ("Basic realm=\"x\", NTLM", Some((0x3, 0x1))),
+        ("Bearer realm=\"x\"", None),
+        ("Passport1.4 x", None),
+    ];
+    let (ctx, mut m) = x64();
+    for (challenge, expected) in cases {
+        let server = guarded(challenge);
+        let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", server.port, "GET", "/q", 0);
+        assert_eq!(round(&ctx, &mut m, request), "401", "{challenge}");
+        let (result, supported, first, target) = schemes(&ctx, &mut m, request);
+        match expected {
+            Some((s, f)) => assert_eq!((result, supported, first, target), (1, s, f, 0), "{challenge}"),
+            None => assert_eq!((result, last_error(&ctx)), (0, 4317), "{challenge}"),
+        }
+    }
+}
+
+#[test]
+fn ntlm_credentials_answer_through_the_api() {
+    // NTLM end to end through WinHTTP: the program sets credentials for
+    // NTLM after the 401 and gets the page; the handshake's messages went
+    // on one connection.
+    use crate::win32::inet::ntlm;
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    const TYPE2: &str = "TlRMTVNTUAACAAAADAAMADgAAAA1goriASNFZ4mrze8AAAAAAAAAADAAMABEAAAABgBwFwAAAA9EAG8AbQBhAGkAbgACAAwARABvAG0AYQBpAG4AAQAMAFMAZQByAHYAZQByAAcACAAAwLIdG27VAQAAAAA=";
+    std::thread::spawn(move || {
+        for (connection, stream) in listener.incoming().enumerate() {
+            let Ok(mut stream) = stream else { break };
+            let kept = kept.clone();
+            std::thread::spawn(move || loop {
+                let request = crate::win32::inet::client::tests::read_request(&mut stream);
+                if request.is_empty() {
+                    return;
+                }
+                let auth = request.lines().find_map(|l| l.strip_prefix("Authorization: ")).unwrap_or("").to_string();
+                kept.lock().unwrap().push((connection, auth.clone()));
+                let reply = if auth.starts_with("NTLM TlRMTVNTUAAB") {
+                    format!("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: NTLM {TYPE2}\r\nContent-Length: 0\r\n\r\n")
+                } else if auth.starts_with("NTLM TlRMTVNTUAAD") {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nwelcome".to_string()
+                } else {
+                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: NTLM\r\nContent-Length: 6\r\n\r\ndenied".to_string()
+                };
+                if stream.write_all(reply.as_bytes()).is_err() {
+                    return;
+                }
+            });
+        }
+    });
+    let (ctx, mut m) = x64();
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", port, "GET", "/ntlm", 0);
+    assert_eq!(round(&ctx, &mut m, request), "401");
+    assert_eq!(schemes(&ctx, &mut m, request), (1, auth::SCHEME_NTLM, auth::SCHEME_NTLM, auth::TARGET_SERVER));
+    assert_eq!(set_credentials(&ctx, &mut m, request, auth::TARGET_SERVER, auth::SCHEME_NTLM), 1);
+    assert_eq!(round(&ctx, &mut m, request), "200");
+    assert_eq!(body(&ctx, &mut m, request), b"welcome");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert!(seen[1].1.starts_with("NTLM TlRMTVNTUAAB") && seen[2].1.starts_with("NTLM TlRMTVNTUAAD"), "{seen:?}");
+    assert_eq!(seen[1].0, seen[2].0, "one connection");
+    // The answer names the user the program gave, with the computer's
+    // name as its domain (no domain given).
+    let message = crate::win32::inet::handshake::base64_decode(seen[2].1.trim_start_matches("NTLM ")).unwrap();
+    let user = ntlm::field(&message, 36).unwrap();
+    assert_eq!(user, "user".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>());
+}
+
+#[test]
+fn autologon_follows_the_policy_as_measured() {
+    use auth::{autologon, AUTOLOGON_HIGH, AUTOLOGON_LOW, AUTOLOGON_MEDIUM};
+    // The computer itself, whatever the policy.
+    for policy in [AUTOLOGON_LOW, AUTOLOGON_MEDIUM, AUTOLOGON_HIGH] {
+        assert!(autologon("localhost", policy) && autologon("127.0.0.1", policy));
+    }
+    // An address or a dotted name: LOW only.
+    for host in ["10.1.0.34", "runnervm8z2it.", "www.example.com"] {
+        assert!(autologon(host, AUTOLOGON_LOW), "{host}");
+        assert!(!autologon(host, AUTOLOGON_MEDIUM), "{host}");
+        assert!(!autologon(host, AUTOLOGON_HIGH), "{host}");
+    }
+    // The intranet: a name without dots, under MEDIUM.
+    assert!(autologon("intranet", AUTOLOGON_MEDIUM) && !autologon("intranet", AUTOLOGON_HIGH));
+    // WinHttpQueryOption: MEDIUM (0) until set, then what was set.
+    let (ctx, mut m) = x64();
+    let (_, _, request) = open(&ctx, &mut m, NO_PROXY, "", "127.0.0.1", 80, "GET", "/", 0);
+    let policy = u64::from(auth::OPTION_AUTOLOGON_POLICY);
+    let _ = m.write_u32(0x900, 4);
+    let _ = m.write_u32(0x2000, 0xEEEE);
+    assert_eq!(call(&ctx, &mut m, "WinHttpQueryOption", &[request, policy, 0x2000, 0x900]), 1);
+    assert_eq!(m.read_u32(0x2000), Some(AUTOLOGON_MEDIUM));
+    let _ = m.write_u32(0x2004, AUTOLOGON_HIGH);
+    assert_eq!(call(&ctx, &mut m, "WinHttpSetOption", &[request, policy, 0x2004, 4]), 1);
+    let _ = m.write_u32(0x900, 4);
+    assert_eq!(call(&ctx, &mut m, "WinHttpQueryOption", &[request, policy, 0x2000, 0x900]), 1);
+    assert_eq!(m.read_u32(0x2000), Some(AUTOLOGON_HIGH));
 }
 
 #[test]

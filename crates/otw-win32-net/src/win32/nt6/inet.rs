@@ -23,6 +23,7 @@ use std::time::Duration;
 use super::{fail, win32};
 use crate::win32::inet::client::{self, Proxy, Settings};
 use crate::win32::inet::handles::{self, Answer, Connect, Entry, Item, Request, Session, Stage};
+use crate::win32::inet::handshake;
 use crate::win32::inet::http::{self, Headers};
 use crate::win32::inet::tls::Lenience;
 use crate::win32::inet::url::{self, HttpUrl};
@@ -253,7 +254,11 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     if std::env::var_os("OTW_TRACE_NET").is_some() {
         eprintln!("[wininet] {} {}", outgoing.verb, outgoing.url.text());
     }
-    let result = crate::win32::slow::blocking(ctx, move || client::exchange(outgoing, &settings));
+    // The connection's name and password (InternetConnect's, or
+    // INTERNET_OPTION_USERNAME and _PASSWORD) answer a server's challenge
+    // by themselves, as WinHTTP's options do (measured with NTLM, #651).
+    let server = credentials_side(&outgoing.url);
+    let result = crate::win32::slow::blocking(ctx, move || handshake::exchange(outgoing, settings, &server, &handshake::Side::default()));
     match result {
         Ok(response) => {
             if std::env::var_os("OTW_TRACE_NET").is_some() {
@@ -273,6 +278,13 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
             fail(ctx, code)
         }
     }
+}
+
+/// The server's side of a request's handshake: its URL's name and
+/// password (from the connection), for any scheme.
+fn credentials_side(url: &crate::win32::inet::url::HttpUrl) -> handshake::Side {
+    let credentials = (!url.user.is_empty()).then(|| handshake::Credentials { user: url.user.clone(), password: url.password.clone(), scheme: None });
+    handshake::Side { credentials, host: url.host.clone(), local: crate::win32::netcfg::host_name(), ..handshake::Side::default() }
 }
 
 /// Put a request in `stage`; false when it was closed meanwhile.
@@ -865,7 +877,11 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
                     if option == 28 { connect.user = value } else { connect.password = value }
                     Ok(())
                 }
-                Some(Item::Request(_)) => Ok(()),
+                // On a request: its own (#651).
+                Some(Item::Request(request)) => {
+                    if option == 28 { request.url.user = value } else { request.url.password = value }
+                    Ok(())
+                }
                 Some(_) => Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
                 None => Err(ERROR_INVALID_HANDLE),
             })
@@ -1541,5 +1557,75 @@ mod server_tests {
         let sent = server.requests.lock().unwrap()[0].clone();
         assert!(sent.starts_with("PUT /upload HTTP/1.1\r\nHost: localhost:"), "{sent}");
         assert!(sent.contains("Content-Length: 17\r\n") && sent.ends_with("part one,part two"), "{sent}");
+    }
+
+    /// A server wanting NTLM (any third message taken; its connections
+    /// kept): the Authorization headers it got, by connection.
+    fn ntlm_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<(usize, String)>>>) {
+        use std::io::Write;
+        const TYPE2: &str = "TlRMTVNTUAACAAAADAAMADgAAAA1goriASNFZ4mrze8AAAAAAAAAADAAMABEAAAABgBwFwAAAA9EAG8AbQBhAGkAbgACAAwARABvAG0AYQBpAG4AAQAMAFMAZQByAHYAZQByAAcACAAAwLIdG27VAQAAAAA=";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = seen.clone();
+        std::thread::spawn(move || {
+            for (connection, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { break };
+                let kept = kept.clone();
+                std::thread::spawn(move || loop {
+                    let request = crate::win32::inet::client::tests::read_request(&mut stream);
+                    if request.is_empty() {
+                        return;
+                    }
+                    let auth = request.lines().find_map(|l| l.strip_prefix("Authorization: ")).unwrap_or("").to_string();
+                    kept.lock().unwrap().push((connection, auth.clone()));
+                    let reply = if auth.starts_with("NTLM TlRMTVNTUAAB") {
+                        format!("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: NTLM {TYPE2}\r\nContent-Length: 0\r\n\r\n")
+                    } else if auth.starts_with("NTLM TlRMTVNTUAAD") {
+                        "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nwelcome".to_string()
+                    } else {
+                        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: NTLM\r\nContent-Length: 6\r\n\r\ndenied".to_string()
+                    };
+                    if stream.write_all(reply.as_bytes()).is_err() {
+                        return;
+                    }
+                });
+            }
+        });
+        (port, seen)
+    }
+
+    #[test]
+    fn a_connections_name_and_password_answer_ntlm_by_themselves() {
+        // Measured on Windows (#651, `auth651.c`'s WinINet rounds): with
+        // InternetConnect's name and password, or the request's
+        // INTERNET_OPTION_USERNAME and _PASSWORD, HttpSendRequest answers
+        // an NTLM challenge itself; the program gets the page.
+        for options in [false, true] {
+            let (port, seen) = ntlm_server();
+            let ctx = ApiContext::default();
+            let mut m = Sparse::new(8);
+            let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+            let host = text(&mut m, 0x1100, "localhost", true);
+            let user = text(&mut m, 0x1400, "Domain\\User", true);
+            let password = text(&mut m, 0x1500, "SecREt01", true);
+            let (u, p) = if options { (0, 0) } else { (user, password) };
+            let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(port), u, p, 3, 0, 0]);
+            let verb = text(&mut m, 0x1200, "GET", true);
+            let object = text(&mut m, 0x1300, "inet", true);
+            let request = api(&ctx, &mut m, "HttpOpenRequestW", &[connect, verb, object, 0, 0, 0, 0, 0]);
+            if options {
+                assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[request, 28, user, 11]), 1);
+                assert_eq!(api(&ctx, &mut m, "InternetSetOptionW", &[request, 29, password, 8]), 1);
+            }
+            assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+            let _ = m.write_u32(0x3000, 4);
+            assert_eq!(api(&ctx, &mut m, "HttpQueryInfoW", &[request, 19 | 0x2000_0000, 0x3004, 0x3000, 0]), 1);
+            assert_eq!(m.read_u32(0x3004), Some(200), "options: {options}");
+            let seen = seen.lock().unwrap().clone();
+            assert_eq!(seen.len(), 3, "{seen:?}");
+            assert!(seen[0].1.is_empty() && seen[1].1.starts_with("NTLM TlRMTVNTUAAB") && seen[2].1.starts_with("NTLM TlRMTVNTUAAD"), "{seen:?}");
+            assert!(seen.iter().all(|(c, _)| *c == seen[0].0), "one connection: {seen:?}");
+        }
     }
 }

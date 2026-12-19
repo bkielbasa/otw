@@ -1,4 +1,4 @@
-//! MD5, SHA-1 and Base64, which the core needs too (SHA-1 for its
+//! MD5, SHA-1, MD4 and Base64, which the core needs too (SHA-1 for its
 //! pictures' tests, #405): Firefox's UserChoice hash
 //! (`userchoice`) is made of them, as CryptoAPI's MD5 hash and CRYPT32's
 //! `CryptBinaryToString` (`cryptapi`) make it (#403).
@@ -70,6 +70,87 @@ impl Md5 {
         }
         out
     }
+}
+
+/// MD4 (RFC 1320): the NT hash (NTLM, #651; the logon session keeps
+/// the user's).
+pub fn md4(data: &[u8]) -> [u8; 16] {
+    let mut message = data.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&bits.to_le_bytes());
+    let mut state = [0x6745_2301u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
+    for block in message.chunks(64) {
+        let x: Vec<u32> = block.chunks(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
+        let [mut a, mut b, mut c, mut d] = state;
+        let f = |x: u32, y: u32, z: u32| (x & y) | (!x & z);
+        let g = |x: u32, y: u32, z: u32| (x & y) | (x & z) | (y & z);
+        let h = |x: u32, y: u32, z: u32| x ^ y ^ z;
+        for i in 0..16 {
+            let s = [3, 7, 11, 19][i % 4];
+            let value = match i % 4 {
+                0 => a.wrapping_add(f(b, c, d)),
+                1 => d.wrapping_add(f(a, b, c)),
+                2 => c.wrapping_add(f(d, a, b)),
+                _ => b.wrapping_add(f(c, d, a)),
+            }
+            .wrapping_add(x[i])
+            .rotate_left(s);
+            match i % 4 {
+                0 => a = value,
+                1 => d = value,
+                2 => c = value,
+                _ => b = value,
+            }
+        }
+        for (i, k) in [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15].into_iter().enumerate() {
+            let s = [3, 5, 9, 13][i % 4];
+            let value = match i % 4 {
+                0 => a.wrapping_add(g(b, c, d)),
+                1 => d.wrapping_add(g(a, b, c)),
+                2 => c.wrapping_add(g(d, a, b)),
+                _ => b.wrapping_add(g(c, d, a)),
+            }
+            .wrapping_add(x[k])
+            .wrapping_add(0x5a82_7999)
+            .rotate_left(s);
+            match i % 4 {
+                0 => a = value,
+                1 => d = value,
+                2 => c = value,
+                _ => b = value,
+            }
+        }
+        for (i, k) in [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15].into_iter().enumerate() {
+            let s = [3, 9, 11, 15][i % 4];
+            let value = match i % 4 {
+                0 => a.wrapping_add(h(b, c, d)),
+                1 => d.wrapping_add(h(a, b, c)),
+                2 => c.wrapping_add(h(d, a, b)),
+                _ => b.wrapping_add(h(c, d, a)),
+            }
+            .wrapping_add(x[k])
+            .wrapping_add(0x6ed9_eba1)
+            .rotate_left(s);
+            match i % 4 {
+                0 => a = value,
+                1 => d = value,
+                2 => c = value,
+                _ => b = value,
+            }
+        }
+        for (s, v) in state.iter_mut().zip([a, b, c, d]) {
+            *s = s.wrapping_add(v);
+        }
+    }
+    let mut out = [0u8; 16];
+    for (i, word) in state.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    out
 }
 
 /// Base64 (RFC 4648, with padding).

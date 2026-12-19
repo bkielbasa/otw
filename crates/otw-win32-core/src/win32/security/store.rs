@@ -93,6 +93,41 @@ pub fn begin_session(token: Token) {
 
 pub fn end_session() {
     set_session(None);
+    set_logon_secret(None);
+}
+
+/// The logged-on user's NT hash (MD4 of the password in UTF-16), kept in
+/// memory for the session as Windows' LSA keeps it: what answers an NTLM
+/// challenge with the user's own credentials (WinHTTP's and WinINet's
+/// default credentials, #651). Never written anywhere.
+static LOGON_SECRET: Mutex<Option<[u8; 16]>> = Mutex::new(None);
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static TEST_LOGON_SECRET: std::cell::Cell<Option<[u8; 16]>> = const { std::cell::Cell::new(None) };
+}
+
+fn set_logon_secret(secret: Option<[u8; 16]>) {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_LOGON_SECRET.with(|s| s.set(secret));
+    }
+    *LOGON_SECRET.lock().unwrap_or_else(PoisonError::into_inner) = secret;
+}
+
+/// Keep the password the user logged on with (as its NT hash) for the
+/// session.
+pub fn remember_logon_password(password: &str) {
+    let unicode: Vec<u8> = password.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    set_logon_secret(Some(crate::win32::hash::md4(&unicode)));
+}
+
+/// The session's NT hash, if someone logged on with a password.
+pub fn logon_secret() -> Option<[u8; 16]> {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_LOGON_SECRET.with(|s| s.get());
+    }
+    *LOGON_SECRET.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The token of a process nobody started (no parent to inherit from): the
@@ -170,5 +205,17 @@ mod tests {
     fn the_runners_user_is_elevated_unless_the_host_says_unelevated() {
         assert_eq!(runner_elevated(false), cfg!(feature = "std"));
         assert!(!runner_elevated(true));
+    }
+
+    /// #651: the session keeps the logon password's NT hash (MS-NLMP
+    /// 4.2.1's "Password": a4f49c40...) until log off.
+    #[test]
+    fn the_session_keeps_the_logon_passwords_nt_hash_until_log_off() {
+        assert_eq!(logon_secret(), None);
+        remember_logon_password("Password");
+        let expected = [0xa4, 0xf4, 0x9c, 0x40, 0x65, 0x10, 0xbd, 0xca, 0xb6, 0x82, 0x4e, 0xe7, 0xc3, 0x0f, 0xd8, 0x52];
+        assert_eq!(logon_secret(), Some(expected));
+        end_session();
+        assert_eq!(logon_secret(), None);
     }
 }

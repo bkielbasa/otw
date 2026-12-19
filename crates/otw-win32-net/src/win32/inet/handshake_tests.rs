@@ -1,0 +1,327 @@
+//! The handshakes against a server in the test's process that keeps its
+//! connections, challenges as `auth651.c`'s server did on Windows, and
+//! checks the answers as a real server would (NTLMv2's proof against the
+//! password, Digest's response).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+use super::*;
+use crate::win32::inet::client::tests::read_request;
+use crate::win32::inet::client::Proxy;
+use crate::win32::inet::http::Headers;
+use crate::win32::inet::url::HttpUrl;
+use std::io::Write;
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+/// The probe's CHALLENGE message (MS-NLMP's, with a timestamp).
+const TYPE2: &str = "TlRMTVNTUAACAAAADAAMADgAAAA1goriASNFZ4mrze8AAAAAAAAAADAAMABEAAAABgBwFwAAAA9EAG8AbQBhAGkAbgACAAwARABvAG0AYQBpAG4AAQAMAFMAZQByAHYAZQByAAcACAAAwLIdG27VAQAAAAA=";
+const PASSWORD: &str = "SecREt01";
+
+/// A request the server got: the connection it came on and its text.
+#[derive(Clone, Debug)]
+struct Seen {
+    connection: usize,
+    text: String,
+}
+
+impl Seen {
+    fn header(&self, name: &str) -> Option<String> {
+        self.text.lines().find_map(|line| {
+            let (n, v) = line.split_once(':')?;
+            n.eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+        })
+    }
+}
+
+/// How the test server challenges.
+#[derive(Clone)]
+struct Script {
+    /// The challenge headers of a request with no answer.
+    challenge: &'static str,
+    /// A proxy: 407 and Proxy-* headers.
+    proxy: bool,
+    /// Close each connection after its 401.
+    close: bool,
+}
+
+struct TestServer {
+    port: u16,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+/// Whether an NTLM AUTHENTICATE message proves `PASSWORD` for its user
+/// against `TYPE2`, as a server checks it.
+fn ntlm_valid(message: &[u8]) -> bool {
+    let field = |i: usize| ntlm::field(message, 12 + 8 * i).map(<[u8]>::to_vec);
+    let (Some(nt), Some(domain), Some(user)) = (field(1), field(2), field(3)) else { return false };
+    let text = |b: &[u8]| String::from_utf16_lossy(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+    let key = ntlm::ntowf_v2(&ntlm::nt_hash(PASSWORD), &text(&user), &text(&domain));
+    let challenge = ntlm::Challenge::parse(&base64_decode(TYPE2).unwrap()).unwrap();
+    nt.len() > 16 && ntlm::hmac_md5(&key, &[&challenge.server_challenge, &nt[16..]])[..] == nt[..16]
+}
+
+/// The server's answer to one request.
+fn respond(script: &Script, request: &str) -> (Vec<u8>, bool) {
+    let seen = Seen { connection: 0, text: request.to_string() };
+    let (deny, challenge_name) = if script.proxy { ("407 Proxy Authentication Required", "Proxy-Authenticate") } else { ("401 Unauthorized", "WWW-Authenticate") };
+    let connect = request.starts_with("CONNECT ");
+    let ok = |connect: bool| -> (Vec<u8>, bool) {
+        if connect { (b"HTTP/1.1 200 Connection established\r\n\r\n".to_vec(), false) } else { (b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nwelcome".to_vec(), false) }
+    };
+    let denied = |extra: String, close: bool| -> (Vec<u8>, bool) {
+        let connection = if close { "Connection: close\r\n" } else { "" };
+        (format!("HTTP/1.1 {deny}\r\n{extra}{connection}Content-Length: 6\r\n\r\ndenied").into_bytes(), close)
+    };
+    let Some(answer) = seen.header(if script.proxy { "Proxy-Authorization" } else { "Authorization" }) else {
+        return denied(script.challenge.to_string(), script.close);
+    };
+    let (scheme, token) = answer.split_once(' ').unwrap_or((&answer, ""));
+    if scheme == "NTLM" || scheme == "Negotiate" {
+        if token.starts_with("TlRMTVNTUAAB") {
+            return denied(format!("{challenge_name}: {scheme} {TYPE2}\r\n"), false);
+        }
+        if ntlm_valid(&base64_decode(token).unwrap_or_default()) {
+            return ok(connect);
+        }
+        return denied(script.challenge.to_string(), false);
+    }
+    if scheme == "Digest" {
+        let parsed = &challenges::parse(&[&answer])[0];
+        let p = |n: &str| parsed.param(n).unwrap_or("").to_string();
+        let (algorithm, session) = digest::algorithm(parsed.param("algorithm")).unwrap();
+        let uri = p("uri");
+        let method = request.split(' ').next().unwrap();
+        let cnonce = p("cnonce");
+        // The name as sent (a backslash in it is not an escape).
+        let user = answer.split("username=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap_or("").to_string();
+        let answer = digest::Answer { user: &user, password: PASSWORD, method, uri: &uri, cnonce: &cnonce, nc: 1 };
+        let qop = parsed.param("qop");
+        if digest::response(algorithm, session, &p("realm"), &p("nonce"), qop, &answer) == p("response") {
+            return ok(connect);
+        }
+        return denied(script.challenge.to_string(), false);
+    }
+    if scheme == "Basic" && token == crate::win32::hash::base64(format!("Domain\\User:{PASSWORD}").as_bytes()) {
+        return ok(connect);
+    }
+    denied(script.challenge.to_string(), false)
+}
+
+fn start(script: Script) -> TestServer {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for (connection, stream) in listener.incoming().enumerate() {
+            let Ok(mut stream) = stream else { break };
+            let (script, kept) = (script.clone(), kept.clone());
+            std::thread::spawn(move || loop {
+                let request = read_request(&mut stream);
+                if request.is_empty() {
+                    return;
+                }
+                kept.lock().unwrap().push(Seen { connection, text: request.clone() });
+                let (reply, close) = respond(&script, &request);
+                let tunnel = request.starts_with("CONNECT ") && reply.starts_with(b"HTTP/1.1 200");
+                if stream.write_all(&reply).is_err() || close {
+                    return;
+                }
+                if tunnel {
+                    // The tunnelled request: a WebSocket's upgrade.
+                    let inner = read_request(&mut stream);
+                    kept.lock().unwrap().push(Seen { connection, text: inner });
+                    let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+                    return;
+                }
+            });
+        }
+    });
+    TestServer { port, seen }
+}
+
+fn server(challenge: &'static str) -> TestServer {
+    start(Script { challenge, proxy: false, close: false })
+}
+
+fn get(server: &TestServer, path: &str) -> client::Request {
+    client::Request { verb: "GET".into(), url: HttpUrl::parse(&format!("http://127.0.0.1:{}{path}", server.port)).unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() }
+}
+
+fn side(credentials: Option<Credentials>) -> Side {
+    Side { credentials, host: "127.0.0.1".into(), local: "otwhost".into(), ..Side::default() }
+}
+
+fn options() -> Option<Credentials> {
+    Some(Credentials { user: "Domain\\User".into(), password: PASSWORD.into(), scheme: None })
+}
+
+fn given(scheme: u32) -> Option<Credentials> {
+    Some(Credentials { user: "Domain\\User".into(), password: PASSWORD.into(), scheme: Some(scheme) })
+}
+
+fn run(server: &TestServer, request: client::Request, settings: Settings, server_side: &Side, proxy_side: &Side) -> (u16, Vec<Seen>) {
+    let response = exchange(request, settings, server_side, proxy_side).unwrap();
+    (response.head.status, server.seen.lock().unwrap().clone())
+}
+
+fn answers(seen: &[Seen], header: &str) -> Vec<String> {
+    seen.iter().map(|s| s.header(header).unwrap_or_default().split(' ').take(2).map(|p| p.chars().take(16).collect::<String>()).collect::<Vec<_>>().join(" ")).collect()
+}
+
+#[test]
+fn ntlm_takes_three_requests_on_one_connection() {
+    // As Windows did with the options set: the bare request, NTLM's
+    // first message, its answer, all on one connection.
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/ntlm"), Settings::default(), &side(options()), &side(None));
+    assert_eq!(status, 200);
+    assert_eq!(answers(&seen, "Authorization"), ["", "NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
+    assert!(seen.iter().all(|s| s.connection == seen[0].connection), "one connection: {seen:?}");
+}
+
+#[test]
+fn negotiate_is_answered_with_raw_ntlm() {
+    // Measured: with a name and password and no Kerberos, Windows sends
+    // NTLM's messages as they are under "Negotiate".
+    let s = server("WWW-Authenticate: Negotiate\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
+    assert_eq!(status, 200);
+    assert_eq!(answers(&seen, "Authorization"), ["", "Negotiate TlRMTVNTUAABAAAA", "Negotiate TlRMTVNTUAADAAAA"]);
+}
+
+#[test]
+fn the_scheme_answered_is_the_one_windows_prefers() {
+    // Measured: Negotiate over NTLM, NTLM over Digest and Basic, Digest
+    // over Basic, whatever their order.
+    for (challenge, expected) in [
+        ("WWW-Authenticate: Basic realm=\"x\"\r\nWWW-Authenticate: NTLM\r\n", "NTLM"),
+        ("WWW-Authenticate: NTLM\r\nWWW-Authenticate: Negotiate\r\n", "Negotiate"),
+        ("WWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\"\r\nWWW-Authenticate: NTLM\r\n", "NTLM"),
+        ("WWW-Authenticate: Basic realm=\"x\"\r\nWWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\"\r\n", "Digest"),
+        ("WWW-Authenticate: Basic realm=\"x\", NTLM\r\n", "NTLM"),
+        ("WWW-Authenticate: Basic realm=\"x\"\r\n", "Basic"),
+    ] {
+        let s = server(challenge);
+        let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
+        assert_eq!(status, 200, "{challenge}");
+        assert!(seen[1].header("Authorization").unwrap().starts_with(&format!("{expected} ")), "{challenge}: {seen:?}");
+    }
+}
+
+#[test]
+fn credentials_given_for_a_scheme_go_at_once() {
+    // WinHttpSetCredentials(NTLM): its first message with the request.
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(given(SCHEME_NTLM)), &side(None));
+    assert_eq!(status, 200);
+    assert_eq!(answers(&seen, "Authorization"), ["NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
+    // Basic: its header.
+    let s = server("WWW-Authenticate: Basic realm=\"x\"\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(given(SCHEME_BASIC)), &side(None));
+    assert_eq!((status, seen.len()), (200, 1));
+    // Digest: from the challenge the request got before.
+    let s = server("WWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\"\r\n");
+    let mut digest_side = side(given(SCHEME_DIGEST));
+    digest_side.last_challenges = challenges::parse(&["Digest realm=\"r\", nonce=\"abc\", qop=\"auth\""]);
+    let (status, seen) = run(&s, get(&s, "/dir/index.html"), Settings::default(), &digest_side, &side(None));
+    assert_eq!((status, seen.len()), (200, 1));
+    assert!(seen[0].header("Authorization").unwrap().contains(",uri=\"/dir/index.html\","), "{seen:?}");
+}
+
+#[test]
+fn digest_answers_md5_and_leaves_sha_256() {
+    let s = server("WWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\", algorithm=MD5-sess, opaque=\"o\"\r\n");
+    let (status, seen) = run(&s, get(&s, "/a?b=1"), Settings::default(), &side(options()), &side(None));
+    assert_eq!(status, 200);
+    let header = seen[1].header("Authorization").unwrap();
+    assert!(header.starts_with("Digest username=\"Domain\\User\",realm=\"r\",nonce=\"abc\",uri=\"/a?b=1\",cnonce=\""), "{header}");
+    assert!(header.ends_with(",qop=\"auth\",opaque=\"o\""), "{header}");
+    // Measured: a SHA-256 challenge first goes unanswered, the MD5 one
+    // behind it too; the program gets the 401.
+    let s = server("WWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\", algorithm=SHA-256\r\nWWW-Authenticate: Digest realm=\"r\", nonce=\"abc\", qop=\"auth\", algorithm=MD5\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
+    assert_eq!((status, seen.len()), (401, 1));
+}
+
+#[test]
+fn default_credentials_answer_when_ntlm_is_offered_first() {
+    let mut logged_on = side(None);
+    logged_on.default_identity = Some(ntlm::Identity::new("Domain\\User", PASSWORD, "otwhost"));
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &logged_on, &side(None));
+    assert_eq!((status, seen.len()), (200, 3));
+    // Measured: Basic named first, no logon by itself.
+    let s = server("WWW-Authenticate: Basic realm=\"x\"\r\nWWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &logged_on, &side(None));
+    assert_eq!((status, seen.len()), (401, 1));
+    // WinHttpSetCredentials with no name: the logged-on user's at once.
+    let mut null_name = side(Some(Credentials { user: String::new(), password: String::new(), scheme: Some(SCHEME_NTLM) }));
+    null_name.default_identity = logged_on.default_identity.clone();
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &null_name, &side(None));
+    assert_eq!((status, seen.len()), (200, 2));
+}
+
+#[test]
+fn nothing_to_answer_with_leaves_the_401() {
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(None), &side(None));
+    assert_eq!((status, seen.len()), (401, 1));
+    // A wrong password: the handshake once, then the 401.
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let wrong = side(Some(Credentials { user: "Domain\\User".into(), password: "nope".into(), scheme: None }));
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &wrong, &side(None));
+    assert_eq!((status, seen.len()), (401, 3));
+}
+
+#[test]
+fn a_server_closing_after_its_401_gets_the_next_message_on_a_new_connection() {
+    let s = start(Script { challenge: "WWW-Authenticate: NTLM\r\n", proxy: false, close: true });
+    let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
+    assert_eq!(status, 200);
+    assert_ne!(seen[0].connection, seen[1].connection);
+    assert_eq!(seen[1].connection, seen[2].connection);
+}
+
+fn through(proxy: &TestServer) -> Settings {
+    Settings { proxy: Proxy::Named { list: format!("127.0.0.1:{}", proxy.port), bypass: String::new() }, ..Settings::default() }
+}
+
+fn proxy_side() -> Side {
+    Side { credentials: options(), host: "127.0.0.1".into(), local: "otwhost".into(), ..Side::default() }
+}
+
+#[test]
+fn a_proxy_gets_ntlm_on_its_connection() {
+    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n", proxy: true, close: false });
+    let request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid/p").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
+    let (status, seen) = run(&p, request, through(&p), &side(None), &proxy_side());
+    assert_eq!(status, 200);
+    assert_eq!(answers(&seen, "Proxy-Authorization"), ["", "NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
+    assert!(seen.iter().all(|s| s.text.starts_with("GET http://example.invalid/p ") && s.connection == seen[0].connection), "{seen:?}");
+}
+
+#[test]
+fn a_proxy_tunnel_is_asked_for_three_times_on_one_connection() {
+    // As Windows did for https: the CONNECT, with NTLM's two messages.
+    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\n", proxy: true, close: false });
+    let mut request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid:8080/ws").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
+    request.headers.set("Upgrade", "websocket");
+    request.headers.set("Connection", "Upgrade");
+    let (status, seen) = run(&p, request, through(&p), &side(None), &proxy_side());
+    assert_eq!(status, 101);
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(seen[..3].iter().all(|s| s.text.starts_with("CONNECT example.invalid:8080 ") && s.connection == seen[0].connection), "{seen:?}");
+    assert_eq!(answers(&seen[..3], "Proxy-Authorization"), ["", "NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
+    assert!(seen[3].text.starts_with("GET /ws HTTP/1.1"), "{seen:?}");
+}
+
+#[test]
+fn base64_decodes_with_and_without_padding() {
+    assert_eq!(base64_decode("TlRMTVNTUAAB"), Some(b"NTLMSSP\0\x01".to_vec()));
+    assert_eq!(base64_decode("aGk="), Some(b"hi".to_vec()));
+    assert_eq!(base64_decode("aGk"), Some(b"hi".to_vec()));
+    assert_eq!(base64_decode("a*b"), None);
+}

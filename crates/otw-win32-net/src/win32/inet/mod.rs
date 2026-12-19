@@ -13,6 +13,9 @@
 //!   the body as it is read;
 //! - [`autoproxy`]: proxy auto-config scripts fetched, kept and run
 //!   (`win32::pac`) for WinHTTP and for sessions with the user's settings;
+//! - [`challenges`], [`handshake`], [`ntlm`], [`digest`]: a 401's and a
+//!   407's challenges answered (Basic, Digest, NTLM, Negotiate as NTLM;
+//!   #641, #651), for WinHTTP and WinINet alike;
 //! - [`websocket`]: WebSocket frames over an upgraded connection
 //!   (WinHTTP's, #640);
 //! - [`handles`]: the program's HINTERNETs (sessions, connections,
@@ -31,9 +34,13 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod autoproxy;
+pub mod challenges;
 pub mod client;
+pub mod digest;
+pub mod handshake;
 pub mod handles;
 pub mod http;
+pub mod ntlm;
 pub mod tls;
 pub mod url;
 pub mod websocket;

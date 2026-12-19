@@ -40,7 +40,7 @@
 //! `SENDREQUEST_COMPLETE`, `WinHttpReadData` on `DATA_AVAILABLE`) queues
 //! its next operation behind it. Synchronous handles call no callback.
 //!
-//! Authentication (`auth`, #641), WebSockets (`websocket`, #640) and the
+//! Authentication (`auth`, #641, #651), WebSockets (`websocket`, #640) and the
 //! asynchronous proxy resolver (`resolver`, #639) are this module's
 //! children: they are more handles and operations of the same kind.
 
@@ -468,7 +468,7 @@ fn set_stage(ctx: &ApiContext, handle: u32, stage: Stage) -> bool {
 /// Send the request, its body all there, and read the response's head.
 fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
     let prepared = with_handles(ctx, |handles| {
-        let mut settings = match handles.get(handle).map(|e| &e.item) {
+        let settings = match handles.get(handle).map(|e| &e.item) {
             Some(Item::Request(request)) => settings(handles, handle, request),
             Some(_) => return Err(ERROR_WINHTTP_INCORRECT_HANDLE_TYPE),
             None => return Err(ERROR_INVALID_HANDLE),
@@ -491,26 +491,39 @@ fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
             headers.set("Sec-WebSocket-Version", "13");
             request.upgrade = Some(key);
         }
-        // Credentials the program set (WinHttpSetCredentials) go at once.
-        if let Some(value) = request.auth.server.as_ref().and_then(auth::Credentials::preemptive) {
-            headers.set("Authorization", &value);
-        }
-        settings.proxy_authorization = request.auth.proxy.as_ref().and_then(auth::Credentials::preemptive);
-        let challenged = (request.auth.server.as_ref().and_then(auth::Credentials::when_challenged), request.auth.proxy.as_ref().and_then(auth::Credentials::when_challenged));
+        // Credentials (#641, #651): what the program gave, answered in
+        // `auth` and `inet::handshake`.
+        let credentials = request.auth.clone();
         let outgoing = client::Request { verb: request.verb.clone(), url: request.url.clone(), version: request.version.clone(), headers, body };
-        Ok((outgoing, settings, challenged))
+        Ok((outgoing, settings, credentials))
     });
-    let (outgoing, mut settings, challenged) = prepared?;
+    let (outgoing, mut settings, credentials) = prepared?;
     settings.program = program(ctx);
+    let policy = with_handles(ctx, |handles| handles.option(handle, auth::OPTION_AUTOLOGON_POLICY)).unwrap_or(auth::AUTOLOGON_MEDIUM);
+    let local = crate::win32::netcfg::host_name();
+    let logged_on = auth::logged_on_identity(ctx, &local);
     let trace = std::env::var_os("OTW_TRACE_NET").is_some();
     if trace {
         eprintln!("[winhttp] {} {}", outgoing.verb, outgoing.url.text());
     }
-    match crate::win32::slow::blocking(ctx, move || auth::exchange_answering(outgoing, settings, challenged)) {
+    let exchanged = crate::win32::slow::blocking(ctx, move || {
+        // The proxy's name, for NTLM, only when there is something to
+        // answer it with.
+        let wanted = credentials.proxy.is_some() || logged_on.is_some();
+        let proxy_host = if wanted { settings.proxy.for_url(&outgoing.url).map(|(host, _)| host) } else { None };
+        let (server, proxy) = auth::sides(&credentials, &outgoing.url.host, proxy_host, policy, &|| logged_on.clone(), &local);
+        crate::win32::inet::handshake::exchange(outgoing, settings, &server, &proxy)
+    });
+    match exchanged {
         Ok(response) => {
             if trace {
                 eprintln!("[winhttp] {} from {}", response.head.status, response.url.text());
             }
+            with_handles(ctx, |handles| {
+                if let Ok(request) = handles.request_mut(handle) {
+                    request.auth.after(&response.head);
+                }
+            });
             let answer = Box::new(Answer { head: response.head, url: response.url, body: response.body });
             if set_stage(ctx, handle, Stage::Sent(answer)) { Ok(()) } else { Err(errors::OPERATION_CANCELLED) }
         }
@@ -1390,6 +1403,8 @@ fn query_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, opt
             OPTION_SEND_TIMEOUT => Value::Number(handles.option(handle, option).unwrap_or(DEFAULT_SEND_MS)),
             OPTION_RECEIVE_TIMEOUT | OPTION_RECEIVE_RESPONSE_TIMEOUT => Value::Number(handles.option(handle, option).unwrap_or(DEFAULT_RECEIVE_MS)),
             OPTION_RESOLVE_TIMEOUT => Value::Number(handles.option(handle, option).unwrap_or(0)),
+            // Measured (#651): MEDIUM until the program sets it.
+            auth::OPTION_AUTOLOGON_POLICY => Value::Number(handles.option(handle, option).unwrap_or(auth::AUTOLOGON_MEDIUM)),
             _ => match handles.option(handle, option) {
                 Some(value) => Value::Number(value),
                 None => return Err(ERROR_WINHTTP_INVALID_OPTION),

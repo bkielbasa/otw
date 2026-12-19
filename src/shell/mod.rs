@@ -1184,7 +1184,10 @@ impl Shell {
                 let created = accounts.create(&name, &password, AccountType::Administrator, &salt).map(|_| ());
                 let saved = created.map_err(|e| e.to_string()).and_then(|()| store.save(&accounts));
                 match saved {
-                    Ok(()) => self.log_on_as(&accounts, &name, first),
+                    Ok(()) => {
+                        security::store::remember_logon_password(&password);
+                        self.log_on_as(&accounts, &name, first)
+                    }
                     Err(error) => {
                         if let Some(login) = &mut self.login {
                             login.fail(&error);
@@ -1206,6 +1209,9 @@ impl Shell {
                 } else if locked {
                     self.login = None;
                 } else {
+                    // The session keeps the password's NT hash for NTLM
+                    // (#651), as Windows' LSA does.
+                    security::store::remember_logon_password(&password);
                     self.log_on_as(&accounts, &name, false);
                 }
                 true

@@ -1,22 +1,28 @@
-//! WinHTTP's authentication (#641): a server's 401 and a proxy's 407.
+//! WinHTTP's authentication (#641, #651): a server's 401 and a proxy's
+//! 407.
 //!
 //! A program answers a challenge the documented way: it reads the
 //! response's status, asks `WinHttpQueryAuthSchemes` which schemes the
 //! server (or the proxy) offers and which one it named first, gives a
 //! name and password for one with `WinHttpSetCredentials`, and sends the
-//! request again. The credentials then go with every send of the request
+//! request again. Those credentials go with that send only (Windows sends
+//! the request after it bare again; measured), as their header at once
 //! (`Authorization`, or `Proxy-Authorization` for the proxy: on a CONNECT
-//! too, for https through it). Credentials given as options instead
+//! too, for https through it): Basic's, Digest's from the challenge the
+//! request got, or NTLM's (Negotiate's) first message and the rest of its
+//! handshake. Credentials given as options instead
 //! (`WINHTTP_OPTION_USERNAME`, `_PASSWORD`, `_PROXY_USERNAME`,
 //! `_PROXY_PASSWORD`) are sent only when a challenge asks for them, and
 //! WinHTTP answers it itself: the program gets the answer to the request
-//! sent again.
+//! sent again. With neither, the logged-on user's credentials answer an
+//! NTLM or Negotiate challenge when `WINHTTP_OPTION_AUTOLOGON_POLICY`
+//! allows them for the host (`autologon`). The handshakes themselves are
+//! `inet::handshake`'s.
 //!
-//! OTW answers Basic. A challenge that offers only NTLM, Negotiate or
-//! Digest is refused cleanly: `WinHttpQueryAuthSchemes` names no scheme
-//! OTW cannot answer (it fails when none is left), and
-//! `WinHttpSetCredentials` refuses one with ERROR_NOT_SUPPORTED; the
-//! program keeps the 401 as the request's answer.
+//! OTW answers Basic, Digest (MD5), NTLM and Negotiate (as NTLM: no
+//! Kerberos). Passport is not answered: `WinHttpQueryAuthSchemes` leaves
+//! it out (as Windows does, measured) and `WinHttpSetCredentials`
+//! refuses it with ERROR_NOT_SUPPORTED.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,18 +30,22 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::inet::challenges::Challenge;
+use crate::win32::inet::handshake::{self, Side};
+use crate::win32::inet::ntlm;
 
-/// WINHTTP_AUTH_SCHEME_*.
-pub const SCHEME_BASIC: u32 = 0x1;
-pub const SCHEME_NTLM: u32 = 0x2;
-pub const SCHEME_PASSPORT: u32 = 0x4;
-pub const SCHEME_DIGEST: u32 = 0x8;
-pub const SCHEME_NEGOTIATE: u32 = 0x10;
+pub use crate::win32::inet::handshake::{Credentials, SCHEME_BASIC, SCHEME_DIGEST, SCHEME_NEGOTIATE, SCHEME_NTLM, SCHEME_PASSPORT};
 /// WINHTTP_AUTH_TARGET_*.
 pub const TARGET_SERVER: u32 = 0;
 pub const TARGET_PROXY: u32 = 1;
 /// The schemes OTW answers.
-const ANSWERED: u32 = SCHEME_BASIC;
+const ANSWERED: u32 = SCHEME_BASIC | SCHEME_NTLM | SCHEME_DIGEST | SCHEME_NEGOTIATE;
+
+/// WINHTTP_OPTION_AUTOLOGON_POLICY and its levels.
+pub const OPTION_AUTOLOGON_POLICY: u32 = 77;
+pub const AUTOLOGON_MEDIUM: u32 = 0;
+pub const AUTOLOGON_LOW: u32 = 1;
+pub const AUTOLOGON_HIGH: u32 = 2;
 
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_OPERATION: u32 = 4317;
@@ -48,46 +58,37 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A name and password for a server or a proxy.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Credentials {
-    pub user: String,
-    pub password: String,
-    /// The scheme WinHttpSetCredentials named: sent with every request;
-    /// None for credentials given as options, sent when challenged.
-    pub scheme: Option<u32>,
-}
-
-impl Credentials {
-    /// The header's value for Basic.
-    pub fn basic(&self) -> String {
-        format!("Basic {}", crate::win32::hash::base64(format!("{}:{}", self.user, self.password).as_bytes()))
-    }
-
-    /// The header's value to send before any challenge.
-    pub fn preemptive(&self) -> Option<String> {
-        (self.scheme == Some(SCHEME_BASIC)).then(|| self.basic())
-    }
-
-    /// The header's value to answer a challenge with.
-    pub fn when_challenged(&self) -> Option<String> {
-        self.scheme.is_none().then(|| self.basic())
-    }
-}
-
-/// A request's credentials: for the server, for the proxy.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A request's credentials and the challenges it got last: for the
+/// server, for the proxy.
+#[derive(Clone, Debug, Default)]
 pub struct Auth {
     pub server: Option<Credentials>,
     pub proxy: Option<Credentials>,
+    pub server_challenges: Vec<Challenge>,
+    pub proxy_challenges: Vec<Challenge>,
 }
 
 impl Auth {
     /// WINHTTP_OPTION_USERNAME... as the program set it ("" when not).
     pub fn option(&self, option: u32) -> String {
         let credentials = if option >= OPTION_PROXY_USERNAME { &self.proxy } else { &self.server };
-        let Some(credentials) = credentials else { return String::new() };
+        let Some(credentials) = credentials.as_ref().filter(|c| c.scheme.is_none()) else { return String::new() };
         if option == OPTION_USERNAME || option == OPTION_PROXY_USERNAME { credentials.user.clone() } else { credentials.password.clone() }
+    }
+
+    /// After a send: credentials given for a scheme are spent, and the
+    /// response's challenges kept (Digest's nonce).
+    pub fn after(&mut self, head: &ResponseHead) {
+        for slot in [&mut self.server, &mut self.proxy] {
+            if slot.as_ref().is_some_and(|c| c.scheme.is_some()) {
+                *slot = None;
+            }
+        }
+        match head.status {
+            401 => self.server_challenges = handshake::challenges_of(head),
+            407 => self.proxy_challenges = handshake::challenges_of(head),
+            _ => {}
+        }
     }
 }
 
@@ -95,17 +96,9 @@ impl Auth {
 /// in their order.
 pub fn offered(values: &[&str]) -> Vec<u32> {
     let mut schemes = Vec::new();
-    for value in values {
-        let name = value.trim().split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("").to_ascii_lowercase();
-        let scheme = match name.as_str() {
-            "basic" => SCHEME_BASIC,
-            "ntlm" => SCHEME_NTLM,
-            "passport1.4" => SCHEME_PASSPORT,
-            "digest" => SCHEME_DIGEST,
-            "negotiate" => SCHEME_NEGOTIATE,
-            _ => continue,
-        };
-        if !schemes.contains(&scheme) {
+    for challenge in crate::win32::inet::challenges::parse(values) {
+        let scheme = handshake::scheme_of(&challenge);
+        if scheme != 0 && !schemes.contains(&scheme) {
             schemes.push(scheme);
         }
     }
@@ -115,43 +108,60 @@ pub fn offered(values: &[&str]) -> Vec<u32> {
 /// A response's challenge: (the schemes OTW can answer, the first of
 /// them, the target), the server's for a 401, the proxy's for a 407.
 pub fn challenge(head: &ResponseHead) -> Option<(u32, u32, u32)> {
-    let (header, target) = match head.status {
-        407 => ("Proxy-Authenticate", TARGET_PROXY),
-        _ => ("WWW-Authenticate", TARGET_SERVER),
-    };
+    let target = if head.status == 407 { TARGET_PROXY } else { TARGET_SERVER };
+    let header = handshake::challenge_header(head.status);
     let values: Vec<&str> = (0..head.headers.count(header)).filter_map(|i| head.headers.nth(header, i)).collect();
     let usable: Vec<u32> = offered(&values).into_iter().filter(|s| s & ANSWERED != 0).collect();
     let first = *usable.first()?;
     Some((usable.iter().fold(0, |all, s| all | s), first, target))
 }
 
-/// Whether a response challenges with Basic.
-fn offers_basic(head: &ResponseHead) -> bool {
-    challenge(head).is_some_and(|(supported, _, _)| supported & SCHEME_BASIC != 0)
+/// Whether the autologon policy lets the logged-on user's credentials go
+/// to `host` (measured on Windows, `scripts/windows-oracle/auth651.c`):
+/// the computer itself (localhost, a loopback address) always, whatever
+/// the policy; LOW anywhere; MEDIUM (the default) to the intranet, a name
+/// without dots (an address or a dotted name is not: measured); HIGH
+/// nowhere else.
+pub fn autologon(host: &str, policy: u32) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let loopback = host.eq_ignore_ascii_case("localhost") || host == "::1" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback());
+    loopback
+        || match policy {
+            AUTOLOGON_LOW => true,
+            AUTOLOGON_MEDIUM => !host.contains('.') && !host.contains(':'),
+            AUTOLOGON_HIGH => false,
+            // Another value: as HIGH.
+            _ => false,
+        }
 }
 
-/// Send `request` and read the answer's head; a 401 or 407 answered with
-/// the credentials given as options (`challenged`: the server's, the
-/// proxy's), once each, as WinHTTP does by itself.
-pub fn exchange_answering(mut request: client::Request, mut settings: Settings, challenged: (Option<String>, Option<String>)) -> Result<client::Response, u32> {
-    let (mut server, mut proxy) = challenged;
-    loop {
-        let response = client::exchange(request.clone(), &settings)?;
-        let status = response.head.status;
-        if status == 401 && request.headers.get("Authorization").is_none() && offers_basic(&response.head) {
-            if let Some(value) = server.take() {
-                request.headers.set("Authorization", &value);
-                continue;
-            }
-        }
-        if status == 407 && settings.proxy_authorization.is_none() && offers_basic(&response.head) {
-            if let Some(value) = proxy.take() {
-                settings.proxy_authorization = Some(value);
-                continue;
-            }
-        }
-        return Ok(response);
+/// The logged-on user's NTLM identity (default credentials): their name,
+/// the computer's name as the domain (measured: Windows sends the
+/// machine's host name for a local account), and the NT hash the logon
+/// session keeps; none for a program running as someone else, or with
+/// nobody logged on with a password.
+pub fn logged_on_identity(ctx: &ApiContext, local: &str) -> Option<ntlm::Identity> {
+    let name = ctx.shared.borrow().token.user.name.clone();
+    let session = crate::win32::security::store::session()?;
+    if !session.user.name.eq_ignore_ascii_case(&name) {
+        return None;
     }
+    let nt_hash = crate::win32::security::store::logon_secret()?;
+    Some(ntlm::Identity { user: name, domain: local.to_lowercase(), nt_hash })
+}
+
+/// The two sides of a request's exchange: what the program gave, the
+/// logged-on user's identity where the policy allows it.
+pub fn sides(auth: &Auth, server_host: &str, proxy_host: Option<String>, policy: u32, logged_on: &dyn Fn() -> Option<ntlm::Identity>, local: &str) -> (Side, Side) {
+    let side = |credentials: &Option<Credentials>, challenges: &Vec<Challenge>, host: &str| Side {
+        credentials: credentials.clone(),
+        default_identity: if autologon(host, policy) { logged_on() } else { None },
+        last_challenges: challenges.clone(),
+        host: host.to_string(),
+        local: local.to_string(),
+    };
+    let proxy_host = proxy_host.unwrap_or_default();
+    (side(&auth.server, &auth.server_challenges, server_host), side(&auth.proxy, &auth.proxy_challenges, &proxy_host))
 }
 
 /// WINHTTP_OPTION_USERNAME... on a request (taken on other handles).
@@ -159,6 +169,10 @@ pub fn set_option(ctx: &ApiContext, handle: u32, option: u32, text: String) -> R
     with_handles(ctx, |handles| {
         let Some(Item::Request(request)) = handles.get_mut(handle).map(|e| &mut e.item) else { return Ok(()) };
         let slot = if option >= OPTION_PROXY_USERNAME { &mut request.auth.proxy } else { &mut request.auth.server };
+        // Options replace credentials given for one scheme.
+        if slot.as_ref().is_some_and(|c| c.scheme.is_some()) {
+            *slot = None;
+        }
         let credentials = slot.get_or_insert_with(Credentials::default);
         if option == OPTION_USERNAME || option == OPTION_PROXY_USERNAME {
             credentials.user = text;
@@ -201,8 +215,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if target > TARGET_PROXY || ![SCHEME_BASIC, SCHEME_NTLM, SCHEME_PASSPORT, SCHEME_DIGEST, SCHEME_NEGOTIATE].contains(&scheme) {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            let user = read_wide(memory, p(3));
-            let password = read_wide(memory, p(4));
+            // A NULL name: the logged-on user's (NTLM and Negotiate).
+            let user = if p(3) == 0 { String::new() } else { read_wide(memory, p(3)) };
+            let password = if p(4) == 0 { String::new() } else { read_wide(memory, p(4)) };
             result(with_handles(ctx, |handles| {
                 let request = handles.request_mut(p(0))?;
                 if scheme & ANSWERED == 0 {

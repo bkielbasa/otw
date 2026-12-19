@@ -181,7 +181,7 @@ fn tcp(host: &str, port: u16, settings: &Settings) -> Result<Tcp, u32> {
 /// A connection for a request to `url`, and whether the request goes to
 /// an http proxy (and so names the whole URL).
 pub fn open(url: &HttpUrl, settings: &Settings) -> Result<(Box<dyn Wire>, bool), u32> {
-    match connect(url, settings, false)? {
+    match connect(url, settings, false, None)? {
         Opened::Wire(wire, via_proxy) => Ok((wire, via_proxy)),
         Opened::Refused(..) => Err(errors::CANNOT_CONNECT),
     }
@@ -195,11 +195,53 @@ enum Opened {
     Refused(ResponseHead, Box<dyn Wire>, Vec<u8>),
 }
 
+/// A connection kept open after a response, for the next request of an
+/// authentication handshake (NTLM's messages go over one connection,
+/// #651): to the server (or to an http proxy forwarding requests), or to
+/// a proxy that refused a tunnel, the CONNECT to be sent again on it.
+pub struct Kept {
+    wire: Box<dyn Wire>,
+    via_proxy: bool,
+    tunnel_pending: bool,
+    /// The server the request was for: host, port, secure.
+    target: (String, u16, bool),
+}
+
+/// How a response's connection could serve the next request.
+#[derive(Clone, Debug)]
+struct Reuse {
+    via_proxy: bool,
+    tunnel_pending: bool,
+    target: (String, u16, bool),
+}
+
+fn target_of(url: &HttpUrl) -> (String, u16, bool) {
+    (url.host.to_ascii_lowercase(), url.port, url.secure)
+}
+
+/// Whether a response leaves its connection open (HTTP/1.1 unless it
+/// says `close`; HTTP/1.0 when it says `keep-alive`).
+pub fn keeps_alive(head: &ResponseHead) -> bool {
+    let says = |word: &str| {
+        ["Connection", "Proxy-Connection"].iter().any(|name| {
+            (0..head.headers.count(name)).filter_map(|i| head.headers.nth(name, i)).any(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(word)))
+        })
+    };
+    if head.version.eq_ignore_ascii_case("HTTP/1.0") { says("keep-alive") } else { !says("close") }
+}
+
 /// A connection for a request to `url`. Through an http proxy an https
 /// request goes in a CONNECT tunnel, and so does a plain one that
 /// `tunnel`s: a WebSocket's upgrade (#652), which a proxy forwarding
-/// requests would not pass on (as WinHTTP does for ws://).
-fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool) -> Result<Opened, u32> {
+/// requests would not pass on (as WinHTTP does for ws://). A connection
+/// `kept` from the request before is used again.
+fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool, kept: Option<Kept>) -> Result<Opened, u32> {
+    if let Some(kept) = kept.filter(|k| k.target == target_of(url)) {
+        if kept.tunnel_pending {
+            return open_tunnel(kept.wire, url, settings);
+        }
+        return Ok(Opened::Wire(kept.wire, kept.via_proxy));
+    }
     let proxy = settings.proxy.for_url(url);
     let Some((proxy_host, proxy_port)) = proxy else {
         let wire = tcp(&url.host, url.port, settings)?;
@@ -208,11 +250,16 @@ fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool) -> Result<Opened, u
         }
         return Ok(Opened::Wire(Box::new(wire), false));
     };
-    let mut wire = tcp(&proxy_host, proxy_port, settings)?;
+    let wire = tcp(&proxy_host, proxy_port, settings)?;
     if !url.secure && !tunnel {
         return Ok(Opened::Wire(Box::new(wire), true));
     }
-    // https (or a WebSocket) through the proxy: a tunnel.
+    open_tunnel(Box::new(wire), url, settings)
+}
+
+/// https (or a WebSocket) through the proxy: a tunnel, asked for on the
+/// connection to the proxy.
+fn open_tunnel(mut wire: Box<dyn Wire>, url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
     let authority = format!("{}:{}", url.host, url.port);
     let mut headers = Headers::default();
     headers.set("Host", &authority);
@@ -222,14 +269,14 @@ fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool) -> Result<Opened, u
     wire.send(&http::request_bytes("CONNECT", &authority, "HTTP/1.1", &headers, &[]))?;
     let (head, rest) = read_head(&mut wire)?;
     if head.status == 407 {
-        return Ok(Opened::Refused(head, Box::new(wire), rest));
+        return Ok(Opened::Refused(head, wire, rest));
     }
     if head.status / 100 != 2 {
         return Err(errors::CANNOT_CONNECT);
     }
     if !url.secure {
         // ws:// through the tunnel: the request as to the server itself.
-        return Ok(Opened::Wire(Box::new(wire), false));
+        return Ok(Opened::Wire(wire, false));
     }
     Ok(Opened::Wire(Box::new(TlsStream::connect(wire, &url.host, settings.lenience)?), false))
 }
@@ -317,14 +364,21 @@ pub fn redirect_target(head: &ResponseHead) -> Option<String> {
 
 /// Send `request` and read the response's head, following redirects
 /// when the settings say so.
-pub fn exchange(mut request: Request, settings: &Settings) -> Result<Response, u32> {
+pub fn exchange(request: Request, settings: &Settings) -> Result<Response, u32> {
+    exchange_kept(request, settings, None)
+}
+
+/// `exchange`, over the connection `kept` from the request before when
+/// it is to the same server.
+pub fn exchange_kept(mut request: Request, settings: &Settings, mut kept: Option<Kept>) -> Result<Response, u32> {
     for _ in 0..=REDIRECTS {
-        let (mut wire, via_proxy) = match connect(&request.url, settings, upgrades(&request))? {
+        let (mut wire, via_proxy) = match connect(&request.url, settings, upgrades(&request), kept.take())? {
             Opened::Wire(wire, via_proxy) => (wire, via_proxy),
             Opened::Refused(head, wire, rest) => {
                 // The proxy's 407, as the response (its body read as any).
                 let framing = Framing::of("CONNECT", &head);
-                let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false };
+                let reuse = (keeps_alive(&head) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy: true, tunnel_pending: true, target: target_of(&request.url) });
+                let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false, reuse };
                 body.decode_raw()?;
                 return Ok(Response { head, url: request.url, body });
             }
@@ -340,7 +394,7 @@ pub fn exchange(mut request: Request, settings: &Settings) -> Result<Response, u
         if head.status == 101 {
             // Switching protocols (a WebSocket, #640): the connection is
             // the program's from here, as it is.
-            let body = Body { wire: Some(wire), framing: Framing::UntilClose, raw: rest, decoded: VecDeque::new(), ended: false };
+            let body = Body { wire: Some(wire), framing: Framing::UntilClose, raw: rest, decoded: VecDeque::new(), ended: false, reuse: None };
             return Ok(Response { head, url: request.url, body });
         }
         if settings.follow_redirects {
@@ -360,7 +414,11 @@ pub fn exchange(mut request: Request, settings: &Settings) -> Result<Response, u
             }
         }
         let framing = Framing::of(&request.verb, &head);
-        let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false };
+        // Kept for a challenge's answer only: other connections close
+        // at the body's end, as before.
+        let challenged = matches!(head.status, 401 | 407);
+        let reuse = (challenged && keeps_alive(&head) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy, tunnel_pending: false, target: target_of(&request.url) });
+        let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false, reuse };
         body.decode_raw()?;
         return Ok(Response { head, url: request.url, body });
     }
@@ -376,12 +434,18 @@ pub struct Body {
     /// The body's bytes, not yet read by the program.
     decoded: VecDeque<u8>,
     ended: bool,
+    /// Whether the connection can serve the next request once the body
+    /// is read (kept open at the body's end then).
+    reuse: Option<Reuse>,
 }
+
+/// The most of a body read through to keep its connection.
+const DRAIN_LIMIT: usize = 1 << 20;
 
 impl Body {
     /// A body that is all there.
     pub fn complete(bytes: &[u8]) -> Body {
-        Body { wire: None, framing: Framing::Length(0), raw: Vec::new(), decoded: bytes.iter().copied().collect(), ended: true }
+        Body { wire: None, framing: Framing::Length(0), raw: Vec::new(), decoded: bytes.iter().copied().collect(), ended: true, reuse: None }
     }
 
     /// The connection of a 101 (Switching Protocols) answer and the bytes
@@ -416,7 +480,31 @@ impl Body {
 
     fn end(&mut self) {
         self.ended = true;
-        self.wire = None;
+        if self.reuse.is_none() {
+            self.wire = None;
+        }
+    }
+
+    /// The connection, the rest of the body read through (and dropped),
+    /// for the next request of a handshake; None when it closes or the
+    /// body is too long.
+    pub fn keep(mut self) -> Option<Kept> {
+        let reuse = self.reuse.take()?;
+        let mut drained = self.decoded.len();
+        self.decoded.clear();
+        while !self.ended {
+            self.fill().ok()?;
+            drained += self.decoded.len();
+            self.decoded.clear();
+            if drained > DRAIN_LIMIT {
+                return None;
+            }
+        }
+        if !self.raw.is_empty() {
+            return None;
+        }
+        let wire = self.wire.take()?;
+        Some(Kept { wire, via_proxy: reuse.via_proxy, tunnel_pending: reuse.tunnel_pending, target: reuse.target })
     }
 
     /// Bytes ready to be read without waiting.
@@ -442,6 +530,7 @@ impl Body {
         let count = wire.receive(&mut buffer)?;
         if count == 0 {
             // The connection ended: all there is (a short body too).
+            self.reuse = None;
             self.end();
             return Ok(());
         }
