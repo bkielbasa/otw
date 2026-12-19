@@ -537,7 +537,10 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     if "#$&',;<>?@\\^_`{|}~\u{a0}".encode_utf16().any(|c| c == unit) {
         return (PUNCTUATION2, 1);
     }
-    if matches!(unit, 0x2212 | 0x2044) {
+    // (U+2329 and U+232A, the angle brackets, are a script of their own
+    // on Windows (88), no Latin letters: "a" U+2329 "b" is three items.
+    // #973, run 50484299033. OTW's nearest is the punctuation's.)
+    if matches!(unit, 0x2212 | 0x2044 | 0x2329 | 0x232A) {
         return (PUNCTUATION, 1);
     }
     // The titlo and the Cyrillic marks like it are characters of the
@@ -1121,7 +1124,7 @@ pub fn item_tag(s: u16) -> opentype::Tag {
 fn itemize_how(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open_type: bool) -> Vec<Item> {
     let mut items = itemize_inner(text, controls, classes, open_type);
     if controls.control.is_some() && controls.state.is_some() {
-        embedding_directions(text, &mut items);
+        embedding_directions(text, controls.level(), &mut items);
         number_items(text, controls, &mut items);
     }
     if controls.link_string_before() {
@@ -1138,41 +1141,69 @@ fn itemize_how(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open_t
 }
 
 /// The items of the embedding and override codes as Windows makes them
-/// with a SCRIPT_CONTROL and SCRIPT_STATE (measured, #829, run
-/// 50312675457): the level is the one of the character before the code
-/// (the bidi algorithm's, kept), but fRTL and fLayoutRTL are the
-/// direction of the embedding the code opens (RLE, RLO: 1; LRE, LRO: 0)
-/// or, for PDF, closes; and a PDF that closes an override has
-/// fOverrideDirection, the code that opens it has not. "RLO abc PDF":
-/// `[0 level 0 rtl 1] [1 level 1 rtl 1 override 1] [4 level 1 rtl 1
-/// override 1]`; "a RLE b PDF c": `[1 level 0 rtl 1] [2 level 2 rtl 0]
-/// [3 level 2 rtl 1]`.
-fn embedding_directions(text: &[u16], items: &mut [Item]) {
-    // (right to left, an override) of each open embedding.
-    let mut open: Vec<(bool, bool)> = Vec::new();
+/// with a SCRIPT_CONTROL and SCRIPT_STATE. The level is the one of the
+/// character before the code (the bidi algorithm's, kept). (#829, run
+/// 50312675457; #973, runs 50481309882, 50482740003 and 50484299033,
+/// the 8632 `bidi60` lines, every code's item as Windows has it:)
+/// - fRTL and fLayoutRTL: an RLE's or RLO's 1, an LRE's or LRO's 0,
+///   whether it opens a level or is past the deepest one; a PDF's the
+///   direction of the embedding innermost before it (the one it closes,
+///   the paragraph's when it closes none: "a PDF H" in a right-to-left
+///   paragraph is fRTL 1, "H PDF a" in a left-to-right one 0);
+/// - fOverrideDirection: the character's before it, whatever the code
+///   is ("RLO abc PDF": `[0 level 0 rtl 1] [1 level 1 rtl 1 override 1]
+///   [4 level 1 rtl 1 override 1]`; an RLO with nothing in it is closed
+///   by a PDF with no fOverrideDirection, an LRE inside an override has
+///   it);
+/// - a run of one code is one item, as the bidi algorithm takes it as one
+///   code (`bidi::resolve`): "a RLE b PDF PDF c" is `[0] [1] [2] [3] [5]`.
+fn embedding_directions(text: &[u16], base_level: u8, items: &mut Vec<Item>) {
+    let odd = |l: u8| l & 1 != 0;
+    // The open embeddings' levels, and the codes past the deepest one.
+    let mut stack: Vec<u8> = vec![base_level];
+    let mut overflow = 0usize;
     let mut at = 0;
     for (i, &unit) in text.iter().enumerate() {
-        let found = match unit {
-            0x202A => Some((false, false)),
-            0x202B => Some((true, false)),
-            0x202D => Some((false, true)),
-            0x202E => Some((true, true)),
-            _ => None,
+        if !matches!(unit, 0x202A..=0x202E) || (i > 0 && text[i - 1] == unit) {
+            continue;
+        }
+        let top = *stack.last().unwrap();
+        let rtl = match unit {
+            0x202C => {
+                if overflow > 0 {
+                    overflow -= 1;
+                } else if stack.len() > 1 {
+                    stack.pop();
+                }
+                odd(top)
+            }
+            _ => {
+                let rtl = matches!(unit, 0x202B | 0x202E);
+                let level = if rtl { (top + 1) | 1 } else { (top + 2) & !1 };
+                if level <= bidi::UNISCRIBE_MAX_DEPTH && overflow == 0 {
+                    stack.push(level);
+                } else {
+                    overflow += 1;
+                }
+                rtl
+            }
         };
-        let set = if let Some(kind) = found {
-            open.push(kind);
-            Some((kind.0, false))
-        } else if unit == 0x202C {
-            open.pop()
-        } else {
-            None
-        };
-        let Some((rtl, over)) = set else { continue };
         while at + 1 < items.len() && items[at + 1].pos <= i {
             at += 1;
         }
         if items[at].pos == i {
+            let over = if at > 0 { items[at - 1].analysis.override_direction() } else { items[at].analysis.override_direction() };
             items[at].analysis = items[at].analysis.with(10, rtl).with(11, rtl).with(21, over);
+        }
+    }
+    // The run's other codes are of its first one's item.
+    let mut k = 1;
+    while k < items.len() {
+        let pos = items[k].pos;
+        if matches!(text[pos], 0x202A..=0x202E) && text[pos - 1] == text[pos] && text[items[k - 1].pos] == text[pos] {
+            items.remove(k);
+        } else {
+            k += 1;
         }
     }
 }
@@ -1535,6 +1566,15 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
             }
         }
         {
+            // An Arabic-Indic number with European digits right after it
+            // is of their item: U+0661 "1" is one item of the European
+            // digits' script, "1" U+0661 two (Windows, #973, run
+            // 50484299033).
+            for i in (0..n.saturating_sub(1)).rev() {
+                if scripts[i] == ARABIC_NUMERIC && (0x660..=0x669).contains(&text[i]) && scripts[i + 1] == NUMERIC {
+                    scripts[i] = NUMERIC;
+                }
+            }
             // Punctuation between numbers joins them.
             let mut i = 1;
             while i + 1 < n {
@@ -1683,6 +1723,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
     // only spaces so far, which go with either).
     let mut in_marked = (text[0] != NUMERIC_SPACE).then_some((marked[0], base[0]));
     for cnt in 1..n {
+        let mut space_apart = false;
         let new_script = if text[cnt] != NUMERIC_SPACE {
             scripts[cnt]
         } else if let Some(levels) = &levels {
@@ -1690,8 +1731,23 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
             while cnt + j < n - 1 && text[cnt + j] == NUMERIC_SPACE && levels[cnt] == levels[cnt + j] {
                 j += 1;
             }
+            let current = items.last().map_or(UNDEFINED, |it| it.analysis.script());
             if cnt + j < n && levels[cnt] == levels[cnt + j] {
-                scripts[cnt + j]
+                match scripts[cnt + j] {
+                    // (#973, Windows, run 50484299033: a space before an
+                    // embedding code is of the item before it, "a RLE a
+                    // PDF a" with spaces between is [a ] [RLE] [ a ]
+                    // [PDF] [ a]; one between an Arabic-Indic number
+                    // and a European one an item of its own, U+0661, a
+                    // space, "1" in a right-to-left paragraph three
+                    // items at level 2.)
+                    CONTROL if matches!(text[cnt + j], 0x202A..=0x202E) => current,
+                    NUMERIC if current == ARABIC_NUMERIC && !overridden[cnt] => {
+                        space_apart = true;
+                        CR
+                    }
+                    s => s,
+                }
             } else {
                 scripts[cnt]
             }
@@ -1716,7 +1772,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         // right-to-left paragraph, is five items at level 2; Windows,
         // #920, run 50484299033).
         let after_code = levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E);
-        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL || after_code;
+        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL || after_code || space_apart;
         // Letters with a mark are an item of their own (`marked_runs`).
         // (and two marked runs of different scripts two items).
         let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|(m, b)| m != marked[cnt] || (m && b != base[cnt]));
@@ -1759,7 +1815,9 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 continue;
             }
             let end = items.get(k + 1).map_or(n, |it| it.pos);
-            let arabic_indic = text[items[k].pos..end].iter().any(|u| (0x660..=0x669).contains(u));
+            // (Not when they are of European digits' item: U+0661 "1"
+            // lays out as "1" does.)
+            let arabic_indic = a.script() != NUMERIC && text[items[k].pos..end].iter().any(|u| (0x660..=0x669).contains(u));
             if (controls.override_direction() && odd(base_level) && a.override_direction()) || (arabic_indic && !a.override_direction()) {
                 items[k].analysis = a.with(11, true);
             }

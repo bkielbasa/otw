@@ -226,6 +226,8 @@ pub struct Resolved {
 /// codes past it are counted and each takes a PDF to close, as UAX #9's
 /// overflow has it.)
 const MAX_DEPTH: u8 = 29;
+/// (The same, for ScriptItemize's own count of the codes.)
+pub const UNISCRIBE_MAX_DEPTH: u8 = MAX_DEPTH;
 /// DirectWrite's: Unicode's before 6.3 (Windows, #834: the 31st of 31
 /// nested RLEs in a left-to-right paragraph reports 61 and the 32nd 61
 /// again; alternating RLE and LRE stop at 61 too).

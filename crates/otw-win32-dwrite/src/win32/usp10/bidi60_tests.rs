@@ -54,8 +54,8 @@ fn shown(v: &[(u32, u32, u32)]) -> String {
 }
 
 /// The `bidi60` lines of `data` replayed: how many, and the ones whose
-/// levels (and, but for the codes' own items, fRTL and
-/// fOverrideDirection) are not Windows'.
+/// items (their positions, and each character's level, fRTL and
+/// fOverrideDirection, the codes' own too: #973) are not Windows'.
 fn replay(data: &str) -> (usize, Vec<String>) {
     let mut wrong = Vec::new();
     let mut checked = 0;
@@ -72,15 +72,14 @@ fn replay(data: &str) -> (usize, Vec<String>) {
             .into_iter()
             .map(|it| (it.pos as u32, u32::from(it.analysis.level()), u32::from(it.analysis.rtl()), u32::from(it.analysis.override_direction())))
             .collect();
-        // (The codes' own items: their level only.)
-        let code = |u: u16| matches!(u, 0x202A..=0x202E);
-        let plain = |v: Vec<(u32, u32, u32)>| -> Vec<(u32, u32, u32)> { v.into_iter().zip(&text).map(|(i, &u)| if code(u) { (i.0, 0, 0) } else { i }).collect() };
-        let (got, expected) = (plain(spread(&got, text.len())), plain(spread(&expected, text.len())));
+        let positions = |v: &[(u32, u32, u32, u32)]| v.iter().map(|i| i.0).collect::<Vec<u32>>();
+        let (got_at, expected_at) = (positions(&got), positions(&expected));
+        let (got, expected) = (spread(&got, text.len()), spread(&expected, text.len()));
         checked += 1;
-        if got != expected {
+        if got != expected || got_at != expected_at {
             let p = if pattern.len() > 80 { format!("{}..({})", &pattern[..40], pattern.len()) } else { pattern.to_string() };
             let cut = |s: String| if s.len() > 300 { format!("{}..", &s[..300]) } else { s };
-            wrong.push(format!("L{level} S{standard} <{p}>: {} | Windows {}", cut(shown(&got)), cut(shown(&expected))));
+            wrong.push(format!("L{level} S{standard} <{p}>: {} at {got_at:?} | Windows {} at {expected_at:?}", cut(shown(&got)), cut(shown(&expected))));
         }
     }
     (checked, wrong)
