@@ -80,6 +80,76 @@ pub fn decode(cp: u32, bytes: &[u8], pending: &mut Vec<u8>) -> Vec<u16> {
     String::from_utf8_lossy(&data[..end]).encode_utf16().collect()
 }
 
+/// The character of one byte of code page `cp` given on its own, for a
+/// cell (FillConsoleOutputCharacterA, a cell of WriteConsoleOutputA):
+/// as `decode_byte`, but in UTF-8 a byte outside ASCII is no character:
+/// U+FFFD. Measured on Windows Server 2025 (windows-oracle run
+/// 50471533257, console-wide.txt's "A 65001 fill-e9 3 | rcw 3 : fffd
+/// fffd fffd" and "A 65001 wouta-utf8"), #836.
+pub fn decode_cell(cp: u32, byte: u8) -> u16 {
+    if cp == UTF8 && byte >= 0x80 {
+        return 0xFFFD;
+    }
+    decode_byte(cp, byte)
+}
+
+/// The character of a cell's byte in WriteConsoleOutputA: as
+/// `decode_cell`, but a control byte of an OEM code page is the
+/// character it is drawn as (0x01 is U+263A, as MultiByteToWideChar's
+/// MB_USEGLYPHCHARS gives it, `cp_glyph_unit`), which the same byte
+/// filled with FillConsoleOutputCharacterA is not. Measured for byte 01
+/// on Windows Server 2025 (windows-oracle run 50471533257,
+/// console-wide.txt's "A 437 wouta-oem ... rcw 6 : 00e9 263a 0042" beside
+/// "A 437 fill-01 3 | rcw 6 : 0001 0001 0001"; in code page 65001 it
+/// stays U+0001), #836.
+pub fn decode_rect_cell(cp: u32, byte: u8) -> u16 {
+    match byte {
+        0x01..=0x1F | 0x7F if oem(cp) => crate::win32::unicode::cp_glyph_unit(cp, byte),
+        _ => decode_cell(cp, byte),
+    }
+}
+
+/// The characters of `bytes` in code page `cp`, each with what it
+/// counts for in what WriteConsoleOutputCharacterA says it wrote: a byte
+/// each, but in UTF-8, where the bytes are decoded as UTF-8 text (bytes
+/// that are none: U+FFFD) and each character counts for the bytes its
+/// UTF-8 form has, U+FFFD's three too: 3 bytes "C3 41 42" are U+FFFD A B
+/// and "5 written". Measured on Windows Server 2025 (windows-oracle run
+/// 50470889578, console-wide.txt's "A 65001 ... woca" lines), #836.
+pub fn decode_counted(cp: u32, bytes: &[u8]) -> Vec<(u32, usize)> {
+    if cp != UTF8 {
+        return bytes.iter().map(|&b| (u32::from(decode_cell(cp, b)), 1)).collect();
+    }
+    String::from_utf8_lossy(bytes).chars().map(|c| (u32::from(c), c.len_utf8())).collect()
+}
+
+/// The byte ReadConsoleOutputA gives for a cell's character in code page
+/// `cp`: as `encode_unit`, but in UTF-8 a character outside ASCII has no
+/// byte: 0. Measured on Windows Server 2025 (windows-oracle runs
+/// 50307884638 and 50470889578, console-wide.txt's "roa ... 00:0007
+/// 41:0007" in code page 65001), #836.
+pub fn encode_cell(cp: u32, unit: u16) -> u8 {
+    if cp == UTF8 {
+        return if unit < 0x80 { unit as u8 } else { 0 };
+    }
+    encode_unit(cp, unit)
+}
+
+/// What ReadConsoleOutputCharacterA gives for the characters of cells
+/// read together in code page `cp`: a byte each, but in UTF-8, where a
+/// read with any character outside ASCII among them succeeds and gives
+/// nothing at all, 0 characters (ASCII alone reads as usual; half a
+/// double-width character is a space, so it does too). Measured on
+/// Windows Server 2025 (windows-oracle runs 50307884638 and 50470889578,
+/// console-wide.txt's "rca 0 :" and "A 65001 read-narrow 0+2 2 : 41 42 |
+/// 0+3 0 : | ... 3+2 2 : 43 44"), #836.
+pub fn encode_cells(cp: u32, units: &[u16]) -> Vec<u8> {
+    if cp == UTF8 {
+        return if units.iter().all(|&u| u < 0x80) { units.iter().map(|&u| u as u8).collect() } else { Vec::new() };
+    }
+    units.iter().map(|&u| encode_unit(cp, u)).collect()
+}
+
 /// UTF-16 as bytes in code page `cp`.
 pub fn encode(cp: u32, units: &[u16]) -> Vec<u8> {
     if cp == UTF8 {

@@ -48,8 +48,8 @@ pub const CELLS_LARGEST: usize = 16 << 20;
 /// Server 2025 (10.0.26100.34034, windows-oracle run 50305170450,
 /// oemfit.py's console-cp437/850/852/866.txt: every unit written to a
 /// screen buffer whose first cell alone then read back as a space; the
-/// same list on Server 2022 20348, run 50303745427), #827. (A surrogate
-/// pair is still two one-cell units, #837.)
+/// same list on Server 2022 20348, run 50303745427), #827. Those outside
+/// the plane are `WIDE_ASTRAL`.
 const WIDE: [(u16, u16); 59] = [
     (0x1100, 0x115F), (0x231A, 0x231B), (0x2329, 0x232A), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3), (0x25FD, 0x25FE),
     (0x2614, 0x2615), (0x2648, 0x2653), (0x267F, 0x267F), (0x2693, 0x2693), (0x26A1, 0x26A1), (0x26AA, 0x26AB), (0x26BD, 0x26BE),
@@ -62,21 +62,105 @@ const WIDE: [(u16, u16); 59] = [
     (0xFE68, 0xFE6B), (0xFF01, 0xFF60), (0xFFE0, 0xFFE6),
 ];
 
-/// Whether the console gives `unit` two cells (`WIDE`).
-pub fn is_wide(unit: u16) -> bool {
-    unit >= WIDE[0].0 && WIDE.binary_search_by(|&(first, last)| if unit < first { core::cmp::Ordering::Greater } else if unit > last { core::cmp::Ordering::Less } else { core::cmp::Ordering::Equal }).is_ok()
+/// The characters outside the Basic Multilingual Plane that Windows'
+/// console gives two cells (a surrogate pair is one character there, in
+/// one cell or two): Tangut, Khitan and Nushu, the kana supplements, the
+/// emoji shown as pictures, and the ideographs of planes 2 and 3.
+/// Measured on Windows Server 2025 (10.0.26100.34034, windows-oracle run
+/// 50471533257, console-wide.txt's V lines: each of U+10000 to U+1FFFF
+/// written to a screen buffer and its first cell's attribute read back;
+/// of planes 2 and 3 every 64th and their last ones, every one of them
+/// two cells but the two noncharacters ending each plane; of the planes
+/// above every 1024th, none), #837.
+const WIDE_ASTRAL: [(u32, u32); 63] = [
+    (0x16FE0, 0x16FE3), (0x16FF0, 0x16FF1), (0x17000, 0x187F7), (0x18800, 0x18CD5), (0x18CFF, 0x18D08), (0x1AFF0, 0x1AFF3),
+    (0x1AFF5, 0x1AFFB), (0x1AFFD, 0x1AFFE), (0x1B000, 0x1B122), (0x1B132, 0x1B132), (0x1B150, 0x1B152), (0x1B155, 0x1B155),
+    (0x1B164, 0x1B167), (0x1B170, 0x1B2FB), (0x1D300, 0x1D356), (0x1D360, 0x1D376), (0x1F004, 0x1F004), (0x1F0CF, 0x1F0CF),
+    (0x1F18E, 0x1F18E), (0x1F191, 0x1F19A), (0x1F200, 0x1F202), (0x1F210, 0x1F23B), (0x1F240, 0x1F248), (0x1F250, 0x1F251),
+    (0x1F260, 0x1F265), (0x1F300, 0x1F320), (0x1F32D, 0x1F335), (0x1F337, 0x1F37C), (0x1F37E, 0x1F393), (0x1F3A0, 0x1F3CA),
+    (0x1F3CF, 0x1F3D3), (0x1F3E0, 0x1F3F0), (0x1F3F4, 0x1F3F4), (0x1F3F8, 0x1F43E), (0x1F440, 0x1F440), (0x1F442, 0x1F4FC),
+    (0x1F4FF, 0x1F53D), (0x1F54B, 0x1F54E), (0x1F550, 0x1F567), (0x1F57A, 0x1F57A), (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4),
+    (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5), (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D7), (0x1F6DC, 0x1F6DF),
+    (0x1F6EB, 0x1F6EC), (0x1F6F4, 0x1F6FC), (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F93A), (0x1F93C, 0x1F945),
+    (0x1F947, 0x1F9FF), (0x1FA70, 0x1FA7C), (0x1FA80, 0x1FA89), (0x1FA8F, 0x1FAC6), (0x1FACE, 0x1FADC), (0x1FADF, 0x1FAE9),
+    (0x1FAF0, 0x1FAF8), (0x20000, 0x2FFFD), (0x30000, 0x3FFFD),
+];
+
+/// Whether the console gives the character `code` two cells (`WIDE`,
+/// `WIDE_ASTRAL`).
+pub fn is_wide(code: u32) -> bool {
+    let within = |first: u32, last: u32| if code < first { core::cmp::Ordering::Greater } else if code > last { core::cmp::Ordering::Less } else { core::cmp::Ordering::Equal };
+    if code > 0xFFFF {
+        return WIDE_ASTRAL.binary_search_by(|&(first, last)| within(first, last)).is_ok();
+    }
+    code >= u32::from(WIDE[0].0) && WIDE.binary_search_by(|&(first, last)| within(u32::from(first), u32::from(last))).is_ok()
+}
+
+/// The character of a surrogate pair.
+fn pair_code(high: u16, low: u16) -> u32 {
+    0x10000 + ((u32::from(high) - 0xD800) << 10) + (u32::from(low) - 0xDC00)
+}
+
+/// The characters of UTF-16 text, each with how many units it took: a
+/// surrogate pair is one character, a surrogate alone is `lone` of it.
+fn codes(text: &[u16], lone: impl Fn(u16) -> u32) -> Vec<(u32, usize)> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut index = 0;
+    while index < text.len() {
+        let unit = text[index];
+        match text.get(index + 1) {
+            Some(&low) if (0xD800..=0xDBFF).contains(&unit) && (0xDC00..=0xDFFF).contains(&low) => {
+                out.push((pair_code(unit, low), 2));
+                index += 2;
+            }
+            _ => {
+                out.push((if (0xD800..=0xDFFF).contains(&unit) { lone(unit) } else { u32::from(unit) }, 1));
+                index += 1;
+            }
+        }
+    }
+    out
 }
 
 /// One character of the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
+    /// The character's UTF-16 unit; the first of the two when it is
+    /// outside the Basic Multilingual Plane (`low`).
     pub ch: u16,
     pub attr: u16,
+    /// The second unit of a character outside the Basic Multilingual
+    /// Plane (a surrogate pair is one character of the grid, as in
+    /// Windows' console, #837); 0 for any other.
+    pub low: u16,
 }
 
 impl Cell {
+    pub fn new(ch: u16, attr: u16) -> Self {
+        Self { ch, attr, low: 0 }
+    }
+
     pub fn blank(attr: u16) -> Self {
-        Self { ch: b' ' as u16, attr }
+        Self::new(b' ' as u16, attr)
+    }
+
+    /// The cell's character.
+    pub fn code(&self) -> u32 {
+        if self.low != 0 { pair_code(self.ch, self.low) } else { u32::from(self.ch) }
+    }
+
+    /// The unit the reads give for the cell (ReadConsoleOutput,
+    /// ReadConsoleOutputCharacter): U+FFFD for a character outside the
+    /// Basic Multilingual Plane, which they have one unit for and no
+    /// more. Measured on Windows Server 2025 (windows-oracle run
+    /// 50469959640, console-wide.txt's S lines: "rcw 7 : fffd 0041 0042",
+    /// "row fffd:0107 fffd:0207 0041:0007"), #837.
+    pub fn unit(&self) -> u16 {
+        if self.low != 0 { 0xFFFD } else { self.ch }
+    }
+
+    fn set_code(&mut self, code: u32) {
+        (self.ch, self.low) = if code > 0xFFFF { (0xD800 + ((code - 0x10000) >> 10) as u16, 0xDC00 + ((code - 0x10000) & 0x3FF) as u16) } else { (code as u16, 0) };
     }
 
     /// The first cell of a double-width character.
@@ -95,19 +179,33 @@ impl Cell {
 /// for its two cells, and a space for a half whose other half is outside
 /// the run (so fewer characters than cells). Measured on Windows Server
 /// 2025 (10.0.26100.34034, windows-oracle run 50307884638, oemfit.py's
-/// console-wide.txt: rcw, rcw1, rcw@1), #827.
+/// console-wide.txt: rcw, rcw1, rcw@1), #827. A character outside the
+/// Basic Multilingual Plane reads as U+FFFD (`Cell::unit`).
 pub fn cells_text(cells: &[Cell]) -> Vec<u16> {
+    cells_units(cells, false)
+}
+
+/// The text of `cells` as the console itself has it (a copied
+/// selection, a line of the screen): as `cells_text`, but a character
+/// outside the Basic Multilingual Plane is its surrogate pair.
+pub fn cells_shown(cells: &[Cell]) -> Vec<u16> {
+    cells_units(cells, true)
+}
+
+fn cells_units(cells: &[Cell], pairs: bool) -> Vec<u16> {
     let mut out = Vec::with_capacity(cells.len());
     let mut index = 0;
     while index < cells.len() {
         let cell = cells[index];
-        if cell.leading() && cells.get(index + 1).is_some_and(Cell::trailing) {
-            out.push(cell.ch);
-            index += 2;
+        let whole = cell.leading() && cells.get(index + 1).is_some_and(Cell::trailing);
+        if !whole && cell.attr & LVB_HALVES != 0 {
+            out.push(b' ' as u16);
+        } else if pairs && cell.low != 0 {
+            out.extend_from_slice(&[cell.ch, cell.low]);
         } else {
-            out.push(if cell.attr & LVB_HALVES != 0 { b' ' as u16 } else { cell.ch });
-            index += 1;
+            out.push(cell.unit());
         }
+        index += if whole { 2 } else { 1 };
     }
     out
 }
@@ -147,6 +245,13 @@ pub struct Screen {
     /// The cursor stands past the last column: the next character goes on
     /// the next line (as terminals wrap).
     wrap_pending: bool,
+    /// The first unit of a surrogate pair written, waiting for the second
+    /// (within one write).
+    high: Option<u16>,
+    /// The column where the characters now being written began: where
+    /// the cursor goes back to at the end of a row that does not wrap
+    /// (`print_code`).
+    run_start: i32,
     alternate: Option<Saved>,
     /// Counts every change, so that the window knows when to paint.
     pub generation: u64,
@@ -181,6 +286,8 @@ impl Screen {
             saved: (0, 0, DEFAULT_ATTR),
             margins: None,
             wrap_pending: false,
+            high: None,
+            run_start: 0,
             alternate: None,
             generation: 1,
             scrolled: 0,
@@ -221,7 +328,7 @@ impl Screen {
 
     /// The text of row `y`, without the blanks at its end.
     pub fn line_text(&self, y: i32) -> String {
-        String::from_utf16_lossy(&cells_text(self.row(y))).trim_end().to_string()
+        String::from_utf16_lossy(&cells_shown(self.row(y))).trim_end().to_string()
     }
 
     // ── Writing ──
@@ -230,7 +337,11 @@ impl Screen {
     pub fn write(&mut self, text: &[u16]) {
         let vt = self.mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0;
         let processed = self.mode & ENABLE_PROCESSED_OUTPUT != 0;
+        self.run_start = self.cursor.0;
         for &c in text {
+            if !(0xDC00..=0xDFFF).contains(&c) {
+                self.lone_high();
+            }
             if vt {
                 if let Some(action) = self.parser.feed(c) {
                     self.apply(action);
@@ -241,8 +352,18 @@ impl Screen {
                 self.print(c);
             }
         }
+        self.lone_high();
         self.follow_cursor();
         self.changed();
+    }
+
+    /// The first unit of a surrogate pair whose second did not come: a
+    /// character of its own, kept as it is ("S 437 lone-high wc 2 cursor
+    /// 2 | rcw d83d 0041", windows-oracle run 50469959640; #837).
+    fn lone_high(&mut self) {
+        if let Some(high) = self.high.take() {
+            self.print_code(u32::from(high));
+        }
     }
 
     fn control_or_print(&mut self, c: u16) {
@@ -257,11 +378,41 @@ impl Screen {
                 }
             }
             0x0D => self.carriage_return(),
-            _ => self.print(c),
+            _ => return self.print(c),
         }
+        self.run_start = self.cursor.0;
     }
 
+    /// A unit to show at the cursor. A surrogate pair is one character
+    /// (in one cell or two, `is_wide`): "S 437 emoji wc 3 cursor 3 | row
+    /// fffd:0107 fffd:0207 0041:0007", "S 437 deseret wc 3 cursor 2"
+    /// (windows-oracle run 50469959640; #837).
     fn print(&mut self, c: u16) {
+        if let Some(high) = self.high.take() {
+            if (0xDC00..=0xDFFF).contains(&c) {
+                return self.print_code(pair_code(high, c));
+            }
+            self.print_code(u32::from(high));
+        }
+        if (0xD800..=0xDBFF).contains(&c) {
+            self.high = Some(c);
+            return;
+        }
+        self.print_code(u32::from(c));
+    }
+
+    /// The character `c` at the cursor, which moves on. At the end of a
+    /// row that does not wrap (ENABLE_WRAP_AT_EOL_OUTPUT off) the cursor
+    /// stays in the last column when the terminal's sequences are on
+    /// (the last column is written over), and without them goes back to
+    /// the column where the characters being written began (after the
+    /// last control character, or where the write started), so the rest
+    /// is written over them: ten digits from six columns before the end
+    /// leave "6789" and then "45" there. As measured on Windows Server
+    /// 2025 (windows-oracle runs 50470889578 and 50471533257,
+    /// console-wide.txt's "W 1" and "W 5" lines: long, two-calls,
+    /// backspace, narrow-two), #837.
+    fn print_code(&mut self, c: u32) {
         if self.wrap_pending {
             self.wrap_pending = false;
             self.cursor.0 = 0;
@@ -276,7 +427,9 @@ impl Screen {
         if x + 1 < self.width {
             self.cursor.0 = x + 1;
         } else if self.mode & ENABLE_WRAP_AT_EOL_OUTPUT == 0 {
-            // Without wrapping, the last column is written over.
+            if self.mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING == 0 {
+                self.cursor.0 = self.run_start.clamp(0, self.width - 1);
+            }
         } else if self.mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
             self.wrap_pending = true;
         } else {
@@ -286,27 +439,46 @@ impl Screen {
     }
 
     /// A double-width character at the cursor: its two cells, the cursor
-    /// two on. With one column left in the row it goes to the start of
-    /// the next row, as Windows writes it (console-wide.txt's edge-write,
-    /// windows-oracle run 50309333321; #827); when the console does not
-    /// wrap, over the row's last two cells.
-    fn print_wide(&mut self, c: u16) {
+    /// two on. With one column left in the row, that last cell becomes a
+    /// space (in the colours written with) and the character goes to the
+    /// start of the next row, as Windows writes it (console-wide.txt's
+    /// edge-write, windows-oracle run 50309333321, #827; its pad-write
+    /// "end row ... 0020:001e | next row 4e2d:011e 4e2d:021e", run
+    /// 50471533257, #837). When the console does not wrap (the W lines
+    /// of runs 50470889578 and 50471533257):
+    /// - with the terminal's sequences on, the character with one column
+    ///   left is not written at all (the last cell is a space all the
+    ///   same), and after one that fills the row's last two cells the
+    ///   cursor stays in the last column;
+    /// - without them the cursor goes back to where the characters being
+    ///   written began (`print_code`), also for the character with one
+    ///   column left, which is then written there. When that is the last
+    ///   column itself, the call did not return on Windows (not within
+    ///   the minutes four runs gave it; scripts/windows-oracle/README.md):
+    ///   here the character is dropped.
+    fn print_wide(&mut self, c: u32) {
+        let wraps = self.mode & ENABLE_WRAP_AT_EOL_OUTPUT != 0;
+        let vt = self.mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0;
+        let attr = self.attr & !LVB_HALVES;
         if self.cursor.0 + 1 >= self.width {
-            if self.mode & ENABLE_WRAP_AT_EOL_OUTPUT == 0 {
-                self.cursor.0 = self.width - 2;
-            } else {
+            let (x, y) = self.cursor;
+            self.put(x, y, u32::from(b' '), Some(attr));
+            if wraps {
                 self.cursor.0 = 0;
                 self.line_feed();
+            } else if vt || self.run_start + 1 >= self.width {
+                return;
+            } else {
+                self.cursor.0 = self.run_start.max(0);
             }
         }
         let (x, y) = self.cursor;
-        let attr = self.attr & !LVB_HALVES;
         self.put_wide(x, y, c, Some(attr));
         if x + 2 < self.width {
             self.cursor.0 = x + 2;
-        } else if self.mode & ENABLE_WRAP_AT_EOL_OUTPUT == 0 {
-            self.cursor.0 = self.width - 1;
-        } else if self.mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+        } else if !wraps {
+            self.cursor.0 = if vt { self.width - 1 } else { self.run_start.clamp(0, self.width - 1) };
+        } else if vt {
             self.cursor.0 = self.width - 1;
             self.wrap_pending = true;
         } else {
@@ -320,19 +492,19 @@ impl Screen {
     /// double-width character it was half of becomes a space, as on
     /// Windows (console-wide.txt's over-lead and over-trail,
     /// windows-oracle run 50309333321; #827).
-    fn put(&mut self, x: i32, y: i32, ch: u16, attr: Option<u16>) {
+    fn put(&mut self, x: i32, y: i32, ch: u32, attr: Option<u16>) {
         if !self.contains(x, y) {
             return;
         }
         self.split_pair(x, y);
         let cell = &mut self.row_mut(y)[x as usize];
-        cell.ch = ch;
+        cell.set_code(ch);
         cell.attr = attr.unwrap_or(cell.attr) & !LVB_HALVES;
     }
 
     /// Put the double-width character `ch` in the cells (x, y) and
     /// (x + 1, y), which the row must have.
-    fn put_wide(&mut self, x: i32, y: i32, ch: u16, attr: Option<u16>) {
+    fn put_wide(&mut self, x: i32, y: i32, ch: u32, attr: Option<u16>) {
         if !self.contains(x, y) || !self.contains(x + 1, y) {
             return;
         }
@@ -341,7 +513,7 @@ impl Screen {
         let row = self.row_mut(y);
         for (at, half) in [(x as usize, COMMON_LVB_LEADING_BYTE), (x as usize + 1, COMMON_LVB_TRAILING_BYTE)] {
             let cell = &mut row[at];
-            cell.ch = ch;
+            cell.set_code(ch);
             cell.attr = (attr.unwrap_or(cell.attr) & !LVB_HALVES) | half;
         }
     }
@@ -361,8 +533,73 @@ impl Screen {
             return;
         };
         for index in [at, other] {
-            row[index].ch = b' ' as u16;
+            row[index].set_code(u32::from(b' '));
             row[index].attr &= !LVB_HALVES;
+        }
+    }
+
+    /// Put `cell`, one of a run of cells given or moved together (a
+    /// rectangle written, scrolled, or shifted by an inserted or deleted
+    /// character), in (x, y); `first`: the run's first cell in its row.
+    /// As Windows' console does it, cell after cell (console-wide.txt's
+    /// H, R and C lines, windows-oracle runs 50469959640, 50470889578
+    /// and 50471533257; #837):
+    /// - the first half of a double-width character puts the whole
+    ///   character in (x, y) and the cell after it, whatever the run has
+    ///   next. A second half next is that cell already (its character is
+    ///   not looked at); anything else written there leaves a space in
+    ///   (x, y), as writing over half a character always does. So a
+    ///   first half that ends a run takes a cell beyond it, and one
+    ///   followed by a plain cell is a space;
+    /// - a second half that begins the run puts the whole character in
+    ///   the cell before (x, y) and (x, y) (what was before is written
+    ///   over), or is a space in column 0; anywhere else in the run it
+    ///   is skipped, and the cell keeps what it had;
+    /// - in the row's last column a first half is a space, and with
+    ///   `wraps` (a rectangle written) the character goes to the start
+    ///   of the next row;
+    /// - any other cell is kept as given, a double-width character in
+    ///   one cell too.
+    fn place(&mut self, x: i32, y: i32, cell: Cell, first: bool, wraps: bool) {
+        let attr = Some(cell.attr & !LVB_HALVES);
+        if cell.attr & COMMON_LVB_LEADING_BYTE != 0 {
+            if x + 1 < self.width {
+                self.put_wide(x, y, cell.code(), attr);
+            } else {
+                self.put(x, y, u32::from(b' '), attr);
+                if wraps && self.width >= 2 {
+                    self.put_wide(0, y + 1, cell.code(), attr);
+                }
+            }
+        } else if cell.attr & COMMON_LVB_TRAILING_BYTE != 0 {
+            if !first {
+            } else if x == 0 {
+                self.put(x, y, u32::from(b' '), attr);
+            } else {
+                self.put_wide(x - 1, y, cell.code(), attr);
+            }
+        } else {
+            self.put(x, y, cell.code(), attr);
+        }
+    }
+
+    /// Fill the cells x0..=x1 of row `y` with `fill` (what a scrolled
+    /// rectangle leaves): a double-width character as many times as it
+    /// fits, a space in a cell left over ("R fill-wide", "R fill-wide1",
+    /// windows-oracle run 50469959640); the halves' attributes are not
+    /// for the fill to say ("R fill-lvb").
+    fn fill_run(&mut self, y: i32, x0: i32, x1: i32, fill: Cell) {
+        let attr = Some(fill.attr & !LVB_HALVES);
+        let wide = is_wide(fill.code()) && self.width >= 2;
+        let mut x = x0;
+        while x <= x1 {
+            if wide && x < x1 {
+                self.put_wide(x, y, fill.code(), attr);
+                x += 2;
+            } else {
+                self.put(x, y, if wide { u32::from(b' ') } else { fill.code() }, attr);
+                x += 1;
+            }
         }
     }
 
@@ -375,24 +612,28 @@ impl Screen {
         }
     }
 
-    /// Put `text` in the cells from (x, y) on, row after row, the cells'
-    /// colours kept: how many characters went in. A double-width one
+    /// Put `text` (characters, each with what it counts for) in the cells
+    /// from (x, y) on, row after row, the cells' colours kept: the sum of
+    /// what the characters that went in count for. A double-width one
     /// takes two cells, and the start of the next row when one column is
-    /// left (console-wide.txt's woc, fill, edge-woc and edge-fill,
-    /// windows-oracle runs 50307884638 and 50309333321; #827).
-    fn put_text(&mut self, x: i32, y: i32, text: impl Iterator<Item = u16>) -> usize {
+    /// left, which then becomes a space (console-wide.txt's woc, fill,
+    /// edge-woc and edge-fill, windows-oracle runs 50307884638 and
+    /// 50309333321, #827; "H pad-woc ... end row 002e:002f 002e:002f
+    /// 002e:002f 0020:002f", run 50471533257, #837).
+    fn put_text(&mut self, x: i32, y: i32, text: impl Iterator<Item = (u32, usize)>) -> usize {
         if !self.contains(x, y) {
             return 0;
         }
         let mut at = Some((x, y));
         let mut written = 0;
-        for ch in text {
+        for (ch, counts) in text {
             let Some((mut cx, mut cy)) = at else { break };
             if is_wide(ch) && self.width >= 2 {
                 if cx + 1 >= self.width {
                     if cy + 1 >= self.height {
                         break;
                     }
+                    self.put(cx, cy, u32::from(b' '), None);
                     (cx, cy) = (0, cy + 1);
                 }
                 self.put_wide(cx, cy, ch, None);
@@ -401,7 +642,7 @@ impl Screen {
                 self.put(cx, cy, ch, None);
                 at = self.next_cell(cx, cy);
             }
-            written += 1;
+            written += counts;
         }
         self.changed();
         written
@@ -410,9 +651,14 @@ impl Screen {
     /// Write characters as they are (no control characters, no sequences),
     /// moving the cursor: the echo of what is typed.
     pub fn write_plain(&mut self, text: &[u16]) {
+        self.run_start = self.cursor.0;
         for &c in text {
+            if !(0xDC00..=0xDFFF).contains(&c) {
+                self.lone_high();
+            }
             self.print(c);
         }
+        self.lone_high();
         self.follow_cursor();
         self.changed();
     }
@@ -554,7 +800,7 @@ impl Screen {
     /// FillConsoleOutputCharacter: how many characters were written (two
     /// cells each for a double-width one).
     pub fn fill_chars(&mut self, x: i32, y: i32, ch: u16, count: usize) -> usize {
-        self.put_text(x, y, core::iter::repeat(ch).take(count))
+        self.put_text(x, y, core::iter::repeat((u32::from(ch), 1)).take(count))
     }
 
     /// FillConsoleOutputAttribute.
@@ -570,8 +816,20 @@ impl Screen {
         cells.len()
     }
 
-    /// WriteConsoleOutputCharacter: how many characters were written.
+    /// WriteConsoleOutputCharacterW: how many units were written. A
+    /// surrogate pair is one character, in one cell or two, and counts
+    /// for two; a surrogate alone becomes U+FFFD ("S 437 emoji woc 4 |
+    /// ... row fffd:0107 fffd:0207 0041:0007 0042:0007", "S 437 lone-high
+    /// woc 3 | rcw 8 : fffd 0041 0042", windows-oracle run 50469959640;
+    /// #837).
     pub fn write_chars_at(&mut self, x: i32, y: i32, text: &[u16]) -> usize {
+        self.put_text(x, y, codes(text, |_| 0xFFFD).into_iter())
+    }
+
+    /// Characters put in the cells from (x, y) on, each counting for
+    /// what it says (WriteConsoleOutputCharacterA): the sum for those
+    /// that went in.
+    pub fn write_codes_at(&mut self, x: i32, y: i32, text: &[(u32, usize)]) -> usize {
         self.put_text(x, y, text.iter().copied())
     }
 
@@ -607,7 +865,15 @@ impl Screen {
     }
 
     /// WriteConsoleOutput: `cells` is a `size` grid, of which the part at
-    /// `from` goes to `rect`. The rectangle actually written.
+    /// `from` goes to `rect`. The rectangle actually written. The cells
+    /// of a row go in one after the other (`place`): a leading and a
+    /// trailing cell side by side are one double-width character, the
+    /// leading one's; a double-width character in a cell without those
+    /// attributes stays in its one cell (console-wide.txt's woutw-plain,
+    /// woutw-halves and woutw-narrow, windows-oracle run 50309333321,
+    /// #827); halves that do not pair up are spaces, skipped, or a whole
+    /// character beside the rectangle (the H lines of runs 50470889578
+    /// and 50471533257, #837).
     pub fn write_rect(&mut self, cells: &[Cell], size: (i32, i32), from: (i32, i32), rect: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
         let (left, top, right, bottom) = self.clip(rect)?;
         let right = right.min(left + size.0 - from.0 - 1);
@@ -616,24 +882,7 @@ impl Screen {
             for x in left..=right {
                 let (sx, sy) = (from.0 + x - rect.0.max(left), from.1 + y - rect.1.max(top));
                 if let Some(cell) = cells.get((sy * size.0 + sx) as usize) {
-                    self.split_pair(x, y);
-                    self.row_mut(y)[x as usize] = *cell;
-                }
-            }
-            // The cells are kept as given, a double-width character in
-            // one cell too; a leading and a trailing cell side by side
-            // are one character, the leading one's (console-wide.txt's
-            // woutw-plain, woutw-halves and woutw-narrow, windows-oracle
-            // run 50309333321; #827). A half with no other half is none.
-            let row = self.row_mut(y);
-            let mut x = left as usize;
-            while x <= right as usize {
-                if row[x].leading() && x < right as usize && row[x + 1].trailing() {
-                    row[x + 1].ch = row[x].ch;
-                    x += 2;
-                } else {
-                    row[x].attr &= !LVB_HALVES;
-                    x += 1;
+                    self.place(x, y, *cell, x == left, true);
                 }
             }
         }
@@ -653,7 +902,12 @@ impl Screen {
 
     /// ScrollConsoleScreenBuffer: the cells of `source` move to `dest`,
     /// only inside `clip` (the buffer when none); what they leave is
-    /// filled with `fill`.
+    /// filled with `fill`. A rectangle that cuts a double-width
+    /// character in half moves the half as `place` puts it: the half
+    /// left behind is a space, a second half moved alone takes the cell
+    /// before it too, a first half moved alone the cell after it (also
+    /// beyond `clip`), as measured on Windows (console-wide.txt's R
+    /// lines, windows-oracle run 50469959640; #837).
     pub fn scroll_rect(&mut self, source: (i32, i32, i32, i32), clip: Option<(i32, i32, i32, i32)>, dest: (i32, i32), fill: Cell) -> bool {
         let Some(src) = self.clip(source) else { return false };
         let clip = match clip {
@@ -668,17 +922,15 @@ impl Screen {
         let inside = |x: i32, y: i32| x >= clip.0 && x <= clip.2 && y >= clip.1 && y <= clip.3;
         let (dx, dy) = (dest.0 - src.0, dest.1 - src.1);
         // What the source leaves (and is not written over) is filled.
-        for y in src.1..=src.3 {
-            for x in src.0..=src.2 {
-                if inside(x, y) {
-                    self.row_mut(y)[x as usize] = fill;
-                }
-            }
+        for y in src.1.max(clip.1)..=src.3.min(clip.3) {
+            self.fill_run(y, src.0.max(clip.0), src.2.min(clip.2), fill);
         }
+        let mut row = None;
         for (i, cell) in cells.iter().enumerate() {
             let (x, y) = (src.0 + i as i32 % w + dx, src.1 + i as i32 / w + dy);
             if self.contains(x, y) && inside(x, y) {
-                self.row_mut(y)[x as usize] = *cell;
+                self.place(x, y, *cell, row != Some(y), false);
+                row = Some(y);
             }
         }
         self.changed();
@@ -876,19 +1128,21 @@ impl Screen {
                 self.clear_cells(x, y, end, y, blank);
             }
             b'@' | b'P' => {
-                let n = p(0, 1).min(self.width - x) as usize;
-                let blank = Cell::blank(self.attr_for_blank());
-                let line = self.row_mut(y);
-                if last == b'@' {
-                    for _ in 0..n {
-                        line.insert(x as usize, blank);
-                        line.pop();
-                    }
-                } else {
-                    for _ in 0..n {
-                        line.remove(x as usize);
-                        line.push(blank);
-                    }
+                // The cells from the cursor on move right or left, as a
+                // run of cells (`place`): a double-width character cut
+                // in half by it is spaces, or moves a cell ("C ich-trail",
+                // "C dch-mid", "C ich-end", windows-oracle run
+                // 50469959640; #837).
+                let n = p(0, 1).min(self.width - x);
+                let attr = Some(self.attr_for_blank());
+                let cells = self.row(y).to_vec();
+                let (from, to, blanks) = if last == b'@' { (x, x + n, x..x + n) } else { (x + n, x, self.width - n..self.width) };
+                let count = (self.width - from.max(to)) as usize;
+                for (i, cell) in cells[from as usize..from as usize + count].iter().enumerate() {
+                    self.place(to + i as i32, y, *cell, i == 0, false);
+                }
+                for at in blanks {
+                    self.put(at, y, u32::from(b' '), attr);
                 }
             }
             b'L' | b'M' => {
@@ -931,10 +1185,12 @@ impl Screen {
         if y < 0 || y >= self.height {
             return;
         }
+        // (Half a double-width character erased: its other half is a
+        // space too: "C ech-trail", "C el1-lead", windows-oracle run
+        // 50469959640; #837.)
         let (x0, x1) = (x0.max(0), x1.min(self.width - 1));
-        let line = self.row_mut(y);
         for x in x0..=x1 {
-            line[x as usize] = blank;
+            self.put(x, y, u32::from(blank.ch), Some(blank.attr));
         }
     }
 
@@ -1330,9 +1586,19 @@ mod tests {
         };
         // Which characters: the East Asian wide and fullwidth ones and
         // the emoji shown as pictures; not ☺ • € ｡ é or the spaces.
-        for wide in [0x1100, 0x2705, 0x3042, HAN, 0xAC00, 0xFF02, 0xFF21, 0xFFE6, 0x3000, 0x231A, 0x2B50, 0xD7A3, 0xFF60] {
+        for wide in [0x1100, 0x2705, 0x3042, u32::from(HAN), 0xAC00, 0xFF02, 0xFF21, 0xFFE6, 0x3000, 0x231A, 0x2B50, 0xD7A3, 0xFF60] {
             assert!(is_wide(wide), "U+{wide:04X}");
         }
+        // Outside the plane (#837): the emoji shown as pictures and the
+        // ideographs of planes 2 and 3; not Deseret, the musical symbols
+        // or a plane's last two code points.
+        for wide in [0x1F600, 0x1F004, 0x16FE0, 0x1B000, 0x20000, 0x2A6DF, 0x2FFFD, 0x30000, 0x3FFFD] {
+            assert!(is_wide(wide), "U+{wide:04X}");
+        }
+        for narrow in [0x10000, 0x10400, 0x1D11E, 0x1F000, 0x1F5FA, 0x1FFFF, 0x2FFFE, 0x3FFFF, 0x40000, 0xE0001, 0x10FFFF] {
+            assert!(!is_wide(narrow), "U+{narrow:04X}");
+        }
+        assert!(WIDE_ASTRAL.windows(2).all(|pair| pair[0].1 < pair[1].0) && WIDE_ASTRAL.iter().all(|&(first, last)| first <= last && first > 0xFFFF));
         for narrow in [0x41, 0xE9, 0x263A, 0x2022, 0x20AC, 0xFF61, 0x2000, 0x10FF, 0x1160, 0x303F, 0xFF00, 0xFFE7, 0xD800, 0xFFFF] {
             assert!(!is_wide(narrow), "U+{narrow:04X}");
         }
@@ -1349,7 +1615,7 @@ mod tests {
         assert_eq!(s.read_attrs(0, 0, 6), [LEAD, TRAIL, 7, 7, 7, 7]);
         // "row": ReadConsoleOutputW gives the character in both cells.
         let (_, cells) = s.read_rect((0, 0, 2, 0)).unwrap();
-        assert_eq!(cells, [Cell { ch: HAN, attr: LEAD }, Cell { ch: HAN, attr: TRAIL }, Cell { ch: 0x41, attr: 7 }]);
+        assert_eq!(cells, [Cell::new(HAN, LEAD), Cell::new(HAN, TRAIL), Cell::new(0x41, 7)]);
         // "rcw1 1 : 0020": the first cell alone reads as a space (the
         // sweep of #781 read just that); "rcw@1 2 : 0020 0041": so does
         // the second cell alone.
@@ -1406,7 +1672,7 @@ mod tests {
         assert_eq!(s.read_chars(0, 0, 5), [0x20, 0x3042, 0x2E, 0x2E]);
         assert_eq!(s.read_attrs(0, 0, 4), [7, LEAD, TRAIL, 7]);
         // "edge-write 2 cursor 3,8": with one column left, WriteConsoleW
-        // puts it at the start of the next row; the last cell stays.
+        // puts it at the start of the next row; the last cell is a space.
         s.clear();
         s.set_cursor(width - 1, 0);
         s.write(&[HAN, 0x42]);
@@ -1456,7 +1722,7 @@ mod tests {
         let rect = |s: &mut Screen, y: i32, cells: [(u16, u16); 3]| {
             s.fill_chars(0, y, b'.' as u16, 8);
             s.fill_attrs(0, y, 7, 8);
-            let cells = cells.map(|(ch, attr)| Cell { ch, attr });
+            let cells = cells.map(|(ch, attr)| Cell::new(ch, attr));
             assert_eq!(s.write_rect(&cells, (3, 1), (0, 0), (0, y, 2, y)), Some((0, y, 2, y)));
         };
         rect(&mut s, 1, [(HAN, 7), (0x41, 7), (0x42, 7)]);
@@ -1467,7 +1733,7 @@ mod tests {
         rect(&mut s, 3, [(0x41, LEAD), (0x42, TRAIL), (0x43, 7)]);
         assert_eq!(s.read_chars(0, 3, 5), [0x41, 0x43, 0x2E, 0x2E]);
         let (_, cells) = s.read_rect((0, 3, 2, 3)).unwrap();
-        assert_eq!(cells, [Cell { ch: 0x41, attr: LEAD }, Cell { ch: 0x41, attr: TRAIL }, Cell { ch: 0x43, attr: 7 }]);
+        assert_eq!(cells, [Cell::new(0x41, LEAD), Cell::new(0x41, TRAIL), Cell::new(0x43, 7)]);
     }
 
     #[test]
@@ -1511,5 +1777,364 @@ mod tests {
         assert_eq!(ansi_to_windows(1), FOREGROUND_RED);
         assert_eq!(ansi_to_windows(4), FOREGROUND_BLUE);
         assert_eq!(ansi_to_windows(3), FOREGROUND_RED | FOREGROUND_GREEN);
+    }
+
+    /// #836, #837: what Windows' console did with each of the probe's
+    /// calls (testdata/console-cells-windows.txt, windows-oracle run
+    /// 50471533257, Windows Server 2025): the same calls made here, in a
+    /// buffer of the same size, give the same lines. `Probe` is the
+    /// probe's helpers (scripts/windows-oracle/oemfit.py,
+    /// console_wide_file), the A functions as console/mod.rs makes them
+    /// of the code page's functions.
+    struct Probe {
+        s: Screen,
+        cp: u32,
+        next_row: i32,
+        pending: Vec<u8>,
+        lines: Vec<String>,
+    }
+
+    impl Probe {
+        const WIDTH: i32 = 110;
+
+        fn hex(units: &[u16]) -> String {
+            format!("{} : {}", units.len(), units.iter().map(|u| format!("{u:04x}")).collect::<Vec<_>>().join(" "))
+        }
+
+        /// A row of dots of its own (and the row after it).
+        fn fresh(&mut self) -> i32 {
+            let y = self.next_row;
+            self.next_row = if y + 3 < 30 { y + 1 } else { 20 };
+            self.s.fill_chars(0, y, 0x2E, 2 * Self::WIDTH as usize);
+            self.s.fill_attrs(0, y, 7, 2 * Self::WIDTH as usize);
+            y
+        }
+
+        fn read_w(&self, x: i32, y: i32, count: usize) -> String {
+            Self::hex(&self.s.read_chars(x, y, count))
+        }
+
+        fn read_a(&self, x: i32, y: i32, count: usize) -> String {
+            let bytes = super::super::codepage::encode_cells(self.cp, &self.s.read_chars(x, y, count));
+            format!("{} : {}", bytes.len(), bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "))
+        }
+
+        fn rect(&self, wide: bool, x: i32, y: i32, count: i32) -> String {
+            let (_, cells) = self.s.read_rect((x, y, x + count - 1, y)).unwrap();
+            let cell = |c: &Cell| match wide {
+                true => format!("{:04x}:{:04x}", c.unit(), c.attr),
+                false if c.trailing() => format!("00:{:04x}", c.attr),
+                false => format!("{:02x}:{:04x}", super::super::codepage::encode_cell(self.cp, c.unit()), c.attr),
+            };
+            cells.iter().map(cell).collect::<Vec<_>>().join(" ")
+        }
+
+        fn read_rect_a(&self, y: i32, count: i32) -> String {
+            format!("0,{y},{},{y} : {}", count - 1, self.rect(false, 0, y, count))
+        }
+
+        fn rows(&self, y: i32, count: i32, x: i32) -> String {
+            format!("rcw {} | rat {} | row {}", self.read_w(x, y, count as usize), Self::hex(&self.s.read_attrs(x, y, count as usize)), self.rect(true, x, y, count))
+        }
+
+        fn console_w(&mut self, units: &[u16], x: i32, y: i32) -> String {
+            self.s.set_cursor(x, y);
+            self.s.write(units);
+            format!("{} cursor {},{}", units.len(), self.s.cursor.0, self.s.cursor.1)
+        }
+
+        /// WriteConsoleOutputW (or A) of one row of cells at (x, y).
+        fn rect_w(&mut self, cells: &[(u16, u16)], x: i32, y: i32, wide: bool) -> String {
+            let cp = self.cp;
+            let cells: Vec<Cell> = cells.iter().map(|&(ch, attr)| Cell::new(if wide { ch } else { super::super::codepage::decode_rect_cell(cp, ch as u8) }, attr)).collect();
+            let n = cells.len() as i32;
+            match self.s.write_rect(&cells, (n, 1), (0, 0), (x, y, x + n - 1, y)) {
+                Some((l, t, r, b)) => format!("1 {l},{t},{r},{b}"),
+                None => "0".into(),
+            }
+        }
+
+        fn more(&mut self) {
+            const W: u16 = 0x4E2D;
+            let end = Self::WIDTH - 1;
+            let cases: [(&str, i32, &[(u16, u16)]); 5] = [
+                ("trail-first-at3", 3, &[(W, 0x207), (0x41, 7), (0x42, 7)]),
+                ("lead-at-end", end, &[(W, 0x107)]),
+                ("pair-at-end", end, &[(W, 0x107), (W, 0x207)]),
+                ("trail-both-bits", 3, &[(0x41, 7), (W, 0x307), (0x42, 7)]),
+                ("lead-colour", 3, &[(W, 0x12E), (0x41, 0x3F), (0x42, 7)]),
+            ];
+            for (name, x, cells) in cases {
+                let y = self.fresh();
+                self.fresh();
+                // (The rectangle Windows says it wrote is the one asked
+                // for, also when the character went to the next row.)
+                let done = self.rect_w(cells, x, y, true);
+                self.lines.push(format!("H {name} {done} | {} | next {}", self.rows(y, 8, if x == 3 { 0 } else { Self::WIDTH - 8 }), self.rows(y + 1, 4, 0)));
+            }
+            let y = self.fresh();
+            self.fresh();
+            self.s.attr = 0x1E;
+            let done = self.console_w(&[W, 0x42], end, y);
+            self.lines.push(format!("H pad-write {done} | end {} | next {}", self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+            self.s.attr = 7;
+            let y = self.fresh();
+            self.fresh();
+            self.s.fill_attrs(0, y, 0x2F, 2 * Self::WIDTH as usize);
+            let done = self.s.write_chars_at(end, y, &[W, 0x42]);
+            self.lines.push(format!("H pad-woc {done} | end {} | next {}", self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+            // (The sweep of the characters outside the plane: two rows.)
+            self.fresh();
+            self.fresh();
+        }
+
+        fn surrogates(&mut self) {
+            let end = Self::WIDTH - 1;
+            for cp in [437, 65001] {
+                self.cp = cp;
+                let cases: [(&str, &[u16]); 6] =
+                    [("emoji", &[0xD83D, 0xDE00]), ("deseret", &[0xD801, 0xDC00]), ("han-b", &[0xD840, 0xDC00]), ("lone-high", &[0xD83D]), ("lone-low", &[0xDE00]), ("swapped", &[0xDE00, 0xD83D])];
+                for (name, units) in cases {
+                    let with = |more: &[u16]| [units, more].concat();
+                    let y = self.fresh();
+                    let done = self.s.write_chars_at(0, y, &with(&[0x41, 0x42]));
+                    self.lines.push(format!("S {cp} {name} woc {done} | {}", self.rows(y, 8, 0)));
+                    self.lines.push(format!("S {cp} {name} rca {} | roa {}", self.read_a(0, y, 8), self.read_rect_a(y, 8)));
+                    self.lines.push(format!("S {cp} {name} rcw1 {} | rcw@1 {} | rcw2 {} | rcw3 {}", self.read_w(0, y, 1), self.read_w(1, y, 2), self.read_w(0, y, 2), self.read_w(0, y, 3)));
+                    let y = self.fresh();
+                    let done = self.console_w(&with(&[0x41]), 0, y);
+                    self.lines.push(format!("S {cp} {name} wc {done} | {}", self.rows(y, 8, 0)));
+                    let y = self.fresh();
+                    let cells: Vec<(u16, u16)> = with(&[0x41]).iter().map(|&u| (u, 7)).collect();
+                    let done = self.rect_w(&cells, 0, y, true);
+                    self.lines.push(format!("S {cp} {name} wout {done} | {}", self.rows(y, 8, 0)));
+                    let y = self.fresh();
+                    let done = self.s.fill_chars(0, y, units[0], 3);
+                    self.lines.push(format!("S {cp} {name} fill {done} | {}", self.rows(y, 8, 0)));
+                }
+                let y = self.fresh();
+                self.fresh();
+                let done = self.s.write_chars_at(end, y, &[0xD83D, 0xDE00, 0x42]);
+                self.lines.push(format!("S {cp} edge-woc {done} | end {} | next {}", self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+                let y = self.fresh();
+                self.fresh();
+                let done = self.console_w(&[0xD83D, 0xDE00, 0x42], end, y);
+                self.lines.push(format!("S {cp} edge-wc {done} | end {} | next {}", self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+                for (name, x) in [("over-lead", 0), ("over-trail", 1)] {
+                    let y = self.fresh();
+                    self.s.write_chars_at(0, y, &[0xD83D, 0xDE00, 0x41]);
+                    let done = self.s.write_chars_at(x, y, &[0x78]);
+                    self.lines.push(format!("S {cp} {name} {done} | {}", self.rows(y, 6, 0)));
+                }
+            }
+            self.cp = 437;
+        }
+
+        const ROW: [u16; 6] = [0x4E2D, 0x41, 0x4E2D, 0x42, 0x4E2D, 0x43];
+
+        fn cuts(&mut self) {
+            self.s.mode = 7;
+            self.lines.push("C setmode 1".into());
+            let cases = [
+                ("ich-trail", 1, "[1@"), ("ich-lead", 0, "[1@"), ("ich2-lead", 0, "[2@"), ("ich-mid", 2, "[1@"),
+                ("dch-trail", 1, "[1P"), ("dch-lead", 0, "[1P"), ("dch-mid", 2, "[2P"), ("dch2-lead", 0, "[2P"),
+                ("ech-trail", 1, "[1X"), ("ech-lead", 0, "[1X"), ("ech-mid", 2, "[2X"), ("ech2-lead", 0, "[2X"),
+                ("el0-trail", 4, "[K"), ("el0-lead", 3, "[K"), ("el1-lead", 3, "[1K"), ("el1-trail", 4, "[1K"),
+                ("print-trail", 1, "x"), ("print-lead", 0, "x"), ("wide-trail", 1, "\u{3042}"), ("wide-before", 2, "\u{3042}"),
+            ];
+            for (name, x, text) in cases {
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &Self::ROW);
+                let mut units: Vec<u16> = if text.starts_with('[') { vec![0x1B] } else { Vec::new() };
+                units.extend(text.encode_utf16());
+                let done = self.console_w(&units, x, y);
+                self.lines.push(format!("C {name} {done} | {}", self.rows(y, 12, 0)));
+            }
+            for (name, back) in [("ich-end", 2), ("ich-end3", 3)] {
+                let y = self.fresh();
+                self.s.write_chars_at(Self::WIDTH - back, y, &[0x4E2D]);
+                let done = self.console_w(&[0x1B, 0x5B, 0x31, 0x40], 0, y);
+                self.lines.push(format!("C {name} {done} | end {}", self.rows(y, 4, Self::WIDTH - 4)));
+            }
+            let y = self.fresh();
+            self.fresh();
+            let done = self.console_w(&[0x4E2D, 0x42], Self::WIDTH - 1, y);
+            self.lines.push(format!("C vt-edge1 {done} | end {} | next {}", self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+            let y = self.fresh();
+            self.fresh();
+            let done = self.console_w(&[0x4E2D], Self::WIDTH - 2, y);
+            self.lines.push(format!("C vt-edge2 {done} | end {}", self.rows(y, 4, Self::WIDTH - 4)));
+            self.s.write(&[0x42]);
+            self.lines.push(format!("C vt-edge2-then cursor {},{} | end {} | next {}", self.s.cursor.0, self.s.cursor.1, self.rows(y, 4, Self::WIDTH - 4), self.rows(y + 1, 4, 0)));
+            self.lines.push("C setmode-back 1".into());
+        }
+
+        fn scrolls(&mut self) {
+            let cases = [
+                ("cut", (1, 3), 12, (0x23, 7)), ("onto-trail", (2, 2), 4, (0x23, 7)), ("onto-lead", (2, 2), 3, (0x23, 7)), ("pair", (0, 1), 12, (0x23, 7)),
+                ("lead-alone", (0, 0), 12, (0x23, 7)), ("trail-alone", (1, 1), 12, (0x23, 7)), ("fill-wide", (2, 4), 12, (0x3042, 7)),
+                ("fill-wide1", (2, 2), 12, (0x3042, 7)), ("fill-lvb", (2, 2), 12, (0x23, 0x107)), ("left", (1, 8), 0, (0x23, 7)), ("right", (0, 7), 1, (0x23, 7)),
+            ];
+            for (name, source, dest, fill) in cases {
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &Self::ROW);
+                let ok = self.s.scroll_rect((source.0, y, source.1, y), None, (dest, y), Cell::new(fill.0, fill.1));
+                self.lines.push(format!("R {name} {} | {}", ok as u8, self.rows(y, 16, 0)));
+            }
+            let y = self.fresh();
+            self.s.write_chars_at(0, y, &Self::ROW);
+            let ok = self.s.scroll_rect((0, y, 8, y), Some((0, y, 12, y)), (6, y), Cell::new(0x23, 7));
+            self.lines.push(format!("R clip {} | {}", ok as u8, self.rows(y, 16, 0)));
+        }
+
+        fn halves(&mut self) {
+            const W: u16 = 0x4E2D;
+            const O: u16 = 0x3042;
+            let cases: [(&str, [(u16, u16); 3]); 14] = [
+                ("lone-lead", [(W, 0x107), (0x41, 7), (0x42, 7)]), ("lone-trail", [(0x41, 7), (W, 0x207), (0x42, 7)]),
+                ("lead-last", [(0x41, 7), (0x42, 7), (W, 0x107)]), ("trail-first", [(W, 0x207), (0x41, 7), (0x42, 7)]),
+                ("mismatch", [(W, 0x107), (O, 0x207), (0x42, 7)]), ("lead-lead", [(W, 0x107), (W, 0x107), (0x42, 7)]),
+                ("trail-trail", [(W, 0x207), (W, 0x207), (0x42, 7)]), ("both-bits", [(W, 0x307), (0x41, 7), (0x42, 7)]),
+                ("plain-plain", [(W, 7), (W, 7), (0x42, 7)]), ("trail-lead", [(W, 0x207), (W, 0x107), (0x42, 7)]),
+                ("lead-narrow-trail", [(0x41, 0x107), (W, 0x207), (0x42, 7)]), ("wide-last", [(0x41, 7), (0x42, 7), (W, 7)]),
+                ("lead-plain", [(W, 0x107), (W, 7), (0x42, 7)]), ("plain-trail", [(W, 7), (W, 0x207), (0x42, 7)]),
+            ];
+            for (name, cells) in cases {
+                let y = self.fresh();
+                let done = self.rect_w(&cells, 0, y, true);
+                self.lines.push(format!("H {name} {done} | {} | rca {}", self.rows(y, 6, 0), self.read_a(0, y, 6)));
+            }
+            let y = self.fresh();
+            self.s.write_chars_at(0, y, &[W, 0x41]);
+            let done = self.rect_w(&[(0x41, 7), (O, 0x107)], 0, y, true);
+            self.lines.push(format!("H over-pair {done} | {}", self.rows(y, 6, 0)));
+        }
+
+        fn ansi(&mut self) {
+            for cp in [65001, 437] {
+                self.cp = cp;
+                let texts: [(&str, &[u8]); 9] = [
+                    ("e-acute", b"\xc3\xa9AB"), ("euro", b"\xe2\x82\xacAB"), ("han", b"\xe4\xb8\xadAB"), ("emoji", b"\xf0\x9f\x98\x80AB"), ("lone-lead", b"\xc3AB"),
+                    ("lone-cont", b"\xa9AB"), ("cut-short", b"AB\xe4\xb8"), ("ascii", b"ABC"), ("cp437", b"\x82\xe9B"),
+                ];
+                for (name, data) in texts {
+                    let y = self.fresh();
+                    let done = self.s.write_codes_at(0, y, &super::super::codepage::decode_counted(cp, data));
+                    self.lines.push(format!("A {cp} {name} woca {done} | {} | rca {}", self.rows(y, 8, 0), self.read_a(0, y, 8)));
+                    let y = self.fresh();
+                    self.fresh();
+                    self.s.set_cursor(0, y);
+                    // WriteConsoleA: a sequence cut short waits for the
+                    // next write (which here is a new line).
+                    let units = super::super::codepage::decode(cp, data, &mut self.pending);
+                    self.s.write(&units);
+                    self.lines.push(format!("A {cp} {name} wca {} cursor {},{} | {}", data.len(), self.s.cursor.0, self.s.cursor.1, self.rows(y, 8, 0)));
+                    let units = super::super::codepage::decode(cp, b"\r\n", &mut self.pending);
+                    self.s.write(&units);
+                }
+                for byte in [0x41u8, 0xE9, 0xC3, 0x80, 0x82, 0x01] {
+                    let y = self.fresh();
+                    let done = self.s.fill_chars(0, y, super::super::codepage::decode_cell(cp, byte), 3);
+                    self.lines.push(format!("A {cp} fill-{byte:02x} {done} | {}", self.rows(y, 6, 0)));
+                }
+                let cells: [(&str, [(u16, u16); 3]); 4] = [
+                    ("utf8", [(0xC3, 7), (0xA9, 7), (0x41, 7)]), ("high", [(0xE9, 7), (0x41, 7), (0x42, 7)]),
+                    ("high-word", [(0x4E2D, 7), (0x1141, 7), (0x42, 7)]), ("oem", [(0x82, 7), (0x01, 7), (0x42, 7)]),
+                ];
+                for (name, cells) in cells {
+                    let y = self.fresh();
+                    let done = self.rect_w(&cells, 0, y, false);
+                    self.lines.push(format!("A {cp} wouta-{name} {done} | {} | roa {}", self.rows(y, 6, 0), self.read_rect_a(y, 6)));
+                }
+                for (name, middle) in [("narrow", 0xE9), ("wide", 0x4E2D), ("box", 0x2554), ("ctl", 0x263A)] {
+                    let y = self.fresh();
+                    self.s.write_chars_at(0, y, &[0x41, 0x42, middle, 0x43, 0x44]);
+                    let read = |x: i32, count: usize| self.read_a(x, y, count);
+                    let line = format!(
+                        "A {cp} read-{name} 0+2 {} | 0+3 {} | 2+1 {} | 2+2 {} | 3+2 {} | 3+4 {} | 0+8 {} | roa {}",
+                        read(0, 2), read(0, 3), read(2, 1), read(2, 2), read(3, 2), read(3, 4), read(0, 8), self.read_rect_a(y, 8)
+                    );
+                    self.lines.push(line);
+                }
+            }
+            self.cp = 437;
+        }
+
+        fn no_wrap(&mut self) {
+            const W: u16 = 0x4E2D;
+            const O: u16 = 0x3042;
+            let width = Self::WIDTH;
+            let edge = |p: &Probe, y: i32| format!("end {} | next {}", p.rows(y, 4, width - 4), p.rows(y + 1, 4, 0));
+            let cases: [(&str, i32, &[u16]); 5] =
+                [("wide-two", width - 2, &[W, 0x42]), ("wide-three", width - 3, &[W, O]), ("narrow-last", width - 1, &[0x41, 0x42]), ("narrow-two", width - 2, &[0x41, 0x42, 0x43]), ("wide-four", width - 4, &[W, O, 0x42])];
+            for mode in [1, 5] {
+                self.s.mode = mode;
+                self.lines.push(format!("W {mode} setmode 1"));
+                for (name, x, units) in cases {
+                    let y = self.fresh();
+                    self.fresh();
+                    let done = self.console_w(units, x, y);
+                    self.lines.push(format!("W {mode} {name} {done} | {}", edge(self, y)));
+                }
+            }
+            self.s.mode = 5;
+            let cases: [(&str, i32, &[u16]); 3] = [("wide-last-alone", width - 1, &[W]), ("wide-last", width - 1, &[W, 0x42]), ("wide-wide", width - 2, &[W, O])];
+            for (name, x, units) in cases {
+                let y = self.fresh();
+                self.fresh();
+                let done = self.console_w(units, x, y);
+                self.lines.push(format!("W 5 {name} {done} | {}", edge(self, y)));
+            }
+            self.s.mode = 1;
+            let wide8 = |p: &Probe, y: i32| p.rows(y, 8, width - 8);
+            let y = self.fresh();
+            self.fresh();
+            let digits: Vec<u16> = (0x30..0x3A).collect();
+            let done = self.console_w(&digits, width - 6, y);
+            self.lines.push(format!("W 1 long {done} | end {} | next {}", wide8(self, y), self.rows(y + 1, 4, 0)));
+            let y = self.fresh();
+            self.fresh();
+            let first = self.console_w(&[0x41, 0x42], width - 3, y);
+            self.s.write(&[0x43, 0x44, 0x45]);
+            self.lines.push(format!("W 1 two-calls {first} then 3 cursor {},{} | end {} | next {}", self.s.cursor.0, self.s.cursor.1, wide8(self, y), self.rows(y + 1, 4, 0)));
+            let y = self.fresh();
+            self.fresh();
+            let done = self.console_w(&[0x41, 0x42, 0x0D, 0x43, 0x44, 0x45], width - 2, y);
+            self.lines.push(format!("W 1 return {done} | start {} | end {}", self.rows(y, 4, 0), wide8(self, y)));
+            let y = self.fresh();
+            self.fresh();
+            let done = self.console_w(&[0x41, 0x42, 8, 8, 8, 0x43, 0x44, 0x45, 0x46, 0x47], width - 3, y);
+            self.lines.push(format!("W 1 backspace {done} | end {}", wide8(self, y)));
+            self.s.mode = 7;
+            self.lines.push("W setmode-back 1".into());
+        }
+    }
+
+    #[test]
+    fn windows_console_measurements() {
+        let mut probe = Probe { s: Screen::new(Probe::WIDTH, 30, Probe::WIDTH, 30), cp: 437, next_row: 20, pending: Vec::new(), lines: Vec::new() };
+        assert_eq!(probe.s.mode, 7);
+        probe.more();
+        probe.surrogates();
+        probe.cuts();
+        probe.scrolls();
+        probe.halves();
+        probe.ansi();
+        // (The double-byte code pages, which OTW's console has not: the
+        // probe's rows for them, round and round its seven, end four on.)
+        for _ in 0..4 {
+            probe.fresh();
+        }
+        probe.no_wrap();
+        let measured: Vec<&str> = include_str!("testdata/console-cells-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+        let mut wrong = Vec::new();
+        for (index, line) in measured.iter().enumerate() {
+            let ours = probe.lines.get(index).map_or("", |l| l.trim_end());
+            if ours != *line {
+                wrong.push(format!("Windows: {line}\n    here: {ours}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {} lines differ:\n{}", wrong.len(), measured.len(), wrong.join("\n"));
+        assert_eq!(probe.lines.len(), measured.len());
     }
 }

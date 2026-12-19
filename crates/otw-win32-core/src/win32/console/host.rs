@@ -82,9 +82,11 @@ pub fn start(ctx: &ApiContext, console: u32) {
 struct Font {
     cell: (i32, i32),
     face: Option<(Arc<crate::win32::fonts::FaceData>, f32, i32)>,
-    glyphs: Mutex<HashMap<u16, Arc<Glyph>>>,
+    glyphs: Mutex<HashMap<u32, Arc<Glyph>>>,
 }
 
+/// A character's picture: its coverage, `width` pixels a row, placed
+/// from the left edge of the character's first cell.
 #[derive(Debug, Default)]
 struct Glyph {
     left: i32,
@@ -134,16 +136,49 @@ pub fn cell_size() -> (i32, i32) {
     font().cell
 }
 
-fn glyph(c: u16) -> Arc<Glyph> {
+/// The face a character the console's own face lacks is drawn from:
+/// the first of the faces a Latin face links to that has it
+/// (`fontlink`: DejaVu Sans, then the Chinese and Japanese, the Korean
+/// and the emoji face), as GDI fills such characters in.
+fn linked_face(code: u32) -> Option<Arc<crate::win32::fonts::FaceData>> {
+    let db = crate::win32::fonts::db();
+    crate::win32::fontlink::LATIN.iter().find_map(|family| {
+        let face = db.best_match(db.family_index(family)?, 400, 5, 0)?;
+        let data = db.face_data(face);
+        (data.units_per_em > 0 && crate::win32::fontlink::covers(family, &data, code)).then_some(data)
+    })
+}
+
+/// The picture of the character `c`, which takes `cells` cells (two for
+/// a double-width one, #837). From the console's face; a character it
+/// lacks comes from a linked face, at the same size, in the middle of
+/// its cells.
+fn glyph(c: u32, cells: i32) -> Arc<Glyph> {
     let font = font();
-    if let Some(g) = font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).get(&c) {
+    // (One picture for each number of cells: a double-width character
+    // kept in one cell is not the one in the middle of two.)
+    let key = c | if cells > 1 { 1 << 31 } else { 0 };
+    if let Some(g) = font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return g.clone();
     }
     let glyph = Arc::new(match &font.face {
         Some((data, scale, baseline)) => {
-            let index = data.glyph_index(c as u32);
-            let rendered = crate::win32::fonts::render(data, &[(index, 0.0, *baseline as f32)], [*scale, 0.0, 0.0, *scale]);
-            Glyph { left: rendered.left, top: rendered.top, width: rendered.right - rendered.left, coverage: rendered.coverage }
+            let index = data.glyph_index(c);
+            let linked = if index == 0 { linked_face(c) } else { None };
+            match linked {
+                Some(other) => {
+                    let scale = EM / other.units_per_em as f32;
+                    let index = other.glyph_index(c);
+                    let advance = other.glyph_metrics(index)[1] as f32 * scale;
+                    let start = (((cells * font.cell.0) as f32 - advance) / 2.0).round().max(0.0);
+                    let rendered = crate::win32::fonts::render(&other, &[(index, start, *baseline as f32)], [scale, 0.0, 0.0, scale]);
+                    Glyph { left: rendered.left, top: rendered.top, width: rendered.right - rendered.left, coverage: rendered.coverage }
+                }
+                None => {
+                    let rendered = crate::win32::fonts::render(data, &[(index, 0.0, *baseline as f32)], [*scale, 0.0, 0.0, *scale]);
+                    Glyph { left: rendered.left, top: rendered.top, width: rendered.right - rendered.left, coverage: rendered.coverage }
+                }
+            }
         }
         None => {
             let face = crate::win32::gfx::pick_face(13, false);
@@ -158,11 +193,30 @@ fn glyph(c: u16) -> Arc<Glyph> {
                     }
                 }
             }
-            Glyph { left: (font.cell.0 - w) / 2, top: 0, width: w, coverage }
+            Glyph { left: (cells * font.cell.0 - w) / 2, top: 0, width: w, coverage }
         }
     });
-    font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).insert(c, glyph.clone());
+    font.glyphs.lock().unwrap_or_else(|p| p.into_inner()).insert(key, glyph.clone());
     glyph
+}
+
+/// The pixels of `glyph` that lie in one cell of `cell` pixels, with
+/// their coverage, from the cell's corner: the character's first cell,
+/// or (`second`) the second cell of a double-width character, which
+/// shows the part of the picture one cell further right.
+fn cell_pixels(glyph: &Glyph, cell: (i32, i32), second: bool) -> Vec<(i32, i32, u8)> {
+    let shift = if second { cell.0 } else { 0 };
+    let mut out = Vec::new();
+    if glyph.width <= 0 {
+        return out;
+    }
+    for (i, &coverage) in glyph.coverage.iter().enumerate() {
+        let (gx, gy) = (glyph.left + i as i32 % glyph.width - shift, glyph.top + i as i32 / glyph.width);
+        if coverage != 0 && gx >= 0 && gy >= 0 && gx < cell.0 && gy < cell.1 {
+            out.push((gx, gy, coverage));
+        }
+    }
+    out
 }
 
 fn rgb(index: u16) -> Rgb {
@@ -288,7 +342,7 @@ pub fn selection_text(rows: &[Vec<Cell>], first_row: i32, selection: ((i32, i32)
         let Some(row) = rows.get((y - first_row) as usize) else { continue };
         let from = if y == start.1 { start.0.max(0) as usize } else { 0 };
         let to = if y == end.1 { (end.0 as usize + 1).min(row.len()) } else { row.len() };
-        let mut line: Vec<u16> = super::screen::cells_text(row.get(from..to.max(from)).unwrap_or(&[]));
+        let mut line: Vec<u16> = super::screen::cells_shown(row.get(from..to.max(from)).unwrap_or(&[]));
         while line.last() == Some(&(b' ' as u16)) {
             line.pop();
         }
@@ -363,20 +417,13 @@ fn draw_cell(p: &mut crate::win32::user::Painter<'_>, x: i32, y: i32, cell: Cell
     let (cw, ch) = cell_size();
     let (fg, bg) = colors(cell.attr, selected);
     p.fill(Rect::new(x, y, x + cw, y + ch), bg);
-    // (The second cell of a double-width character shows none of it.)
-    if cell.ch > b' ' as u16 && cell.ch != 0xA0 && !cell.trailing() {
-        let g = glyph(cell.ch);
-        if g.width > 0 {
-            for (i, &coverage) in g.coverage.iter().enumerate() {
-                if coverage == 0 {
-                    continue;
-                }
-                let (gx, gy) = (g.left + i as i32 % g.width, g.top + i as i32 / g.width);
-                if gx < 0 || gy < 0 || gx >= cw || gy >= ch {
-                    continue;
-                }
-                p.pixel(x + gx, y + gy, blend(fg, bg, coverage));
-            }
+    // A double-width character is drawn across its two cells: each of
+    // them shows its half of the picture (#837).
+    if cell.ch > b' ' as u16 && cell.ch != 0xA0 {
+        let wide = cell.attr & super::screen::LVB_HALVES != 0;
+        let g = glyph(cell.code(), if wide { 2 } else { 1 });
+        for (gx, gy, coverage) in cell_pixels(&g, (cw, ch), cell.trailing()) {
+            p.pixel(x + gx, y + gy, blend(fg, bg, coverage));
         }
     }
     if cell.attr & COMMON_LVB_UNDERSCORE != 0 {
@@ -907,7 +954,7 @@ mod tests {
     use super::*;
 
     fn row(text: &str) -> Vec<Cell> {
-        let mut cells: Vec<Cell> = text.encode_utf16().map(|ch| Cell { ch, attr: 7 }).collect();
+        let mut cells: Vec<Cell> = text.encode_utf16().map(|ch| Cell::new(ch, 7)).collect();
         cells.resize(10, Cell::blank(7));
         cells
     }
@@ -1070,6 +1117,72 @@ mod tests {
         assert_eq!(pixel(&ctx, &mut memory, hwnd, 4 * cw, ch), colors(0x1E, false).1, "the blue cell");
         assert_eq!(pixel(&ctx, &mut memory, hwnd, 3 * cw, ch), colors(7, false).1, "a blank cell beside it");
         assert_eq!(pixel(&ctx, &mut memory, hwnd, 4 * cw, 0), colors(7, false).1, "the cell above");
+    }
+
+    /// #837: a picture wider than a cell is cut where the cells meet: the
+    /// character's first cell shows its left part, the second cell of a
+    /// double-width character the part one cell further right.
+    #[test]
+    fn a_double_width_characters_picture_is_split_between_its_cells() {
+        // 6 x 2 pixels from one pixel left of the cell's edge, each
+        // pixel's coverage its column (1-6) plus ten times its row.
+        let glyph = Glyph { left: 1, top: 3, width: 6, coverage: (0..12).map(|i| (i % 6 + 1 + 10 * (i / 6)) as u8).collect() };
+        let cell = (4, 8);
+        assert_eq!(cell_pixels(&glyph, cell, false), [(1, 3, 1), (2, 3, 2), (3, 3, 3), (1, 4, 11), (2, 4, 12), (3, 4, 13)]);
+        assert_eq!(cell_pixels(&glyph, cell, true), [(0, 3, 4), (1, 3, 5), (2, 3, 6), (0, 4, 14), (1, 4, 15), (2, 4, 16)]);
+        // A one-cell character's picture ends at its cell.
+        let narrow = Glyph { left: 0, top: 0, width: 2, coverage: vec![9, 9] };
+        assert_eq!(cell_pixels(&narrow, cell, false), [(0, 0, 9), (1, 0, 9)]);
+        assert!(cell_pixels(&narrow, cell, true).is_empty());
+        assert!(cell_pixels(&Glyph::default(), cell, false).is_empty());
+    }
+
+    /// #837: a double-width character is drawn in both its cells (中 from
+    /// the linked face that has it, the console's own face having none),
+    /// a character outside the Basic Multilingual Plane too; the cell of
+    /// a one-cell character beside them stays its own.
+    #[test]
+    fn a_double_width_character_paints_across_both_cells() {
+        let (ctx, mut memory, hwnd, console) = window();
+        screen_of(console, |screen| {
+            screen.write_chars_at(0, 1, &[0x4E2D]);
+            screen.write_chars_at(4, 1, &[0xD840, 0xDC00]);
+        });
+        paint(&ctx, &mut memory, hwnd, true);
+        let (cw, ch) = cell_size();
+        let background = colors(7, false).1;
+        let mut inked = |column: i32| {
+            let mut count = 0;
+            for y in ch..2 * ch {
+                for x in column * cw..(column + 1) * cw {
+                    count += usize::from(pixel(&ctx, &mut memory, hwnd, x, y) != background);
+                }
+            }
+            count
+        };
+        // (With no font at all there is nothing to tell apart.)
+        if font().face.is_none() || linked_face(0x4E2D).is_none() {
+            return;
+        }
+        let (first, second) = (inked(0), inked(1));
+        assert!(first > 0 && second > 0, "both cells of U+4E2D: {first}, {second}");
+        assert_eq!(inked(2), 0, "the blank cell after it");
+        if linked_face(0x20000).is_some() {
+            let (first, second) = (inked(4), inked(5));
+            assert!(first > 0 && second > 0, "both cells of U+20000: {first}, {second}");
+        }
+        assert_eq!(inked(6), 0);
+    }
+
+    /// #837: a character outside the Basic Multilingual Plane is copied
+    /// as its surrogate pair, once for its two cells.
+    #[test]
+    fn a_selection_copies_a_character_outside_the_plane() {
+        let mut screen = super::super::screen::Screen::new(10, 2, 10, 2);
+        screen.write_chars_at(0, 0, &[0x41, 0xD83D, 0xDE00, 0x42]);
+        let rows = vec![screen.row(0).to_vec()];
+        assert_eq!(selection_text(&rows, 0, ((0, 0), (3, 0))), [0x41, 0xD83D, 0xDE00, 0x42]);
+        assert_eq!(screen.line_text(0), "A\u{1F600}B");
     }
 
     #[test]

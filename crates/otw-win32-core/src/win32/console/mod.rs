@@ -1558,7 +1558,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         .chunks_exact(4)
                         .map(|b| {
                             let ch = u16::from_le_bytes([b[0], b[1]]);
-                            Cell { ch: if narrow { codepage::decode_byte(cp, ch as u8) } else { ch }, attr: u16::from_le_bytes([b[2], b[3]]) }
+                            Cell::new(if narrow { codepage::decode_byte(cp, ch as u8) } else { ch }, u16::from_le_bytes([b[2], b[3]]))
                         })
                         .collect();
                     c.screens.get_mut(&screen)?.write_rect(&cells, (w, h), (fx, fy), region)
@@ -1585,8 +1585,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             // page 65001's own answers: #836.)
                             let ch = match narrow {
                                 true if cell.trailing() => 0,
-                                true => codepage::encode_unit(cp, cell.ch) as u16,
-                                false => cell.ch,
+                                true => codepage::encode_unit(cp, cell.unit()) as u16,
+                                false => cell.unit(),
                             };
                             bytes.extend_from_slice(&ch.to_le_bytes());
                             bytes.extend_from_slice(&cell.attr.to_le_bytes());
@@ -1610,7 +1610,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let done = with(|s| {
                 let c = s.consoles.get_mut(&console)?;
                 let ch = if name.ends_with('A') { codepage::decode_byte(c.output_cp, ch as u8) } else { ch };
-                Some(c.screens.get_mut(&screen)?.scroll_rect(source, clip, dest, Cell { ch, attr }))
+                Some(c.screens.get_mut(&screen)?.scroll_rect(source, clip, dest, Cell::new(ch, attr)))
             });
             if done == Some(true) {
                 ok(1)
