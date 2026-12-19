@@ -2447,8 +2447,12 @@ fn the_night_light_tile_warms_the_screen_but_not_the_frame() {
     f.shell.night.change(night::Settings::default(), crate::shell::now(), true);
     let mut plain = Surface::new(1024, 700, 32);
     f.shell.paint(&mut plain, Layer::Top, &[]);
-    assert!(warm.pixels == plain.pixels, "the frame is not tinted");
     f.shell.night.change(night::Settings { on: true, ..night::Settings::default() }, crate::shell::now(), true);
+    // The shell's clock is the real one: the minute may turn between two
+    // paints, but not on both sides of the plain one (#1055).
+    let mut warm_again = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut warm_again, Layer::Top, &[]);
+    assert!(warm.pixels == plain.pixels || warm_again.pixels == plain.pixels, "the frame is not tinted");
     // The next start shows it at once.
     let again = Shell::new(f.shell.volume().cloned(), Vec::new());
     assert_eq!(again.night_strength(start), night::DEFAULT_STRENGTH);
