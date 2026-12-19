@@ -790,19 +790,24 @@ impl crate::win32::dlls::Dll for Crypto {
     }
 
     fn nt6_arg_count(&self, name: &str) -> Option<usize> {
-        use crate::win32::nt6::{crypt, wintrust};
-        wintrust::arg_count(name).or_else(|| crypt::arg_count(name))
+        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
+        wintrust::arg_count(name).or_else(|| crypt::arg_count(name)).or_else(|| dpapi::arg_count(name)).or_else(|| credman::arg_count(name))
     }
 
     fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-        use crate::win32::nt6::{crypt, wintrust};
-        wintrust::call(ctx, memory, name, a).or_else(|| crypt::call(ctx, memory, name, a))
+        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
+        wintrust::call(ctx, memory, name, a)
+            .or_else(|| crypt::call(ctx, memory, name, a))
+            .or_else(|| dpapi::call(ctx, memory, name, a))
+            .or_else(|| credman::call(ctx, memory, name, a))
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
         // The stores too: Windows 9x programs open them (IE5's setup runs
         // `rundll32` on a DLL that calls CertOpenSystemStoreA, #388).
-        crate::win32::nt6::wintrust::FUNCTIONS.contains(&name) || crate::win32::nt6::crypt::arg_count(name).is_some()
+        // DPAPI and the Credential Manager (#1053): written for both.
+        use crate::win32::nt6::{credman, crypt, dpapi, wintrust};
+        wintrust::FUNCTIONS.contains(&name) || crypt::arg_count(name).is_some() || dpapi::arg_count(name).is_some() || credman::arg_count(name).is_some()
     }
 
     fn publisher(&self, file: &[u8]) -> Option<String> {

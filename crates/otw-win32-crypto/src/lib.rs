@@ -1,4 +1,4 @@
-//! Cryptography: CryptoAPI (`cryptapi`, `cryptkey`), Authenticode and trust (`trust`), NT 6's WinTrust and crypt functions (`nt6::...`).
+//! Cryptography: CryptoAPI (`cryptapi`, `cryptkey`), Authenticode and trust (`trust`), NT 6's WinTrust and crypt functions, DPAPI and the Credential Manager (`nt6::...`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -52,6 +52,8 @@ pub mod win32 {
         pub use otw_win32_core::win32::nt6::*;
         pub mod wintrust;
         pub mod crypt;
+        pub mod dpapi;
+        pub mod credman;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]

@@ -94,6 +94,8 @@ pub fn begin_session(token: Token) {
 pub fn end_session() {
     set_session(None);
     set_logon_secret(None);
+    // The Credential Manager's CRED_PERSIST_SESSION entries (#1053).
+    super::credman::end_logon();
 }
 
 /// The logged-on user's NT hash (MD4 of the password in UTF-16), kept in

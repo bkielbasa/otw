@@ -17,6 +17,12 @@ otw-kernel = { path = "../otw-kernel", default-features = false }
 otw-fs = { path = "../otw-fs", default-features = false }
 # The rasterizer (`win32::raster`), which GDI's 3D neighbours share.
 otw-shader = { path = "../otw-shader", default-features = false }
+# DPAPI's blobs and the Credential Manager's store (`security::dpapi`,
+# #1053): AES-256-GCM, its keys made with HKDF-SHA-256. The same
+# RustCrypto crates rustls' provider already builds into OTW.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hkdf = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 # Executable test pages for the CRT's and the thunks' tests.
 libc = { version = "0.2", optional = true }
 # The thunks' tests run them on a Unicorn CPU.

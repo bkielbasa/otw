@@ -1,0 +1,304 @@
+# What Windows answers to the Credential Manager's and DPAPI's calls
+# (#1053): an excerpt of scripts/windows-oracle/cred1053.c's output on
+# Windows Server 2025 10.0.26100, GitHub Actions runs 50533706534 (the
+# calls) and 50533915774 (the domain name lengths), built 32- and 64-bit:
+# the two printed the same but for the layouts. Every name, user and
+# secret is a throwaway the probe made. `security::credman`'s and
+# `nt6::credman`/`nt6::dpapi`'s tests replay it.
+== layouts
+x86 arch 32-bit
+x86 sizeof CREDENTIALW 52 CREDENTIALA 52 CREDENTIAL_ATTRIBUTEW 16
+x86 offsets Flags 0 Type 4 TargetName 8 Comment 12 LastWritten 16 CredentialBlobSize 24 CredentialBlob 28 Persist 32 AttributeCount 36 Attributes 40 TargetAlias 44 UserName 48
+x86 attribute offsets Keyword 0 Flags 4 ValueSize 8 Value 12
+x64 arch 64-bit
+x64 sizeof CREDENTIALW 80 CREDENTIALA 80 CREDENTIAL_ATTRIBUTEW 24
+x64 offsets Flags 0 Type 4 TargetName 8 Comment 16 LastWritten 24 CredentialBlobSize 32 CredentialBlob 40 Persist 48 AttributeCount 52 Attributes 56 TargetAlias 64 UserName 72
+x64 attribute offsets Keyword 0 Flags 8 ValueSize 12 Value 16
+CredGetSessionTypes(7) 1 err 0: 0 3 3 3 3 3 3 -286331154
+CredGetSessionTypes(3) 1 err 0: 0 3 3 -286331154
+CredGetSessionTypes(max+5) 1 err 0 last 0
+CredGetSessionTypes(0) 1 err 0
+CredGetSessionTypes(NULL) 0 err 1780
+== writes
+write NULL credential: 0 err 87
+write NULL target: 0 err 87
+write empty target: 0 err 87
+write type 0: 0 err 87
+write type 99: 0 err 87
+write type domain certificate: 0 err 87
+write type visible password: 1 err 0
+write type generic certificate: 1 err 0
+write type domain extended: 0 err 87
+write persist 0: 0 err 87
+write persist 4: 0 err 87
+write write flags 2: 0 err 87
+write write flags 0x100: 0 err 87
+write cred flags PROMPT_NOW: 1 err 0
+write cred flags USERNAME_TARGET (generic): 0 err 87
+write cred flags 0x1000: 0 err 87
+write cred flags PASSWORD_FOR_CERT: 1 err 0
+write blob max: 1 err 0
+write blob max+1: 0 err 1783
+write comment 256: 0 err 1734
+write comment 257: 0 err 1734
+write user 513: 0 err 1734
+write user 514: 0 err 1734
+write alias 256: 0 err 1734
+write alias 257: 0 err 1734
+write target 32767: 0 err 1734
+write target 32768: 0 err 1734
+write attributes 64: 1 err 0
+write attributes 65: 0 err 1783
+write attributes 1 NULL: 0 err 87
+write attribute value 256: 1 err 0
+write attribute value 257: 0 err 1783
+write attribute keyword 256: 1 err 0
+write attribute keyword 257: 0 err 87
+write attribute keyword empty: 0 err 87
+write attribute keyword NULL: 0 err 87
+write attribute flags 1: 1 err 0
+write attribute value NULL size 1: 0 err 87
+write domain no user: 0 err 2202
+write domain empty user: 0 err 2202
+write domain user without domain: 1 err 0
+write domain upn user: 1 err 0
+write domain odd blob: 0 err 87
+write domain empty blob: 1 err 0
+write domain session: 1 err 0
+write domain enterprise: 1 err 0
+write domain wildcard: 0 err 87
+write domain star: 1 err 0
+write domain target 337: 0 err 87
+write domain target 338: 0 err 87
+write domain USERNAME_TARGET: 0 err 87
+write domain space: 0 err 87
+write comment 200: 1 err 0
+write alias 200: 1 err 0
+write comment 250: 1 err 0
+write alias 250: 1 err 0
+write comment 254: 1 err 0
+write alias 254: 1 err 0
+write comment 255: 1 err 0
+write alias 255: 1 err 0
+write user 256: 1 err 0
+write user 510: 1 err 0
+write user 511: 1 err 0
+write user 512: 1 err 0
+write target 256: 1 err 0
+write target 1000: 1 err 0
+write target 32765: 1 err 0
+write target 32766: 1 err 0
+write attribute keyword 255: 1 err 0
+write domain 'long' (63): 1 err 0
+write domain 'long' (64): 0 err 87
+write domain 'long' (306): 0 err 87
+write domain 'cred1053_host' (13): 1 err 0
+write domain 'cred1053-host' (13): 1 err 0
+write domain 'cred1053host:8080' (17): 1 err 0
+write domain 'cred1053@host' (13): 1 err 0
+write domain 'cred1053\host' (13): 1 err 0
+write domain '*.cred1053.example' (18): 1 err 0
+write domain 'cred1053.*' (10): 0 err 87
+write domain 'Domain:target=cred1053h' (23): 1 err 0
+write domain 'Domain:target=cred1053/h' (24): 0 err 87
+write domain 'cred1053.example.' (17): 1 err 0
+write domain 'CRED1053DOM\*' (13): 0 err 87
+write domain 'cred1053%host' (13): 1 err 0
+write domain 'cred1053,host' (13): 0 err 87
+write domain 'cred1053;host' (13): 0 err 87
+write domain 'cred1053=host' (13): 0 err 87
+write generic with space and star: 1 err 0
+write preserve on a new entry: 0 err 87
+write blob size 0 pointer set: 1 err 0
+write blob NULL size 2: 0 err 87
+write domain dotted 100: 1 err 0
+write domain dotted 127: 1 err 0
+write domain dotted 128: 1 err 0
+write domain dotted 200: 1 err 0
+write domain dotted 240: 1 err 0
+write domain dotted 253: 1 err 0
+write domain dotted 254: 0 err 87
+write domain dotted 255: 0 err 87
+write domain dotted 256: 0 err 87
+write domain dotted 257: 0 err 87
+write domain dotted 300: 0 err 87
+== reads
+read upper case: 1 err 0
+read alias: 0 err 1168
+read other type: 0 err 87
+read flags 1: 1 err 0
+read flags 0x80: 1 err 0
+read missing: 0 err 1168
+read type 0: 0 err 87
+read type 99: 0 err 87
+read empty name: 0 err 87
+read NULL name: 0 err 87
+read NULL out: 0 err 87
+read domain as generic: 0 err 1168
+== deletes
+delete missing 0 err 1168
+delete NULL 0 err 87
+delete empty 0 err 87
+delete type 0 0 err 87
+delete type 99 0 err 87
+delete flags 1 1 err 0
+delete other type 0 err 87
+delete as domain visible 0 err 1168
+delete upper case 1 err 0
+delete A 0 err 1168
+== preserve
+preserve, blob given 0 err 87
+  blob now 2:7077
+preserve, other type 0 err 87
+preserve on new, no blob 0 err 1168
+== enumerate
+enumerate 'cred1053/*': 1 err 0 count 4 [cred1053/C t1 p1] [cred1053/b t1 p2] [cred1053/a t1 p3] [CRED1053/full t1 p3] (ours 4)
+enumerate 'CRED1053/*': 1 err 0 count 4 [cred1053/C t1 p1] [cred1053/b t1 p2] [cred1053/a t1 p3] [CRED1053/full t1 p3] (ours 4)
+enumerate 'cred1053*': 1 err 0 count 5 [cred1053/C t1 p1] [cred1053x/z t1 p2] [cred1053/b t1 p2] [cred1053/a t1 p3] [CRED1053/full t1 p3] (ours 5)
+enumerate 'cred1053/a': 1 err 0 count 1 [cred1053/a t1 p3] (ours 1)
+enumerate 'cred1053/A': 1 err 0 count 1 [cred1053/a t1 p3] (ours 1)
+enumerate 'cred1053': 0 err 1168 count 0
+enumerate 'cred1053/*a': 0 err 1168 count 0
+enumerate '*cred1053/a': 1 err 0 count 1 [cred1053/a t1 p3] (ours 1)
+enumerate 'cred1053/?': 0 err 1168 count 0
+enumerate 'cred1053/[a]': 0 err 1168 count 0
+enumerate 'cred1053/**': 0 err 1168 count 0
+enumerate '*': 1 err 0 count 6 [cred1053/C t1 p1] [Xcred1053/q t1 p2] [cred1053x/z t1 p2] [cred1053/b t1 p2] [cred1053/a t1 p3] [CRED1053/full t1 p3] (ours 6)
+enumerate '': 0 err 1168 count 0
+enumerate 'cred1053/a*': 1 err 0 count 1 [cred1053/a t1 p3] (ours 1)
+enumerate 'cred1053/a/*': 0 err 1168 count 0
+enumerate 'nothing1053*': 0 err 1168 count 0
+enumerate ALL: 1 err 0 ours 5
+enumerate ALL with filter: 0 err 1004
+enumerate flags 2: 0 err 87
+enumerate 'cred1053o/*': 1 err 0 [cred1053o/6 p1] [cred1053o/4 p1] [cred1053o/5 p2] [cred1053o/2 p2] [cred1053o/1 p2] [cred1053o/3 p3] [cred1053o/7 p3]
+enumerate 'cred1053o/*': 1 err 0 [cred1053o/6 p1] [cred1053o/4 p1] [cred1053o/5 p2] [cred1053o/2 p2] [cred1053o/1 p2] [cred1053o/3 p3] [cred1053o/7 p3]
+enumerate 'cred1053o/*': 1 err 0 [cred1053o/6 p1] [cred1053o/4 p1] [cred1053o/5 p2] [cred1053o/2 p2] [cred1053o/1 p2] [cred1053o/3 p3] [cred1053o/7 p3]
+enumerate 'cred1053o/*': 1 err 0 [cred1053o/1 p1] [cred1053o/6 p1] [cred1053o/4 p1] [cred1053o/5 p2] [cred1053o/2 p2] [cred1053o/3 p3] [cred1053o/7 p3]
+enumerate 'cred1053o/*': 1 err 0 [cred1053o/1 p1] [cred1053o/6 p1] [cred1053o/5 p2] [cred1053o/2 p2] [cred1053o/3 p3] [cred1053o/4 p3] [cred1053o/7 p3]
+enumerate '*1053f/abc': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate '*/abc': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate '*abc': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate '*cred1053f/abc': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate '*CRED1053F/ABC': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate 'cred1053f/abc': 1 err 0 [cred1053f/abc p2]
+enumerate '*cred1053f/*': 0 err 1168
+enumerate 'cred1053f/abc*': 1 err 0 [cred1053f/abcd p2] [cred1053f/abc p2]
+enumerate '*bc': 1 err 0 [cred1053f/abc p2] [Xcred1053f/abc p2]
+enumerate '**': 0 err 1168
+enumerate '*X': 0 err 1168
+enumerate 'X*': 1 err 0 [Xcred1053/q p2] [Xcred1053f/abc p2]
+enumerate 'x*': 1 err 0 [Xcred1053/q p2] [Xcred1053f/abc p2]
+enumerate 'cred1053f*abc': 0 err 1168
+enumerate 'cred1053f/abc ': 0 err 1168
+enumerate 'Xcred1053f/abc': 1 err 0 [Xcred1053f/abc p2]
+enumerate '*Xcred1053f/abc': 1 err 0 [Xcred1053f/abc p2]
+enumerate 'cred1053falias': 0 err 1168
+enumerate 'cred1053fal*': 0 err 1168
+== dpapi
+protect plain with description: 1 err 0x0 size 270
+unprotect plain: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain, description not asked: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain with entropy given: 0 err 0xd out NULL size 0 description NULL
+unprotect plain with empty entropy: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain UI_FORBIDDEN: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain LOCAL_MACHINE flag: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain flags 0x80000000: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect plain VERIFY_PROTECTION: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect flipped byte 0: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 4: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect flipped byte 20: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 24: 0 err 0x8009000b out NULL size 0 description NULL
+unprotect flipped byte 44: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 48: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 60: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 90: 0 err 0xd000000d out NULL size 0 description NULL
+unprotect flipped byte 135: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 200: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 240: 0 err 0xd out NULL size 0 description NULL
+unprotect flipped byte 269: 0 err 0xd out NULL size 0 description NULL
+unprotect one byte short: 0 err 0xd out NULL size 0 description NULL
+unprotect 20 bytes: 0 err 0x57 out NULL size 0 description untouched
+unprotect one byte more: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect 64 zero bytes: 0 err 0xd out NULL size 0 description NULL
+unprotect empty blob: 0 err 0x57 out NULL size 0 description untouched
+protect entropy, no description: 1 err 0x0 size 230
+unprotect right entropy: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect wrong entropy: 0 err 0xd out NULL size 0 description NULL
+unprotect no entropy: 0 err 0xd out NULL size 0 description NULL
+unprotect entropy shorter: 0 err 0xd out NULL size 0 description NULL
+protect empty description: 1 err 0x0 size 230
+unprotect empty description: 1 err 0x0 data 15:637265643130353320736563726574
+protect empty entropy: 1 err 0x0 size 230
+unprotect empty entropy, none given: 1 err 0x0 data 15:637265643130353320736563726574
+protect no data: 0 err 0x57
+protect NULL data size 4: 0 err 0x57
+size 0 -> 230 (description of 4: 238)
+size 15 -> 230 (description of 4: 238)
+size 16 -> 246 (description of 4: 254)
+size 31 -> 246 (description of 4: 254)
+size 32 -> 262 (description of 4: 270)
+protect NULL in: 0 err 0x57
+protect NULL out: 0 err 0x57
+unprotect NULL in: 0 err 0x57
+protect flags 0x80000000: 1 err 0x0 size 230
+protect flags AUDIT: 1 err 0x0 size 230
+protect flags 0x2: 1 err 0x0 size 230
+protect prompt with UI_FORBIDDEN: 0 err 0x52d
+protect prompt flags 0 with UI_FORBIDDEN: 1 err 0x0
+protect LOCAL_MACHINE: 1 err 0x0 size 244
+unprotect LOCAL_MACHINE: 1 err 0x0 data 15:637265643130353320736563726574
+protect entropy for child: 1 err 0x0 size 240
+== memory
+protect memory flags 0 size 0: 0 err 87 changed 0 beyond 0
+protect memory flags 0 size 1: 0 err 87 changed 0 beyond 0
+protect memory flags 0 size 15: 0 err 87 changed 0 beyond 0
+protect memory flags 0 size 16: 1 err 0 changed 15 beyond 0 unprotect 1 err 0 same 1 other flag 1 same 0
+protect memory flags 0 size 17: 0 err 87 changed 0 beyond 0
+protect memory flags 0 size 32: 1 err 0 changed 31 beyond 0 unprotect 1 err 0 same 1
+protect memory flags 1 size 0: 0 err 87 changed 0 beyond 0
+protect memory flags 1 size 1: 0 err 87 changed 0 beyond 0
+protect memory flags 1 size 15: 0 err 87 changed 0 beyond 0
+protect memory flags 1 size 16: 1 err 0 changed 16 beyond 0 unprotect 1 err 0 same 1 other flag 1 same 0
+protect memory flags 1 size 17: 0 err 87 changed 0 beyond 0
+protect memory flags 1 size 32: 1 err 0 changed 32 beyond 0 unprotect 1 err 0 same 1
+protect memory flags 2 size 0: 0 err 87 changed 0 beyond 0
+protect memory flags 2 size 1: 0 err 87 changed 0 beyond 0
+protect memory flags 2 size 15: 0 err 87 changed 0 beyond 0
+protect memory flags 2 size 16: 1 err 0 changed 16 beyond 0 unprotect 1 err 0 same 1 other flag 1 same 0
+protect memory flags 2 size 17: 0 err 87 changed 0 beyond 0
+protect memory flags 2 size 32: 1 err 0 changed 32 beyond 0 unprotect 1 err 0 same 1
+protect memory flags 3 size 0: 0 err 87 changed 0 beyond 0
+protect memory flags 3 size 1: 0 err 87 changed 0 beyond 0
+protect memory flags 3 size 15: 0 err 87 changed 0 beyond 0
+protect memory flags 3 size 16: 0 err 87 changed 0 beyond 0
+protect memory flags 3 size 17: 0 err 87 changed 0 beyond 0
+protect memory flags 3 size 32: 0 err 87 changed 0 beyond 0
+same input twice gives the same 1
+two equal blocks give equal blocks 0; first as a 16-byte call 1
+protect memory NULL: 0 err 998
+== another process of the user, and another user
+== child
+child read cred1053/Session: 1 err 0 persist 1 blob 7:73657373696f6e
+child read cred1053/Machine: 1 err 0 persist 2 blob 7:6d616368696e65
+child read cred1053/b: 1 err 0 persist 2 blob 2:7077
+child enumerate: 1 err 0 count 6
+unprotect user blob: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect machine blob: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect entropy blob: 1 err 0x0 data 15:637265643130353320736563726574
+child memory cross.mem: 1 same 1
+child memory same.mem: 1 same 0
+child memory logon.mem: 1 same 1
+== other
+other read cred1053/Session: 0 err 1168
+other read cred1053/Machine: 0 err 1168
+other read cred1053/b: 0 err 1168
+other enumerate: 0 err 1168 count 0
+unprotect user blob: 0 err 0x8009000b out NULL size 0 description NULL
+unprotect machine blob: 1 err 0x0 data 15:637265643130353320736563726574
+unprotect entropy blob: 0 err 0x8009000b out NULL size 0 description NULL
+other memory cross.mem: 1 same 1
+other memory same.mem: 1 same 0
+other memory logon.mem: 1 same 0
+other write same target 1 err 0
+

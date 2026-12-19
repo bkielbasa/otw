@@ -66,9 +66,10 @@
 //! - `lpacCom` (COM's activation service, RPCSS): gated where OTW makes
 //!   the decision, an out-of-process activation (`com::refused`).
 //! - `lpacCryptoServices` (the CNG key isolation service, DPAPI in LSA):
-//!   OTW has neither CryptProtectData nor NCrypt's key storage; its
-//!   CryptoAPI and BCrypt work in the process, as Windows' do, so there is
-//!   no call to gate.
+//!   OTW has no NCrypt key storage; its CryptoAPI and BCrypt work in the
+//!   process, as Windows' do. Its DPAPI (#1053, `dpapi`) is the kernel's
+//!   and does not look at the capability yet: an LPAC process without it
+//!   is not refused.
 //! - `lpacMedia` (the media services' endpoints): OTW has no protected
 //!   media path, PlayReady or Media Foundation service process; its media
 //!   and audio work in the process, so there is nothing to gate yet.

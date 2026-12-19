@@ -1,6 +1,7 @@
 //! Users and their separation: accounts with password hashes, the
 //! logged-on session, process tokens, per-user profiles, and the access
-//! decisions the file layer and the registry enforce.
+//! decisions the file layer and the registry enforce; DPAPI and the
+//! Credential Manager over each user's own keys (`dpapi`, `credman`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -16,6 +17,8 @@ pub mod handles;
 pub mod kept;
 pub mod accounts;
 pub mod api;
+pub mod credman;
+pub mod dpapi;
 pub mod descriptor;
 pub mod migrate;
 pub mod private;

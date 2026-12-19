@@ -687,11 +687,14 @@ dependencies = [
 name = "otw-win32-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "hkdf",
  "libc",
  "otw-fs",
  "otw-kernel",
  "otw-platform",
  "otw-shader",
+ "sha2",
  "unicorn-engine",
 ]
 
