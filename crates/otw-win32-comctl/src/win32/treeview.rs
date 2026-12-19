@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use crate::win32::{
     comctl32::{draw_texts, ListFont, ListText},
     gdi::sys_color,
-    gfx::Rect,
+    gfx::{self, Rect},
+    header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
     icon,
     unicode, user,
     x64::{View, NMHDR, TVITEM},
@@ -1252,55 +1253,179 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let state_top = if themed { (row_height - state_size.1) / 2 } else { row_height - state_size.1 };
     let state_in = (state_slot(&tree, style) - state_size.0).max(0);
     let image_top = image_top(tree.normal_images);
-    let mut images = Vec::new();
-    let mut texts = Vec::new();
     // The labels shown measured first: linking fonts reads the shared
     // state the painter holds (#717).
     let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, font.width(&tree.items[&handle].text))).collect();
-    let mut mark = None;
+    // The part to paint (rcPaint).
+    let update = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps).at(2);
+    // (Nothing invalid, as a WM_PAINT sent: the whole.)
+    let update = crate::win32::gdi::read_rect(memory, update).filter(|r| r.right > r.left && r.bottom > r.top).unwrap_or(Rect::new(0, 0, width, height));
     {
         let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| {
-            p.fill(Rect::new(0, 0, width, height), tree.back());
-            for (row, &(handle, depth)) in rows.iter().enumerate().skip(tree.top).take(visible) {
-                let item = &tree.items[&handle];
-                let y = (row - tree.top) as i32 * row_height;
-                let (_, state, image, text) = layout(&tree, style, depth);
+        user::with_painter(&mut shared, hwnd, true, |p| p.fill(update, tree.back()));
+    }
+    // NM_CUSTOMDRAW (#1007): the part to paint first; with
+    // CDRF_NOTIFYITEMDRAW each row drawn, from the top one shown to the
+    // last starting above the part's bottom, with its label's colours
+    // (the parent's answer drawn with, CDRF_SKIPDEFAULT leaving the row
+    // out); CDRF_NOTIFYPOSTPAINT after each and after all.
+    let draw = TreeDraw::begin(ctx, memory, hwnd, hdc);
+    let whole = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, update, None));
+    let mut mark = None;
+    for (row, &(handle, depth)) in rows.iter().enumerate().skip(tree.top).take(visible) {
+        let y = (row - tree.top) as i32 * row_height;
+        if whole & CDRF_SKIPDEFAULT != 0 || y >= update.bottom {
+            break;
+        }
+        let item = &tree.items[&handle];
+        let (_, state, image, text) = layout(&tree, style, depth);
+        let (mut back, mut color) = label_colors(&tree, item.state, focused, style);
+        let row_rect = Rect::new(0, y, width, y + row_height);
+        let mut item_draw = None;
+        if let (Some(d), true) = (&draw, whole & CDRF_NOTIFYITEMDRAW != 0) {
+            let shown = item.state & TVIS_SELECTED != 0 && (focused || style & TVS_SHOWSELALWAYS != 0);
+            let cd_state = if shown { CDIS_SELECTED } else { 0 } | if shown && focused { CDIS_FOCUS } else { 0 };
+            let colours = (gfx::rgb_to_colorref(color), gfx::rgb_to_colorref(back.unwrap_or_else(|| tree.back())));
+            let about = TreeDrawItem { handle, state: cd_state, lparam: item.lparam as u32, level: depth };
+            let (answer, (text_colour, back_colour)) = d.ask_item(ctx, memory, CDDS_ITEMPREPAINT, row_rect, &about, colours);
+            if answer & CDRF_SKIPDEFAULT != 0 {
+                continue;
+            }
+            if text_colour != CLR_DEFAULT {
+                color = gfx::colorref_to_rgb(text_colour);
+            }
+            back = match back_colour {
+                CLR_DEFAULT => back,
+                CLR_NONE => None,
+                c => Some(gfx::colorref_to_rgb(c)),
+            };
+            item_draw = (answer & CDRF_NOTIFYPOSTPAINT != 0).then_some((about, (text_colour, back_colour)));
+        }
+        let label = Rect::new(text, y, text + label_widths[&handle] + 4, y + row_height);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| {
                 draw_lines(p, &tree, style, (handle, depth), y, row_height, themed);
-                if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
-                    images.push((tree.state_images, index, state + state_in, y + state_top));
-                }
-                if tree.normal_images != 0 {
-                    let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
-                    images.push((tree.normal_images, index, image, y + image_top));
-                }
-                let label = Rect::new(text, y, text + label_widths[&handle] + 4, y + row_height);
-                let (back, color) = label_colors(&tree, item.state, focused, style);
                 if let Some(back) = back {
                     p.fill(label, back);
                 }
-                // The label, in the tree's font (a TrueType one with its
-                // face, #525), after the rest.
-                let clip = Rect::new(text, y, width.max(label.right), y + row_height);
-                texts.push(ListText { x: text + 2, y: font.text_top(y, row_height), text: item.text.clone(), clip, color });
-                if handle == tree.insert_mark {
-                    mark = Some((label, y));
-                }
+            });
+        }
+        // The label, in the tree's font (a TrueType one with its face,
+        // #525), after the rest.
+        let clip = Rect::new(text, y, width.max(label.right), y + row_height);
+        draw_texts(ctx, memory, hwnd, hdc, &font, &[ListText { x: text + 2, y: font.text_top(y, row_height), text: item.text.clone(), clip, color }]);
+        let mut images = Vec::new();
+        if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
+            images.push((tree.state_images, index, state + state_in, y + state_top));
+        }
+        if tree.normal_images != 0 {
+            let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
+            images.push((tree.normal_images, index, image, y + image_top));
+        }
+        for (list, index, x, y) in images {
+            let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
+            if let Some(image) = image {
+                icon::draw_image(ctx, memory, hdc, x, y, &image, None, false);
             }
-            if let Some((label, y)) = mark {
-                draw_insert_mark(p, label.left, label.right, if tree.insert_after { y + row_height - 1 } else { y + 1 }, chosen(tree.insert_mark_color, 18));
-            }
+        }
+        if handle == tree.insert_mark {
+            mark = Some((label, y));
+        }
+        if let (Some(d), Some((about, colours))) = (&draw, item_draw) {
+            d.ask_item(ctx, memory, CDDS_ITEMPOSTPAINT, row_rect, &about, colours);
+        }
+    }
+    if let Some((label, y)) = mark {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            draw_insert_mark(p, label.left, label.right, if tree.insert_after { y + row_height - 1 } else { y + 1 }, chosen(tree.insert_mark_color, 18));
         });
     }
-    draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
-    for (list, index, x, y) in images {
-        let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
-        if let Some(image) = image {
-            icon::draw_image(ctx, memory, hdc, x, y, &image, None, false);
+    if let Some(d) = draw {
+        if whole & CDRF_SKIPDEFAULT == 0 && whole & CDRF_NOTIFYPOSTPAINT != 0 {
+            d.ask(ctx, memory, CDDS_POSTPAINT, update, None);
         }
+        d.end(ctx);
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// NMTVCUSTOMDRAW: NMCUSTOMDRAW, clrText, clrTextBk, iLevel.
+const NMTVCUSTOMDRAW: crate::win32::x64::Layout = {
+    use crate::win32::x64::F;
+    crate::win32::x64::Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::P, F::A(4), F::P, F::D, F::P, F::D, F::D, F::D])
+};
+const NMTV_TEXT: usize = 10;
+const NMTV_TEXTBK: usize = 11;
+const NMTV_LEVEL: usize = 12;
+const CDIS_SELECTED: u32 = 0x1;
+const CDIS_FOCUS: u32 = 0x10;
+
+/// What NM_CUSTOMDRAW says of a row: its item (dwItemSpec), CDIS_*
+/// state, lParam and depth (iLevel).
+struct TreeDrawItem {
+    handle: u32,
+    state: u32,
+    lparam: u32,
+    level: i32,
+}
+
+/// One paint's NM_CUSTOMDRAW of a tree view (#1007), as comctl32 5 and 6
+/// send it (`scripts/windows-oracle/tips1003.c`, run 50510467198): an
+/// NMTVCUSTOMDRAW in the tree's DC, to its parent.
+struct TreeDraw {
+    hwnd: u32,
+    parent: u32,
+    id: u32,
+    hdc: u32,
+    block: u32,
+}
+
+impl TreeDraw {
+    fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) -> Option<Self> {
+        let (parent, id) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id))?;
+        if parent == 0 {
+            return None;
+        }
+        let size = NMTVCUSTOMDRAW.size(memory.ptr_size() == 8);
+        let block = user::scratch(ctx, size);
+        (block != 0).then_some(Self { hwnd, parent, id, hdc, block })
+    }
+
+    /// Ask the parent at `stage` of `rect`: the whole tree's (no item), or
+    /// a row's with its label's colours (COLORREFs); its answer (CDRF_*)
+    /// and the colours as it left them.
+    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: Option<(&TreeDrawItem, (u32, u32))>) -> u32 {
+        self.send(ctx, memory, stage, rect, item).0
+    }
+
+    fn ask_item(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: &TreeDrawItem, colours: (u32, u32)) -> (u32, (u32, u32)) {
+        self.send(ctx, memory, stage, rect, Some((item, colours)))
+    }
+
+    fn send(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: Option<(&TreeDrawItem, (u32, u32))>) -> (u32, (u32, u32)) {
+        use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE, NM_CUSTOMDRAW};
+        let size = NMTVCUSTOMDRAW.size(memory.ptr_size() == 8);
+        let _ = memory.write_bytes(self.block, &vec![0u8; size as usize]);
+        let view = View::new(memory, &NMTVCUSTOMDRAW, self.block);
+        for (field, value) in [(0, self.hwnd), (1, self.id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, self.hdc)] {
+            view.set(memory, field, value);
+        }
+        let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
+        if let Some((item, (text, back))) = item {
+            for (field, value) in [(NMCD_ITEM, item.handle), (NMCD_STATE, item.state), (NMCD_LPARAM, item.lparam), (NMTV_TEXT, text), (NMTV_TEXTBK, back), (NMTV_LEVEL, item.level as u32)] {
+                view.set(memory, field, value);
+            }
+        }
+        let answer = user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block);
+        (answer, (view.get32(memory, NMTV_TEXT), view.get32(memory, NMTV_TEXTBK)))
+    }
+
+    fn end(self, ctx: &ApiContext) {
+        user::free_scratch(ctx, self.block);
+    }
 }
 
 /// Where TVI_SORT puts an item labelled `new` among siblings labelled
@@ -2205,6 +2330,14 @@ mod tests {
         log: Vec<String>,
         order: Vec<u32>,
         refuse: Vec<i32>,
+        /// NM_CUSTOMDRAW (#1007): each one written down as `tips1003.c`
+        /// prints it (the items by their place in `order`); the answers
+        /// at CDDS_PREPAINT and CDDS_ITEMPREPAINT, the item answered
+        /// CDRF_SKIPDEFAULT and the colours given at CDDS_ITEMPREPAINT.
+        drawn: Vec<String>,
+        draw_answers: (u32, u32),
+        draw_skip: u32,
+        draw_colours: Option<(u32, u32)>,
     }
 
     /// The program's window that holds the tree, and its procedure.
@@ -2226,7 +2359,7 @@ mod tests {
         fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
             let hwnd = 0x300;
             ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new() }
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None }
         }
 
         /// Put the tree in the program's window, whose procedure is a
@@ -2248,6 +2381,9 @@ mod tests {
             }
             let x64 = self.ptr_size == 8;
             let code = View::new(self, &NMHDR, lparam).get32(self, 2);
+            if code == crate::win32::header::NM_CUSTOMDRAW {
+                return self.custom_draw(lparam);
+            }
             if code != TVN_GETDISPINFOA && code != TVN_GETDISPINFOW {
                 let (action_at, old_at, new_at, _) = nmtreeview_offsets(self);
                 let action = self.read_u32(lparam + action_at).unwrap_or(0);
@@ -2273,6 +2409,37 @@ mod tests {
                 item.set(self, 0, mask | TVIF_DI_SETITEM);
             }
             0
+        }
+
+        /// NM_CUSTOMDRAW written down (stage, rectangle; a row's item,
+        /// state, lParam, colours and, before it is drawn, its depth) and
+        /// answered.
+        fn custom_draw(&mut self, lparam: u32) -> u32 {
+            use crate::win32::header::{CDDS_ITEM, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE};
+            let view = View::new(self, &NMTVCUSTOMDRAW, lparam);
+            let stage = view.get32(self, NMCD_STAGE);
+            let r = crate::win32::gdi::read_rect(self, view.at(NMCD_RECT)).unwrap();
+            let mut line = format!("stage {stage:#x} rc {} {} {} {}", r.left, r.top, r.right, r.bottom);
+            let mut answer = 0;
+            if stage & CDDS_ITEM != 0 {
+                let handle = view.get32(self, NMCD_ITEM);
+                let index = self.order.iter().position(|&h| h == handle).map_or(-1, |i| i as i32);
+                let (state, param, text, back) = (view.get32(self, NMCD_STATE), view.get32(self, NMCD_LPARAM), view.get32(self, NMTV_TEXT), view.get32(self, NMTV_TEXTBK));
+                line += &format!(" item {index} state {state:#x} lParam {param} text {text:#x} back {back:#x}");
+                if stage == CDDS_ITEMPREPAINT {
+                    line += &format!(" level {}", view.get32(self, NMTV_LEVEL) as i32);
+                    answer = if handle == self.draw_skip { CDRF_SKIPDEFAULT } else { self.draw_answers.1 };
+                    if let Some((text, back)) = self.draw_colours {
+                        view.set(self, NMTV_TEXT, text);
+                        view.set(self, NMTV_TEXTBK, back);
+                    }
+                }
+            } else if stage == CDDS_PREPAINT {
+                answer = self.draw_answers.0;
+            }
+            // (The answer as C's %#lx prints it.)
+            self.drawn.push(if answer == 0 { format!("{line} -> 0") } else { format!("{line} -> {answer:#x}") });
+            answer
         }
 
         /// A notification as tree984.c prints it.
@@ -3083,6 +3250,134 @@ mod tests {
             }
         }
         assert_eq!(at(&s, 9, 16), sys_color(17), "the lines");
+    }
+
+    /// #1007: NM_CUSTOMDRAW as `tips1003.c` saw comctl32 5 send it on
+    /// Windows (Server 2025, run 50510467198), its tree view's eleven
+    /// cases replayed: 150 x 60, rows 18 high, "Item" alone or with
+    /// "Second" and its child "Child" (lParams 100, 101, 102), the
+    /// answers, selection, focus and styles the probe gave. The whole
+    /// tree painted, then the second row alone (its update rectangle):
+    /// CDDS_PREPAINT with the part to paint; with CDRF_NOTIFYITEMDRAW a
+    /// CDDS_ITEMPREPAINT for each row from the top to that part's bottom
+    /// (its rectangle the row's, CDIS_SELECTED | CDIS_FOCUS for a
+    /// selection shown in a focused tree, CDIS_SELECTED unfocused with
+    /// TVS_SHOWSELALWAYS, the label's colours, its depth);
+    /// CDRF_SKIPDEFAULT leaves the row (or at CDDS_PREPAINT everything)
+    /// out, CDRF_NOTIFYPOSTPAINT asks after; the colours the parent gives
+    /// are the label's. (The stages' other fields hold what Windows
+    /// left there, and are not compared.)
+    #[test]
+    fn a_tree_sends_nm_customdraw_as_windows() {
+        use crate::win32::header::CDDS_ITEM;
+        const TVS_FULLROWSELECT: u32 = 0x1000;
+        let oracle = include_str!("testdata/tips1003-windows.txt");
+        let section: Vec<&str> = oracle.lines().skip_while(|l| !l.starts_with("tree custom draw")).skip(1).take_while(|l| !l.starts_with("hover")).collect();
+        // A line as `custom_draw` writes it, Windows' colours as OTW's
+        // system colours have them.
+        let colour = |c: u32| match c {
+            0xd4_7800 => gfx::rgb_to_colorref(sys_color(13)),
+            0xf0_f0f0 => gfx::rgb_to_colorref(sys_color(15)),
+            c => c,
+        };
+        let normal = |line: &str| -> String {
+            let line = line.trim_start().strip_prefix("NM_CUSTOMDRAW ").unwrap();
+            let (head, answer) = line.split_once(" -> ").unwrap();
+            let words: Vec<&str> = head.split(' ').collect();
+            let stage = u32::from_str_radix(words[1].trim_start_matches("0x"), 16).unwrap();
+            let mut out = format!("stage {stage:#x} rc {} {} {} {}", words[3], words[4], words[5], words[6]);
+            if stage & CDDS_ITEM != 0 {
+                let hex = |w: &str| u32::from_str_radix(w.trim_start_matches("0x"), 16).unwrap();
+                out += &format!(" item {} state {:#x} lParam {} text {:#x} back {:#x}", words[8], hex(words[13]), words[15], colour(hex(words[17])), colour(hex(words[19])));
+                if stage == CDDS_ITEMPREPAINT {
+                    out += &format!(" level {}", words[21]);
+                }
+            }
+            format!("{out} -> {answer}")
+        };
+        let mut checked = 0;
+        let mut pos = 0;
+        while pos < section.len() {
+            let Some(case) = section[pos].strip_prefix("    ").and_then(|l| l.strip_suffix(':')).filter(|l| !l.starts_with(' ')) else {
+                pos += 1;
+                continue;
+            };
+            pos += 1;
+            let mut whole = Vec::new();
+            let mut part = Vec::new();
+            let mut in_part = false;
+            while pos < section.len() && section[pos].starts_with("     ") {
+                let l = section[pos];
+                if l.contains("text changed") {
+                    in_part = true;
+                } else if l.trim_start().starts_with("NM_CUSTOMDRAW") {
+                    if in_part { &mut part } else { &mut whole }.push(normal(l));
+                }
+                pos += 1;
+            }
+            let three = case.starts_with("three");
+            let base = if case.contains("TVS_FULLROWSELECT") { TVS_HASBUTTONS | TVS_FULLROWSELECT } else { TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT };
+            let style = base | if case.contains("TVS_SHOWSELALWAYS") { TVS_SHOWSELALWAYS } else { 0 };
+            let answers = match case {
+                c if c.contains("CDRF_SKIPDEFAULT") && c.starts_with("one") => (CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, 0),
+                c if c.contains("CDRF_NOTIFYPOSTPAINT") || c.contains("all notified") || c.contains("skipped") || c.contains("TVS_FULLROWSELECT") => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYPOSTPAINT),
+                c if c.contains("CDRF_NEWFONT") => (CDRF_NOTIFYITEMDRAW, 0x2),
+                c if c.contains("CDRF_DODEFAULT") => (0, 0),
+                _ => (CDRF_NOTIFYITEMDRAW, 0),
+            };
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, 4);
+            program.parented(false);
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                let tree = gui.window_mut(program.hwnd).unwrap();
+                (tree.style, tree.visible, tree.width, tree.height) = (0x4000_0000 | style, true, 150, 60);
+                gui.window_mut(PARENT).unwrap().visible = true;
+            }
+            program.send(0x111B, 18, 0);
+            let first = program.insert(TVI_ROOT, TVI_LAST, "Item", 100);
+            program.order = vec![first];
+            if three {
+                let second = program.insert(TVI_ROOT, TVI_LAST, "Second", 101);
+                let child = program.insert(second, TVI_LAST, "Child", 102);
+                program.send(0x1102, 2, second);
+                program.order.extend([second, child]);
+            }
+            if case.contains("the second selected") || case.contains("colours set (") {
+                let second = program.order[1];
+                program.send(0x110B, 9, second);
+            }
+            if case.contains(", focused") || case.contains("colours set (") {
+                ctx.shared.borrow_mut().gui.focus_hwnd = program.hwnd;
+            }
+            program.draw_answers = answers;
+            program.draw_skip = if case.contains("first skipped") { program.order[0] } else { 0 };
+            program.draw_colours = case.contains("colours set").then_some((0xFF, 0xFF00));
+            let hwnd = program.hwnd;
+            for (update, expected) in [(None, &whole), (Some(Rect::new(0, 18, 150, 36)), &part)] {
+                if update.is_some() && !three {
+                    continue;
+                }
+                program.send(user::WM_PAINT, 0, 0);
+                program.drawn.clear();
+                user::invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, update, true, false);
+                program.send(user::WM_PAINT, 0, 0);
+                assert_eq!(&program.drawn, expected, "{case}: {update:?}");
+                checked += 1;
+            }
+            if case.contains("colours set") {
+                // The labels on the parent's green.
+                let s = program.ctx.shared.borrow().gdi.surfaces[&PARENT].clone();
+                for handle in program.order.clone() {
+                    let rect = 0x1_1000;
+                    program.write_u32(rect, handle);
+                    program.send(0x1104, 1, rect);
+                    let r = crate::win32::gdi::read_rect(&mut program, rect).unwrap();
+                    assert_eq!(at(&s, r.left + 1, r.top + 1), 0x00FF00, "{case}: label {handle:x}");
+                }
+            }
+        }
+        assert_eq!(checked, 4 + 2 * 7);
     }
 
     /// The program's tree in its window (`PARENT`), visible, in `style`
