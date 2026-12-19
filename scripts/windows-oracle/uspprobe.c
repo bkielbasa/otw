@@ -3365,6 +3365,415 @@ static void bidi60c(void) {
                     }
 }
 
+/* The round `r945` (#943, #946, #948, #949, #950, #974; named after the
+ * first of them). */
+
+/* Each item of `s` at paragraph level 1 shaped by ScriptShape in the DC's
+ * font, in the `circle9` lines' form with the prefix `tag`. */
+static void shape945(const char *tag, const char *face_name, const char *name, const WCHAR *s, int logical_too) {
+    int n = lstrlenW(s);
+    SCRIPT_CONTROL control = {0};
+    SCRIPT_STATE state = {0};
+    SCRIPT_ITEM items[32];
+    int count = 0;
+    SCRIPT_CACHE sc = 0;
+    state.uBidiLevel = 1;
+    HRESULT hr = ScriptItemize(s, n, 31, &control, &state, items, &count);
+    if (FAILED(hr)) {
+        printf("%s %s %s level 1: ScriptItemize hr=%08lx\n", tag, face_name, name, hr);
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        int start = items[i].iCharPos, len = items[i + 1].iCharPos - start;
+        for (int logical = 0; logical < 1 + logical_too; logical++) {
+            int ng = 0, adv[64];
+            WORD glyphs[64], clusters[64];
+            SCRIPT_VISATTR va[64];
+            GOFFSET off[64];
+            ABC abc;
+            SCRIPT_ANALYSIS a = items[i].a;
+            a.fLogicalOrder = logical;
+            memset(clusters, 0xEE, sizeof clusters);
+            hr = ScriptShape(dc, &sc, s + start, len, 64, &a, glyphs, clusters, va, &ng);
+            printf("%s %s %s level 1 item %d (", tag, face_name, name, i);
+            hex(s + start, len);
+            printf(") script %d rtl %d logical %d ScriptShape hr=%08lx glyphs", a.eScript, a.fRTL, a.fLogicalOrder, hr);
+            if (FAILED(hr)) {
+                printf("\n");
+                continue;
+            }
+            for (int g = 0; g < ng; g++)
+                printf(" %u", glyphs[g]);
+            printf(" clusterstart");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fClusterStart);
+            printf(" diacritic");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fDiacritic);
+            printf(" zerowidth");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].fZeroWidth);
+            printf(" justification");
+            for (int g = 0; g < ng; g++)
+                printf(" %d", va[g].uJustification);
+            printf(" clusters");
+            for (int c = 0; c < len; c++)
+                printf(" %u", clusters[c]);
+            hr = ScriptPlace(dc, &sc, glyphs, ng, va, &a, adv, off, &abc);
+            printf(" place hr=%08lx advances", hr);
+            for (int g = 0; g < ng; g++)
+                printf(" %d", adv[g]);
+            printf(" offsets");
+            for (int g = 0; g < ng; g++)
+                printf(" %ld,%ld", (long)off[g].du, (long)off[g].dv);
+            printf("\n");
+        }
+    }
+    ScriptFreeCache(&sc);
+}
+
+/* #948: bet with every two Hebrew points (and a few accents), in order. */
+static const WCHAR points945[] = {0x05B0, 0x05B1, 0x05B2, 0x05B3, 0x05B4, 0x05B5, 0x05B6, 0x05B7, 0x05B8, 0x05B9, 0x05BA, 0x05BB, 0x05BC, 0x05BD,
+                                  0x05BF, 0x05C1, 0x05C2, 0x05C4, 0x05C5, 0x05C7, 0x0591, 0x05A5, 0x05AB};
+static void marks945(const char *face_name) {
+    int count = sizeof points945 / sizeof *points945;
+    WORD circle = 0;
+    GetGlyphIndicesW(dc, L"\x25cc", 1, &circle, GGI_MARK_NONEXISTING_GLYPHS);
+    printf("marks945 %s: the dotted circle is glyph %u\n", face_name, circle);
+    for (int a = 0; a < count; a++) {
+        WCHAR one[3] = {0x05D1, points945[a], 0};
+        char name[32];
+        sprintf(name, "bet %04x", points945[a]);
+        shape945("marks945", face_name, name, one, 1);
+    }
+    for (int a = 0; a < count; a++)
+        for (int b = 0; b < count; b++) {
+            WCHAR two[4] = {0x05D1, points945[a], points945[b], 0};
+            char name[32];
+            if (a == b)
+                continue;
+            sprintf(name, "bet %04x %04x", points945[a], points945[b]);
+            shape945("marks945", face_name, name, two, 1);
+        }
+    /* Three: a dagesh, a shin dot and a vowel; and with no letter. */
+    static const WCHAR *more[] = {L"\x05e9\x05b8\x05bc\x05c1", L"\x05e9\x05bc\x05b8\x05c1", L"\x05e9\x05b8\x05c1\x05bc", L"\x05e9\x05c1\x05b8\x05bc", L"\x05e9\x05bc\x05c1\x05b8",
+                                  L"\x05e9\x05c1\x05bc\x05b8", L"\x05b0\x05bc", L"\x05bc\x05b0", L"\x05d0\x05b0\x05bc", L"\x05d1\x05b0\x05bc\x05d2", L"\x05d1\x05b0\x200d\x05bc",
+                                  L"\x05d1\x05b0\x0301\x05bc", L"\x05d1\x0591\x05b0\x05bc"};
+    static const char *more_names[] = {"shin qamats dagesh shin-dot", "shin dagesh qamats shin-dot", "shin qamats shin-dot dagesh", "shin shin-dot qamats dagesh",
+                                       "shin dagesh shin-dot qamats", "shin shin-dot dagesh qamats", "sheva dagesh", "dagesh sheva", "alef sheva dagesh", "bet sheva dagesh gimel",
+                                       "bet sheva zwj dagesh", "bet sheva acute dagesh", "bet etnahta sheva dagesh"};
+    for (int k = 0; k < (int)(sizeof more / sizeof *more); k++)
+        shape945("marks945", face_name, more_names[k], more[k], 1);
+}
+
+/* #949: what each font with Hebrew has, and how it shapes points with no
+ * letter. */
+static void fonts945(const WCHAR *face) {
+    static const WCHAR *texts[] = {L"\x05b0", L"\x05b0\x05bc", L" \x05b0", L"\x00a0\x05b0", L"\x05be\x05b0", L"\x05d0\x05b0", L"\x05d0 \x05b0", L"\x200d\x05b0", L"\x05c0\x05b0",
+                                   L"\x05f3\x05b0", L"\x05d0\x05b0\x05bc", L"\x25cc\x05b0", L"\x05d0\x200d\x05b1", L"\x0591", L"\x05d1\x05bc"};
+    static const char *names[] = {"sheva", "sheva dagesh", "space sheva", "nbsp sheva", "maqaf sheva", "alef sheva", "alef space sheva", "zwj sheva", "paseq sheva", "geresh sheva",
+                                  "alef sheva dagesh", "circle sheva", "alef zwj hataf-segol", "etnahta", "bet dagesh"};
+    HFONT font = font_of(face, 24, DEFAULT_CHARSET);
+    HGDIOBJ old = SelectObject(dc, font);
+    WCHAR got[64] = {0};
+    char name[64];
+    GetTextFaceW(dc, 64, got);
+    snprintf(name, sizeof name, "%ls", face);
+    if (lstrcmpiW(got, face)) {
+        printf("fonts945 %s: not installed (%ls)\n", name, got);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        return;
+    }
+    WORD glyphs[3] = {0, 0, 0};
+    GetGlyphIndicesW(dc, L"\x25cc\x05d0\x05b0", 3, glyphs, GGI_MARK_NONEXISTING_GLYPHS);
+    printf("fonts945 %s: circle %u alef %u sheva %u tables", name, glyphs[0], glyphs[1], glyphs[2]);
+    static const char tables[][5] = {"GSUB", "GPOS", "GDEF", "kern", "cmap", "OS/2"};
+    for (int t = 0; t < 6; t++) {
+        DWORD tag = (DWORD)tables[t][0] | (DWORD)tables[t][1] << 8 | (DWORD)tables[t][2] << 16 | (DWORD)tables[t][3] << 24;
+        DWORD size = GetFontData(dc, tag, 0, 0, 0);
+        printf(" %s %ld", tables[t], size == GDI_ERROR ? -1L : (long)size);
+    }
+    {
+        SCRIPT_CACHE sc = 0;
+        OPENTYPE_TAG tags[128];
+        int count = 0;
+        HRESULT hr = ScriptGetFontScriptTags(dc, &sc, 0, 128, tags, &count);
+        printf(" scripts hr=%08lx", hr);
+        for (int i = 0; i < count && SUCCEEDED(hr); i++)
+            printf(" %.4s", (char *)&tags[i]);
+        hr = ScriptGetFontFeatureTags(dc, &sc, 0, TAG('h', 'e', 'b', 'r'), 0, 128, tags, &count);
+        printf(" hebr features hr=%08lx", hr);
+        for (int i = 0; i < count && SUCCEEDED(hr); i++)
+            printf(" %.4s", (char *)&tags[i]);
+        SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+        ScriptGetFontProperties(dc, &sc, &fp);
+        printf(" blank %u default %u invalid %u kashida %u", fp.wgBlank, fp.wgDefault, fp.wgInvalid, fp.wgKashida);
+        ScriptFreeCache(&sc);
+    }
+    printf("\n");
+    for (int k = 0; k < (int)(sizeof texts / sizeof *texts); k++)
+        shape945("fonts945", name, names[k], texts[k], 0);
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+/* #974: bracket pairs two and three embeddings deep, and pairs round
+ * overrides. */
+static void brackets945(void) {
+    static char pattern[256];
+    static const char *const two[] = {"%c%c%c(%c)PP%c", "%c%c!%c(%c)P!P%c", "%c%c(%c%c)PP%c", "%c(%c%c%c)PP%c", "%c%c(%c%cP)P%c", "%c(%c%c%cPP)%c", "%c%c %c( %c )P P%c"};
+    standards60 = 1;
+    for (int f = 0; f < (int)(sizeof two / sizeof *two); f++)
+        for (int x = 0; x < 2; x++)
+            for (int c = 0; c < 4; c++)
+                for (int d = 0; d < 4; d++)
+                    for (int y = 0; y < 2; y++)
+                        for (int z = 0; z < 2; z++) {
+                            sprintf(pattern, two[f], "aH"[x], "EeOo"[c], "EeOo"[d], "aH"[y], "aH"[z]);
+                            pattern60(pattern);
+                        }
+    for (int x = 0; x < 2; x++)
+        for (int c = 0; c < 2; c++)
+            for (int d = 0; d < 2; d++)
+                for (int e = 0; e < 2; e++)
+                    for (int y = 0; y < 2; y++)
+                        for (int z = 0; z < 2; z++) {
+                            sprintf(pattern, "%c%c%c%c(%c)PPP%c", "aH"[x], "Ee"[c], "Ee"[d], "Ee"[e], "aH"[y], "aH"[z]);
+                            pattern60(pattern);
+                            sprintf(pattern, "%c%c%c%c!(%c)!PPP%c", "aH"[x], "Ee"[c], "Ee"[d], "Ee"[e], "aH"[y], "aH"[z]);
+                            pattern60(pattern);
+                        }
+    static const char *const over[] = {"%c(%c%cP)%c", "%c!(%c%cP)!%c", "%c (%c%cP) %c", "%c(!%c%cP!)%c", "%c(%c%c)P%c", "%c%c(%c)(P%c"};
+    for (int f = 0; f < (int)(sizeof over / sizeof *over); f++)
+        for (int x = 0; x < 2; x++)
+            for (int c = 0; c < 4; c++)
+                for (int y = 0; y < 2; y++)
+                    for (int z = 0; z < 2; z++) {
+                        sprintf(pattern, over[f], "aH"[x], "OoEe"[c], "aH"[y], "aH"[z]);
+                        pattern60(pattern);
+                    }
+}
+
+/* #950 (and the table of Windows' script numbers): every script's
+ * SCRIPT_PROPERTIES, and the items and glyphs of variation selectors. */
+static void props945(void) {
+    const SCRIPT_PROPERTIES **props = 0;
+    int count = 0;
+    HRESULT hr = ScriptGetProperties(&props, &count);
+    printf("props945 hr=%08lx count %d\n", hr, count);
+    for (int i = 0; i < count && SUCCEEDED(hr); i++) {
+        DWORD words[2];
+        memcpy(words, props[i], sizeof words);
+        printf("props945 script %d: %08lx %08lx\n", i, words[0], words[1]);
+    }
+    static const WCHAR *texts[] = {L"\xfe00", L"\xfe0f", L"\xfe00" L"a", L"a\xfe00", L" \xfe00", L"\xfe00\xfe01", L"\x05d0\xfe00", L"\x0628\xfe00", L"\xfe00\x05d0", L"\x202b\xfe00\x202c",
+                                   L"\x0e01\xfe00", L"1\xfe00"};
+    static const char *names[] = {"vs1", "vs16", "vs1 a", "a vs1", "space vs1", "vs1 vs2", "alef vs1", "beh vs1", "vs1 alef", "RLE vs1 PDF", "ko kai vs1", "1 vs1"};
+    for (int k = 0; k < (int)(sizeof texts / sizeof *texts); k++) {
+        int n = lstrlenW(texts[k]);
+        for (int level = 0; level < 2; level++) {
+            SCRIPT_CONTROL control = {0};
+            SCRIPT_STATE state = {0};
+            SCRIPT_ITEM items[16];
+            OPENTYPE_TAG tags[16];
+            int c = 0;
+            state.uBidiLevel = level;
+            hr = ScriptItemizeOpenType(texts[k], n, 15, &control, &state, items, tags, &c);
+            printf("vs945 %s (", names[k]);
+            hex(texts[k], n);
+            printf(") level %d: hr=%08lx", level, hr);
+            for (int i = 0; i < c && SUCCEEDED(hr); i++)
+                printf(" [%d script %d level %d rtl %d tag %.4s]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.fRTL, tags[i] ? (char *)&tags[i] : "----");
+            hr = ScriptItemize(texts[k], n, 15, &control, &state, items, &c);
+            printf("; ScriptItemize hr=%08lx", hr);
+            for (int i = 0; i < c && SUCCEEDED(hr); i++)
+                printf(" [%d script %d level %d rtl %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.fRTL);
+            printf("\n");
+        }
+        shape945("vs945", "DejaVu Sans", names[k], texts[k], 0);
+    }
+}
+
+/* #943: ScriptJustify with two diacritics before a KASHIDA, SEEN or
+ * SEEN_M glyph, every class of the glyphs about them (each line in a
+ * child process, see `flagged60`). */
+static void line945(int k) {
+    static const int w_[] = {2, 4, 7, 14}, d1_[] = {0, 2, 4, 7, 11}, d2_[] = {1, 2, 4}, k_[] = {8, 14, 15}, y_[] = {-1, 2, 4, 7}, p_[] = {-1, 7}, dx_[] = {16, 94}, min_[] = {0, 1, 7};
+    int i = k;
+    int min = min_[i % 3];
+    i /= 3;
+    int dx = dx_[i % 2];
+    i /= 2;
+    int p = p_[i % 2];
+    i /= 2;
+    int y = y_[i % 4];
+    i /= 4;
+    int kk = k_[i % 3];
+    i /= 3;
+    int d2 = d2_[i % 3];
+    i /= 3;
+    int d1 = d1_[i % 5];
+    i /= 5;
+    int w = w_[i % 4];
+    int c[8], a[8], out[8], n = 0;
+    SCRIPT_VISATTR va[8];
+    if (p >= 0)
+        c[n] = p, a[n++] = 11;
+    c[n] = w, a[n++] = 13;
+    c[n] = d1 | 0x200, a[n++] = 5;
+    c[n] = d2 | 0x200, a[n++] = 6;
+    c[n] = kk, a[n++] = 12;
+    if (y >= 0)
+        c[n] = y, a[n++] = 9;
+    memset(va, 0, sizeof va);
+    for (int g = 0; g < n; g++) {
+        va[g].uJustification = c[g] & 15;
+        va[g].fClusterStart = 1;
+        va[g].fDiacritic = (c[g] & 0x200) != 0;
+    }
+    printf("sj945 %d c", k);
+    for (int g = 0; g < n; g++)
+        printf(" %d", c[g]);
+    printf(" a");
+    for (int g = 0; g < n; g++)
+        printf(" %d", a[g]);
+    printf(" dx %d min %d", dx, min);
+    fflush(stdout);
+    HRESULT hr = ScriptJustify(va, a, n, dx, min, out);
+    printf(" hr=%lx:", hr);
+    for (int g = 0; g < n; g++)
+        printf(" %d", out[g] - a[g]);
+    printf("\n");
+    fflush(stdout);
+}
+
+#define LINES945 (4 * 5 * 3 * 3 * 4 * 2 * 2 * 3)
+
+static void child945(int first, int count, const char *state) {
+    for (int k = first; k < count; k++) {
+        FILE *f = fopen(state, "w");
+        if (f) {
+            fprintf(f, "%d\n", k);
+            fclose(f);
+        }
+        line945(k);
+    }
+}
+
+/* `flagged60` for `line945`. */
+static void flagged945(const char *self, const char *fonts) {
+    const char *state = "sj945.state";
+    int hangs = 0, first = 0, count = LINES945;
+    DeleteFileA(state);
+    while (first < count && hangs < 3000) {
+        char command[2 * MAX_PATH + 64];
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        snprintf(command, sizeof command, "\"%s\" \"%s\" sj945child %d %d %s", self, fonts, first, count, state);
+        fflush(stdout);
+        if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+            printf("sj945 CreateProcess failed %lu\n", GetLastError());
+            return;
+        }
+        int at = -1, still = 0, waited = 0, done = 0;
+        for (;;) {
+            if (WaitForSingleObject(pi.hProcess, 250) == WAIT_OBJECT_0) {
+                done = 1;
+                break;
+            }
+            int now = -1;
+            FILE *f = fopen(state, "r");
+            if (f) {
+                if (fscanf(f, "%d", &now) != 1)
+                    now = -1;
+                fclose(f);
+            }
+            if (now < first) {
+                if (++waited >= 80)
+                    break;
+                continue;
+            }
+            still = now == at ? still + 1 : 0;
+            at = now;
+            if (still >= 4)
+                break;
+        }
+        if (done) {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            break;
+        }
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        if (at < first) {
+            printf("sj945 child did not start\n");
+            return;
+        }
+        printf(" HANG\n");
+        fflush(stdout);
+        hangs++;
+        first = at + 1;
+    }
+    printf("sj945: lines to %d, %d did not return\n", count, hangs);
+}
+
+/* #946: SSA_FIT and GCP_KASHIDA in a font with Arabic and no kashida
+ * glyph: DejaVu Sans with U+0640 taken out of its cmap and its family
+ * renamed "OTW NoKashida" (made by the workflow), at `path`. */
+static void kashida945(const char *path) {
+    printf("kashida945 AddFontResourceExA: %d\n", AddFontResourceExA(path, FR_PRIVATE, 0));
+    HFONT font = font_of(L"OTW NoKashida", 24, DEFAULT_CHARSET);
+    HGDIOBJ old = SelectObject(dc, font);
+    WCHAR face[64] = {0};
+    WORD beh = 0xFFFF, tatweel = 0xFFFF;
+    SCRIPT_CACHE sc = 0;
+    SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+    GetTextFaceW(dc, 64, face);
+    GetGlyphIndicesW(dc, L"\x0628", 1, &beh, GGI_MARK_NONEXISTING_GLYPHS);
+    GetGlyphIndicesW(dc, L"\x0640", 1, &tatweel, GGI_MARK_NONEXISTING_GLYPHS);
+    ScriptGetFontProperties(dc, &sc, &fp);
+    ScriptFreeCache(&sc);
+    printf("kashida945 face \"%ls\" beh %u tatweel %u kashida %u\n", face, beh, tatweel, fp.wgKashida);
+    if (!lstrcmpiW(face, L"OTW NoKashida")) {
+        kashida("OTW NoKashida", 0);
+        kashida_sweep("OTW NoKashida");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+static void r945(const char *self, const char *fonts, const char *no_kashida, HFONT dejavu, HFONT liberation, HFONT tahoma) {
+    struct { HFONT f; const char *name; } ours[] = {{dejavu, "DejaVu Sans"}, {liberation, "Liberation Sans"}, {tahoma, "Tahoma"}};
+    for (int f = 0; f < 3; f++) {
+        SelectObject(dc, ours[f].f);
+        marks945(ours[f].name);
+    }
+    static const WCHAR *faces[] = {L"Arial", L"Times New Roman", L"Segoe UI"};
+    for (int f = 0; f < 3; f++) {
+        HFONT font = font_of(faces[f], 24, DEFAULT_CHARSET);
+        HGDIOBJ old = SelectObject(dc, font);
+        char name[64];
+        snprintf(name, sizeof name, "%ls", faces[f]);
+        marks945(name);
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+    static const WCHAR *hebrew[] = {L"Tahoma", L"Arial", L"Times New Roman", L"Segoe UI", L"Courier New", L"Microsoft Sans Serif", L"David", L"Miriam", L"Calibri", L"Gisha",
+                                    L"Arial Unicode MS", L"Lucida Sans Unicode", L"DejaVu Sans", L"Liberation Sans", L"Verdana", L"Segoe UI Historic", L"Ebrima"};
+    for (int f = 0; f < (int)(sizeof hebrew / sizeof *hebrew); f++)
+        fonts945(hebrew[f]);
+    SelectObject(dc, dejavu);
+    props945();
+    brackets945();
+    if (no_kashida)
+        kashida945(no_kashida);
+    SelectObject(dc, dejavu);
+    flagged945(self, fonts);
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
@@ -3374,6 +3783,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 5 && !strcmp(argv[2], "sj60child")) {
         child60(atoi(argv[3]), atoi(argv[4]), argv[5]);
+        return 0;
+    }
+    if (argc > 5 && !strcmp(argv[2], "sj945child")) {
+        child945(atoi(argv[3]), atoi(argv[4]), argv[5]);
         return 0;
     }
     for (int k = 0; k < 4 && argc > 1; k++) {
@@ -3399,6 +3812,10 @@ int main(int argc, char **argv) {
                                                    {tahoma_hebrew, "Tahoma HEBREW_CHARSET"}, {tahoma_ansi, "Tahoma ANSI_CHARSET"}, {liberation, "Liberation Sans"}};
     (void)version;
     printf("GetVersion %08lx\n", GetVersion());
+    if (argc > 2 && !strcmp(argv[2], "r945")) {
+        r945(argv[0], argv[1], argc > 3 ? argv[3] : 0, dejavu, liberation, tahoma);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "narrow60")) {
         flagged60(argv[0], argv[1], 2400, 3400);
         return 0;
