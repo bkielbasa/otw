@@ -4007,6 +4007,41 @@ fn clock_prefs(prefs: Prefs) {
 }
 
 #[test]
+fn the_clocks_calendar_marks_the_public_holidays_once_they_are_turned_on() {
+    use crate::win32::clock::{calendar::Date, holidays, zone};
+    let mut f = fixture("clock-holidays");
+    zone::save(&zone::find("Pacific Standard Time").unwrap());
+    // Off by default.
+    clock_prefs(Prefs::default());
+    assert!(logo(&mut f.shell, 'd', true));
+    assert_eq!(f.shell.quick.as_ref().unwrap().snap.clock.holidays, None);
+    press(&mut f.shell, Key::Escape);
+    // On: the time zone's country's (the US), each day named with its
+    // holiday, a year's worth of months.
+    clock_prefs(Prefs { holidays: true, ..Prefs::default() });
+    assert!(logo(&mut f.shell, 'd', true));
+    assert_eq!(f.shell.quick.as_ref().unwrap().snap.clock.holidays.as_deref(), Some("US"));
+    let mut marked = 0;
+    for _ in 0..12 {
+        let quick = f.shell.quick.as_ref().unwrap();
+        for item in quick.items() {
+            let quick::Id::Clock(super::clock::Part::Day(days)) = item.id else { continue };
+            let holiday = holidays::on("US", Date::from_days(days));
+            if let Some(name) = &holiday {
+                assert!(item.name.ends_with(&format!(", {name}")), "{}", item.name);
+                marked += 1;
+            } else {
+                assert_eq!(item.name.matches(", ").count(), 1, "{}", item.name);
+            }
+        }
+        press(&mut f.shell, Key::PageDown);
+    }
+    assert!(marked >= 11, "{marked}");
+    clock_prefs(Prefs::default());
+    zone::save(&zone::utc());
+}
+
+#[test]
 fn the_clock_shows_other_clocks_and_its_calendar_works_by_keys_wheel_and_shift_click() {
     use crate::win32::clock::{calendar::Date, zone};
     let mut f = fixture("clock-panel");

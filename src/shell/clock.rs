@@ -22,7 +22,7 @@ use super::settings::Section;
 use super::{Key, Mods};
 use crate::win32::clock::calendar::{self, Date, Weeks, GRID_ROWS};
 use crate::win32::clock::format::{self, ClockFormat};
-use crate::win32::clock::{zone, SystemTime, Zone};
+use crate::win32::clock::{holidays, zone, SystemTime, Zone};
 use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::registry;
 use crate::win32::theme;
@@ -37,7 +37,8 @@ pub const MAX_CLOCKS: usize = 3;
 pub const ADDITIONAL: &str = "Control Panel\\TimeDate\\AdditionalClocks";
 /// Under the user's key: `ShowSecondsInSystemClock`, as Windows keeps it.
 pub const ADVANCED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
-/// Under the user's key: OTW's own (`ShowDate`, `WeekNumbers`).
+/// Under the user's key: OTW's own (`ShowDate`, `WeekNumbers`, `Holidays`,
+/// `HolidayRegion`).
 pub const SAVED: &str = "Software\\OTW\\Clock";
 
 const REG_SZ: u32 = 1;
@@ -60,12 +61,33 @@ pub struct Prefs {
     /// The calendar shows the weeks' numbers.
     pub week_numbers: bool,
     pub clocks: Vec<OtherClock>,
+    /// The calendar marks public holidays (off until the user turns it on).
+    pub holidays: bool,
+    /// Whose (a code of `holidays::REGIONS`); None: the user's time zone's
+    /// country's ([`holiday_region`]).
+    pub holiday_region: Option<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { seconds: false, date: true, week_numbers: false, clocks: Vec::new() }
+        Self { seconds: false, date: true, week_numbers: false, clocks: Vec::new(), holidays: false, holiday_region: None }
     }
+}
+
+impl Prefs {
+    /// The region whose holidays the calendar marks: None while they are
+    /// off, or when no region is chosen and the time zone's country has
+    /// no rules.
+    pub fn holidays_shown(&self, zone: &Zone) -> Option<String> {
+        self.holidays.then(|| holiday_region(self, zone)).flatten()
+    }
+}
+
+/// The region holidays are shown for: the user's choice, else their time
+/// zone's country's (the user's own region, #22, is not kept yet).
+pub fn holiday_region(prefs: &Prefs, zone: &Zone) -> Option<String> {
+    let chosen = prefs.holiday_region.as_deref().and_then(holidays::region).map(|r| r.code);
+    chosen.or_else(|| zone::country(zone).and_then(holidays::region_of_country)).map(str::to_owned)
 }
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -103,6 +125,8 @@ impl Prefs {
             date: dword(&saved, "ShowDate").unwrap_or(1) != 0,
             week_numbers: dword(&saved, "WeekNumbers").unwrap_or(0) != 0,
             clocks,
+            holidays: dword(&saved, "Holidays").unwrap_or(0) != 0,
+            holiday_region: text(&saved, "HolidayRegion").filter(|r| holidays::region(r).is_some()),
         }
     }
 
@@ -127,6 +151,11 @@ impl Prefs {
         flag(&format!("{hkcu}\\{ADVANCED}"), "ShowSecondsInSystemClock", self.seconds);
         flag(&saved, "ShowDate", self.date);
         flag(&saved, "WeekNumbers", self.week_numbers);
+        flag(&saved, "Holidays", self.holidays);
+        match &self.holiday_region {
+            Some(region) => registry::set(&saved, "HolidayRegion", REG_SZ, region.as_bytes()),
+            None => registry::delete_value(&saved, "HolidayRegion"),
+        }
         for n in 1..=MAX_CLOCKS {
             let key = format!("{hkcu}\\{ADDITIONAL}\\{n}");
             match self.clocks.get(n - 1) {
@@ -645,6 +674,8 @@ pub struct ClockText {
     pub format: ClockFormat,
     pub week_numbers: bool,
     pub others: Vec<OtherLine>,
+    /// The region whose public holidays the calendar marks, if any.
+    pub holidays: Option<String>,
 }
 
 // Sizes at 100 %.
@@ -663,6 +694,8 @@ const TITLE_SIZE: i32 = 16;
 pub const FAINT: Rgb = 0x80808A;
 /// A weekend day's number.
 pub const WEEKEND: Rgb = 0xFFB59E;
+/// A public holiday's mark, under its number.
+pub const HOLIDAY: Rgb = WEEKEND;
 /// Behind the weekend's days.
 pub const WEEKEND_FACE: Rgb = 0x27272C;
 /// Behind the days of a range.
@@ -769,7 +802,11 @@ impl Quick {
         }
         y += grid_h + s.px(8);
         // What is chosen.
-        for (n, line) in cal.info(&text.format, text.week_numbers).into_iter().enumerate() {
+        let mut info = cal.info(&text.format, text.week_numbers);
+        if let (None, Some(holiday)) = (cal.range(), self.holiday(cal.cursor)) {
+            info[0] = format!("{}, {holiday}", info[0]);
+        }
+        for (n, line) in info.into_iter().enumerate() {
             items.push(Item::new(clock(Part::Info(n as u8)), Rect::sized(left, y, width, s.px(LINE_H)), Role::Text, line, ""));
             y += s.px(LINE_H);
         }
@@ -784,9 +821,19 @@ impl Quick {
     }
 
     /// A day's name, as a screen reader says it: "Thursday, 24 December
-    /// 2026".
+    /// 2026", with its holiday: "Friday, 25 December 2026, Christmas Day".
     fn day_name(&self, date: Date) -> String {
-        self.snap.clock.format.long_date(date.weekday() as usize, date.day as i32, (date.month - 1) as usize, date.year as i32)
+        let mut name = self.snap.clock.format.long_date(date.weekday() as usize, date.day as i32, (date.month - 1) as usize, date.year as i32);
+        if let Some(holiday) = self.holiday(date) {
+            name.push_str(", ");
+            name.push_str(&holiday);
+        }
+        name
+    }
+
+    /// The public holiday on `date`, when the calendar marks them.
+    fn holiday(&self, date: Date) -> Option<String> {
+        holidays::on(self.snap.clock.holidays.as_deref()?, date)
     }
 
     /// A day's state in words: today, chosen (how far from today), in the
@@ -967,6 +1014,13 @@ impl Quick {
                     theme::rounded(p, inner, s.px(6), panel::HOT);
                 }
                 let today = date == cal.today;
+                let holiday = date.same_month(cal.shown) && self.holiday(date).is_some();
+                if holiday && !today {
+                    // A public holiday: a bar under its number (told by its
+                    // shape too, not its colour alone).
+                    let (w, h) = (s.px(12), s.px(2).max(2));
+                    p.fill(Rect::sized(r.left + (r.width() - w) / 2, inner.bottom - s.px(5) - h, w, h), HOLIDAY);
+                }
                 if today {
                     // Today: a filled circle, its number bold and white
                     // (told by its shape, not its colour alone).
@@ -987,7 +1041,7 @@ impl Quick {
                     theme::TEXT
                 } else if !date.same_month(cal.shown) {
                     FAINT
-                } else if weekend {
+                } else if weekend || holiday {
                     WEEKEND
                 } else {
                     theme::TEXT
@@ -1054,6 +1108,7 @@ pub(crate) mod tests {
             format: ClockFormat::default(),
             week_numbers: false,
             others: vec![other("London", "13:05", "1 hour behind"), other("New York", "08:05", "6 hours behind"), other("Tokyo", "22:05", "8 hours ahead")],
+            holidays: None,
         }
     }
 
@@ -1285,6 +1340,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn public_holidays_are_marked_named_and_spoken_when_turned_on() {
+        // Off (as by default): Christmas is a day like the others.
+        let mut quick = open(false);
+        assert_eq!(item(&quick, day(2026, 12, 25)).name, "Friday, 25 December 2026");
+        // On, for England and Wales: Christmas, Boxing Day (a Saturday)
+        // and its substitute on Monday 28th.
+        let text = ClockText { holidays: Some("GB-EAW".into()), ..clock_text() };
+        quick = open_with(text, panel::Scale::NORMAL, false);
+        assert_eq!(item(&quick, day(2026, 12, 25)).name, "Friday, 25 December 2026, Christmas Day");
+        assert_eq!(item(&quick, day(2026, 12, 28)).name, "Monday, 28 December 2026, Boxing Day (substitute day)");
+        assert_eq!(item(&quick, day(2026, 12, 24)).name, "Thursday, 24 December 2026");
+        // Spoken with its state, and in the chosen day's line.
+        click(&mut quick, day(2026, 12, 25), Mods::default());
+        assert_eq!(info(&quick)[0], "Friday, 25 December 2026, Christmas Day");
+        let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 24);
+        let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None };
+        quick.paint(&mut p);
+        // A bar under the number: a shape, not only a colour.
+        let bar = |r: Rect| (r.top..r.bottom).any(|y| surface.get(r.left + r.width() / 2, y) == Some(HOLIDAY) && surface.get(r.left + r.width() / 2 - 3, y) == Some(HOLIDAY));
+        assert!(bar(item(&quick, day(2026, 12, 28)).rect), "Monday 28th marked");
+        assert!(!bar(item(&quick, day(2026, 12, 22)).rect), "a working day is not");
+        // The keyboard says it.
+        let mut quick = open_with(ClockText { holidays: Some("GB-EAW".into()), ..clock_text() }, panel::Scale::NORMAL, true);
+        for _ in 0..8 {
+            press(&mut quick, Key::Right);
+        }
+        assert_eq!(quick.spoken().as_deref(), Some("Friday, 25 December 2026, Christmas Day, in 8 days"));
+        // The region: the user's choice, else the time zone's country's.
+        let warsaw = find("Central European Standard Time").unwrap();
+        let mut prefs = Prefs::default();
+        assert_eq!(prefs.holidays_shown(&warsaw), None, "off by default");
+        prefs.holidays = true;
+        assert_eq!(prefs.holidays_shown(&warsaw).as_deref(), Some("PL"));
+        assert_eq!(prefs.holidays_shown(&find("GMT Standard Time").unwrap()).as_deref(), Some("GB-EAW"));
+        assert_eq!(prefs.holidays_shown(&find("Tokyo Standard Time").unwrap()), None, "no rules for Japan");
+        assert_eq!(prefs.holidays_shown(&zone::utc()), None);
+        prefs.holiday_region = Some("US".into());
+        assert_eq!(prefs.holidays_shown(&warsaw).as_deref(), Some("US"));
+    }
+
+    #[test]
     fn the_calendars_colours_are_readable() {
         for bg in [panel::FACE, WEEKEND_FACE] {
             assert!(panel::contrast(WEEKEND, bg) >= 4.5, "{bg:06x}");
@@ -1427,14 +1523,17 @@ pub(crate) mod tests {
             date: false,
             week_numbers: true,
             clocks: vec![OtherClock { name: "London".into(), zone: "GMT Standard Time".into() }, OtherClock { name: "Tokyo".into(), zone: "Tokyo Standard Time".into() }],
+            holidays: true,
+            holiday_region: Some("DE-BY".into()),
         };
         prefs.save(hkcu);
         assert_eq!(Prefs::load(hkcu), prefs);
         assert_eq!(Prefs::of_user(hkcu), prefs);
         assert_eq!(dword(&format!("{hkcu}\\{ADVANCED}"), "ShowSecondsInSystemClock"), Some(1));
         assert_eq!(text(&format!("{hkcu}\\{ADDITIONAL}\\2"), "TzRegKeyName").as_deref(), Some("Tokyo Standard Time"));
-        // One clock fewer: its key goes.
-        let fewer = Prefs { clocks: prefs.clocks[..1].to_vec(), ..prefs.clone() };
+        assert_eq!(text(&format!("{hkcu}\\{SAVED}"), "HolidayRegion").as_deref(), Some("DE-BY"));
+        // One clock fewer: its key goes; no region chosen: its value goes.
+        let fewer = Prefs { clocks: prefs.clocks[..1].to_vec(), holiday_region: None, ..prefs.clone() };
         fewer.save(hkcu);
         assert_eq!(Prefs::of_user(hkcu), fewer, "the cache follows a change");
         assert!(!registry::key_exists(&format!("{hkcu}\\{ADDITIONAL}\\2")));

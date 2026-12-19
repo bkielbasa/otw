@@ -233,6 +233,7 @@ impl Shell {
             format,
             week_numbers: self.clock_prefs().week_numbers,
             others: self.other_clocks(),
+            holidays: self.clock_prefs().holidays_shown(&crate::win32::clock::zone::current()),
         };
         Snapshot {
             bluetooth: crate::platform::bluetooth::status(),

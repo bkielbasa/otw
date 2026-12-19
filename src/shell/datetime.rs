@@ -3,8 +3,9 @@
 //! time zone with its daylight saving, and how the clock is written (24 or
 //! 12 hours, the date's order). **Calendar and clocks:** what the
 //! taskbar's clock shows (the date, the seconds), the calendar's weeks
-//! (the day they start on, which is a year's first, their numbers) and up
-//! to three clocks for other places.
+//! (the day they start on, which is a year's first, their numbers), the
+//! public holidays it marks (off by default, and whose), and up to three
+//! clocks for other places.
 //!
 //! The clock and the zone are the computer's: they change only once an
 //! administrator agreed ("Change settings"). How the clock is written is
@@ -18,10 +19,11 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use super::clock::{find_places, OtherClock, Place, Prefs, MAX_CLOCKS};
+use super::clock::{find_places, holiday_region, OtherClock, Place, Prefs, MAX_CLOCKS};
 use super::form::{self, BUTTON_H, FIELD_H, SWITCH_H};
 use super::{fit, with_clip, Edit, Key, Mods};
 use crate::win32::clock::calendar::WeekRule;
+use crate::win32::clock::holidays::REGIONS;
 use crate::win32::clock::format::{self as clock_format, ClockFormat, ORDERS};
 use crate::win32::clock::{sntp, zone, SystemTime, Zone};
 use crate::win32::gfx::Rect;
@@ -34,6 +36,7 @@ const DAYLIGHT: &str = "Adjust for daylight saving time";
 const SHOW_DATE: &str = "Show the date";
 const SECONDS: &str = "Show seconds";
 const WEEK_NUMBERS: &str = "Show week numbers";
+const HOLIDAYS: &str = "Show public holidays";
 /// Room the tabs take over the page's content.
 const TABS_H: i32 = 34;
 const CLOCK_ROW: i32 = 32;
@@ -110,6 +113,9 @@ pub enum Hit {
     FirstDay(usize),
     WeekRule(usize),
     WeekNumbers,
+    Holidays,
+    /// A region of `holidays::REGIONS`, whose holidays to show.
+    Region(usize),
     /// Another clock's name, to rename it.
     ClockName(usize),
     Remove(usize),
@@ -151,6 +157,8 @@ pub struct Page {
     pub adding: Option<Adding>,
     /// Another clock being renamed: which, and its name as typed.
     pub naming: Option<(usize, Edit)>,
+    /// The first region the list of regions shows.
+    pub region_scroll: usize,
 }
 
 /// A date typed as yyyy-mm-dd, dd/mm/yyyy or mm/dd/yyyy (as the format
@@ -209,6 +217,7 @@ impl Page {
             prefs: Prefs::default(),
             adding: None,
             naming: None,
+            region_scroll: 0,
         };
         page.scroll_to_zone();
         page
@@ -367,7 +376,7 @@ impl Page {
         match self.tab {
             Tab::DateTime => self.list_rect(),
             Tab::Calendar if self.adding.is_some() => self.places_rect(),
-            Tab::Calendar => Rect::sized(0, 0, 0, 0),
+            Tab::Calendar => self.regions_rect(),
         }
     }
 
@@ -377,6 +386,9 @@ impl Page {
             if let Some(adding) = &mut self.adding {
                 let max = adding.places.len().saturating_sub(visible) as i32;
                 adding.scroll = (adding.scroll as i32 - lines * 3).clamp(0, max.max(0)) as usize;
+            } else {
+                let max = REGIONS.len().saturating_sub(self.region_rows()) as i32;
+                self.region_scroll = (self.region_scroll as i32 - lines * 3).clamp(0, max.max(0)) as usize;
             }
             return;
         }
@@ -418,6 +430,7 @@ impl Page {
             self.focus = None;
             self.adding = None;
             self.naming = None;
+            self.scroll_to_region();
             return Outcome::Redraw;
         }
         if self.tab == Tab::Calendar {
@@ -650,6 +663,46 @@ impl Page {
         form::switch_rect(self.left(), self.calendar_top() + 222, WEEK_NUMBERS)
     }
 
+    pub fn holidays_rect(&self) -> Rect {
+        form::switch_rect(self.left(), self.calendar_top() + 302, HOLIDAYS)
+    }
+
+    /// The list of regions whose holidays can be shown.
+    pub fn regions_rect(&self) -> Rect {
+        let top = self.holidays_rect().bottom + 8;
+        Rect::new(self.left(), top, self.left() + self.column(), (self.rect.bottom - 18).max(top + ROW))
+    }
+
+    pub fn region_rows(&self) -> usize {
+        (self.regions_rect().height() / ROW).max(1) as usize
+    }
+
+    pub fn region_rect(&self, index: usize) -> Option<Rect> {
+        let row = index.checked_sub(self.region_scroll)?;
+        if row >= self.region_rows() || index >= REGIONS.len() {
+            return None;
+        }
+        let list = self.regions_rect();
+        Some(Rect::sized(list.left, list.top + row as i32 * ROW, list.width(), ROW))
+    }
+
+    /// The region holidays are shown for (chosen, or the time zone's
+    /// country's), as an index of `REGIONS`.
+    pub fn region(&self) -> Option<usize> {
+        let code = holiday_region(&self.prefs, &self.zone)?;
+        REGIONS.iter().position(|r| r.code == code)
+    }
+
+    /// The list shows the region holidays are shown for.
+    fn scroll_to_region(&mut self) {
+        if let Some(index) = self.region() {
+            let visible = self.region_rows();
+            if index < self.region_scroll || index >= self.region_scroll + visible {
+                self.region_scroll = index.saturating_sub(visible / 2).min(REGIONS.len().saturating_sub(visible));
+            }
+        }
+    }
+
     fn clock_top(&self, index: usize) -> i32 {
         self.calendar_top() + 42 + index as i32 * CLOCK_ROW
     }
@@ -690,7 +743,8 @@ impl Page {
     }
 
     fn calendar_hit(&self, x: i32, y: i32) -> Option<Hit> {
-        let mut candidates = vec![(self.show_date_rect(), Hit::ShowDate), (self.seconds_rect(), Hit::Seconds), (self.week_numbers_rect(), Hit::WeekNumbers)];
+        let mut candidates = vec![(self.show_date_rect(), Hit::ShowDate), (self.seconds_rect(), Hit::Seconds), (self.week_numbers_rect(), Hit::WeekNumbers), (self.holidays_rect(), Hit::Holidays)];
+        candidates.extend((self.region_scroll..REGIONS.len()).filter_map(|i| Some((self.region_rect(i)?, Hit::Region(i)))));
         candidates.extend((0..FIRST_DAYS.len()).map(|i| (self.first_day_rect(i), Hit::FirstDay(i))));
         candidates.extend((0..WEEK_RULES.len()).map(|i| (self.week_rule_rect(i), Hit::WeekRule(i))));
         for index in 0..self.prefs.clocks.len() {
@@ -752,6 +806,8 @@ impl Page {
             Hit::ShowDate => self.with_prefs(|p| p.date = !p.date),
             Hit::Seconds => self.with_prefs(|p| p.seconds = !p.seconds),
             Hit::WeekNumbers => self.with_prefs(|p| p.week_numbers = !p.week_numbers),
+            Hit::Holidays => self.with_prefs(|p| p.holidays = !p.holidays),
+            Hit::Region(index) => self.with_prefs(|p| p.holiday_region = Some(REGIONS[index].code.into())),
             Hit::FirstDay(index) => self.with_format(|f| f.first_day = FIRST_DAYS[index].0),
             Hit::WeekRule(index) => self.with_format(|f| f.week_rule = WEEK_RULES[index].0),
             Hit::ClockName(index) => {
@@ -830,6 +886,24 @@ impl Page {
             weeks.number(today).1
         );
         form::note(p, left, self.week_numbers_rect().bottom + 8, column, &note, false);
+        // Public holidays: whose.
+        p.utext(left, top + 282, "Public holidays", theme::TEXT, true);
+        form::switch(p, self.holidays_rect(), self.prefs.holidays, true, HOLIDAYS);
+        let list = self.regions_rect();
+        p.fill(list, theme::WELL);
+        theme::outline(p, list, theme::BORDER);
+        let chosen = self.region();
+        with_clip(p, list, |p| {
+            for index in self.region_scroll..REGIONS.len() {
+                let Some(row) = self.region_rect(index) else { break };
+                let on = chosen == Some(index);
+                if on {
+                    p.fill(row, if self.prefs.holidays { theme::SELECTION } else { theme::SELECTION_INACTIVE });
+                }
+                let colour = if self.prefs.holidays || on { theme::TEXT } else { theme::TEXT_DIM };
+                p.utext(row.left + 6, row.top + (ROW - 13) / 2, &fit(REGIONS[index].name, row.width() - 12), colour, on);
+            }
+        });
         // Other clocks.
         let right = self.right_left();
         p.utext(right, top, "Other clocks", theme::TEXT, true);
@@ -1204,6 +1278,45 @@ mod tests {
         let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
         page.paint(&mut p);
         assert_eq!(surface.get(page.tab_rect(Tab::Calendar).left + 3, page.tab_rect(Tab::Calendar).top + 3), Some(theme::SELECTION), "the tab chosen");
+    }
+
+    #[test]
+    fn public_holidays_are_turned_on_and_their_region_chosen() {
+        let mut page = page(false);
+        page.zone = zone::find("Central European Standard Time").unwrap();
+        let (x, y) = center(page.tab_rect(Tab::Calendar));
+        page.click(x, y);
+        // Off by default; the region the time zone's country's (Poland)
+        // until one is chosen, and the list shows it.
+        assert!(!page.prefs.holidays);
+        let poland = REGIONS.iter().position(|r| r.code == "PL").unwrap();
+        assert_eq!(page.region(), Some(poland));
+        assert!(page.region_rect(poland).is_some(), "scrolled to it");
+        let (x, y) = center(page.holidays_rect());
+        assert_eq!(page.click(x, y), Outcome::SetPrefs(Prefs { holidays: true, ..Prefs::default() }));
+        page.prefs.holidays = true;
+        // Another region, by a click on it.
+        page.wheel(100);
+        assert_eq!(page.region_scroll, 0);
+        let (x, y) = center(page.region_rect(1).unwrap());
+        assert_eq!(page.click(x, y), Outcome::SetPrefs(Prefs { holidays: true, holiday_region: Some("DE".into()), ..Prefs::default() }));
+        // The wheel over the list scrolls it, to its end and no further.
+        assert_eq!(page.scroll_rect(), page.regions_rect());
+        page.wheel(-1);
+        assert_eq!(page.region_scroll, 3);
+        page.wheel(-100);
+        assert_eq!(page.region_scroll, REGIONS.len() - page.region_rows());
+        // It fits under the weeks, in the left column, at least four rows.
+        let r = page.regions_rect();
+        assert!(r.top > page.week_numbers_rect().bottom + 24 && r.bottom <= page.rect.bottom && r.right <= page.right_left() - 8, "{r:?}");
+        assert!(page.region_rows() >= 4, "{}", page.region_rows());
+        let mut surface = crate::win32::gfx::Surface::new(840, 560, 24);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        let mut p = Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None };
+        page.prefs.holiday_region = Some(REGIONS[REGIONS.len() - 1].code.into());
+        page.paint(&mut p);
+        let last = page.region_rect(REGIONS.len() - 1).unwrap();
+        assert_eq!(surface.get(last.left + 2, last.top + 2), Some(theme::SELECTION), "the region chosen");
     }
 
     #[test]
