@@ -661,21 +661,21 @@ const WIDEST_TO_CONTENT: i32 = 556;
 /// `width_for_height` asks, but no wider than this (run 50496667160).
 const WIDEST_LINKS: i32 = 540;
 
-/// The width Windows gives a dialog as high as `height` (#961;
+/// The width Windows gives a dialog as high as `height` (#961, #992;
 /// `taskdlg.c` round 959, run 50497380981: a dialog laid out first
 /// 556 wide, then made as wide as its height there asks, its texts
-/// wrapped again in that width; 150 heights from 221 to 672 of radio
-/// buttons, command links and lines of one letter in the content, the
-/// main instruction and the footer, 350 to 625 wide): about the square
-/// root of 576.8 times the height less 4, and 4. The rule found is
-/// that close: one in four of the widths measured is a pixel off it.
+/// wrapped again in that width): the whole square root of 210 times the
+/// height, in steps of 5/3 of a pixel. The widths it gives keep to
+/// that lattice (ending in 0, 1 or 3 modulo 5) and every one of the 124
+/// distinct heights from 221 to 672 measured is exact, where the closest
+/// smooth rule, round(sqrt(576.8 (h - 4)) + 4), was a pixel off for one
+/// in four.
 pub fn width_for_height(height: i32) -> i32 {
-    if height <= 4 {
+    if height <= 0 {
         return 0;
     }
-    // round(sqrt(576.8 (h - 4)) + 4), in whole numbers.
-    let hundredths = (5768 * (height as u64 - 4) * 1000).isqrt();
-    ((hundredths + 50) / 100) as i32 + 4
+    let units = (210 * height as u64).isqrt();
+    (units * 5 / 3) as i32
 }
 
 /// A command link's title and its note: a button's text up to its first
@@ -2122,7 +2122,7 @@ mod tests {
         assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(20, 86, 310, 17), (20, 108, 310, 17)]);
         // 120: an icon, a progress bar, radio buttons, two command links
         // (the first with a note of a line) and Cancel: 289 high, and so
-        // 410 wide on Windows, 409 here (`width_for_height`, #961).
+        // 410 wide (`width_for_height`, #961, #992).
         let links = Config {
             flags: TDF_SHOW_PROGRESS_BAR | TDF_USE_COMMAND_LINKS,
             buttons: vec![(100, units("The first\nA note about the first.")), (101, units("The second"))],
@@ -2133,10 +2133,10 @@ mod tests {
         assert!(links.links());
         assert_eq!(links.row_buttons().iter().map(|b| b.0).collect::<Vec<_>>(), [2], "the common buttons alone in the row");
         let plan = layout(&links, Shown { icon: true, ..Shown::default() }, &windows_measure);
-        assert_eq!((plan.client, plan.progress.map(at)), ((409, 289), Some((52, 61, 347, 15))));
+        assert_eq!((plan.client, plan.progress.map(at)), ((410, 289), Some((52, 61, 348, 15))));
         assert_eq!(plan.radios.iter().map(|r| r.top).collect::<Vec<_>>(), [86, 108]);
-        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(52, 140, 347, 57), (52, 197, 347, 41)]);
-        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(327, 257, 72, 23)]);
+        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(52, 140, 348, 57), (52, 197, 348, 41)]);
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(328, 257, 72, 23)]);
         // 23: command links alone: no row of buttons below them.
         let alone = Config { flags: TDF_USE_COMMAND_LINKS_NO_ICON, buttons: vec![(100, units("The second")), (101, units("A third"))], ..plain.clone() };
         let plan = layout(&alone, Shown::default(), &windows_measure);
@@ -2375,8 +2375,8 @@ mod tests {
     /// round 959, runs 50496667160 and 50497380981,
     /// testdata/taskdialog-widths-windows.txt): with TDF_SIZE_TO_CONTENT
     /// as its text, with command links as the widest link, and as its
-    /// height laid out 556 wide asks (`width_for_height`, a pixel off
-    /// Windows' at most), its texts broken again into the width that
+    /// height laid out 556 wide asks (`width_for_height`, #992), its
+    /// texts broken again into the width that
     /// gives; replayed for every dialog of the runs.
     #[test]
     fn a_task_dialog_is_as_wide_as_windows_makes_it() {
@@ -2434,7 +2434,7 @@ mod tests {
             }
             Some((config, shown))
         };
-        let (mut checked, mut exact, mut high, mut header) = (0, 0, 0, None::<(String, usize)>);
+        let (mut checked, mut header) = (0, None::<(String, usize)>);
         for line in include_str!("testdata/taskdialog-widths-windows.txt").lines() {
             // "r959 dialog 950, SERIES, N n, the text W wide (flags F):" then " opened: client W x H";
             // "r959 w SERIES, N n: client W x H".
@@ -2460,12 +2460,10 @@ mod tests {
             }
             let Some((config, shown)) = config_of(&series, n) else { panic!("no dialog for {series:?}") };
             let plan = layout(&config, shown, &round959_measure);
-            assert!((plan.client.0 - w).abs() <= 1, "{series}, N {n}: {:?}, Windows {w} x {h}", plan.client);
-            exact += usize::from(plan.client.0 == w);
-            high += usize::from(plan.client.1 == h);
+            assert_eq!(plan.client, (w, h), "{series}, N {n}");
             checked += 1;
         }
-        assert_eq!((checked, exact, high), (910, 769, 910), "the dialogs replayed, as wide as Windows', as high");
+        assert_eq!(checked, 910, "the dialogs replayed");
         // Dialogs 902 and 905 of run 50496667160: a progress bar 10 above
         // command links, the panel's end 10 below them (350 x 194).
         let links = vec![(100, units("The first\nA note about the first.")), (101, units("The second"))];
@@ -2476,6 +2474,40 @@ mod tests {
             assert_eq!((plan.client, plan.progress.map(|r| (r.left, r.top, r.bottom))), ((350, 194), Some((left, 61, 76))));
             assert_eq!(plan.links.iter().map(|r| (r.top, r.height())).collect::<Vec<_>>(), [(86, 57), (143, 41)]);
         }
+    }
+
+    /// #992: the width of a height is ⌊5 ⌊√(210 h)⌋ / 3⌋ (`taskdlg.c`
+    /// round 991 part T, run 50504412777 on Windows Server 2025 and
+    /// 2022: every height from 191 to 681 that lines of the main
+    /// instruction (21), of the content (15) and radio buttons (22) make,
+    /// 454 of them, each exact; testdata/taskdialog-widths-windows.txt's
+    /// `r992 h` lines, replayed through the whole layout).
+    #[test]
+    fn a_task_dialogs_width_follows_its_height_as_windows_makes_it() {
+        // Examples of the rule, and its lattice: 0, 1 or 3 modulo 5.
+        assert_eq!([200, 221, 289, 557, 672, 684, 706, 1002].map(width_for_height), [340, 358, 410, 570, 625, 630, 641, 763]);
+        assert!((1..2000).all(|h| [0, 1, 3].contains(&(width_for_height(h) % 5))));
+        let lines = |n: usize| -> Vec<u16> { units(&vec!["n"; n].join("\n")) };
+        let mut checked = 0;
+        for line in include_str!("testdata/taskdialog-widths-windows.txt").lines() {
+            // "r992 h main M, content N, radios R: client W x H".
+            let Some(rest) = line.strip_prefix("r992 h main ") else { continue };
+            let numbers: Vec<i32> = rest.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap()).collect();
+            let [main, content, radios, w, h] = numbers[..] else { panic!("{line}") };
+            if h >= 681 {
+                continue;
+            }
+            let config = Config {
+                main: lines(main as usize),
+                content: lines(content as usize),
+                radios: (0..radios).map(|k| (200 + k as u32, units(&format!("R{k}")))).collect(),
+                ..Config::default()
+            };
+            let plan = layout(&config, Shown::default(), &round959_measure);
+            assert_eq!(plan.client, (w, h), "{line}");
+            checked += 1;
+        }
+        assert_eq!(checked, 454, "the dialogs replayed");
     }
 
     /// #960: with TDF_ENABLE_HYPERLINKS the content and the footer are

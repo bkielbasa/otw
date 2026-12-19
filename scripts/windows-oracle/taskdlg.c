@@ -11,7 +11,10 @@
  * messages and through its accessible objects (the expander and a link
  * are no windows): the dialog's and its children's rectangles, styles
  * and fonts, the accessible objects' places, where the ink is, what the
- * callback is told and what the messages answer. */
+ * callback is told and what the messages answer.
+ * Part "T" (round 991, #991 and #992): Tab, Shift+Tab and Return through
+ * SysLinks in a plain dialog and a task dialog, task dialogs too high
+ * for the screen, and the width of every height from 190 to 760. */
 #define COBJMACROS
 #define UNICODE
 #define _UNICODE
@@ -450,6 +453,11 @@ static void dump(const char *when) {
     GetClientRect(box, &c);
     GetClassNameW(box, cls, 64);
     GetWindowTextW(box, title, 80);
+    if (brief == 3) {
+        /* (Round 992's heights: the size alone.) */
+        printf(" client %ld x %ld\n", c.right, c.bottom);
+        return;
+    }
     if (brief == 2) {
         /* (Round 959's widths: the size and the texts' places.) */
         printf(" client %ld x %ld\n", c.right, c.bottom);
@@ -576,12 +584,26 @@ static int tick_more(void) {
 }
 
 static int tick_959(void);
+static int tick_991(void);
 
+static void tick_body(void);
+
+/* (A tick that pumps messages itself may see the timer again: not
+ * run inside itself.) */
 static void CALLBACK tick(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    static int busy;
     (void)hwnd;
     (void)msg;
     (void)id;
     (void)time;
+    if (busy)
+        return;
+    busy = 1;
+    tick_body();
+    busy = 0;
+}
+
+static void tick_body(void) {
     if (!box)
         return;
     ticks++;
@@ -1632,6 +1654,11 @@ static int tick_959(void) {
             printf("\n");
         }
         return 4;
+    case 9911:
+    case 9912:
+    case 9913:
+    case 9917:
+        return tick_991();
     case 901:
     case 904:
         if (ticks == 2) {
@@ -1894,6 +1921,388 @@ static void round959(int only_widths, int widths) {
         r959_widths();
 }
 
+/* ---- round 991 and 992 (#991, #992) ---- */
+
+/* Each SysLink's focused link, by the focus: "class id link". */
+static void focus_line(HWND dlg) {
+    HWND f = GetFocus();
+    WCHAR c[64] = L"", t[64] = L"";
+    int item = -1;
+    if (f) {
+        GetClassNameW(f, c, 64), GetWindowTextW(f, t, 64);
+        if (!lstrcmpiW(c, L"SysLink"))
+            for (int i = 0; i < 6; i++) {
+                LITEM it;
+                memset(&it, 0, sizeof it);
+                it.mask = LIF_ITEMINDEX | LIF_STATE;
+                it.iLink = i;
+                it.stateMask = LIS_FOCUSED;
+                if (SendMessageW(f, LM_GETITEM, 0, (LPARAM)&it) && (it.state & LIS_FOCUSED))
+                    item = i;
+            }
+    }
+    printf(" \"%ls\" %d \"%.10ls\" link %d;", c, f ? GetDlgCtrlID(f) : -1, t, item);
+    (void)dlg;
+}
+
+/* WM_GETDLGCODE of the focused SysLink with the MSG of a Tab, a
+ * Shift+Tab (the key state set) and a Return keydown in lParam. */
+static void dlgcode_line(void) {
+    HWND f = GetFocus();
+    WCHAR c[64] = L"";
+    if (!f)
+        return;
+    GetClassNameW(f, c, 64);
+    if (lstrcmpiW(c, L"SysLink"))
+        return;
+    MSG tab = {f, WM_KEYDOWN, VK_TAB, 0x000F0001}, ret = {f, WM_KEYDOWN, VK_RETURN, 0x001C0001}, ch = {f, WM_CHAR, 9, 0x000F0001};
+    LRESULT a = SendMessageW(f, WM_GETDLGCODE, VK_TAB, (LPARAM)&tab);
+    BYTE keys[256];
+    GetKeyboardState(keys);
+    BYTE was = keys[VK_SHIFT];
+    keys[VK_SHIFT] = 0x80;
+    SetKeyboardState(keys);
+    LRESULT b = SendMessageW(f, WM_GETDLGCODE, VK_TAB, (LPARAM)&tab);
+    keys[VK_SHIFT] = was;
+    SetKeyboardState(keys);
+    LRESULT d = SendMessageW(f, WM_GETDLGCODE, VK_RETURN, (LPARAM)&ret), e = SendMessageW(f, WM_GETDLGCODE, 9, (LPARAM)&ch), g = SendMessageW(f, WM_GETDLGCODE, 0, 0);
+    printf(" [WM_GETDLGCODE: Tab %lx, Shift+Tab %lx, Return %lx, Tab's WM_CHAR %lx, none %lx]", (long)a, (long)b, (long)d, (long)e, (long)g);
+}
+
+static void pump_dialog(HWND dlg) {
+    MSG m;
+    for (int k = 0; k < 4; k++) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE))
+            if (!IsDialogMessageW(dlg, &m)) {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        Sleep(15);
+    }
+}
+
+static void key_press(WORD vk, int shift) {
+    if (shift)
+        keybd_event(VK_SHIFT, 0, 0, 0);
+    keybd_event((BYTE)vk, 0, 0, 0);
+    keybd_event((BYTE)vk, 0, KEYEVENTF_KEYUP, 0);
+    if (shift)
+        keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+}
+
+/* Tab (or Shift+Tab) `n` times through `dlg`, the focus before each. */
+static void tab_walk(HWND dlg, const char *what, int n, int shift, int codes) {
+    printf("r991 %s:", what);
+    for (int k = 0; k <= n; k++) {
+        focus_line(dlg);
+        if (codes)
+            dlgcode_line();
+        if (k == n)
+            break;
+        r959_log[0] = 0;
+        key_press(VK_TAB, shift);
+        pump_dialog(dlg);
+        if (r959_log[0])
+            printf(" told:%s;", r959_log);
+    }
+    printf("\n");
+}
+
+static INT_PTR CALLBACK r991_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    (void)hwnd;
+    if (msg == WM_INITDIALOG)
+        return TRUE;
+    if (msg == WM_NOTIFY) {
+        NMHDR *h = (NMHDR *)lp;
+        if (h->code == NM_CLICK)
+            nmlink_note("NM_CLICK", lp);
+        else if (h->code == NM_RETURN)
+            nmlink_note("NM_RETURN", lp);
+        else
+            r959_note(" WM_NOTIFY(%d from %d)", (int)h->code, (int)h->idFrom);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND) {
+        r959_note(" WM_COMMAND(%lx)", (unsigned long)wp);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* A plain dialog of a button, a SysLink of three links (WS_TABSTOP),
+ * one of two (no WS_TABSTOP), a button: Tab and Shift+Tab through it
+ * under IsDialogMessage, and Return on a focused link. */
+static void r991_plain(void) {
+    static const WCHAR THREE[] = L"Three: <a href=\"one\">first</a>, <a href=\"two\">second</a> and <a href=\"three\">third</a>.";
+    static const WCHAR TWO[] = L"Two: <a href=\"four\">fourth</a> and <a href=\"five\">fifth</a>.";
+    static WORD tpl[64];
+    memset(tpl, 0, sizeof tpl);
+    DLGTEMPLATE *t = (DLGTEMPLATE *)tpl;
+    t->style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE | DS_MODALFRAME;
+    t->cx = 220, t->cy = 120, t->x = 20, t->y = 20;
+    HWND dlg = CreateDialogIndirectParamW(inst, t, 0, r991_proc, 0);
+    if (!dlg) {
+        printf("r991 plain: no dialog (%lu)\n", GetLastError());
+        return;
+    }
+    HFONT f = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    HWND a = CreateWindowExW(0, L"Button", L"A", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 10, 10, 60, 24, dlg, (HMENU)10, inst, 0);
+    HWND l1 = CreateWindowExW(0, L"SysLink", THREE, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 40, 300, 20, dlg, (HMENU)11, inst, 0);
+    HWND l2 = CreateWindowExW(0, L"SysLink", TWO, WS_CHILD | WS_VISIBLE, 10, 64, 300, 20, dlg, (HMENU)12, inst, 0);
+    HWND b = CreateWindowExW(0, L"Button", L"B", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 10, 90, 60, 24, dlg, (HMENU)13, inst, 0);
+    SendMessageW(a, WM_SETFONT, (WPARAM)f, 0), SendMessageW(b, WM_SETFONT, (WPARAM)f, 0), SendMessageW(l1, WM_SETFONT, (WPARAM)f, 0), SendMessageW(l2, WM_SETFONT, (WPARAM)f, 0);
+    printf("r991 plain: styles: A %08lx, three %08lx, two %08lx, B %08lx\n", (long)GetWindowLongW(a, GWL_STYLE), (long)GetWindowLongW(l1, GWL_STYLE), (long)GetWindowLongW(l2, GWL_STYLE),
+           (long)GetWindowLongW(b, GWL_STYLE));
+    SetForegroundWindow(dlg);
+    pump_dialog(dlg);
+    SetFocus(a);
+    pump_dialog(dlg);
+    tab_walk(dlg, "plain, Tab from A", 10, 0, 1);
+    SetFocus(b);
+    pump_dialog(dlg);
+    tab_walk(dlg, "plain, Shift+Tab from B", 10, 1, 1);
+    /* The second SysLink (no WS_TABSTOP) given the focus: Tab on. */
+    SetFocus(l2);
+    pump_dialog(dlg);
+    tab_walk(dlg, "plain, Tab from the SysLink without WS_TABSTOP", 4, 0, 1);
+    /* Return on each link of the first. */
+    for (int item = 0; item < 3; item++) {
+        SetFocus(a);
+        pump_dialog(dlg);
+        for (int k = 0; k <= item; k++) {
+            key_press(VK_TAB, 0);
+            pump_dialog(dlg);
+        }
+        printf("r991 plain, Return:");
+        focus_line(dlg);
+        r959_log[0] = 0;
+        key_press(VK_RETURN, 0);
+        pump_dialog(dlg);
+        printf(" told:%s;", r959_log);
+        focus_line(dlg);
+        printf("\n");
+    }
+    /* Return on the link focused with a press of the mouse, WM_KEYDOWN sent. */
+    SetFocus(l1);
+    r959_log[0] = 0;
+    SendMessageW(l1, WM_KEYDOWN, VK_RETURN, 0x001C0001);
+    printf("r991 plain, WM_KEYDOWN Return sent to the focused SysLink: answered, told:%s\n", r959_log);
+    DestroyWindow(dlg);
+}
+
+static HWND visible_bar;
+
+static BOOL CALLBACK find_bar(HWND hwnd, LPARAM lp) {
+    WCHAR cls[64];
+    RECT r;
+    (void)lp;
+    GetClassNameW(hwnd, cls, 64);
+    GetWindowRect(hwnd, &r);
+    if (!lstrcmpiW(cls, L"ScrollBar") && r.right > r.left && r.bottom > r.top && !visible_bar)
+        visible_bar = hwnd;
+    return TRUE;
+}
+
+static void bar_line(const char *when) {
+    SCROLLINFO si;
+    memset(&si, 0, sizeof si);
+    si.cbSize = sizeof si;
+    si.fMask = SIF_ALL;
+    GetScrollInfo(visible_bar, SB_CTL, &si);
+    printf(" the scroll bar %s: min %d, max %d, page %u, pos %d, track %d\n", when, si.nMin, si.nMax, si.nPage, si.nPos, si.nTrackPos);
+}
+
+static int tick_991(void) {
+    if (scenario != 9911) {
+        /* Too high: the scroll bar's range, then a line and a page down. */
+        if (ticks == 2) {
+            visible_bar = 0;
+            EnumChildWindows(box, find_bar, 0);
+            if (!visible_bar) {
+                printf(" no scroll bar\n");
+                return 2;
+            }
+            bar_line("as opened");
+            SendMessageW(GetParent(visible_bar), WM_VSCROLL, SB_LINEDOWN, (LPARAM)visible_bar);
+            bar_line("after SB_LINEDOWN");
+            accessible(0);
+            SendMessageW(GetParent(visible_bar), WM_VSCROLL, SB_PAGEDOWN, (LPARAM)visible_bar);
+            bar_line("after SB_PAGEDOWN");
+            SendMessageW(GetParent(visible_bar), WM_VSCROLL, SB_BOTTOM, (LPARAM)visible_bar);
+            bar_line("after SB_BOTTOM");
+            accessible(0);
+        }
+        return 3;
+    }
+    if (ticks == 2) {
+        SetForegroundWindow(box);
+        pump_dialog(box);
+        tab_walk(box, "task dialog, Tab from the start", 9, 0, 1);
+        tab_walk(box, "task dialog, Shift+Tab on", 9, 1, 0);
+    }
+    if (ticks == 3) {
+        /* Tab to each link in turn, then Return. */
+        for (int target = 0; target < 4; target++) {
+            int found = 0;
+            for (int k = 0; k < 12 && !found; k++) {
+                HWND f = GetFocus();
+                WCHAR c[64] = L"";
+                if (f)
+                    GetClassNameW(f, c, 64);
+                if (!lstrcmpiW(c, L"SysLink")) {
+                    int n = 0;
+                    for (int i = 0; i < 6; i++) {
+                        LITEM it;
+                        memset(&it, 0, sizeof it);
+                        it.mask = LIF_ITEMINDEX | LIF_STATE;
+                        it.iLink = i;
+                        it.stateMask = LIS_FOCUSED;
+                        if (SendMessageW(f, LM_GETITEM, 0, (LPARAM)&it) && (it.state & LIS_FOCUSED))
+                            found = target == 3 ? (n == 0 && GetWindowTextLengthW(f) < 40) : (n == target && GetWindowTextLengthW(f) > 40), n++;
+                        else if (SendMessageW(f, LM_GETITEM, 0, (LPARAM)&it))
+                            n++;
+                    }
+                }
+                if (!found) {
+                    key_press(VK_TAB, 0);
+                    pump_dialog(box);
+                }
+            }
+            printf("r991 task dialog, Return on link %d (%s):", target, found ? "found" : "not found");
+            focus_line(box);
+            seen[0] = 0;
+            key_press(VK_RETURN, 0);
+            pump_dialog(box);
+            printf(" the callback saw%s;", seen);
+            focus_line(box);
+            printf("\n");
+        }
+    }
+    return 4;
+}
+
+/* Task dialogs taller than the screen (#991) and every height from 190
+ * to 760 (#992): main instruction lines, content lines, radio buttons. */
+static void r991_dialogs(void) {
+    static TASKDIALOG_BUTTON radios[40], links[20];
+    static WCHAR names[40][16];
+    UINT_PTR timer = SetTimer(0, 0, 100, tick);
+    for (int i = 0; i < 40; i++) {
+        swprintf(names[i], 16, L"R%d", i);
+        radios[i].nButtonID = 200 + i, radios[i].pszButtonText = names[i];
+    }
+    for (int i = 0; i < 20; i++)
+        links[i].nButtonID = 100 + i, links[i].pszButtonText = names[i];
+    int button = -1, radio = 77;
+    BOOL verified = -1;
+    TASKDIALOGCONFIG c;
+    /* Dialog 9911: Tab through hyperlinks. */
+    memset(&c, 0, sizeof c);
+    c.cbSize = sizeof c;
+    c.pszWindowTitle = L"TaskProbe";
+    c.pszMainInstruction = L"The main instruction";
+    c.pszContent = L"Content with <a href=\"one\">the first link</a> and <A HREF=\"two\">another</A>, and <a>one without a target</a>.";
+    c.pszFooter = L"With <a href=\"foot\">a footer link</a>.";
+    c.dwFlags = TDF_ENABLE_HYPERLINKS;
+    c.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
+    c.pfCallback = callback;
+    printf("r991 dialog 9911, Tab and Return through hyperlinks:\n");
+    scenario = 9911, seen[0] = 0, ticks = 0, box = 0, brief = 1;
+    TaskDialogIndirect(&c, &button, &radio, &verified);
+    printf(" returned button %d\n", button);
+    /* Dialogs 9912-9916: too high for the screen. */
+    for (int k = 0; k < 5; k++) {
+        WCHAR *t = r959_text[0];
+        t[0] = 0;
+        memset(&c, 0, sizeof c);
+        c.cbSize = sizeof c;
+        c.pszWindowTitle = L"TaskProbe";
+        c.pszMainInstruction = L"The main instruction";
+        c.pfCallback = callback;
+        c.pszFooter = k == 4 ? L"The footer" : 0;
+        int lines = k == 0 ? 60 : k == 3 ? 30 : k == 4 ? 50 : 0;
+        for (int i = 0; i < lines; i++) {
+            if (i)
+                wcscat(t, L"\n");
+            wcscat(t, i == 0 ? L"first" : i == lines - 1 ? L"last" : L"n");
+        }
+        if (lines)
+            c.pszContent = t;
+        if (k == 1 || k == 3)
+            c.pRadioButtons = radios, c.cRadioButtons = k == 1 ? 34 : 20;
+        if (k == 2)
+            c.pButtons = links, c.cButtons = 20, c.dwFlags = TDF_USE_COMMAND_LINKS;
+        if (k == 4)
+            c.pszVerificationText = L"Verify", c.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
+        static const char *const what[] = {"content of 60 lines", "34 radio buttons", "20 command links", "content of 30 lines and 20 radio buttons", "content of 50 lines, a footer, a verification box, OK and Cancel"};
+        printf("r991 dialog %d, %s:\n", 9912 + k, what[k]);
+        scenario = 9912 + k, seen[0] = 0, ticks = 0, box = 0, brief = 0;
+        TaskDialogIndirect(&c, &button, &radio, &verified);
+    }
+    for (int k = 0; k < 2; k++) {
+        WCHAR *t = r959_text[0];
+        t[0] = 0;
+        memset(&c, 0, sizeof c);
+        c.cbSize = sizeof c;
+        c.pszWindowTitle = L"TaskProbe";
+        c.pszMainInstruction = L"The main instruction";
+        c.pfCallback = callback;
+        int lines = k == 0 ? 1 : 60;
+        for (int i = 0; i < lines; i++) {
+            if (i)
+                wcscat(t, L"\n");
+            wcscat(t, i == 0 ? L"first" : i == lines - 1 ? L"last" : L"n");
+        }
+        c.pszContent = t;
+        if (k == 0)
+            c.pRadioButtons = radios, c.cRadioButtons = 34;
+        else
+            c.pszMainIcon = TD_WARNING_ICON;
+        printf("r991 dialog %d, %s:\n", 9917 + k, k == 0 ? "content of a line and 34 radio buttons" : "an icon and content of 60 lines");
+        scenario = 9917 + k, seen[0] = 0, ticks = 0, box = 0, brief = 0;
+        TaskDialogIndirect(&c, &button, &radio, &verified);
+    }
+    if (getenv("R991_ONLY"))
+        goto out;
+    /* #992: heights. */
+    static char done_h[1000];
+    memset(done_h, 0, sizeof done_h);
+    for (int m = 1; m <= 3; m++)
+        for (int n = 0; n <= 44; n++)
+            for (int r = 0; r <= 30; r++) {
+                int h = 81 + 21 * m + 15 * n + (r ? 10 + 22 * r : 0);
+                if (h < 190 || h > 760 || done_h[h])
+                    continue;
+                done_h[h] = 1;
+                WCHAR *t = r959_text[0], *mt = r959_text[1];
+                t[0] = 0, mt[0] = 0;
+                for (int i = 0; i < n; i++) {
+                    if (i)
+                        wcscat(t, L"\n");
+                    wcscat(t, L"n");
+                }
+                for (int i = 0; i < m; i++) {
+                    if (i)
+                        wcscat(mt, L"\n");
+                    wcscat(mt, L"n");
+                }
+                memset(&c, 0, sizeof c);
+                c.cbSize = sizeof c;
+                c.pszWindowTitle = L"TaskProbe";
+                c.pszMainInstruction = mt;
+                c.pszContent = n ? t : 0;
+                c.pfCallback = callback;
+                if (r)
+                    c.pRadioButtons = radios, c.cRadioButtons = r;
+                printf("r992 h main %d, content %d, radios %d:", m, n, r);
+                scenario = 9920, seen[0] = 0, ticks = 0, box = 0, brief = 3;
+                TaskDialogIndirect(&c, &button, &radio, &verified);
+            }
+out:
+    brief = 0;
+    KillTimer(0, timer);
+}
+
 static DWORD watchdog_ms = 240000;
 
 static DWORD WINAPI watchdog(void *arg) {
@@ -1908,7 +2317,7 @@ static DWORD WINAPI watchdog(void *arg) {
 int main(int argc, char **argv) {
     WCHAR path[MAX_PATH];
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc > 2 && (strchr(argv[2], '9') || strchr(argv[2], 'W')))
+    if (argc > 2 && (strchr(argv[2], '9') || strchr(argv[2], 'W') || strchr(argv[2], 'T')))
         watchdog_ms = 900000;
     CloseHandle(CreateThread(0, 0, watchdog, 0, 0, 0));
     CoInitialize(0);
@@ -1951,6 +2360,10 @@ int main(int argc, char **argv) {
         dialogs_more();
     if (strchr(parts, '9') || strchr(parts, 'W'))
         round959(!strchr(parts, '9'), strchr(parts, 'W') != 0);
+    if (strchr(parts, 'T')) {
+        r991_plain();
+        r991_dialogs();
+    }
     DestroyWindow(top);
     printf("done\n");
     return 0;
