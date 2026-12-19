@@ -45,6 +45,7 @@ compare with it.
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
 | `lv977.c` | a list view's icon views past lvicon927.c (#977, #975, #978), comctl32 version 5, the system font: when items added take their places (a batch, one at a time after LVM_GETITEMRECT, LVM_GETITEMCOUNT, LVM_GETVIEWRECT, LVM_GETORIGIN, UpdateWindow or the message loop), LVM_GETITEMPOSITION in each view by image list, LVM_SETITEMPOSITION and LVM_SETITEMPOSITION32 in six styles and LVM_ARRANGE after them, items added after one was moved, large icons' labels that break into lines at three spacings (focused and not, with LVS_NOLABELWRAP), and LVM_ENSUREVISIBLE | `crates/otw-win32-comctl/src/win32/testdata/lv977-windows.txt` |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
+| `user940.c` (built twice: plain, and with `/DV6` for comctl32 6's manifest as `user940v6.exe`, run as `user940v6.exe combo`) | who is told the mouse capture moved (#940): SetCapture of another window, of the same one and of none, ReleaseCapture, a hidden or disabled window's capture, a popup menu, the keyboard and mouse move/size loops and scroll bars held (SendInput); a list box's caret in single- and multiple-selection lists and a combo's list (#939); how high a combo box's list drops for the height it was made with, CB_GETMINVISIBLE and CB_SETMINVISIBLE (#938), the list window's parent and owner, an owner-drawn combo's WM_MEASUREITEM, the wheel sent and typed to a closed and a dropped combo (#941); the styles CreateWindowEx and SetWindowLong add (#953); WM_GETMINMAXINFO in a sizing drag, the keyboard Size and maximizing with seven answers (#954) | `crates/otw-win32-core/src/win32/testdata/user940-windows.txt` and `user940-v6-windows.txt` (Server 2025) |
 | `fontink.c` | where GDI puts the ink of the same fonts (#904), loaded from `fonts/`: for 17 faces and 16 LOGFONT heights GetGlyphOutlineW(GGO_METRICS)'s origin and black box of ASCII in every lfQuality, GetCharABCWidthsW against them, the first and last inked column of TextOutW's and DrawTextW's two lines in each lfQuality, GGO_BITMAP's rows for three faces at three heights, and CLEARTYPE_NATURAL_QUALITY's widths at 46 heights (#903); run as `fontink.exe FONTS outlines` it prints, for every face and those heights, GGO_NATIVE's contours in 64ths of a pixel (lfQuality 3, and 4 where they differ: nowhere), GGO_BITMAP, GGO_GRAY4_BITMAP's and GGO_GRAY8_BITMAP's levels in lfQuality 4, and TextOutW's pixels of single characters. What it showed: the glyphs are drawn from the outline the font's instructions leave (the one the widths come from); without smoothing a pixel is on when its centre is in or on that outline, with the dropout rule SCANCTRL and SCANTYPE asked for (stubs: the H's stem ends between two columns stay empty; rule 0 for a font without programs), in a box of the pixels whose centres the outline's extent holds, cut off at the font's ascent and descent; with standard smoothing the same conversion runs four times as large (eight for GGO_GRAY8_BITMAP) on the outline fitted with GETINFO saying "smoothed" (Liberation Sans rounds its stems to quarter pixels then), a pixel's level being its parts that are on, and TextOutW darkens by about `1 - (1 - level/16)^(1/2.3)`; a font is smoothed only at the sizes its `gasp` table has GASP_DOGRAY for (Liberation Sans from 9 to 17 pixels per em is black and white in ANTIALIASED_QUALITY), while GASP_GRIDFIT changes nothing; the interpreter scales with halves rounded up, and a component's writes to the control values reach the components after it (Carlito's full stop). The default lfQuality there is ClearType, whose boxes and ink are wider (not drawn by OTW; in the raw output only). CLEARTYPE_NATURAL_QUALITY's widths (#903) are the design widths scaled to 64ths of a pixel and rounded up from 30 64ths by a font with instructions, from 32 by one without (Selawik), at a whole number of pixels per em also where the other qualities measure Selawik's cell heights at a fraction of one: all 74290 but DejaVu Sans' X at 24 pixels, 17 for its 16.44 | `crates/otw-win32-core/src/win32/ttfont/testdata/fontnatural-windows.txt` (the `n` lines, an `n = w` written out from `fontadv-windows.txt`), compared by `ttfont/advance_tests.rs`; `crates/otw-win32-core/src/win32/ttfont/testdata/fontink-windows.txt` (the boxes without smoothing and with standard smoothing, the lines' ink in both, the bitmaps: `scripts/windows-oracle/fontink.c`'s output through the filter described in `ttfont/ink_tests.rs`) and `fontoutline-windows.txt` (the outlines and the smoothed levels of three faces at three heights), compared by `ttfont/ink_tests.rs` |
 | `dwgdi.cpp` | the advances DirectWrite's GDI-compatible measuring gives the same fonts (#905): IDWriteFontFace::GetGdiCompatibleGlyphMetrics of ASCII for 17 font files at 31 sizes (whole, 10.5, 12.4, 12.5, 12.6, and 1.25, 1.5 and 2 pixels per DIP), GDI_CLASSIC and GDI_NATURAL, with GetGdiCompatibleMetrics and, at 16, the side bearings. What it showed: GDI_CLASSIC's advance is GDI's width (the one the font's instructions leave, `fontadv.c`) at the whole number of pixels per em nearest the size (12.5: 13), given back in design units of that whole size (so not whole pixels at a size that is not whole): all 50065 values; GDI_NATURAL's is GDI's CLEARTYPE_NATURAL_QUALITY width the same way (`fontink.c`'s `n` lines; all but Selawik's, a font without instructions, where 130 differ) | `crates/otw-win32-dwrite/src/win32/dwrite/testdata/dwgdi-windows.txt` (the `font`, `size` and `c` lines), compared by `dwrite::tests::gdi_classic_advances_are_windows` |
 | `edit884.c` | where an edit control puts its characters (#884): EM_POSFROMCHAR, EM_CHARFROMPOS along the line, GetCaretPos with the selection at each place and the selection's highlighted columns, for single-line (with and without WS_BORDER, ES_CENTER, ES_RIGHT, 90 wide), and multiline edits in DejaVu Sans at 16, 11 and 24 with five texts (kerned, unkerned, ligatures, a combining mark), beside GetTextExtentPoint32W, DT_CALCRECT and ScriptStringCPtoX of the same text. What it showed: the edit's places are Uniscribe's (ScriptStringCPtoX's trailing edge of the character before, from the formatting rectangle's left: "AVATAR To office" 0 10 20 30 38 ... 119 where the extents are 0 11 22 33 42 ... 127), a ligature's characters each a share of it, a combining mark with no place of its own; EM_CHARFROMPOS is ScriptStringXtoCP's; ES_CENTER and ES_RIGHT place the kerned width; the highlight runs from the first character's leading edge to the last one's trailing edge and a pixel on; a single-line edit's caret stays 3 inside the rectangle's right edge; "Ty." is 2 narrower in the edit and by DT_CALCRECT than by ScriptStringAnalyse (#964); the 90 wide edit scrolls its caret to two thirds of the rectangle (#965). Its `ink` and `drawn` lines caught the border and say nothing | `crates/otw-win32-dwrite/src/win32/usp10/testdata/edit884-windows.txt` (all but the `ext`, `calc`, `ssak`, `ink` and `drawn` lines), replayed by `usp10::gdi_tests::an_edits_text_is_placed_as_uniscribe_places_it` |
@@ -1194,3 +1195,59 @@ a kashida letter (`sj945`, #943; 13203 lines, none hung). Kept in
 `bidi60d{,-open}-windows.txt`, and in
 `crates/otw-win32-core/src/win32/testdata/` as
 `nokashida946-windows.txt` and `justify943-windows.txt`.
+
+Run 50496517569 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022 10.0.20348, `user940.c` built both ways, from a workflow of its own
+on branch `ci-940` with both runners in a matrix): #938, #939, #940,
+#941, #953 and #954. Server 2025's output is kept; Server 2022's differs
+in the work area's height (728) and in the uninitialised item number an
+owner-drawn fixed combo's second WM_MEASUREITEM carries. What it settled:
+
+* SetCapture tells the window that had the mouse WM_CAPTURECHANGED with
+  the new holder in lParam, after the capture moved; a window that takes
+  it again is told too (lParam itself); SetCapture(0) is ReleaseCapture.
+  A hidden window keeps it; a disabled one gets WM_CANCELMODE, whose
+  DefWindowProc lets it go.
+* A popup menu's owner has the capture from after WM_ENTERMENULOOP to
+  before WM_EXITMENULOOP (the old holder told, lParam the owner; the
+  owner told at the end, lParam 0). The move/size loop leaves GetCapture
+  at none but tells the window WM_CAPTURECHANGED (lParam 0) at its end
+  (and a caption drag once before it starts); SC_MOVE from the keyboard
+  did nothing while a child of the window had the capture (why was not
+  measured). A window's own
+  scroll bar has the window hold the capture while it is pressed, a
+  scroll bar control holds it itself; both let it go before SB_ENDSCROLL.
+* A single-selection list box's LB_SETCARETINDEX moves the caret only
+  while nothing is selected (0), else answers LB_ERR; LB_SETCURSEL -1
+  leaves the caret where the selection was. A list of several selected
+  moves the caret (and LB_GETCURSEL with it), LB_SETCURSEL answers
+  LB_ERR there.
+* Without comctl32 6 a combo made no higher than its field drops a list
+  of no row, CB_GETMINVISIBLE and CB_SETMINVISIBLE answer 0; with it
+  CB_GETMINVISIBLE is 30 and a list with items drops as many rows as it
+  has, up to that (CB_SETMINVISIBLE changes it), whatever height the
+  combo was made with; an empty one, and CBS_NOINTEGRALHEIGHT, as
+  without it.
+* The wheel turned over a closed combo is its Down or Up key (one item a
+  notch); a dropped combo hands it to its list, which does nothing with
+  it. An owner-drawn combo asks WM_MEASUREITEM for its field (item -1)
+  as it is made, then once for its rows (fixed) or for each item added
+  (variable). The dropped list is a WS_CHILD of the desktop, no owner.
+* CreateWindowEx gives a window that is neither WS_POPUP nor WS_CHILD
+  WS_CAPTION and WS_CLIPSIBLINGS, a WS_POPUP one WS_CLIPSIBLINGS, before
+  WM_NCCREATE (whose CREATESTRUCT still says what was asked);
+  WS_EX_WINDOWEDGE is there exactly when the style has WS_DLGFRAME or
+  WS_THICKFRAME or the ex style WS_EX_DLGMODALFRAME, already in
+  HCBT_CREATEWND's CREATESTRUCT (a top-level window without either gets
+  it with its caption). SetWindowLong(GWL_STYLE) keeps WS_CLIPSIBLINGS
+  on a top-level window; SetWindowLong(GWL_EXSTYLE) puts
+  WS_EX_WINDOWEDGE by the same rule.
+* The sizing drag and the keyboard Size send WM_GETMINMAXINFO once,
+  after WM_SYSCOMMAND and before WM_ENTERSIZEMOVE, and hold the edge
+  being dragged so the window stays between ptMinTrackSize and
+  ptMaxTrackSize (the far edge stays). Maximizing sends WM_GETMINMAXINFO
+  (every window, a WS_POPUP one too) and places the window at
+  ptMaxPosition, ptMaxSize, held at WM_WINDOWPOSCHANGING like any
+  placement; a top-level window that is not WS_POPUP and whose maximized
+  rectangle covers the screen ends up over the work area with its frame
+  outside it instead.

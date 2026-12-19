@@ -5554,8 +5554,14 @@ fn combo_proc(
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.pressed = false;
             }
+            // (The capture was taken already: whoever has it now keeps
+            // it, the combo too when SetCapture named it again, #940.)
             if msg == user::WM_CAPTURECHANGED {
+                let now = ctx.shared.borrow().gui.capture;
                 combo_close(ctx, memory, hwnd, false, false);
+                if now != 0 && user::is_window(ctx, now) {
+                    ctx.shared.borrow_mut().gui.capture = now;
+                }
                 return 0;
             }
             // (Let go on the combo, the list follows the edit again.)
@@ -5946,7 +5952,11 @@ fn scrollbar_proc(
             } else {
                 user::WM_HSCROLL
             };
+            // (The bar has the mouse while it is held, and lets it go
+            // before SB_ENDSCROLL, #940, run 50496517569.)
+            user::set_capture(ctx, memory, hwnd);
             send(ctx, memory, parent, message, code, hwnd);
+            user::release_held_capture(ctx, memory, hwnd);
             send(ctx, memory, parent, message, 8, hwnd);
             0
         }

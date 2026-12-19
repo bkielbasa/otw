@@ -1,0 +1,219 @@
+user940: pointer size 8, screen 1024 x 768
+combo boxes (#938, #941) with comctl32 6: a combo box 150 wide at 10,150 of a WS_POPUP window at 100,100, 400 x 300; SPI_GETWHEELSCROLLLINES 3
+ how high the list drops:
+  CBS_DROPDOWNLIST, made 24 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 30; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 45; the list at 0 24 150 42 of the combo box, client 148 x 16, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWN, made 24 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWN, made 24 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWN, made 24 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWN, made 120 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWN, made 120 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWN, made 120 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 148 x 480, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 120 of the combo box, client 148 x 94, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 120 of the combo box, client 148 x 94, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 131 x 480, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 0 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 3 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 74; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 40 items: CB_GETMINVISIBLE 30, CB_GETDROPPEDCONTROLRECT 0 0 150 506; the list at 0 24 150 506 of the combo box, client 131 x 480, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 1 returned 1, CB_GETMINVISIBLE 1: the list at 0 24 150 42 of the combo box
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 5 returned 1, CB_GETMINVISIBLE 5: the list at 0 24 150 106 of the combo box
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 50 returned 1, CB_GETMINVISIBLE 50: the list at 0 -250 150 392 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 1 returned 1, CB_GETMINVISIBLE 1: the list at 0 24 150 42 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 5 returned 1, CB_GETMINVISIBLE 5: the list at 0 24 150 106 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 50 returned 1, CB_GETMINVISIBLE 50: the list at 0 -250 150 392 of the combo box
+ the list window:
+  GetParent the desktop, GetAncestor GA_PARENT the desktop, GW_OWNER none, style 44808041 ex 00000080
+ owner-drawn (the parent leaves the height it is given):
+  CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS made:
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16
+   CB_GETITEMHEIGHT -1 18, 0 16
+  CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS made, two items added:
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16
+   CB_GETITEMHEIGHT -1 18, 0 16
+ the wheel (WM_MOUSEWHEEL -120 sent):
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETCURSEL 0:
+   closed, to the focus window (the combo box):
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 256 of the combo box, client 148 x 480, GetCapture none, focus the combo box
+   closed, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 256 of the combo box, client 148 x 480, GetCapture none, focus the combo box
+   CB_SHOWDROPDOWN TRUE:
+  the window: WM_COMMAND code 7
+    the list: LB_SETTOPINDEX 2
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, to the focus window (the combo box):
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, to the focus window, +120:
+    the combo box: WM_MOUSEWHEEL 120
+    the edit: WM_MOUSEWHEEL 120
+    the list: WM_MOUSEWHEEL 120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, to the list:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, to the list, three times -120:
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the list at 130,294:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the field at 130,260:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the window at 450,120:
+  the window: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the combo box
+   closed, typed: the wheel -120 with the pointer over the field:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 0 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture none, focus the combo box
+  CBS_DROPDOWN, made 120 high, 40 items, CB_SETCURSEL 0:
+   closed, to the focus window (the edit):
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 256 of the combo box, client 148 x 480, GetCapture none, focus the edit
+   closed, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 256 of the combo box, client 148 x 480, GetCapture none, focus the edit
+   CB_SHOWDROPDOWN TRUE:
+  the window: WM_COMMAND code 7
+    the list: LB_SETCURSEL 2
+    the list: LB_SETCARETINDEX 2
+    the list: LB_SETTOPINDEX 2
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, to the focus window (the edit):
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, to the focus window, +120:
+    the edit: WM_MOUSEWHEEL 120
+    the combo box: WM_MOUSEWHEEL 120
+    the list: WM_MOUSEWHEEL 120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, to the list:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, to the list, three times -120:
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the list at 130,294:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the field at 130,260:
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the window at 450,120:
+  the window: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture the list, focus the edit
+   closed, typed: the wheel -120 with the pointer over the field:
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 0 at 0 24 150 506 of the combo box, client 148 x 480, GetCapture none, focus the edit
+ the caret (#939):
+  CBS_DROPDOWN, 3 items, CB_SETCURSEL 1, WM_CHAR 'z' to the edit:
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+  the window: WM_COMMAND code 6
+    the list: LB_SETCURSEL -1
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+  the window: WM_COMMAND code 5
+   so: dropped 0, CB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -176 of the combo box, client 148 x 48, GetCapture none, focus none
+    the list: LB_SETCARETINDEX 2
+   LB_GETCURSEL -1; LB_SETCARETINDEX 2 to the list returns 0:
+   so: dropped 0, CB_GETCURSEL -1, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -176 of the combo box, client 148 x 48, GetCapture none, focus none
+  a list box (LBS_NOTIFY), 5 items:
+   at first: LB_GETCURSEL -1, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL -1, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns 1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETSEL TRUE 3 returns -1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETCARETINDEX 4 returns -1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 1
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL -1, LB_GETCARETINDEX 1
+  a list box (LBS_NOTIFY | LBS_EXTENDEDSEL), 5 items:
+   at first: LB_GETCURSEL 0, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns -1: LB_GETCURSEL 2, LB_GETCARETINDEX 2
+   LB_SETSEL TRUE 3 returns 0: LB_GETCURSEL 3, LB_GETCARETINDEX 3
+   LB_SETCARETINDEX 4 returns 0: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 4
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+  a list box (LBS_NOTIFY | LBS_MULTIPLESEL), 5 items:
+   at first: LB_GETCURSEL 0, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns -1: LB_GETCURSEL 2, LB_GETCARETINDEX 2
+   LB_SETSEL TRUE 3 returns 0: LB_GETCURSEL 3, LB_GETCARETINDEX 3
+   LB_SETCARETINDEX 4 returns 0: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 4
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+done

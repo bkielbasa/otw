@@ -1459,6 +1459,23 @@ fn item_by_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker
     menuchar_choice(answer, count)
 }
 
+/// The menu's owner has the mouse while its menu is up (#940, run
+/// 50496517569 of scripts/windows-oracle/user940.c): after
+/// WM_ENTERMENULOOP, before WM_INITMENUPOPUP, the window that had the
+/// capture hears WM_CAPTURECHANGED with the owner in lParam (the owner
+/// itself too, if it had it).
+fn take_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
+    user::set_capture(ctx, memory, owner);
+}
+
+/// The menu closed: the owner is told it lost the mouse
+/// (WM_CAPTURECHANGED, lParam 0) before WM_EXITMENULOOP.
+fn let_capture_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
+    if ctx.shared.borrow().gui.capture == owner {
+        user::set_capture(ctx, memory, 0);
+    }
+}
+
 /// Run the modal menu loop. Returns the chosen command id, or 0.
 fn run_loop(
     ctx: &ApiContext,
@@ -1477,6 +1494,7 @@ fn run_loop(
     enter_idle(ctx, memory, tracker);
     let result = if ended(ctx) || !user::interactive(ctx, memory) {
         close_to(ctx, tracker, 0);
+        let_capture_go(ctx, memory, tracker.owner);
         0
     } else {
         // Meanwhile the desktop gives this program every click (`published`).
@@ -1740,6 +1758,7 @@ fn menu_loop(
     }
     close_to(ctx, tracker, 0);
     set_bar_hot(ctx, tracker, -1);
+    let_capture_go(ctx, memory, tracker.owner);
     if tracker.notify {
         send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
         send(ctx, memory, tracker.owner, WM_EXITMENULOOP, 0, 0);
@@ -1781,6 +1800,7 @@ pub fn track_menu_bar(
     };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
     send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    take_capture(ctx, memory, hwnd);
     let mut tracker = Tracker {
         owner: hwnd,
         bar_hwnd: hwnd,
@@ -1839,6 +1859,7 @@ pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u
     };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
     send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    take_capture(ctx, memory, hwnd);
     match start {
         Some(index) => {
             open_bar_item(ctx, memory, &mut tracker, index);
@@ -1931,6 +1952,7 @@ fn track_popup(
         send(ctx, memory, owner, WM_ENTERMENULOOP, 1, 0);
         send(ctx, memory, owner, WM_INITMENU, menu, 0);
     }
+    take_capture(ctx, memory, owner);
     let layout = {
         let shared = ctx.shared.borrow();
         popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())

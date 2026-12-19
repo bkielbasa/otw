@@ -37,6 +37,8 @@ mod sendmsg_tests;
 mod threadend_tests;
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod capture_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
@@ -1812,6 +1814,12 @@ pub fn enable_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         previous
     };
     if previous == enable {
+        // A window disabled while it has the mouse is told WM_CANCELMODE
+        // first, whose DefWindowProc lets the capture go (#940, run
+        // 50496517569).
+        if !enable && ctx.shared.borrow().gui.capture == hwnd {
+            send(ctx, memory, hwnd, WM_CANCELMODE, 0, 0);
+        }
         send(ctx, memory, hwnd, WM_ENABLE, enable as u32, 0);
         invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, None, true, false);
         if !enable {
@@ -3844,6 +3852,9 @@ pub fn full_style(window: &GuestWindow) -> u32 {
         | if window.minimized { WS_MINIMIZE } else { 0 }
 }
 
+/// WM_CANCELMODE.
+pub const WM_CANCELMODE: u32 = 0x001F;
+
 /// WM_STYLECHANGING and WM_STYLECHANGED.
 pub const WM_STYLECHANGING: u32 = 0x007C;
 pub const WM_STYLECHANGED: u32 = 0x007D;
@@ -5725,6 +5736,20 @@ pub fn ask_min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) ->
     Some(((left[6], left[7]), (left[8], left[9])))
 }
 
+/// SetCapture: the mouse goes to `hwnd` (none: ReleaseCapture), and the
+/// window that had it is told, WM_CAPTURECHANGED with the new holder in
+/// lParam, once the capture has moved: also a window that takes it again
+/// (lParam itself). Windows Server 2022 and 2025, #940
+/// (scripts/windows-oracle/user940.c, run 50496517569,
+/// testdata/user940-windows.txt). The window that had it.
+pub fn set_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
+    let previous = core::mem::replace(&mut ctx.shared.borrow_mut().gui.capture, hwnd);
+    if previous != 0 && is_window(ctx, previous) {
+        send(ctx, memory, previous, WM_CAPTURECHANGED, 0, hwnd);
+    }
+    previous
+}
+
 /// The least a window can be dragged to, without asking it: what
 /// `least_size` says of its styles.
 pub fn least_size_of(window: &GuestWindow) -> (i32, i32) {
@@ -6182,6 +6207,11 @@ pub fn def_window_proc(
                     set_focus(ctx, memory, hwnd);
                 }
             }
+            0
+        }
+        // WM_CANCELMODE: the window lets the mouse go (#940).
+        WM_CANCELMODE => {
+            release_held_capture(ctx, memory, hwnd);
             0
         }
         // The size asked for, held between the window's track sizes
@@ -8638,7 +8668,9 @@ fn keyboard_move_size(
     }) else {
         return;
     };
-    if maximized || child || (size && !sizable) || !interactive(ctx, memory) {
+    // (Not while a window has the mouse: Windows' SC_MOVE then does
+    // nothing at all, #940, run 50496517569.)
+    if maximized || child || (size && !sizable) || ctx.shared.borrow().gui.capture != 0 || !interactive(ctx, memory) {
         return;
     }
     let mut rect = start;
@@ -8708,6 +8740,7 @@ fn keyboard_move_size(
             _ => {}
         }
     }
+    loop_lost_capture(ctx, memory, hwnd);
     // HCBT_MOVESIZE: a hook refusing the new place puts it back (#801).
     if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, rect) && rect != start {
         apply(ctx, memory, start);
@@ -8741,6 +8774,11 @@ pub(crate) fn move_size_loop(
     };
     if maximized || child || !interactive(ctx, memory) {
         return;
+    }
+    // (A press on the caption first says the window lost the mouse,
+    // #940: Windows looks for a drag before it moves the window.)
+    if hit == HTCAPTION {
+        loop_lost_capture(ctx, memory, hwnd);
     }
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
     let mut current = start;
@@ -8811,9 +8849,22 @@ pub(crate) fn move_size_loop(
             _ => {}
         }
     }
+    loop_lost_capture(ctx, memory, hwnd);
     if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, current) && current != start {
         set_window_pos(ctx, memory, hwnd, 0, start.left, start.top, start.width(), start.height(), 0x4 | 0x10);
     }
+}
+
+/// The end of a move/size loop: the window hears WM_CAPTURECHANGED
+/// (lParam 0), though GetCapture said no window had the mouse
+/// meanwhile, as on Windows (#940, run 50496517569 of
+/// scripts/windows-oracle/user940.c: before the last WM_WINDOWPOSCHANGING
+/// and WM_EXITSIZEMOVE).
+fn loop_lost_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if ctx.shared.borrow().gui.capture == hwnd {
+        ctx.shared.borrow_mut().gui.capture = 0;
+    }
+    send(ctx, memory, hwnd, WM_CAPTURECHANGED, 0, 0);
 }
 
 /// Track a press on a window's standard scroll bar. Its input goes past
@@ -8872,6 +8923,9 @@ fn scroll_track(
     } else {
         return;
     };
+    // The window has the mouse while its bar is held: let go, it hears
+    // WM_CAPTURECHANGED before SB_ENDSCROLL (#940, run 50496517569).
+    set_capture(ctx, memory, hwnd);
     if code != 5 {
         send(ctx, memory, hwnd, message, code, 0);
         let mut last = ctx.shared.borrow().ticks();
@@ -8911,6 +8965,7 @@ fn scroll_track(
                 }
             }
         }
+        release_held_capture(ctx, memory, hwnd);
         send(ctx, memory, hwnd, message, 8, 0); // SB_ENDSCROLL
         return;
     }
@@ -8960,10 +9015,18 @@ fn scroll_track(
             _ => {}
         }
     }
+    release_held_capture(ctx, memory, hwnd);
     set_scroll_track(ctx, hwnd, vertical, Some(current));
     send(ctx, memory, hwnd, message, make_long(4, current), 0);
     set_scroll_track(ctx, hwnd, vertical, None);
     send(ctx, memory, hwnd, message, 8, 0);
+}
+
+/// ReleaseCapture, if `hwnd` still has the mouse.
+pub fn release_held_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if ctx.shared.borrow().gui.capture == hwnd {
+        set_capture(ctx, memory, 0);
+    }
 }
 
 fn set_scroll_track(ctx: &ApiContext, hwnd: u32, vertical: bool, value: Option<i32>) {
@@ -11105,22 +11168,16 @@ fn dispatch_call(
             ok(u32::from(dragged))
         }
         "SetCapture" => {
-            let mut shared = ctx.shared.borrow_mut();
-            let previous = shared.gui.capture;
-            shared.gui.capture = args[0];
             if std::env::var_os("OTW_TRACE_INPUT").is_some() {
-                eprintln!("[input] SetCapture {:#x} (was {previous:#x})", args[0]);
+                eprintln!("[input] SetCapture {:#x} (was {:#x})", args[0], ctx.shared.borrow().gui.capture);
             }
-            ok(previous)
+            ok(set_capture(ctx, memory, args[0]))
         }
         "ReleaseCapture" => {
-            let previous = std::mem::take(&mut ctx.shared.borrow_mut().gui.capture);
             if std::env::var_os("OTW_TRACE_INPUT").is_some() {
-                eprintln!("[input] ReleaseCapture (was {previous:#x})");
+                eprintln!("[input] ReleaseCapture (was {:#x})", ctx.shared.borrow().gui.capture);
             }
-            if previous != 0 {
-                send(ctx, memory, previous, WM_CAPTURECHANGED, 0, 0);
-            }
+            set_capture(ctx, memory, 0);
             ok(1)
         }
         "GetKeyState" | "GetAsyncKeyState" => {

@@ -1,0 +1,955 @@
+user940: pointer size 8, screen 1024 x 768
+the capture (#940): a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300, children A at 10,10 and B at 150,10 of its client area, 100 x 100
+  SetCapture(A):
+   returned none
+  SetCapture(B):
+    A: WM_CAPTURECHANGED, lParam B, GetCapture B
+   returned A
+  SetCapture(B) again:
+    B: WM_CAPTURECHANGED, lParam B, GetCapture B
+   returned B
+  SetCapture(the window):
+    B: WM_CAPTURECHANGED, lParam the window, GetCapture the window
+   returned B
+  SetCapture(0):
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+   returned the window, GetCapture the window
+  ReleaseCapture:
+   returned 1, GetCapture none
+  ReleaseCapture with no capture:
+   returned 1
+  (SetCapture(A)) ShowWindow(A, SW_HIDE):
+   GetCapture A
+  EnableWindow(A, FALSE):
+    A: WM_CANCELMODE
+    A: WM_CAPTURECHANGED, lParam none, GetCapture none
+   GetCapture none
+  DestroyWindow(A):
+   GetCapture none
+    a Logged window: WM_SIZE 0: 100 x 100
+  (SetCapture(A)) TrackPopupMenu(owner the window), EndMenu at its first WM_ENTERIDLE:
+    the window: WM_ENTERMENULOOP 1, GetCapture A
+    A: WM_CAPTURECHANGED, lParam the window, GetCapture the window
+    the window: WM_INITMENUPOPUP, GetCapture the window
+    the window: WM_ENTERIDLE 2, GetCapture the window; EndMenu
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_EXITMENULOOP 1, GetCapture none
+   gave 0, GetCapture none
+  (SetCapture(A)) TrackPopupMenu(owner A):
+    A: WM_ENTERMENULOOP 1, GetCapture A
+    A: WM_CAPTURECHANGED, lParam A, GetCapture A
+    A: WM_INITMENUPOPUP, GetCapture A
+    A: WM_ENTERIDLE 2, GetCapture A; EndMenu
+    A: WM_CAPTURECHANGED, lParam none, GetCapture none
+    A: WM_EXITMENULOOP 1, GetCapture none
+   gave 0, GetCapture none
+  (no capture) TrackPopupMenu(owner the window):
+    the window: WM_ENTERMENULOOP 1, GetCapture none
+    the window: WM_INITMENUPOPUP, GetCapture the window
+    the window: WM_ENTERIDLE 2, GetCapture the window; EndMenu
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_EXITMENULOOP 1, GetCapture none
+   gave 0, GetCapture none
+  (SetCapture(A)) WM_SYSCOMMAND SC_MOVE sent to the window, then typed: Right, Enter:
+    the window: WM_SYSCOMMAND f010, GetCapture A
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture A
+  (no capture) typed: a press on the window's caption at 300,110, moved to 320,130, let go:
+    A: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_NCLBUTTONDOWN hit 2, GetCapture none
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 120,120 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 120,120 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 120 120 520 420, zoomed 0, placement show 1 max at -1,-1, normal 120 120 520 420, GetCapture none
+ a WS_OVERLAPPEDWINDOW | WS_VSCROLL window at 100,100, 400 x 300 (scroll range 0..100):
+  (no capture) typed: a press on the bar's down arrow at 483,384, held, let go:
+    the window: WM_NCLBUTTONDOWN hit 7, GetCapture none
+    the window: WM_SYSCOMMAND f080, GetCapture none
+    the window: WM_VSCROLL 1 from its bar, GetCapture the window
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_VSCROLL 8 from its bar, GetCapture none
+   then GetCapture none
+  (no capture) typed: a press on a scroll bar control's down arrow at 418,366, held, let go:
+    the window: WM_VSCROLL 1 from the control, GetCapture a ScrollBar window
+    the window: WM_VSCROLL 8 from the control, GetCapture none
+   then GetCapture none
+WM_GETMINMAXINFO and sizing (#954): a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS 0, work area 0 0 1024 720, SM_CXFRAME 4 SM_CXPADDEDBORDER 4
+ mode 0 (DefWindowProc's):
+  typed: a press on the left edge at 102,250, moved to 150,250, 250,250, 350,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+    the window: WM_SIZING edge 1, 248 100 500 400
+    the window: WM_SIZING edge 1, 348 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 348,100 152 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 348,100 152 x 300
+    the window: WM_SIZE 0: 136 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (3 WM_SIZING)
+   then: window 348 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 348 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 300,300, 150,150, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 303 303
+    the window: WM_SIZING edge 8, 100 100 236 153
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 136 x 53 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 136 x 53
+    the window: WM_SIZE 0: 120 x 14
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (2 WM_SIZING)
+   then: window 100 100 236 153, zoomed 0, placement show 1 max at -1,-1, normal 100 100 236 153, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left, Right x 40, Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 364,100 136 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 364,100 136 x 300
+    the window: WM_SIZE 0: 120 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (82 WM_SIZING)
+   then: window 364 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 364 100 500 400, GetCapture none
+ mode 1 (ptMinTrackSize 300 x 250):
+  typed: a press on the left edge at 102,250, moved to 150,250, 250,250, 350,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+    the window: WM_SIZING edge 1, 200 100 500 400
+    the window: WM_SIZING edge 1, 200 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 200,100 300 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 200,100 300 x 300
+    the window: WM_SIZE 0: 284 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (3 WM_SIZING)
+   then: window 200 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 200 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 300,300, 150,150, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 400 350
+    the window: WM_SIZING edge 8, 100 100 400 350
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 300 x 250 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 300 x 250
+    the window: WM_SIZE 0: 284 x 211
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (2 WM_SIZING)
+   then: window 100 100 400 350, zoomed 0, placement show 1 max at -1,-1, normal 100 100 400 350, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left, Right x 40, Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 200,100 300 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 200,100 300 x 300
+    the window: WM_SIZE 0: 284 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   (82 WM_SIZING)
+   then: window 200 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 200 100 500 400, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 0 (DefWindowProc's): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 1040 x 784
+    the window: WM_SIZE 2: 1024 x 697
+   then: window -8 -8 1032 728, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 1 (ptMinTrackSize 300 x 250): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 1040 x 784
+    the window: WM_SIZE 2: 1024 x 697
+   then: window -8 -8 1032 728, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 2 (ptMaxSize 500 x 400 at 50,60): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 50,60 500 x 400 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 50,60 500 x 400
+    the window: WM_SIZE 2: 484 x 361
+   then: window 50 60 550 460, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 50,60, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at 50,60, normal 100 100 500 400, GetCapture none
+  WM_SYSCOMMAND SC_MAXIMIZE:
+    the window: WM_SYSCOMMAND f030, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 50,60, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 50,60 500 x 400 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 50,60, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 50,60 500 x 400
+    the window: WM_SIZE 2: 484 x 361
+   then: window 50 60 550 460, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+  maximized, SetWindowPos 300 x 200:
+    the window: WM_WINDOWPOSCHANGING 0,0 300 x 200 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 50,60, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 300 x 200
+    the window: WM_SIZE 2: 284 x 161
+   then: window 50 60 350 260, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 3 (ptMaxPosition 10,20): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 10,20 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 10,20 1040 x 784
+    the window: WM_SIZE 2: 1024 x 745
+   then: window 10 20 1050 804, zoomed 1, placement show 3 max at 10,20, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 10,20, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 4 (ptMaxTrackSize 300 x 200): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 300 x 200
+    the window: WM_SIZE 2: 284 x 161
+   then: window -8 -8 292 192, zoomed 1, placement show 3 max at -8,-8, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 300 x 200
+    the window: WM_SIZE 0: 284 x 161
+   then: window 100 100 400 300, zoomed 0, placement show 1 max at -1,-1, normal 100 100 400 300, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 5 (ptMinTrackSize 1200 x 900): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 1200 x 900
+    the window: WM_SIZE 2: 1024 x 697
+   then: window -8 -8 1032 728, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 1200 x 900
+    the window: WM_SIZE 0: 1184 x 861
+   then: window 100 100 1300 1000, zoomed 0, placement show 1 max at -1,-1, normal 100 100 1300 1000, GetCapture none
+ WS_OVERLAPPEDWINDOW, mode 6 (ptMaxSize 2000 x 1500 at -30,-40): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -30,-40 2000 x 1500 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -30,-40 1044 x 788
+    the window: WM_SIZE 2: 1024 x 697
+   then: window -8 -8 1032 728, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, mode 0 (DefWindowProc's): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 1040 x 784
+    the window: WM_SIZE 2: 1024 x 745
+   then: window -8 -8 1032 776, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, mode 2 (ptMaxSize 500 x 400 at 50,60): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 50,60 500 x 400 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 50,60 500 x 400
+    the window: WM_SIZE 2: 484 x 361
+   then: window 50 60 550 460, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at 50,60, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at 50,60, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, mode 4 (ptMaxTrackSize 300 x 200): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc -8,-8 300 x 200
+    the window: WM_SIZE 2: 284 x 161
+   then: window -8 -8 292 192, zoomed 1, placement show 3 max at -8,-8, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 300 x 200
+    the window: WM_SIZE 0: 284 x 161
+   then: window 100 100 400 300, zoomed 0, placement show 1 max at -1,-1, normal 100 100 400 300, GetCapture none
+ WS_POPUP, mode 0 (DefWindowProc's): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1024 x 768 at 0,0, track 2 x 2 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 0,0 1024 x 768 flags 8020
+    the window: after DefWindowProc 0,0 1024 x 768
+    the window: WM_SIZE 2: 1024 x 768
+   then: window 0 0 1024 768, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 400 x 300
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_POPUP, mode 2 (ptMaxSize 500 x 400 at 50,60): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1024 x 768 at 0,0, track 2 x 2 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 50,60 500 x 400 flags 8020
+    the window: after DefWindowProc 50,60 500 x 400
+    the window: WM_SIZE 2: 500 x 400
+   then: window 50 60 550 460, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 400 x 300
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at 50,60, normal 100 100 500 400, GetCapture none
+ WS_POPUP, mode 4 (ptMaxTrackSize 300 x 200): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1024 x 768 at 0,0, track 2 x 2 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 0,0 1024 x 768 flags 8020
+    the window: after DefWindowProc 0,0 1024 x 768
+    the window: WM_SIZE 2: 1024 x 768
+   then: window 0 0 1024 768, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 400 x 300
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION, mode 0 (DefWindowProc's): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: after DefWindowProc -8,-8 1040 x 784
+    the window: WM_SIZE 2: 1024 x 745
+   then: window -8 -8 1032 776, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION, mode 2 (ptMaxSize 500 x 400 at 50,60): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING 50,60 500 x 400 flags 8020
+    the window: after DefWindowProc 50,60 500 x 400
+    the window: WM_SIZE 2: 484 x 361
+   then: window 50 60 550 460, zoomed 1, placement show 3 max at 50,60, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at 50,60, normal 100 100 500 400, GetCapture none
+ WS_POPUP | WS_CAPTION, mode 4 (ptMaxTrackSize 300 x 200): ShowWindow SW_MAXIMIZE
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_WINDOWPOSCHANGING -8,-8 1040 x 784 flags 8020
+    the window: after DefWindowProc -8,-8 1040 x 784
+    the window: WM_SIZE 2: 1024 x 745
+   then: window -8 -8 1032 776, zoomed 1, placement show 3 max at -1,-1, normal 100 100 500 400, GetCapture none
+  SW_RESTORE:
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 8020
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_SIZE 0: 384 x 261
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+ a WS_CHILD | WS_OVERLAPPEDWINDOW child 200 x 150 of a window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 400 x 277 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc -8,-8 400 x 277
+    a Logged window: WM_SIZE 2: 384 x 238
+   then at -8,-8 of the parent's client area, 400 x 277, zoomed 1
+the styles CreateWindowEx adds (#953): each made 50,50, 200 x 150 (a child's parent a WS_OVERLAPPEDWINDOW window); then SetWindowLong GWL_STYLE and GWL_EXSTYLE to what it was made with
+  0, 0:
+    HCBT_CREATEWND: given 00000000 ex 00000000, the window's 00000000 ex 00000000
+    WM_NCCREATE: given 00000000 ex 00000000, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00000000 ex 00000000, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00000000
+  WS_BORDER, 0:
+    HCBT_CREATEWND: given 00800000 ex 00000000, the window's 00800000 ex 00000000
+    WM_NCCREATE: given 00800000 ex 00000000, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00800000 ex 00000000, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00000000
+  WS_DLGFRAME, 0:
+    HCBT_CREATEWND: given 00400000 ex 00000100, the window's 00400000 ex 00000100
+    WM_NCCREATE: given 00400000 ex 00000100, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00400000 ex 00000100, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04400000 ex 00000100
+  WS_CAPTION, 0:
+    HCBT_CREATEWND: given 00c00000 ex 00000100, the window's 00c00000 ex 00000100
+    WM_NCCREATE: given 00c00000 ex 00000100, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00c00000 ex 00000100, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04c00000 ex 00000100
+  WS_THICKFRAME, 0:
+    HCBT_CREATEWND: given 00040000 ex 00000100, the window's 00040000 ex 00000100
+    WM_NCCREATE: given 00040000 ex 00000100, the window's 04c40000 ex 00000100
+    WM_CREATE: given 00040000 ex 00000100, the window's 04c40000 ex 00000100
+   made: 04c40000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04040000 ex 00000100
+  WS_SYSMENU, 0:
+    HCBT_CREATEWND: given 00080000 ex 00000000, the window's 00080000 ex 00000000
+    WM_NCCREATE: given 00080000 ex 00000000, the window's 04c80000 ex 00000100
+    WM_CREATE: given 00080000 ex 00000000, the window's 04c80000 ex 00000100
+   made: 04c80000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04080000 ex 00000000
+  WS_MINIMIZEBOX, 0:
+    HCBT_CREATEWND: given 00020000 ex 00000000, the window's 00020000 ex 00000000
+    WM_NCCREATE: given 00020000 ex 00000000, the window's 04c20000 ex 00000100
+    WM_CREATE: given 00020000 ex 00000000, the window's 04c20000 ex 00000100
+   made: 04c20000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04020000 ex 00000000
+  WS_CLIPCHILDREN, 0:
+    HCBT_CREATEWND: given 02000000 ex 00000000, the window's 02000000 ex 00000000
+    WM_NCCREATE: given 02000000 ex 00000000, the window's 06c00000 ex 00000100
+    WM_CREATE: given 02000000 ex 00000000, the window's 06c00000 ex 00000100
+   made: 06c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 06000000 ex 00000000
+  WS_VSCROLL, 0:
+    HCBT_CREATEWND: given 00200000 ex 00000000, the window's 00200000 ex 00000000
+    WM_NCCREATE: given 00200000 ex 00000000, the window's 04e00000 ex 00000100
+    WM_CREATE: given 00200000 ex 00000000, the window's 04e00000 ex 00000100
+   made: 04e00000 ex 00000100, window 200 x 150, client 167 x 111
+   SetWindowLong: 04200000 ex 00000000
+  WS_OVERLAPPEDWINDOW, 0:
+    HCBT_CREATEWND: given 00cf0000 ex 00000100, the window's 00cf0000 ex 00000100
+    WM_NCCREATE: given 00cf0000 ex 00000100, the window's 04cf0000 ex 00000100
+    WM_CREATE: given 00cf0000 ex 00000100, the window's 04cf0000 ex 00000100
+   made: 04cf0000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04cf0000 ex 00000100
+  WS_POPUP, 0:
+    HCBT_CREATEWND: given 80000000 ex 00000000, the window's 80000000 ex 00000000
+    WM_NCCREATE: given 80000000 ex 00000000, the window's 84000000 ex 00000000
+    WM_CREATE: given 80000000 ex 00000000, the window's 84000000 ex 00000000
+   made: 84000000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: 84000000 ex 00000000
+  WS_POPUP | WS_BORDER, 0:
+    HCBT_CREATEWND: given 80800000 ex 00000000, the window's 80800000 ex 00000000
+    WM_NCCREATE: given 80800000 ex 00000000, the window's 84800000 ex 00000000
+    WM_CREATE: given 80800000 ex 00000000, the window's 84800000 ex 00000000
+   made: 84800000 ex 00000000, window 200 x 150, client 198 x 148
+   SetWindowLong: 84800000 ex 00000000
+  WS_POPUP | WS_DLGFRAME, 0:
+    HCBT_CREATEWND: given 80400000 ex 00000100, the window's 80400000 ex 00000100
+    WM_NCCREATE: given 80400000 ex 00000100, the window's 84400000 ex 00000100
+    WM_CREATE: given 80400000 ex 00000100, the window's 84400000 ex 00000100
+   made: 84400000 ex 00000100, window 200 x 150, client 194 x 144
+   SetWindowLong: 84400000 ex 00000100
+  WS_POPUP | WS_CAPTION, 0:
+    HCBT_CREATEWND: given 80c00000 ex 00000100, the window's 80c00000 ex 00000100
+    WM_NCCREATE: given 80c00000 ex 00000100, the window's 84c00000 ex 00000100
+    WM_CREATE: given 80c00000 ex 00000100, the window's 84c00000 ex 00000100
+   made: 84c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 84c00000 ex 00000100
+  WS_POPUP | WS_THICKFRAME, 0:
+    HCBT_CREATEWND: given 80040000 ex 00000100, the window's 80040000 ex 00000100
+    WM_NCCREATE: given 80040000 ex 00000100, the window's 84040000 ex 00000100
+    WM_CREATE: given 80040000 ex 00000100, the window's 84040000 ex 00000100
+   made: 84040000 ex 00000100, window 200 x 150, client 186 x 136
+   SetWindowLong: 84040000 ex 00000100
+  WS_POPUP | WS_SYSMENU, 0:
+    HCBT_CREATEWND: given 80080000 ex 00000000, the window's 80080000 ex 00000000
+    WM_NCCREATE: given 80080000 ex 00000000, the window's 84080000 ex 00000000
+    WM_CREATE: given 80080000 ex 00000000, the window's 84080000 ex 00000000
+   made: 84080000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: 84080000 ex 00000000
+  WS_CHILD, 0:
+    HCBT_CREATEWND: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+    WM_NCCREATE: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+    WM_CREATE: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+   made: 40000000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: 40000000 ex 00000000
+  WS_CHILD | WS_BORDER, 0:
+    HCBT_CREATEWND: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+    WM_NCCREATE: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+    WM_CREATE: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+   made: 40800000 ex 00000000, window 200 x 150, client 198 x 148
+   SetWindowLong: 40800000 ex 00000000
+  WS_CHILD | WS_DLGFRAME, 0:
+    HCBT_CREATEWND: given 40400000 ex 00000100, the window's 40400000 ex 00000100
+    WM_NCCREATE: given 40400000 ex 00000100, the window's 40400000 ex 00000100
+    WM_CREATE: given 40400000 ex 00000100, the window's 40400000 ex 00000100
+   made: 40400000 ex 00000100, window 200 x 150, client 194 x 144
+   SetWindowLong: 40400000 ex 00000100
+  WS_CHILD | WS_CAPTION, 0:
+    HCBT_CREATEWND: given 40c00000 ex 00000100, the window's 40c00000 ex 00000100
+    WM_NCCREATE: given 40c00000 ex 00000100, the window's 40c00000 ex 00000100
+    WM_CREATE: given 40c00000 ex 00000100, the window's 40c00000 ex 00000100
+   made: 40c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 40c00000 ex 00000100
+  WS_CHILD | WS_THICKFRAME, 0:
+    HCBT_CREATEWND: given 40040000 ex 00000100, the window's 40040000 ex 00000100
+    WM_NCCREATE: given 40040000 ex 00000100, the window's 40040000 ex 00000100
+    WM_CREATE: given 40040000 ex 00000100, the window's 40040000 ex 00000100
+   made: 40040000 ex 00000100, window 200 x 150, client 186 x 136
+   SetWindowLong: 40040000 ex 00000100
+  WS_CHILD | WS_POPUP, 0:
+    HCBT_CREATEWND: given c0000000 ex 00000000, the window's c0000000 ex 00000000
+    WM_NCCREATE: given c0000000 ex 00000000, the window's c4000000 ex 00000000
+    WM_CREATE: given c0000000 ex 00000000, the window's c4000000 ex 00000000
+   made: c4000000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: c4000000 ex 00000000
+  0, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 00000000 ex 00000101, the window's 00000000 ex 00000101
+    WM_NCCREATE: given 00000000 ex 00000101, the window's 04c00000 ex 00000101
+    WM_CREATE: given 00000000 ex 00000101, the window's 04c00000 ex 00000101
+   made: 04c00000 ex 00000101, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00000101
+  WS_BORDER, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 00800000 ex 00000101, the window's 00800000 ex 00000101
+    WM_NCCREATE: given 00800000 ex 00000101, the window's 04c00000 ex 00000101
+    WM_CREATE: given 00800000 ex 00000101, the window's 04c00000 ex 00000101
+   made: 04c00000 ex 00000101, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00000101
+  WS_POPUP, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 80000000 ex 00000101, the window's 80000000 ex 00000101
+    WM_NCCREATE: given 80000000 ex 00000101, the window's 84000000 ex 00000101
+    WM_CREATE: given 80000000 ex 00000101, the window's 84000000 ex 00000101
+   made: 84000000 ex 00000101, window 200 x 150, client 194 x 144
+   SetWindowLong: 84000000 ex 00000101
+  WS_POPUP | WS_BORDER, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 80800000 ex 00000101, the window's 80800000 ex 00000101
+    WM_NCCREATE: given 80800000 ex 00000101, the window's 84800000 ex 00000101
+    WM_CREATE: given 80800000 ex 00000101, the window's 84800000 ex 00000101
+   made: 84800000 ex 00000101, window 200 x 150, client 194 x 144
+   SetWindowLong: 84800000 ex 00000101
+  WS_CHILD, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 40000000 ex 00000101, the window's 40000000 ex 00000101
+    WM_NCCREATE: given 40000000 ex 00000101, the window's 40000000 ex 00000101
+    WM_CREATE: given 40000000 ex 00000101, the window's 40000000 ex 00000101
+   made: 40000000 ex 00000101, window 200 x 150, client 194 x 144
+   SetWindowLong: 40000000 ex 00000101
+  WS_CHILD | WS_BORDER, WS_EX_DLGMODALFRAME:
+    HCBT_CREATEWND: given 40800000 ex 00000101, the window's 40800000 ex 00000101
+    WM_NCCREATE: given 40800000 ex 00000101, the window's 40800000 ex 00000101
+    WM_CREATE: given 40800000 ex 00000101, the window's 40800000 ex 00000101
+   made: 40800000 ex 00000101, window 200 x 150, client 194 x 144
+   SetWindowLong: 40800000 ex 00000101
+  0, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 00000000 ex 00000080, the window's 00000000 ex 00000080
+    WM_NCCREATE: given 00000000 ex 00000080, the window's 04c00000 ex 00000180
+    WM_CREATE: given 00000000 ex 00000080, the window's 04c00000 ex 00000180
+   made: 04c00000 ex 00000180, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00000080
+  WS_BORDER, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 00800000 ex 00000080, the window's 00800000 ex 00000080
+    WM_NCCREATE: given 00800000 ex 00000080, the window's 04c00000 ex 00000180
+    WM_CREATE: given 00800000 ex 00000080, the window's 04c00000 ex 00000180
+   made: 04c00000 ex 00000180, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00000080
+  WS_POPUP, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 80000000 ex 00000080, the window's 80000000 ex 00000080
+    WM_NCCREATE: given 80000000 ex 00000080, the window's 84000000 ex 00000080
+    WM_CREATE: given 80000000 ex 00000080, the window's 84000000 ex 00000080
+   made: 84000000 ex 00000080, window 200 x 150, client 200 x 150
+   SetWindowLong: 84000000 ex 00000080
+  WS_POPUP | WS_BORDER, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 80800000 ex 00000080, the window's 80800000 ex 00000080
+    WM_NCCREATE: given 80800000 ex 00000080, the window's 84800000 ex 00000080
+    WM_CREATE: given 80800000 ex 00000080, the window's 84800000 ex 00000080
+   made: 84800000 ex 00000080, window 200 x 150, client 198 x 148
+   SetWindowLong: 84800000 ex 00000080
+  WS_CHILD, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 40000000 ex 00000080, the window's 40000000 ex 00000080
+    WM_NCCREATE: given 40000000 ex 00000080, the window's 40000000 ex 00000080
+    WM_CREATE: given 40000000 ex 00000080, the window's 40000000 ex 00000080
+   made: 40000000 ex 00000080, window 200 x 150, client 200 x 150
+   SetWindowLong: 40000000 ex 00000080
+  WS_CHILD | WS_BORDER, WS_EX_TOOLWINDOW:
+    HCBT_CREATEWND: given 40800000 ex 00000080, the window's 40800000 ex 00000080
+    WM_NCCREATE: given 40800000 ex 00000080, the window's 40800000 ex 00000080
+    WM_CREATE: given 40800000 ex 00000080, the window's 40800000 ex 00000080
+   made: 40800000 ex 00000080, window 200 x 150, client 198 x 148
+   SetWindowLong: 40800000 ex 00000080
+  0, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 00000000 ex 00000200, the window's 00000000 ex 00000200
+    WM_NCCREATE: given 00000000 ex 00000200, the window's 04c00000 ex 00000300
+    WM_CREATE: given 00000000 ex 00000200, the window's 04c00000 ex 00000300
+   made: 04c00000 ex 00000300, window 200 x 150, client 180 x 107
+   SetWindowLong: 04000000 ex 00000200
+  WS_BORDER, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 00800000 ex 00000200, the window's 00800000 ex 00000200
+    WM_NCCREATE: given 00800000 ex 00000200, the window's 04c00000 ex 00000300
+    WM_CREATE: given 00800000 ex 00000200, the window's 04c00000 ex 00000300
+   made: 04c00000 ex 00000300, window 200 x 150, client 180 x 107
+   SetWindowLong: 04800000 ex 00000200
+  WS_POPUP, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 80000000 ex 00000200, the window's 80000000 ex 00000200
+    WM_NCCREATE: given 80000000 ex 00000200, the window's 84000000 ex 00000200
+    WM_CREATE: given 80000000 ex 00000200, the window's 84000000 ex 00000200
+   made: 84000000 ex 00000200, window 200 x 150, client 196 x 146
+   SetWindowLong: 84000000 ex 00000200
+  WS_POPUP | WS_BORDER, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 80800000 ex 00000200, the window's 80800000 ex 00000200
+    WM_NCCREATE: given 80800000 ex 00000200, the window's 84800000 ex 00000200
+    WM_CREATE: given 80800000 ex 00000200, the window's 84800000 ex 00000200
+   made: 84800000 ex 00000200, window 200 x 150, client 194 x 144
+   SetWindowLong: 84800000 ex 00000200
+  WS_CHILD, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 40000000 ex 00000200, the window's 40000000 ex 00000200
+    WM_NCCREATE: given 40000000 ex 00000200, the window's 40000000 ex 00000200
+    WM_CREATE: given 40000000 ex 00000200, the window's 40000000 ex 00000200
+   made: 40000000 ex 00000200, window 200 x 150, client 196 x 146
+   SetWindowLong: 40000000 ex 00000200
+  WS_CHILD | WS_BORDER, WS_EX_CLIENTEDGE:
+    HCBT_CREATEWND: given 40800000 ex 00000200, the window's 40800000 ex 00000200
+    WM_NCCREATE: given 40800000 ex 00000200, the window's 40800000 ex 00000200
+    WM_CREATE: given 40800000 ex 00000200, the window's 40800000 ex 00000200
+   made: 40800000 ex 00000200, window 200 x 150, client 194 x 144
+   SetWindowLong: 40800000 ex 00000200
+  0, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 00000000 ex 00020000, the window's 00000000 ex 00020000
+    WM_NCCREATE: given 00000000 ex 00020000, the window's 04c00000 ex 00020100
+    WM_CREATE: given 00000000 ex 00020000, the window's 04c00000 ex 00020100
+   made: 04c00000 ex 00020100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00020000
+  WS_BORDER, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 00800000 ex 00020000, the window's 00800000 ex 00020000
+    WM_NCCREATE: given 00800000 ex 00020000, the window's 04c00000 ex 00020100
+    WM_CREATE: given 00800000 ex 00020000, the window's 04c00000 ex 00020100
+   made: 04c00000 ex 00020100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00020000
+  WS_POPUP, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 80000000 ex 00020000, the window's 80000000 ex 00020000
+    WM_NCCREATE: given 80000000 ex 00020000, the window's 84000000 ex 00020000
+    WM_CREATE: given 80000000 ex 00020000, the window's 84000000 ex 00020000
+   made: 84000000 ex 00020000, window 200 x 150, client 198 x 148
+   SetWindowLong: 84000000 ex 00020000
+  WS_POPUP | WS_BORDER, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 80800000 ex 00020000, the window's 80800000 ex 00020000
+    WM_NCCREATE: given 80800000 ex 00020000, the window's 84800000 ex 00020000
+    WM_CREATE: given 80800000 ex 00020000, the window's 84800000 ex 00020000
+   made: 84800000 ex 00020000, window 200 x 150, client 196 x 146
+   SetWindowLong: 84800000 ex 00020000
+  WS_CHILD, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 40000000 ex 00020000, the window's 40000000 ex 00020000
+    WM_NCCREATE: given 40000000 ex 00020000, the window's 40000000 ex 00020000
+    WM_CREATE: given 40000000 ex 00020000, the window's 40000000 ex 00020000
+   made: 40000000 ex 00020000, window 200 x 150, client 198 x 148
+   SetWindowLong: 40000000 ex 00020000
+  WS_CHILD | WS_BORDER, WS_EX_STATICEDGE:
+    HCBT_CREATEWND: given 40800000 ex 00020000, the window's 40800000 ex 00020000
+    WM_NCCREATE: given 40800000 ex 00020000, the window's 40800000 ex 00020000
+    WM_CREATE: given 40800000 ex 00020000, the window's 40800000 ex 00020000
+   made: 40800000 ex 00020000, window 200 x 150, client 196 x 146
+   SetWindowLong: 40800000 ex 00020000
+  0, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 00000000 ex 00000000, the window's 00000000 ex 00000000
+    WM_NCCREATE: given 00000000 ex 00000000, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00000000 ex 00000000, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00000000
+  WS_BORDER, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 00800000 ex 00000000, the window's 00800000 ex 00000000
+    WM_NCCREATE: given 00800000 ex 00000000, the window's 04c00000 ex 00000100
+    WM_CREATE: given 00800000 ex 00000000, the window's 04c00000 ex 00000100
+   made: 04c00000 ex 00000100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00000000
+  WS_POPUP, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 80000000 ex 00000000, the window's 80000000 ex 00000000
+    WM_NCCREATE: given 80000000 ex 00000000, the window's 84000000 ex 00000000
+    WM_CREATE: given 80000000 ex 00000000, the window's 84000000 ex 00000000
+   made: 84000000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: 84000000 ex 00000000
+  WS_POPUP | WS_BORDER, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 80800000 ex 00000000, the window's 80800000 ex 00000000
+    WM_NCCREATE: given 80800000 ex 00000000, the window's 84800000 ex 00000000
+    WM_CREATE: given 80800000 ex 00000000, the window's 84800000 ex 00000000
+   made: 84800000 ex 00000000, window 200 x 150, client 198 x 148
+   SetWindowLong: 84800000 ex 00000000
+  WS_CHILD, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+    WM_NCCREATE: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+    WM_CREATE: given 40000000 ex 00000000, the window's 40000000 ex 00000000
+   made: 40000000 ex 00000000, window 200 x 150, client 200 x 150
+   SetWindowLong: 40000000 ex 00000000
+  WS_CHILD | WS_BORDER, WS_EX_WINDOWEDGE:
+    HCBT_CREATEWND: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+    WM_NCCREATE: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+    WM_CREATE: given 40800000 ex 00000000, the window's 40800000 ex 00000000
+   made: 40800000 ex 00000000, window 200 x 150, client 198 x 148
+   SetWindowLong: 40800000 ex 00000000
+  0, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 00000000 ex 00040000, the window's 00000000 ex 00040000
+    WM_NCCREATE: given 00000000 ex 00040000, the window's 04c00000 ex 00040100
+    WM_CREATE: given 00000000 ex 00040000, the window's 04c00000 ex 00040100
+   made: 04c00000 ex 00040100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04000000 ex 00040000
+  WS_BORDER, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 00800000 ex 00040000, the window's 00800000 ex 00040000
+    WM_NCCREATE: given 00800000 ex 00040000, the window's 04c00000 ex 00040100
+    WM_CREATE: given 00800000 ex 00040000, the window's 04c00000 ex 00040100
+   made: 04c00000 ex 00040100, window 200 x 150, client 184 x 111
+   SetWindowLong: 04800000 ex 00040000
+  WS_POPUP, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 80000000 ex 00040000, the window's 80000000 ex 00040000
+    WM_NCCREATE: given 80000000 ex 00040000, the window's 84000000 ex 00040000
+    WM_CREATE: given 80000000 ex 00040000, the window's 84000000 ex 00040000
+   made: 84000000 ex 00040000, window 200 x 150, client 200 x 150
+   SetWindowLong: 84000000 ex 00040000
+  WS_POPUP | WS_BORDER, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 80800000 ex 00040000, the window's 80800000 ex 00040000
+    WM_NCCREATE: given 80800000 ex 00040000, the window's 84800000 ex 00040000
+    WM_CREATE: given 80800000 ex 00040000, the window's 84800000 ex 00040000
+   made: 84800000 ex 00040000, window 200 x 150, client 198 x 148
+   SetWindowLong: 84800000 ex 00040000
+  WS_CHILD, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 40000000 ex 00040000, the window's 40000000 ex 00040000
+    WM_NCCREATE: given 40000000 ex 00040000, the window's 40000000 ex 00040000
+    WM_CREATE: given 40000000 ex 00040000, the window's 40000000 ex 00040000
+   made: 40000000 ex 00040000, window 200 x 150, client 200 x 150
+   SetWindowLong: 40000000 ex 00040000
+  WS_CHILD | WS_BORDER, WS_EX_APPWINDOW:
+    HCBT_CREATEWND: given 40800000 ex 00040000, the window's 40800000 ex 00040000
+    WM_NCCREATE: given 40800000 ex 00040000, the window's 40800000 ex 00040000
+    WM_CREATE: given 40800000 ex 00040000, the window's 40800000 ex 00040000
+   made: 40800000 ex 00040000, window 200 x 150, client 198 x 148
+   SetWindowLong: 40800000 ex 00040000
+combo boxes (#938, #941): a combo box 150 wide at 10,150 of a WS_POPUP window at 100,100, 400 x 300; SPI_GETWHEELSCROLLLINES 3
+ how high the list drops:
+  CBS_DROPDOWNLIST, made 24 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 30; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 30; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 30 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 30; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 45; the list at 0 24 150 42 of the combo box, client 148 x 16, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 45; the list at 0 24 150 42 of the combo box, client 148 x 16, rows of 16
+  CBS_DROPDOWNLIST, made 45 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 45; the list at 0 24 150 42 of the combo box, client 148 x 16, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST, made 120 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWN, made 24 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWN, made 24 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWN, made 24 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWN, made 120 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWN, made 120 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWN, made 120 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 24 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 24 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 120 of the combo box, client 148 x 94, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT, made 120 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 120 of the combo box, client 148 x 94, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 24 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 24; the list at 0 24 150 26 of the combo box, client 148 x 0, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 0 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 148 x 80, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 3 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 74 of the combo box, client 148 x 48, rows of 16
+  CBS_DROPDOWNLIST | WS_VSCROLL, made 120 high, 40 items: CB_GETMINVISIBLE 0, CB_GETDROPPEDCONTROLRECT 0 0 150 120; the list at 0 24 150 106 of the combo box, client 131 x 80, rows of 16
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 1 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 26 of the combo box
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 5 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 26 of the combo box
+  CBS_DROPDOWNLIST, made 24 high, 40 items, CB_SETMINVISIBLE 50 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 26 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 1 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 106 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 5 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 106 of the combo box
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETMINVISIBLE 50 returned 0, CB_GETMINVISIBLE 0: the list at 0 24 150 106 of the combo box
+ the list window:
+  GetParent the desktop, GetAncestor GA_PARENT the desktop, GW_OWNER none, style 44808041 ex 00000080
+ owner-drawn (the parent leaves the height it is given):
+  CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS made:
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16
+   CB_GETITEMHEIGHT -1 18, 0 16
+  CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS made, two items added:
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16
+   CB_GETITEMHEIGHT -1 18, 0 16
+ the wheel (WM_MOUSEWHEEL -120 sent):
+  CBS_DROPDOWNLIST, made 120 high, 40 items, CB_SETCURSEL 0:
+   closed, to the focus window (the combo box):
+    the combo box: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus the combo box
+   closed, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus the combo box
+   CB_SHOWDROPDOWN TRUE:
+  the window: WM_COMMAND code 7
+    the list: LB_SETTOPINDEX 2
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, to the focus window (the combo box):
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, to the focus window, +120:
+    the combo box: WM_MOUSEWHEEL 120
+    the list: WM_MOUSEWHEEL 120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, to the list:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, to the list, three times -120:
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the list at 130,294:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the field at 130,260:
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   dropped, typed: the wheel -120 with the pointer over the window at 450,120:
+  the window: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the combo box
+   closed, typed: the wheel -120 with the pointer over the field:
+    the combo box: WM_MOUSEWHEEL -120
+    the combo box: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 0 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture none, focus the combo box
+  CBS_DROPDOWN, made 120 high, 40 items, CB_SETCURSEL 0:
+   closed, to the focus window (the edit):
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 1, LB_GETCARETINDEX 1, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus the edit
+   closed, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus the edit
+   CB_SHOWDROPDOWN TRUE:
+  the window: WM_COMMAND code 7
+    the list: LB_SETCURSEL 2
+    the list: LB_SETCARETINDEX 2
+    the list: LB_SETTOPINDEX 2
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, to the focus window (the edit):
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, to the focus window, +120:
+    the edit: WM_MOUSEWHEEL 120
+    the combo box: WM_MOUSEWHEEL 120
+    the list: WM_MOUSEWHEEL 120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, to the combo box:
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, to the list:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, to the list, three times -120:
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the list at 130,294:
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the field at 130,260:
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the list: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   dropped, typed: the wheel -120 with the pointer over the window at 450,120:
+  the window: WM_MOUSEWHEEL -120
+   so: dropped 1, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 1 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture the list, focus the edit
+   closed, typed: the wheel -120 with the pointer over the field:
+    the edit: WM_MOUSEWHEEL -120
+    the combo box: WM_MOUSEWHEEL -120
+    the edit: WM_KEYDOWN 28
+    the list: WM_KEYDOWN 28
+  the window: WM_COMMAND code 9
+  the window: WM_COMMAND code 1
+   so: dropped 0, CB_GETCURSEL 3, LB_GETCARETINDEX 3, LB_GETTOPINDEX 2, the list visible 0 at 0 24 150 106 of the combo box, client 148 x 80, GetCapture none, focus the edit
+ the caret (#939):
+  CBS_DROPDOWN, 3 items, CB_SETCURSEL 1, WM_CHAR 'z' to the edit:
+    the list: LB_SETCURSEL 1
+    the list: LB_SETTOPINDEX 1
+  the window: WM_COMMAND code 6
+  the window: WM_COMMAND code 5
+    the list: LB_SETCURSEL -1
+    the list: LB_SETCARETINDEX 0
+    the list: LB_SETTOPINDEX 0
+   so: dropped 0, CB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus none
+    the list: LB_SETCARETINDEX 2
+   LB_GETCURSEL -1; LB_SETCARETINDEX 2 to the list returns 0:
+   so: dropped 0, CB_GETCURSEL -1, LB_GETCARETINDEX 2, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus none
+  a list box (LBS_NOTIFY), 5 items:
+   at first: LB_GETCURSEL -1, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL -1, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns 1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETSEL TRUE 3 returns -1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETCARETINDEX 4 returns -1: LB_GETCURSEL 1, LB_GETCARETINDEX 1
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 1
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL -1, LB_GETCARETINDEX 1
+  a list box (LBS_NOTIFY | LBS_EXTENDEDSEL), 5 items:
+   at first: LB_GETCURSEL 0, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns -1: LB_GETCURSEL 2, LB_GETCARETINDEX 2
+   LB_SETSEL TRUE 3 returns 0: LB_GETCURSEL 3, LB_GETCARETINDEX 3
+   LB_SETCARETINDEX 4 returns 0: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 4
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+  a list box (LBS_NOTIFY | LBS_MULTIPLESEL), 5 items:
+   at first: LB_GETCURSEL 0, LB_GETCARETINDEX 0
+   LB_SETCARETINDEX 2 returns 0: LB_GETCURSEL 2, LB_GETCARETINDEX 2, LB_GETSEL 2 0
+   LB_SETCURSEL 1 returns -1: LB_GETCURSEL 2, LB_GETCARETINDEX 2
+   LB_SETSEL TRUE 3 returns 0: LB_GETCURSEL 3, LB_GETCARETINDEX 3
+   LB_SETCARETINDEX 4 returns 0: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+   LB_SETCARETINDEX 9 returns -1: LB_GETCARETINDEX 4
+   LB_SETCURSEL -1 returns -1: LB_GETCURSEL 4, LB_GETCARETINDEX 4
+done

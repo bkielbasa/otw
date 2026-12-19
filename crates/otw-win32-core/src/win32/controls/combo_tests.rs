@@ -851,17 +851,10 @@ impl<'a, 'b> Replay<'a, 'b> {
         }
     }
 
-    /// ReleaseCapture, and SetCapture(`to`): the window that had the
-    /// mouse is told.
+    /// SetCapture(`to`) (0: ReleaseCapture): the window that had the
+    /// mouse is told (#940).
     fn capture(&mut self, to: u32) {
-        let ctx = self.program.ctx;
-        let had = std::mem::replace(&mut ctx.shared.borrow_mut().gui.capture, to);
-        if had != 0 {
-            send(ctx, self.program, had, user::WM_CAPTURECHANGED, 0, to);
-        }
-        if is_window(ctx, to) {
-            ctx.shared.borrow_mut().gui.capture = to;
-        }
+        crate::win32::dispatch_with_memory(self.program.ctx, self.program, "USER32.dll", crate::kernel::pe::ImportName::named("SetCapture"), &[to], 0);
     }
 }
 
