@@ -4,8 +4,10 @@
 # reads, x64, on Windows Server 2025 10.0.26100.34034 (runner image
 # win25-vs2026 20261213.340.1), GitHub Actions run
 # https://github.com/bkielbasa/otw/actions/runs/50496540369; the export
-# lines each part printed first are left out. Replayed by
-# ucrt/textmode_tests.rs.
+# lines each part printed first are left out. Built for x86 and run the
+# same way (run https://github.com/bkielbasa/otw/actions/runs/50504227192,
+# #987), 32-bit msvcrt.dll printed the same lines. Replayed by
+# ucrt/textmode_tests.rs, for 64-bit and 32-bit MSVCRT.DLL.
 global name="C" => "C"
 stream case=fputs mode=w => ret=0 file=610d0a620d0d0a630d0a0d0a
 stream case=fputc mode=w => ret=10 ret2=13 ret3=26 file=0d0a0d1a

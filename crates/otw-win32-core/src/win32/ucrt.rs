@@ -188,7 +188,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_mkgmtime64" | "_get_timezone" | "_get_daylight" | "_get_dstbias"
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
-        | "ferror" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
+        | "ferror" | "clearerr" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
         | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "fesetround" | "_wcslwr" | "nan" | "nanf"
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
@@ -1845,28 +1845,6 @@ fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
     state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
     file
-}
-
-/// Run `call` with `file` known as a stream on the host file `handle`
-/// for as long as it takes, when it is not one already: a `FILE` 32-bit
-/// MSVCRT's `fopen` made (the older C library's, `crt.rs`), given to a
-/// printf function that is the UCRT's here. `fprintf` and `fwprintf` to
-/// such a file wrote nothing and answered -1 (#915).
-pub(crate) fn with_stream_on<R>(ctx: &ApiContext, file: u32, handle: u32, call: impl FnOnce() -> R) -> R {
-    if handle == 0 || state(ctx, |s| s.streams.contains_key(&file)) {
-        return call();
-    }
-    let fd = new_fd(ctx, Fd::File(handle));
-    // (In text mode: the older library keeps no mode of its own, and
-    // its own functions write as they are, #942.)
-    state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
-    let result = call();
-    state(ctx, |s| {
-        s.streams.remove(&file);
-        s.fds.remove(&fd);
-        s.fd_text.remove(&fd);
-    });
-    result
 }
 
 fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
@@ -4175,6 +4153,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "feof" => ok(u64::from(stream(ctx, arg(0)).is_some_and(|s| s.eof))),
         "ferror" => ok(u64::from(stream(ctx, arg(0)).is_some_and(|s| s.error))),
+        "clearerr" => {
+            update_stream(ctx, arg(0), |s| {
+                s.eof = false;
+                s.error = false;
+            });
+            ok(0)
+        }
         "_fileno" => match stream(ctx, arg(0)) {
             Some(s) => ok(s.fd as u64),
             None => signed(-1),

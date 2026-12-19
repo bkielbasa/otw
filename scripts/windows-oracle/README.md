@@ -64,6 +64,14 @@ a trimmed copy of this workflow on branch `ci-964`): `text964.c` (#964,
 846 outlines; DirectWrite's GDI-compatible side bearings at every size,
 in sixths of a pixel across, whose rule is not found yet).
 
+Run 50504227192 (2026-12-19, a trimmed copy of this workflow on branch
+`ci-987`): `margin987.c` (#986) on Windows Server 2025 10.0.26100 and
+Server 2022 10.0.20348 (the same output), and `crtlocale.c` built for x86
+(`ilammy/msvc-dev-cmd` with `arch: x86`) run as `crtlocale.exe DLL streams
+PART` for `msvcrt` and `ucrtbase`, the parts as for #942 (#987): every
+line but the export list the same as x64's, so
+`crtlocale-streams-msvcrt.txt` is replayed for 32-bit MSVCRT.DLL as well.
+
 ## Running it
 
 The workflow is not on master (it would run on every push). Put it on a

@@ -5,7 +5,8 @@
 //! It is put together from what OTW already has: MSVCRT20's start-up,
 //! exceptions and exit (the same entry points under the same names), the
 //! older C library functions (`crt`), and the Universal C Runtime (`ucrt`)
-//! for the rest, whose functions take the same arguments. MSVCRT's own
+//! for the rest, whose functions take the same arguments: its streams
+//! and file descriptors among them, with their text mode (#987). MSVCRT's own
 //! additions are here: `__set_app_type`, `__wgetmainargs`, the printf
 //! functions whose arguments follow the format on the stack, and the
 //! variables it exports (`_acmdln` and others: `data_import`).
@@ -91,6 +92,8 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "__wgetmainargs" => 5,
         "vswprintf" | "vsprintf" => 3,
         "_create_locale" => 2,
+        "_get_fmode" => 1,
+        "_setmode" => 2,
         "_vsnwprintf" | "_vsnprintf" => 4,
         _ => return None,
     })
@@ -134,8 +137,26 @@ fn alias(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The stream and descriptor functions MSVCRT takes from the UCRT, not
+/// from the older C library (`crt`) whose functions MSVCRT20's are: the
+/// UCRT's have a file's text mode (#942), and 32-bit MSVCRT.DLL's are the
+/// same as 64-bit's (#987: Windows Server 2025, x86, crtlocale.c's
+/// streams). `_fmode` (`__p__fmode`) with them: what a file opened
+/// without "t" or "b" gets.
+fn ucrt_stream(name: &str) -> bool {
+    matches!(
+        name,
+        "fopen" | "fclose" | "fflush" | "clearerr" | "fseek" | "ftell" | "rewind" | "fgetpos" | "fsetpos" | "fread"
+            | "fwrite" | "fgets" | "fgetc" | "fputs" | "fputc" | "_fileno" | "_fdopen" | "_open_osfhandle"
+            | "_get_osfhandle" | "_isatty" | "_close" | "_read" | "_write" | "_lseek" | "__p__fmode"
+    )
+}
+
 /// How many stack slots an MSVCRT function reads; `None` if OTW lacks it.
 pub fn arg_count(name: &str) -> Option<usize> {
+    if ucrt_stream(name) {
+        return ucrt::x86::arg_count(name);
+    }
     if let Some(ucrt_name) = alias(name) {
         return ucrt::x86::arg_count(ucrt_name);
     }
@@ -156,6 +177,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     let wide_args: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
     let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
         Some(ApiOutcome::cdecl(length as u32))
+    } else if ucrt_stream(text) {
+        ucrt::x86::call(ctx, memory, text, args)
     } else if let Some(ucrt_name) = alias(text) {
         ucrt::x86::call(ctx, memory, ucrt_name, args)
     } else if let Some((fixed, kind)) = variadic(text) {
@@ -190,11 +213,7 @@ fn locale_printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: ucrt::runtim
     } else {
         (args.get(count).copied().unwrap_or(0), None)
     };
-    let (file, handle) = match f.form {
-        ucrt::runtime::LocaleForm::Stream if !args.is_empty() => (args[0], super::crt::file_handle(memory, args[0])),
-        _ => (0, 0),
-    };
-    let value = ucrt::with_stream_on(ctx, file, handle, || ucrt::runtime::locale_printf_call(ctx, memory, f, &fixed, list.into()));
+    let value = ucrt::runtime::locale_printf_call(ctx, memory, f, &fixed, list.into());
     if let Some(list) = made {
         ctx.shared.borrow_mut().heap.free(list);
     }
@@ -210,6 +229,21 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
                 return ok(0);
             }
             ucrt::x86::call(ctx, memory, name, args)
+        }
+        // MSVCRT's `_fmode` starts as 0 (the UCRT's as _O_TEXT), and its
+        // `_setmode` calls UTF-8 _O_WTEXT too (#942, #987: crtlocale.c's
+        // streams, x86 as x64).
+        "_get_fmode" => {
+            let at = ucrt::x86::call(ctx, memory, "__p__fmode", &[])?.value;
+            let value = memory.read_u32(at).unwrap_or(0);
+            if args[0] != 0 {
+                let _ = memory.write_u32(args[0], value);
+            }
+            ok(0)
+        }
+        "_setmode" => {
+            let before = ucrt::x86::call(ctx, memory, name, args)?.value;
+            ok(if before == 0x4_0000 { 0x1_0000 } else { before })
         }
         // type_info's destructor (this in ECX): nothing to free.
         "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" | "??1type_info@@UAE@XZ" => ok(0),
@@ -384,12 +418,7 @@ fn printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Printf, fixed: &
                 (call(memory, "__acrt_iob_func", &[1])?.wide.unwrap_or(0), fixed[0])
             };
             let function = if wide { "__stdio_common_vfwprintf" } else { "__stdio_common_vfprintf" };
-            // (A `FILE` of this DLL's own `fopen` is the older C
-            // library's: the UCRT's for the call.)
-            let handle = if stream { super::crt::file_handle(memory, fixed[0]) } else { 0 };
-            ucrt::with_stream_on(ctx, file as u32, handle, || {
-                call(memory, function, &[ucrt::MSVCRT_STREAM, file, format.into(), 0, list.into()])
-            })
+            call(memory, function, &[ucrt::MSVCRT_STREAM, file, format.into(), 0, list.into()])
         }
     };
     ctx.shared.borrow_mut().heap.free(list);

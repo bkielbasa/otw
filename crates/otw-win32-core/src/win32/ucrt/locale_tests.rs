@@ -616,7 +616,8 @@ fn thirty_two_bit_programs_convert_in_the_locale_given_too() {
 /// #915: MSVCRT's plain `fwprintf` too writes wide output to a narrow
 /// stream in setlocale's locale, a character it cannot say left out
 /// (EILSEQ, the count unchanged), and to a "b" stream as UTF-16; the
-/// UCRT's writes '?' and leaves errno alone. From 64- and 32-bit code.
+/// UCRT's writes '?' and leaves errno alone. From 64- and 32-bit code
+/// (32-bit MSVCRT's own `fopen` the UCRT's too, #987).
 #[test]
 fn fwprintf_to_a_narrow_and_to_a_binary_stream() {
     let root = crate::win32::crt::TestDir::drive("crtlocale-fwprintf").kept();
@@ -656,17 +657,16 @@ fn fwprintf_to_a_narrow_and_to_a_binary_stream() {
         errno(&mut m, Some(0));
         // (A zero after the value: the test's memory has 8-byte slots.)
         assert_eq!(msvcrt32(&mut m, "fwprintf", &[file, 0x1100, 0x1200, 0]), 5);
-        assert_eq!(errno(&mut m, None), EILSEQ);
+        assert_eq!(errno(&mut m, None), if text { EILSEQ } else { 0 });
         assert_eq!(msvcrt32(&mut m, "fclose", &[file]), 0);
-        // (Its `fopen` is the older C library's, which keeps no mode:
-        // a "wb" stream is a narrow one to it, #942.)
-        assert_eq!(written(), b"[a\xB3]", "32-bit, mode at {mode:x}");
+        // (Its `fopen` is the UCRT's, with the stream's mode, #987.)
+        assert_eq!(written(), bytes, "32-bit, mode at {mode:x}");
         let file = msvcrt32(&mut m, "fopen", &[0x1000, mode]) as u32;
         m.write_bytes(0x1400, b"[%d]\0").unwrap();
         assert_eq!(msvcrt32(&mut m, "fprintf", &[file, 0x1400, 42, 0]), 4, "narrow output to its own FILE");
         assert_eq!(msvcrt32(&mut m, "_fwprintf_l", &[file, 0x1100, 0, 0x1200, 0]), 5);
         assert_eq!(msvcrt32(&mut m, "fclose", &[file]), 0);
-        assert_eq!(written(), b"[42][a\xB3]");
+        assert_eq!(written(), [b"[42]".to_vec(), bytes.clone()].concat(), "mode at {mode:x}");
         // The UCRT.
         let file = super::call(&ctx, &mut m, "fopen", &[0x1000, mode.into()]).unwrap().wide.unwrap();
         m.write_bytes(0x1300, &0x1200u64.to_le_bytes()).unwrap();

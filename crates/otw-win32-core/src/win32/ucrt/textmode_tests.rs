@@ -4,7 +4,9 @@
 //! `scripts/windows-oracle/crtlocale.c`'s `streams` part (Windows Server
 //! 2025 10.0.26100.34034, x64), replayed here line by line: the same
 //! calls on a file of the test's own drive C:, the line OTW's answers
-//! make, compared with Windows' whole.
+//! make, compared with Windows' whole. The same lines are replayed for
+//! 32-bit MSVCRT.DLL (`msvcrt.rs`), whose streams Windows' x86 run gave
+//! the same (#987).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -20,10 +22,44 @@ const TEXT: u32 = 0x1200;
 const BUF: u32 = 0x2000;
 const VALUE: u32 = 0x3000;
 
+/// Which run-time: the UCRT, 64-bit MSVCRT.DLL or 32-bit MSVCRT.DLL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dll {
+    Ucrt,
+    Msvcrt64,
+    Msvcrt32,
+}
+
+/// A process's memory, 32- or 64-bit.
+#[derive(Default)]
+struct Memory {
+    bytes: Sparse,
+    x86: bool,
+}
+
+impl GuestMemory for Memory {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.bytes.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.bytes.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.bytes.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        if self.x86 {
+            4
+        } else {
+            8
+        }
+    }
+}
+
 struct Replay {
     ctx: ApiContext,
-    m: Sparse,
-    msvcrt: bool,
+    m: Memory,
+    dll: Dll,
     drive: std::path::PathBuf,
     checked: usize,
     skipped: usize,
@@ -39,18 +75,30 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 impl Replay {
-    fn new(msvcrt: bool) -> Self {
-        let drive = crate::win32::crt::TestDir::drive(if msvcrt { "textmode-msvcrt" } else { "textmode-ucrt" }).kept();
-        let mut replay = Self { ctx: ApiContext::default(), m: Sparse::default(), msvcrt, drive, checked: 0, skipped: 0, failures: Vec::new() };
+    fn new(dll: Dll) -> Self {
+        let name = match dll {
+            Dll::Ucrt => "textmode-ucrt",
+            Dll::Msvcrt64 => "textmode-msvcrt",
+            Dll::Msvcrt32 => "textmode-msvcrt32",
+        };
+        let drive = crate::win32::crt::TestDir::drive(name).kept();
+        let m = Memory { x86: dll == Dll::Msvcrt32, ..Memory::default() };
+        let mut replay = Self { ctx: ApiContext::default(), m, dll, drive, checked: 0, skipped: 0, failures: Vec::new() };
         replay.m.write_bytes(PATH, b"C:\\CRTLOCALE.TMP\0").unwrap();
         replay
     }
 
     fn call(&mut self, name: &str, args: &[u64]) -> i64 {
-        let outcome = if self.msvcrt {
-            crate::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args)
-        } else {
-            super::call(&self.ctx, &mut self.m, name, args)
+        let outcome = match self.dll {
+            Dll::Ucrt => super::call(&self.ctx, &mut self.m, name, args),
+            Dll::Msvcrt64 => crate::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args),
+            Dll::Msvcrt32 => {
+                // Each argument a stack slot; the answer EAX, an int.
+                let slots: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+                let import = crate::kernel::pe::ImportName::ByName(name.into());
+                let outcome = crate::win32::msvcrt::call(&self.ctx, &mut self.m, &import, &slots);
+                return i64::from(outcome.unwrap_or_else(|| panic!("{name} is not there")).value as i32);
+            }
         };
         outcome.unwrap_or_else(|| panic!("{name} is not there")).wide.unwrap() as i64
     }
@@ -366,7 +414,7 @@ impl Replay {
     }
 }
 
-/// Lines OTW does not hold, each with why.
+/// Lines OTW does not hold, each with why: a stream's buffer (#999).
 fn left_out(case: &str, mode: &str) -> Option<&'static str> {
     match (case, mode) {
         // Windows' stream wrote "a\nb\n" at fclose, when its descriptor
@@ -379,8 +427,8 @@ fn left_out(case: &str, mode: &str) -> Option<&'static str> {
     }
 }
 
-fn replay(text: &str, msvcrt: bool) -> Replay {
-    let mut replay = Replay::new(msvcrt);
+fn replay(text: &str, dll: Dll) -> Replay {
+    let mut replay = Replay::new(dll);
     for line in text.lines() {
         replay.line(line);
     }
@@ -399,14 +447,23 @@ fn report(replay: &Replay) {
 
 #[test]
 fn the_ucrts_streams_translate_as_on_windows() {
-    let done = replay(include_str!("testdata/crtlocale-streams-ucrtbase.txt"), false);
+    let done = replay(include_str!("testdata/crtlocale-streams-ucrtbase.txt"), Dll::Ucrt);
     report(&done);
     assert_eq!((done.checked, done.skipped), (77, 4));
 }
 
 #[test]
 fn msvcrts_streams_translate_as_on_windows() {
-    let done = replay(include_str!("testdata/crtlocale-streams-msvcrt.txt"), true);
+    let done = replay(include_str!("testdata/crtlocale-streams-msvcrt.txt"), Dll::Msvcrt64);
+    report(&done);
+    assert_eq!((done.checked, done.skipped), (77, 4));
+}
+
+/// 32-bit MSVCRT.DLL's streams, its own `fopen`, `fwrite`, `fputs` and
+/// `fgets` among them: on Windows the same lines as 64-bit's (#987).
+#[test]
+fn msvcrt32s_streams_translate_as_on_windows() {
+    let done = replay(include_str!("testdata/crtlocale-streams-msvcrt.txt"), Dll::Msvcrt32);
     report(&done);
     assert_eq!((done.checked, done.skipped), (77, 4));
 }
@@ -415,7 +472,7 @@ fn msvcrts_streams_translate_as_on_windows() {
 /// show: what the reads give, without the position.
 #[test]
 fn a_text_stream_ends_at_ctrl_z() {
-    let mut r = Replay::new(false);
+    let mut r = Replay::new(Dll::Ucrt);
     r.put_raw(b"a\r\nb\rc\r\r\nd\n\re\x1af\r\n");
     let file = r.open("r").unwrap();
     let mut got = Vec::new();
