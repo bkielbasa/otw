@@ -1120,22 +1120,68 @@ fn tabbed_text_w_measures_pieces_in_the_truetype_font_with_its_tab_stops() {
         })
         .collect();
     let height = dc_font(&ctx, hdc).unwrap().0.text_metrics().height;
-    // Two tab stops: 40, 52 (past them: 8 on).
+    // Two tab stops: 40, 52 (past them: the default ones).
     let _ = memory.write_bytes(0x780, &[40i32.to_le_bytes(), 52i32.to_le_bytes()].concat());
-    let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[40, 52]);
+    let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[40, 52], crate::win32::user::tab_default(&ctx, hdc));
     let extent = user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, 0x600, n, 2, 0x780]);
     assert_eq!((extent & 0xFFFF, extent >> 16), (width as u32, height as u32), "{widths:?} at {offsets:?}");
     assert_eq!(user(&ctx, &mut memory, "TabbedTextOutW", &[hdc, 0, 0, 0x600, n, 2, 0x780, 0]), extent);
     assert!(inked(&ctx, &mut memory, hdc).is_some());
 }
 
+/// Where tabs put the pieces of a line, as Windows' TabbedTextOut and
+/// GetTabbedTextExtent (#890, run 50469340782, scripts/windows-oracle/
+/// labels890.c, DejaVu Sans 16, whose default tabs are 80 apart; the
+/// widths are what the functions returned for "AVATAR\tTo office" (60
+/// and 63), "AV\tAVATAR To\toffice" (21, 81, 42) and "nnnnn\tmm nnnnnn"
+/// (50, 95), the A and the W functions alike).
 #[test]
 fn tab_offsets_go_to_the_next_stop_past_the_text_before() {
     use crate::win32::user::tab_offsets;
-    assert_eq!(tab_offsets(&[10, 70, 5], &[]), (vec![0, 64, 192], 197));
-    assert_eq!(tab_offsets(&[10, 5], &[30]), (vec![0, 30], 35));
-    assert_eq!(tab_offsets(&[10, 5, 5], &[20, 22]), (vec![0, 20, 25 + 8], 38));
-    assert_eq!(tab_offsets(&[7], &[]), (vec![0], 7));
+    let width = |widths: &[i32], tabs: &[i32]| tab_offsets(widths, tabs, 80).1;
+    let (two, three, plain) = ([60, 63], [21, 81, 42], [50, 95]);
+    // No stops: every 80.
+    assert_eq!((width(&two, &[]), width(&three, &[]), width(&plain, &[])), (143, 282, 175));
+    assert_eq!(tab_offsets(&three, &[], 80).0, [0, 80, 240]);
+    // One stop: every 40.
+    assert_eq!((width(&two, &[40]), width(&three, &[40]), width(&plain, &[40])), (143, 202, 175));
+    // Two stops: the first past the text; past the last, every 80.
+    assert_eq!((width(&two, &[70, 200]), width(&three, &[70, 200]), width(&plain, &[70, 200])), (133, 242, 165));
+    assert_eq!((width(&two, &[30, 50]), width(&three, &[30, 50]), width(&plain, &[30, 50])), (143, 202, 175));
+    assert_eq!(tab_offsets(&three, &[30, 50], 80).0, [0, 30, 160]);
+    // A negative stop: where the piece ends.
+    assert_eq!((width(&two, &[-90]), width(&three, &[-90]), width(&plain, &[-90])), (180, 270, 180));
+    assert_eq!(tab_offsets(&three, &[-90], 80).0, [0, 99, 228]);
+    assert_eq!((width(&two, &[70, -200]), width(&three, &[70, -200]), width(&plain, &[70, -200])), (133, 200, 165));
+    // A stop of 0: a tab is a pixel.
+    assert_eq!((width(&two, &[0]), width(&three, &[0]), width(&plain, &[0])), (124, 146, 146));
+    // No tab: the text.
+    assert_eq!(tab_offsets(&[7], &[], 64), (vec![0], 7));
+    assert_eq!(tab_offsets(&[10, 70, 5], &[], 64), (vec![0, 64, 192], 197), "the System font's: 8 x 8");
+}
+
+/// #890 (Windows, run 50469340782: "tabbed: the font's average character
+/// width 8, height 19; its 52 letters 508 wide (10 a letter)", and tabs
+/// 80 apart): the default tab stops are eight of the font's letters'
+/// average width apart, not eight tmAveCharWidths.
+#[test]
+fn the_default_tab_stops_are_eight_average_letters_apart() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    assert_eq!(dc_font(&ctx, hdc).unwrap().0.text_metrics().average_width, 8);
+    assert_eq!(crate::win32::user::tab_default(&ctx, hdc), 80);
+    // The A functions, as the W ones: "AV\tAVATAR To\toffice".
+    let line = "AV\tAVATAR To\toffice";
+    let n = wide(&mut memory, 0x600, line);
+    let _ = memory.write_bytes(0x680, line.as_bytes());
+    let w = user(&ctx, &mut memory, "GetTabbedTextExtentW", &[hdc, 0x600, n, 0, 0]);
+    assert_eq!(user(&ctx, &mut memory, "GetTabbedTextExtentA", &[hdc, 0x680, n, 0, 0]), w);
+    assert_eq!(user(&ctx, &mut memory, "TabbedTextOutA", &[hdc, 0, 0, 0x680, n, 0, 0, 0]), w);
+    assert_eq!(w >> 16, 19);
 }
 
 // ── FONTS.EXE's lines (scripts/guests/fonts.c, #107; #893) ──────────────

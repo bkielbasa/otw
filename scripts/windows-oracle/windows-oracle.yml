@@ -1,8 +1,8 @@
 # Real Windows as the oracle for #325
 # (WidenPath), #418 (fxc and D3DReflect with interfaces), #438
-# (named-object security), #439 (DirectWrite's text analyzer) and #781
-# (the OEM code pages' conversions, and OTW's own guest programs on
-# Windows). Each measurement is a step of its own writing under out/ and
+# (named-object security), #439 and #834 (DirectWrite's text analyzer),
+# #781 (the OEM code pages' conversions, and OTW's own guest programs on
+# Windows) and #890 (the labels the LABELS guest leaves out). Each measurement is a step of its own writing under out/ and
 # does not stop the others (continue-on-error); see README.md.
 name: windows-oracle
 on:
@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         working-directory: scripts/windows-oracle
         run: python -X utf8 guests.py ../.. out/guests
-      - name: DirectWrite's text analyzer (#439)
+      - name: DirectWrite's text analyzer (#439, #834)
         continue-on-error: true
         shell: pwsh
         working-directory: scripts/windows-oracle
@@ -82,6 +82,19 @@ jobs:
           cl /nologo /W3 uspprobe.c usp10.lib gdi32.lib user32.lib
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "uspprobe.exe ..\..\fonts > out\uspprobe.txt 2>&1"
+      - name: Labels the LABELS guest leaves out (#890)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $font = (Resolve-Path ..\..\fonts\DejaVuSans.ttf).Path
+          cl /nologo /W3 labels890.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "labels890.exe `"$font`" > out\labels890.txt 2>&1"
+          cl /nologo /W3 /DLABELS_V6 /Felabels890v6.exe labels890.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "labels890v6.exe `"$font`" > out\labels890v6.txt 2>&1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

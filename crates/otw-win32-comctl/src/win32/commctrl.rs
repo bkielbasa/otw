@@ -709,7 +709,7 @@ impl LabelFont {
 /// A label as DrawText shows it without DT_NOPREFIX: each `&` taken out,
 /// `&&` kept as one (BTNS_NOPREFIX keeps them all). The underline it
 /// marks stays hidden, as Windows draws it while keyboard cues are off.
-fn shown_label(text: &[u16], no_prefix: bool) -> Vec<u16> {
+pub(crate) fn shown_label(text: &[u16], no_prefix: bool) -> Vec<u16> {
     if no_prefix {
         return text.to_vec();
     }

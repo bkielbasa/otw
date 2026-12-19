@@ -227,6 +227,15 @@ pub fn draw_menu_line(p: &mut Painter<'_>, face: &crate::win32::gfx::FontFace, x
 /// What a menu bar's item is wider than its label: 7 pixels each side
 /// (#883; Windows: "File", 18 wide in the menu's font, has an item 32
 /// wide, "Window" 44 and 58).
+///
+/// The label's width is DrawText's (#890, run 50469340782,
+/// scripts/windows-oracle/labels890.c: with DejaVu Sans 16 as the menu
+/// font "AVATAR To office" has a bar item of 142, DT_CALCRECT's 128 and
+/// these 14, and 127 pixels of ink, where GetTextExtentPoint32W gives
+/// 136; a popup's item draws the same line, from column 35, and is
+/// DT_CALCRECT's width and 98 wide, 92 in Segoe UI 9). OTW draws its
+/// menus in a bitmap face, whose two lines are one; a menu in a TrueType
+/// font is to take DrawText's (`gdi::draw_text_line`).
 pub const BAR_ITEM_PAD: i32 = 14;
 
 /// The width of each menu bar item: its label's and a margin.

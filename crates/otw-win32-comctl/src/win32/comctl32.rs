@@ -2365,6 +2365,40 @@ impl ListFont {
         Self { lines: true, ..self }
     }
 
+    /// The font with its text as TextOut draws it (`list_mode_label`).
+    pub(crate) fn text_out(self) -> Self {
+        Self { lines: false, ..self }
+    }
+
+    /// A list-mode item's label as comctl32 version 5 draws it in its
+    /// label rectangle `label` wide: TextOut's line, cut with "..." when
+    /// it is wider than DrawText's line of it, which the rectangle was
+    /// made for, or than the rectangle less its margins. So a text the
+    /// font kerns is always cut there, in a column however wide, to as
+    /// many characters as fit with the dots, one at least.
+    ///
+    /// Windows, #890 (runs 50468562487 and 50469340782, DejaVu Sans 16):
+    /// "AVATAR To office" (DT_CALCRECT 128, GetTextExtentPoint32W 136) is
+    /// drawn as "AVATAR To of..." (124; "AVATAR To off..." is 130), in a
+    /// column of 140 and of 300 alike, and as "AVATAR T..." (93) in one
+    /// of 100; "AV" (21 and 22) as "A..." (26); "nnnnn mm nnnnnn", which
+    /// no pair of kerns, whole. Version 6 draws DrawText's line whole.
+    /// (A rectangle's margins: the one of 100 holds 93 and not 103, so
+    /// they are -2 to 7 pixels; 4 here, the 2 the text starts at on
+    /// either side.)
+    pub(crate) fn list_mode_label(&self, text: &[u16], label: i32) -> Vec<u16> {
+        let room = self.line_width(text).min(label - 4);
+        if self.extent_width(text) <= room {
+            return text.to_vec();
+        }
+        let dots = units("...");
+        let dots_width = self.extent_width(&dots);
+        let fits = |n: &usize| !(0xDC00..0xE000).contains(&text[*n]) && self.extent_width(&text[..*n]) + dots_width <= room;
+        let first = (1..text.len()).find(|&n| !(0xDC00..0xE000).contains(&text[n])).unwrap_or(text.len());
+        let kept = (1..text.len()).rev().find(fits).unwrap_or(first);
+        [&text[..kept], &dots[..]].concat()
+    }
+
     /// The font drawing as `other` does (a custom draw's font in the list
     /// `other` is of).
     pub(crate) fn like(self, other: &Self) -> Self {
@@ -3049,6 +3083,19 @@ fn icon_texts(font: &ListFont, items: &[(Vec<u16>, ItemRects, bool)], focused: b
         .collect()
 }
 
+/// The font and the text an icon, small-icon or list view's item is
+/// labelled with in a label rectangle `width` wide: DrawText's line of
+/// its text, but in comctl32 version 5's list view TextOut's, cut
+/// (`ListFont::list_mode_label`).
+fn item_label(font: ListFont, view: u32, themed: bool, text: &[u16], width: i32) -> (ListFont, Vec<u16>) {
+    if view == LVS_LIST && !themed {
+        let font = font.text_out();
+        let label = font.list_mode_label(text, width);
+        return (font, label);
+    }
+    (font, text.to_vec())
+}
+
 /// A report view's texts: each column's title, and each row's label and
 /// subitems, cut with an ellipsis to their column and clipped to it
 /// (#525). `shown` are the rows from the top one shown; the titles only
@@ -3117,8 +3164,11 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
-    // (An icon view's labels are DrawText's lines in both versions.)
+    // (An icon view's labels are DrawText's lines in both versions; but
+    // version 5 draws a list-mode item's as TextOut's, cut to the room
+    // DrawText's line would take: `ListFont::list_mode_label`.)
     let font = ListFont::of(ctx, hwnd).drawn();
+    let themed = ctx.shared.borrow().uxtheme.themed;
     let items = icon_items(ctx, memory, hwnd);
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
@@ -3187,7 +3237,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                     }
                 });
             }
-            let mut texts = icon_texts(&item_font, &[(label.clone(), *rects, selected)], focused);
+            let (item_font, label) = item_label(item_font, view, themed, label, rects.label.width());
+            let mut texts = icon_texts(&item_font, &[(label, *rects, selected)], focused);
             if let (Some(colour), Some(t)) = (text, texts.first_mut()) {
                 if !(selected && focused) {
                     t.color = colour;
@@ -7988,6 +8039,91 @@ mod tests {
             Some(sub) => format!("{more} sub {sub}"),
             None => more,
         }))
+    }
+
+    /// #890 (Windows, run 50469593390, scripts/windows-oracle/
+    /// labels890.c, comctl32 version 5, DejaVu Sans 16): a list-mode
+    /// item's label is TextOut's line, cut with "..." to the width
+    /// DrawText's kerned line of it would have, so every label a pair of
+    /// whose letters kerns loses its end, in a column however wide. Each
+    /// text below is what Windows drew (by its ink: "AVATAR To of..." 122
+    /// pixels, "A..." 24, "T..." 22, "Tofu To ..." 77, "WAVE...." 66,
+    /// "LTV VAT ..." 82, "nnAV..." 54, "AVAT..." 55, "AVATAR T..." 91 in
+    /// a column set to 100). Version 6 draws DrawText's line, whole.
+    #[test]
+    fn version_5_cuts_a_list_mode_label_to_the_width_of_draw_texts_line() {
+        let ctx = ApiContext::default();
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let handle = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        let font = ListFont::of_handle(&ctx, handle);
+        // (OTW's advances of the font are not Windows' to the pixel, so
+        // the rule is held to the font's own widths: with Windows' 128
+        // and 136 for the first text it gives the strings above.)
+        let dots = font.extent_width(&units("..."));
+        let cut_to = |text: &str, rect: i32| {
+            let all = units(text);
+            let label = font.list_mode_label(&all, rect);
+            let room = font.line_width(&all).min(rect - 4);
+            if font.extent_width(&all) <= room {
+                assert_eq!(label, all, "{text:?} in {rect}: whole");
+                return all.len();
+            }
+            let kept = label.len() - 3;
+            assert_eq!(label, [&all[..kept], &units("...")[..]].concat(), "{text:?} in {rect}");
+            assert!(kept >= 1 && kept < all.len(), "{text:?} in {rect}: one character at least");
+            assert!(kept == 1 || font.extent_width(&all[..kept]) + dots <= room, "{text:?} in {rect}: it fits");
+            assert!(kept + 1 == all.len() || font.extent_width(&all[..kept + 1]) + dots > room, "{text:?} in {rect}: no more would");
+            kept
+        };
+        // The label rectangle is DrawText's line and 12, 96 at least.
+        let rect = |text: &str| (font.line_width(&units(text)) + 12).max(96);
+        for text in ["AVATAR To office", "AVATAR To offic", "AVATAR To offi", "AVATAR", "AVA", "AV", "To", "Tofu To you", "WAVE.AVI", "LTV VAT 11", "nnAVnn"] {
+            let kerns = font.line_width(&units(text)) < font.extent_width(&units(text));
+            assert_eq!(cut_to(text, rect(text)) < text.len(), kerns, "{text:?} is cut when it kerns");
+        }
+        assert!(cut_to("AVATAR To office", rect("AVATAR To office")) < 16);
+        assert!(cut_to("AV", 96) <= 2 && cut_to("To", 96) <= 2);
+        assert_eq!(cut_to("nnnnn mm nnnnnn", rect("nnnnn mm nnnnnn")), 15, "no pair kerns: whole");
+        assert_eq!(font.list_mode_label(&[], 96), []);
+        // LVM_SETCOLUMNWIDTH: as wide as it likes, the same; narrower,
+        // cut to the room.
+        let fitted = cut_to("AVATAR To office", rect("AVATAR To office"));
+        assert_eq!(cut_to("AVATAR To office", 300), fitted);
+        assert!(cut_to("AVATAR To office", 100) < fitted);
+        assert_eq!(cut_to("nnnnn mm nnnnnn", 300), 15);
+        assert!(cut_to("nnnnn mm nnnnnn", 100) < 15);
+    }
+
+    /// #890: the list paints a list-mode label so in version 5 only: the
+    /// item's text cut (`list_mode_label`) and TextOut's line; themed,
+    /// DrawText's line of the whole text. A small-icon item's is
+    /// DrawText's whole line in both (Windows: 127 pixels of ink).
+    #[test]
+    fn a_list_mode_items_label_is_cut_in_version_5_and_whole_in_version_6() {
+        let ctx = ApiContext::default();
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let handle = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        let text = units("AVATAR To office");
+        let drawn = |view: u32, themed: bool| {
+            let font = ListFont::of_handle(&ctx, handle).drawn();
+            let (font, label) = item_label(font, view, themed, &text, 140);
+            (font.lines, String::from_utf16(&label).unwrap())
+        };
+        let cut = String::from_utf16(&ListFont::of_handle(&ctx, handle).list_mode_label(&text, 140)).unwrap();
+        assert!(cut.ends_with("...") && cut.starts_with("AVATAR To o"), "{cut:?}");
+        assert_eq!(drawn(LVS_LIST, false), (false, cut));
+        assert_eq!(drawn(LVS_LIST, true), (true, "AVATAR To office".to_string()));
+        assert_eq!(drawn(LVS_SMALLICON, false), (true, "AVATAR To office".to_string()));
+        assert_eq!(drawn(LVS_SMALLICON, true), (true, "AVATAR To office".to_string()));
+        assert_eq!(drawn(LVS_ICON, false), (true, "AVATAR To office".to_string()));
     }
 
     /// #609: painting a list asks its parent NM_CUSTOMDRAW with an

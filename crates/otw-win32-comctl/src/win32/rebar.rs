@@ -275,8 +275,13 @@ pub struct Rebar {
     image_list: u32,
     /// Its images' size.
     image_size: (i32, i32),
-    /// The labels' font (WM_SETFONT's, else the GUI face, #750).
+    /// The labels' font: WM_SETFONT's, else the GUI face (#750); a
+    /// themed bar's is the GUI face whatever WM_SETFONT gave (`given`).
     font: LabelFont,
+    /// WM_SETFONT's font.
+    given: LabelFont,
+    /// The bar draws themed (comctl32 version 6): `relabel`.
+    themed: bool,
     /// RB_SETBKCOLOR's and RB_SETTEXTCOLOR's colours, which bands added
     /// after take (CLR_NONE: the system's).
     back: u32,
@@ -309,6 +314,8 @@ impl Default for Rebar {
             image_list: 0,
             image_size: (0, 0),
             font: LabelFont::default(),
+            given: LabelFont::default(),
+            themed: false,
             back: CLR_NONE,
             text: CLR_NONE,
             style: 0,
@@ -1722,9 +1729,65 @@ fn hover(ctx: &ApiContext, hwnd: u32, at: (i32, i32)) {
     }
 }
 
-/// A label's width as drawn in `font`.
-fn text_width(ctx: &ApiContext, font: &LabelFont, text: &[u16]) -> i32 {
-    font.width(ctx, text)
+/// A band's label as the bar shows it. Version 5 draws every character,
+/// an "&" too; version 6 (a themed bar) takes the prefix out as DrawText
+/// does and underlines the character after it (`prefixed`).
+///
+/// Windows, #890 (run 50469340782, DejaVu Sans 16 given with WM_SETFONT,
+/// bands of "AVATAR To office" and "AVATAR &To office"). Version 5: the
+/// label is in that font and TextOut's line, 135 and 147 pixels of ink
+/// where DrawText's kerned line is 127, and the header is
+/// GetTextExtentPoint32W's 136 and 150 and 13 with a gripper (149, 163),
+/// 8 without (144, 158). Version 6: the label is not in that font
+/// (WM_GETFONT still answers it) but in the theme's, Segoe UI 9, and
+/// DrawText's line, the same 90 pixels with and without the "&" and an
+/// underline under the T; the header is DT_CALCRECT's 90 and 13 or 8
+/// (103, 98).
+fn shown(themed: bool, text: &[u16]) -> Vec<u16> {
+    if themed { crate::win32::commctrl::shown_label(text, false) } else { text.to_vec() }
+}
+
+/// How many characters of a themed bar's shown label are before the one
+/// its "&" underlines.
+fn prefixed(text: &[u16]) -> Option<usize> {
+    let amp = u16::from(b'&');
+    let (mut i, mut out, mut found) = (0, 0, None);
+    while i < text.len() {
+        if text[i] == amp {
+            i += 1;
+            if i < text.len() && text[i] != amp {
+                found = Some(out);
+            }
+        }
+        if i < text.len() {
+            out += 1;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// A label's width as the bar draws it.
+fn text_width(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> i32 {
+    let (font, themed) = with_rebar(ctx, hwnd, |r| (r.font, r.themed));
+    font.width(ctx, &shown(themed, text))
+}
+
+/// The labels' font and widths, by whether the bar draws themed and by
+/// WM_SETFONT's font: taken again when either changed.
+fn relabel(ctx: &ApiContext, hwnd: u32) {
+    let themed = ctx.shared.borrow().uxtheme.window_themed(hwnd);
+    let texts: Vec<Vec<u16>> = with_rebar(ctx, hwnd, |r| {
+        r.themed = themed;
+        r.font = if themed { LabelFont::default().drawn() } else { r.given };
+        r.bands.iter().map(|b| b.text.clone()).collect()
+    });
+    let widths: Vec<i32> = texts.iter().map(|t| text_width(ctx, hwnd, t)).collect();
+    with_rebar(ctx, hwnd, |r| {
+        for (band, width) in r.bands.iter_mut().zip(widths) {
+            band.text_width = width;
+        }
+    });
 }
 
 /// Where a band's label goes in its text rectangle: DT_CENTER |
@@ -1741,7 +1804,23 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let placed = placed(&rebar);
-    let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| if p.header.text { rebar.font.line(ctx, &rebar.bands[p.index].text) } else { None }).collect();
+    // Each label's line, and where a themed bar's prefix underlines it
+    // (from the label's start, and how wide).
+    let lines: Vec<(Option<FaceLine>, Option<(i32, i32)>)> = placed
+        .iter()
+        .map(|p| {
+            let text = &rebar.bands[p.index].text;
+            if !p.header.text {
+                return (None, None);
+            }
+            let label = shown(rebar.themed, text);
+            let underline = prefixed(text).filter(|_| rebar.themed).map(|before| {
+                let from = rebar.font.width(ctx, &label[..before]);
+                (from, rebar.font.width(ctx, &label[..=before]) - from)
+            });
+            (rebar.font.line(ctx, &label), underline)
+        })
+        .collect();
     {
         let mut shared = ctx.shared.borrow_mut();
         let themed = shared.uxtheme.window_themed(hwnd);
@@ -1753,7 +1832,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let band = &rebar.bands[placed.index];
             let text = parts(&rebar, placed).text;
             let (x, y) = label_origin(&rebar.font, text, band.text_width);
-            rebar.font.draw_on_dc(ctx, memory, hdc, x, y, &band.text, fore_colour(band), text);
+            rebar.font.draw_on_dc(ctx, memory, hdc, x, y, &shown(rebar.themed, &band.text), fore_colour(band), text);
         }
     }
     for placed in placed.iter().filter(|p| p.header.image) {
@@ -1817,9 +1896,9 @@ fn draw_frame(ctx: &ApiContext, hwnd: u32) {
 /// A themed bar's gripper is the theme's (Wine's REBAR_DrawGripper:
 /// DrawThemeBackground RP_GRIPPER), else a raised edge; a chevron's
 /// arrow (Wine's REBAR_DrawFlatChevron).
-fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[Option<FaceLine>], themed: bool) {
+fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lines: &[(Option<FaceLine>, Option<(i32, i32)>)], themed: bool) {
     use crate::win32::uxtheme::look;
-    for (placed, line) in placed.iter().zip(lines) {
+    for (placed, (line, underline)) in placed.iter().zip(lines) {
         let parts = parts(rebar, placed);
         let (gripper, text) = (parts.gripper, parts.text);
         // RP_GRIPPER.
@@ -1841,7 +1920,12 @@ fn draw_headers(p: &mut user::Painter<'_>, rebar: &Rebar, placed: &[Placed], lin
             let (x, y) = label_origin(&rebar.font, text, line.width(face));
             let saved = p.clip.clone();
             p.clip = saved.intersect_rect(&p.device(text));
-            p.line_in(face, x, y, line, fore_colour(&rebar.bands[placed.index]));
+            let colour = fore_colour(&rebar.bands[placed.index]);
+            p.line_in(face, x, y, line, colour);
+            // A themed bar's prefix: a line under the character.
+            if let Some((from, width)) = underline {
+                p.hline(x + from, x + from + width, y + face.ascent + 1, colour);
+            }
             p.clip = saved;
         }
     }
@@ -1916,6 +2000,14 @@ pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
     if msg == user::WM_DESTROY || !(known(ctx) || (0x0400..=0x04FF).contains(&msg)) {
         return handle(ctx, memory, hwnd, msg, wparam, lparam);
     }
+    // (Themed or not is the window's to change: SetWindowTheme.)
+    let themed = ctx.shared.borrow().uxtheme.window_themed(hwnd);
+    if with_rebar(ctx, hwnd, |r| r.themed) != themed {
+        relabel(ctx, hwnd);
+        if with_rebar(ctx, hwnd, |r| !r.bands.is_empty()) {
+            layout(ctx, memory, hwnd);
+        }
+    }
     let outer = with_rebar(ctx, hwnd, |r| core::mem::replace(&mut r.message, msg));
     let result = handle(ctx, memory, hwnd, msg, wparam, lparam);
     if known(ctx) {
@@ -1930,7 +2022,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         0x0401 | 0x040A => {
             let mut band = with_rebar(ctx, hwnd, |r| r.new_band());
             apply(memory, &mut band, lparam, msg == 0x040A);
-            band.text_width = text_width(ctx, &with_rebar(ctx, hwnd, |r| r.font), &band.text);
+            band.text_width = text_width(ctx, hwnd, &band.text);
             if band.child != 0 {
                 if let Some(child) = ctx.shared.borrow_mut().gui.window_mut(band.child) {
                     child.parent = hwnd;
@@ -1954,7 +2046,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             let band = with_rebar(ctx, hwnd, |r| r.bands.get(wparam as usize).cloned());
             let Some(mut band) = band else { return 0 };
             apply(memory, &mut band, lparam, msg == 0x040B);
-            band.text_width = text_width(ctx, &with_rebar(ctx, hwnd, |r| r.font), &band.text);
+            band.text_width = text_width(ctx, hwnd, &band.text);
             with_rebar(ctx, hwnd, |r| r.bands[wparam as usize] = band);
             layout(ctx, memory, hwnd);
             1
@@ -2138,16 +2230,8 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         user::WM_SETFONT => {
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
             let font = LabelFont::of(ctx, wparam);
-            let texts: Vec<Vec<u16>> = with_rebar(ctx, hwnd, |r| {
-                r.font = font;
-                r.bands.iter().map(|b| b.text.clone()).collect()
-            });
-            let widths: Vec<i32> = texts.iter().map(|t| text_width(ctx, &font, t)).collect();
-            with_rebar(ctx, hwnd, |r| {
-                for (band, width) in r.bands.iter_mut().zip(widths) {
-                    band.text_width = width;
-                }
-            });
+            with_rebar(ctx, hwnd, |r| r.given = font);
+            relabel(ctx, hwnd);
             layout(ctx, memory, hwnd);
             0
         }
@@ -2369,7 +2453,7 @@ mod tests {
     }
 
     fn width_of(ctx: &ApiContext, text: &str) -> i32 {
-        text_width(ctx, &LabelFont::default(), &text.encode_utf16().collect::<Vec<u16>>())
+        LabelFont::default().width(ctx, &text.encode_utf16().collect::<Vec<u16>>())
     }
 
     /// #731: a band's header (Wine's test_bandinfo): a lone band's label
@@ -2459,11 +2543,11 @@ mod tests {
         let mut rebar = Rebar::default();
         for text in ["Zażółć 😀 漢字", ""] {
             let units: Vec<u16> = text.encode_utf16().collect();
-            rebar.bands.push(Band { text_width: text_width(&ctx, &LabelFont::default(), &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
+            rebar.bands.push(Band { text_width: LabelFont::default().width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
         }
         let placed = place(&rebar, 400);
         let face = crate::win32::gfx::pick_face(13, false);
-        let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| p.header.text.then(|| FaceLine::new(&ctx, face, &rebar.bands[p.index].text))).collect();
+        let lines: Vec<(Option<FaceLine>, Option<(i32, i32)>)> = placed.iter().map(|p| (p.header.text.then(|| FaceLine::new(&ctx, face, &rebar.bands[p.index].text)), None)).collect();
         let (w, h) = (400, 26);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
@@ -2504,6 +2588,75 @@ mod tests {
         rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
         insert(&ctx, &mut memory, hwnd, RBBS_NOGRIPPER, "Address", 0, (10, 10));
         assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 4 + wide + 4);
+    }
+
+    /// #890 (Windows, run 50469340782; `shown`): comctl32 version 5's
+    /// band label is TextOut's line in WM_SETFONT's font with its "&"
+    /// drawn, and the header is that line's extent and 13 with a gripper,
+    /// 8 without. In DejaVu Sans 16 "AVATAR To office" is 136 wide
+    /// (DrawText's kerned line would be 128) and "AVATAR &To office" 150:
+    /// headers of 149 and 163, 144 and 158, as on Windows.
+    #[test]
+    fn an_unthemed_rebars_label_is_text_outs_line_in_its_font_with_the_prefix_drawn() {
+        let (ctx, mut memory, hwnd) = bar();
+        let lf = crate::win32::gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font, 1);
+        // (OTW's advances of the font are not Windows' to the pixel: the
+        // headers are told by the extents here.)
+        let extent = |text: &str| crate::win32::ttfont::font_text_width(&ctx, font, &text.encode_utf16().collect::<Vec<u16>>());
+        let bands = [(0, "AVATAR To office", 13), (0, "AVATAR &To office", 13), (RBBS_NOGRIPPER, "AVATAR To office", 8), (RBBS_NOGRIPPER, "AVATAR &To office", 8)];
+        for (style, text, _) in bands {
+            insert(&ctx, &mut memory, hwnd, style, text, 0, (10, 10));
+        }
+        for (band, (style, text, pad)) in bands.into_iter().enumerate() {
+            assert_eq!(header_of(&ctx, &mut memory, hwnd, band as u32).0, extent(text) + pad, "{text:?} {style:#x}");
+        }
+        assert!(extent("AVATAR &To office") > extent("AVATAR To office"), "the prefix is a character");
+        let units: Vec<u16> = "AVATAR To office".encode_utf16().collect();
+        assert!(crate::win32::gdi::font_draw_text_width(&ctx, font, &units).unwrap() < extent("AVATAR To office"), "DrawText's line is narrower");
+    }
+
+    /// #890 (Windows, run 50469340782; `shown`): comctl32 version 6's
+    /// band label is not in WM_SETFONT's font (WM_GETFONT still answers
+    /// it) but in the GUI font, with the prefix taken out and the
+    /// character after it underlined: "AVATAR To office" and "AVATAR &To
+    /// office" have one header, the label's width and 13 with a gripper,
+    /// 8 without. SetWindowTheme(hwnd, "", "") makes it version 5's.
+    #[test]
+    fn a_themed_rebars_label_is_in_the_gui_font_with_its_prefix_underlined() {
+        let (ctx, mut memory, hwnd) = bar();
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+        let big = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+        rebar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1);
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");
+        let plain = width_of(&ctx, "AVATAR To office");
+        let bands = [(0, "AVATAR To office", 13), (0, "AVATAR &To office", 13), (RBBS_NOGRIPPER, "AVATAR &To office", 8)];
+        for (style, text, _) in bands {
+            insert(&ctx, &mut memory, hwnd, style, text, 0, (10, 10));
+        }
+        for (band, (style, text, pad)) in bands.into_iter().enumerate() {
+            assert_eq!(header_of(&ctx, &mut memory, hwnd, band as u32).0, plain + pad, "{text:?} {style:#x}");
+        }
+        assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041B, 0, 0) as i32, LabelFont::default().height().max(10 + 2 * BORDER), "the bar is a line of the GUI font tall");
+        // The underlined character: the T, 7 characters in; "&&" is an
+        // "&" and underlines nothing.
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(prefixed(&units("AVATAR &To office")), Some(7));
+        assert_eq!(shown(true, &units("AVATAR &To office")), units("AVATAR To office"));
+        assert_eq!(prefixed(&units("AVATAR To office")), None);
+        assert_eq!((prefixed(&units("a && b")), shown(true, &units("a && b"))), (None, units("a & b")));
+        assert_eq!(shown(false, &units("a &b")), units("a &b"));
+        // Themed off: version 5's label again, in the font given.
+        ctx.shared.borrow_mut().uxtheme.unthemed_windows.insert(hwnd);
+        let face = ctx.shared.borrow().gdi.font(big).face();
+        let wide = FaceLine::new(&ctx, face, &units("AVATAR &To office")).width(face);
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, wide + 13);
     }
 
     // ── #779: colours and bitmaps ────────────────────────────────────
@@ -2655,11 +2808,11 @@ mod tests {
         let mut rebar = Rebar::default();
         for fore in [rgb_to_colorref(0xC00000), CLR_DEFAULT] {
             let units: Vec<u16> = "Label".encode_utf16().collect();
-            rebar.bands.push(Band { text_width: text_width(&ctx, &LabelFont::default(), &units), text: units, min_cy: 22, min_cx: 50, fore, style: RBBS_FIXEDSIZE, ..Band::new() });
+            rebar.bands.push(Band { text_width: LabelFont::default().width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, fore, style: RBBS_FIXEDSIZE, ..Band::new() });
         }
         let placed = place(&rebar, 400);
         let face = crate::win32::gfx::pick_face(13, false);
-        let lines: Vec<Option<FaceLine>> = placed.iter().map(|p| Some(FaceLine::new(&ctx, face, &rebar.bands[p.index].text))).collect();
+        let lines: Vec<(Option<FaceLine>, Option<(i32, i32)>)> = placed.iter().map(|p| (Some(FaceLine::new(&ctx, face, &rebar.bands[p.index].text)), None)).collect();
         let (w, h) = (400, 26);
         let mut surface = Surface::new(w, h, 32);
         surface.pixels = vec![sys_color(15); (w * h) as usize];
@@ -2817,7 +2970,7 @@ mod tests {
             let mut surface = Surface::new(w, h, 32);
             surface.pixels = vec![sys_color(15); (w * h) as usize];
             let mut p = user::Painter { surface: &mut surface, clip: Region::from_rect(Rect::new(0, 0, w, h)), ox: 0, oy: 0, mirror: None };
-            draw_headers(&mut p, &rebar, &placed, &[None, None], themed);
+            draw_headers(&mut p, &rebar, &placed, &[(None, None), (None, None)], themed);
             let count = |c: u32| (0..10).flat_map(|x| (0..h).map(move |y| (x, y))).filter(|&(x, y)| surface.pixels[(y * w + x) as usize] & 0xFF_FFFF == c).count();
             (count(sys_color(20)), count(crate::win32::uxtheme::look::LINE_HOT))
         };

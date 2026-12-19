@@ -252,27 +252,54 @@ pub fn hi(value: u32) -> i32 {
 }
 
 /// TabbedTextOut's and GetTabbedTextExtent's tab stops: `count` of them
-/// at `va` (none: every 64 pixels; one: every that many).
+/// at `va`.
 pub fn tab_stops(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<i32> {
     (0..count.min(64)).map(|i| memory.read_u32(va + i * 4).unwrap_or(0) as i32).collect()
 }
 
+/// How far apart the tab stops are when none are given: eight average
+/// characters of the DC's font, the average being the dialog units'
+/// (the 52 letters' width by 52, rounded), not tmAveCharWidth. Windows,
+/// #890 (run 50469340782): DejaVu Sans 16 has a tmAveCharWidth of 8 and
+/// letters 508 wide, and its tabs are 80 apart.
+pub fn tab_default(ctx: &ApiContext, hdc: u32) -> i32 {
+    let shared = ctx.shared.borrow();
+    let font = shared.gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font);
+    8 * crate::win32::controls::font_base_units(&shared, font).0
+}
+
 /// Where each tab-separated piece of a line goes, from the pieces'
-/// widths and the tab stops (`tab_stops`): each piece after a tab starts
-/// at the next stop past the end of the one before; and the line's
-/// width. TabbedTextOutA and W, GetTabbedTextExtentA and W share it.
-pub fn tab_offsets(widths: &[i32], tabs: &[i32]) -> (Vec<i32>, i32) {
+/// widths and the tab stops (`tab_stops`), and the line's width.
+/// TabbedTextOutA and W, GetTabbedTextExtentA and W share it.
+///
+/// As Windows places them (#890, run 50469340782, "AV", "AVATAR To" and
+/// "office", 21, 81 and 42 wide, between tabs): a piece after a tab
+/// starts at the first stop past the end of the one before. No stops:
+/// every `default` pixels (`tab_default`: 80, 160; the line 282). One
+/// stop: every that many (40: 202; a stop of 0 is one pixel). Several:
+/// those, and past the last of them every `default` again (30 and 50:
+/// 30, then 160). A negative stop is where a piece ends, the first one
+/// that leaves it room: -90 puts "AVATAR To" from 99 to 180 and
+/// "office" from 228 to 270; 70 and -200 put "office" from 158 to 200.
+pub fn tab_offsets(widths: &[i32], tabs: &[i32], default: i32) -> (Vec<i32>, i32) {
+    let default = default.max(1);
     let mut x = 0;
     let mut offsets = Vec::with_capacity(widths.len());
-    for (index, width) in widths.iter().enumerate() {
+    for (index, &width) in widths.iter().enumerate() {
         if index > 0 {
-            x = if tabs.is_empty() {
-                (x / 64 + 1) * 64
-            } else if tabs.len() == 1 {
-                let step = tabs[0].max(1);
-                (x / step + 1) * step
-            } else {
-                tabs.iter().copied().find(|t| *t > x).unwrap_or(x + 8)
+            let every = (x / default + 1) * default;
+            x = match tabs {
+                [] => every,
+                &[stop] if stop >= 0 => {
+                    let step = stop.max(1);
+                    (x / step + 1) * step
+                }
+                &[stop] => {
+                    // The first multiple the piece ends at with room.
+                    let step = -stop;
+                    ((x + width + step - 1) / step).max(1) * step - width
+                }
+                stops => stops.iter().find_map(|&stop| if stop >= 0 { (stop > x).then_some(stop) } else { (-stop - width >= x).then_some(-stop - width) }).unwrap_or(every),
             };
         }
         offsets.push(x);
@@ -11118,10 +11145,19 @@ fn dispatch_call(
                 .read_bytes(text_va, length.max(0) as usize)
                 .unwrap_or_default();
             let tabs = tab_stops(memory, tab_count, tabs_va);
+            // In a TrueType font the A functions are the W ones: each
+            // piece DrawText's line, kerned (Windows, #890, run
+            // 50469340782: TabbedTextOutA of "AVATAR To office" in DejaVu
+            // Sans 16 inks 127 pixels and returns 128, as TabbedTextOutW
+            // and DT_CALCRECT do, where TextOutA inks 135).
+            if crate::win32::ttfont::is_truetype(ctx, hdc) && !crate::win32::emfdc::is_recording(ctx, hdc) {
+                let at = (name == "TabbedTextOutA").then(|| (a(1), a(2)));
+                return ok(crate::win32::ttfont::tabbed_text(ctx, memory, hdc, &crate::win32::unicode::ansi_to_wide(&text), &tabs, at));
+            }
             let (_, height) = gdi::text_extent(ctx, hdc, b"X");
             let pieces: Vec<&[u8]> = text.split(|b| *b == b'\t').collect();
             let widths: Vec<i32> = pieces.iter().map(|part| gdi::text_extent(ctx, hdc, part).0).collect();
-            let (offsets, x) = tab_offsets(&widths, &tabs);
+            let (offsets, x) = tab_offsets(&widths, &tabs, tab_default(ctx, hdc));
             let segments: Vec<(i32, Vec<u8>)> = offsets.into_iter().zip(pieces).map(|(at, part)| (at, part.to_vec())).collect();
             if name == "TabbedTextOutA" && crate::win32::emfdc::is_recording(ctx, hdc) {
                 // On a metafile DC each run is an ExtTextOut, as Windows

@@ -449,7 +449,7 @@ fn tabbed_text_w_measures_and_draws_its_pieces_as_text_out_w() {
                 i32s(&mut memory, 0x700, 1)[0]
             })
             .collect();
-        let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[]);
+        let (offsets, width) = crate::win32::user::tab_offsets(&widths, &[], 64);
         assert_eq!(offsets, [0, 64, 128], "{widths:?}");
         let height = face().height;
         let extent = user(&mut memory, "GetTabbedTextExtentW", &[hdc, 0x600, n, 0, 0]);
@@ -459,7 +459,7 @@ fn tabbed_text_w_measures_and_draws_its_pieces_as_text_out_w() {
         let _ = memory.write_bytes(0x680, &bytes);
         let ansi = user(&mut memory, "GetTabbedTextExtentA", &[hdc, 0x680, bytes.len() as u32, 0, 0]);
         let ansi_widths: Vec<i32> = bytes.split(|&b| b == b'\t').map(|piece| face().text_width(piece)).collect();
-        assert_eq!(ansi & 0xFFFF, crate::win32::user::tab_offsets(&ansi_widths, &[]).1 as u32, "the A form keeps the code page's text");
+        assert_eq!(ansi & 0xFFFF, crate::win32::user::tab_offsets(&ansi_widths, &[], 64).1 as u32, "the A form keeps the code page's text");
         assert_ne!(ansi_widths[1], widths[1]);
         // Drawn: each piece where TextOutW draws it alone.
         assert_eq!(user(&mut memory, "TabbedTextOutW", &[hdc, 2, 4, 0x600, n, 0, 0, 0]), extent);

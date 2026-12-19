@@ -1329,6 +1329,14 @@ fn a_controls_draw_text_line_is_kerned_and_the_tabbed_functions_are_it() {
     let out = pixels(&ctx, &mut memory, hdc);
     assert!(line == drawn, "draw_text_line is DrawTextW's line");
     assert!(tabbed == drawn, "TabbedTextOutW's too");
+    // And the A functions' (Windows, #890, run 50469340782: TabbedTextOutA
+    // and GetTabbedTextExtentA return DT_CALCRECT's 128 and ink 127
+    // pixels as the W ones, where TextOutA inks 135).
+    let _ = memory.write_bytes(0x1100, text.as_bytes());
+    assert_eq!(user(&ctx, &mut memory, "GetTabbedTextExtentA", &[hdc, 0x1100, n, 0, 0]) & 0xFFFF, calc as u32);
+    white(&ctx, &mut memory);
+    assert_eq!(user(&ctx, &mut memory, "TabbedTextOutA", &[hdc, 4, 8, 0x1100, n, 0, 0, 0]) & 0xFFFF, calc as u32);
+    assert!(pixels(&ctx, &mut memory, hdc) == drawn, "TabbedTextOutA's too");
     assert_eq!(ink_span(&out).1 as i32 - ink_span(&line).1 as i32, extent - calc, "TextOut's line ends that much further");
     // Cut at a rectangle.
     white(&ctx, &mut memory);

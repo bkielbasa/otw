@@ -960,13 +960,23 @@ fn static_proc(
                     let prefix = if window.style & 0x80 != 0 { 0x800 } else { 0 };
                     // (UTF-16: a Unicode program's label whole, #677.)
                     let units = crate::win32::unicode::title_units(&window.title);
-                    if kind == 0xB && crate::win32::uxtheme::themed(ctx) && crate::win32::ttfont::is_truetype(ctx, hdc) {
-                        // comctl32 version 6's SS_SIMPLE is TextOut's
-                        // line, not kerned, where user32's is DrawText's
-                        // as the other statics (#866, LABELS guest).
-                        let shown = if prefix != 0 { units } else { without_mnemonic(&units) };
+                    // SS_SIMPLE is TextOut's line, not kerned, with every
+                    // "&" drawn as a character, in comctl32 version 6
+                    // always and in user32's static with SS_NOPREFIX;
+                    // user32's without it is DrawText's line with the
+                    // prefix underlined, as the other statics (#866,
+                    // LABELS guest; #890, run 50469340782: "AVATAR &To
+                    // office" in DejaVu Sans 16 inks 147 pixels in
+                    // version 6, TextOutW's of the whole text, and in
+                    // version 5 127 with the underline, or 147 with
+                    // SS_NOPREFIX; disabled the same).
+                    let text_out = kind == 0xB && (crate::win32::uxtheme::themed(ctx) || prefix != 0);
+                    if text_out && crate::win32::ttfont::is_truetype(ctx, hdc) {
                         let color = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.text_color);
-                        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, 0, 0, &shown, color, Some(rect));
+                        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, 0, 0, &units, color, Some(rect));
+                    } else if text_out {
+                        // (A bitmap face's two lines are one.)
+                        control_text(ctx, memory, hdc, rect, &units, align | wrap | 0x800 | 0x40);
                     } else {
                         control_text(ctx, memory, hdc, rect, &units, align | wrap | prefix | 0x40);
                     }
@@ -9809,6 +9819,79 @@ mod tests {
         let picture = print(&mut memory, 0x4 | 0x10);
         assert_eq!(at(&picture, 10, 8), 0x123456, "PRF_CHILDREN: the child in it");
     }
+    /// #890 (Windows, run 50469340782, scripts/windows-oracle/labels890.c:
+    /// "AVATAR &To office" in DejaVu Sans 16): an SS_SIMPLE static is
+    /// TextOut's line with the "&" drawn as a character (147 pixels of
+    /// ink on Windows) in comctl32 version 6, with SS_NOPREFIX or
+    /// without, and in version 5 with SS_NOPREFIX; version 5 without it
+    /// takes the prefix out and underlines the T, as DrawText does (127
+    /// pixels there, the kerned line; TextOut's of "AVATAR To office" is
+    /// 135).
+    #[test]
+    fn an_ss_simple_static_draws_its_prefix_as_text_out_but_in_version_5_without_ss_noprefix() {
+        use crate::win32::gfx::Surface;
+        let ctx = unicode_ctx();
+        let mut memory = Sparse::default();
+        let gdi_call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value);
+        let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let font = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf));
+        if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        }
+        user::ensure_surface(&mut ctx.shared.borrow_mut(), 0x20);
+        // The columns with dark pixels (the text is black on the button
+        // face).
+        let ink = |picture: &Surface| {
+            let dark = |x: i32| (0..40).any(|y| {
+                let pixel = picture.get(x, y).unwrap();
+                (pixel & 0xFF) + (pixel >> 8 & 0xFF) + (pixel >> 16 & 0xFF) < 0x180
+            });
+            let columns: Vec<i32> = (0..250).filter(|&x| dark(x)).collect();
+            columns.last().map_or(0, |last| last - columns[0] + 1)
+        };
+        let memory_dc = |memory: &mut Sparse| {
+            let dc = gdi_call(memory, "CreateCompatibleDC", &[0]);
+            let bitmap = gdi_call(memory, "CreateBitmap", &[250, 40, 1, 32, 0]);
+            gdi_call(memory, "SelectObject", &[dc, bitmap]);
+            (dc, bitmap)
+        };
+        // A static's, printed (WM_PRINTCLIENT, PRF_CLIENT).
+        let printed = |memory: &mut Sparse, themed: bool, style: u32| {
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let control = made(&ctx, memory, true, "Static", "AVATAR &To office", style);
+            send(&ctx, memory, control, 0x0030, font, 0);
+            let (dc, bitmap) = memory_dc(memory);
+            send(&ctx, memory, control, 0x0318, dc, 0x4);
+            ctx.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap()
+        };
+        // TextOutW's line of a text, on the static's background.
+        let paper = printed(&mut memory, false, 0).get(249, 39).unwrap() & 0xFF_FFFF;
+        let text_out = |memory: &mut Sparse, text: &str| {
+            let (dc, bitmap) = memory_dc(memory);
+            let brush = gdi_call(memory, "CreateSolidBrush", &[gfx::rgb_to_colorref(paper)]);
+            gdi_call(memory, "SelectObject", &[dc, brush]);
+            gdi_call(memory, "PatBlt", &[dc, 0, 0, 250, 40, 0x00F0_0021]);
+            gdi_call(memory, "SelectObject", &[dc, font]);
+            gdi_call(memory, "SetBkMode", &[dc, 1]);
+            write_wide(memory, 0x2_3000, text);
+            gdi_call(memory, "TextOutW", &[dc, 0, 0, 0x2_3000, text.encode_utf16().count() as u32]);
+            ink(&ctx.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap())
+        };
+        let (with_prefix, plain) = (text_out(&mut memory, "AVATAR &To office"), text_out(&mut memory, "AVATAR To office"));
+        assert!(plain > 100 && with_prefix > plain + 5, "{with_prefix} {plain}");
+        let printed = |memory: &mut Sparse, themed: bool, style: u32| ink(&printed(memory, themed, style));
+        const SS_SIMPLE: u32 = 0xB;
+        const SS_NOPREFIX: u32 = 0x80;
+        assert_eq!(printed(&mut memory, true, SS_SIMPLE), with_prefix, "version 6");
+        assert_eq!(printed(&mut memory, true, SS_SIMPLE | SS_NOPREFIX), with_prefix, "version 6, SS_NOPREFIX");
+        assert_eq!(printed(&mut memory, false, SS_SIMPLE | SS_NOPREFIX), with_prefix, "version 5, SS_NOPREFIX");
+        let underlined = printed(&mut memory, false, SS_SIMPLE);
+        assert!(underlined <= plain && underlined > 100, "version 5: the prefix taken out, {underlined} of {plain}");
+        // (SS_LEFT takes it out in both.)
+        assert!(printed(&mut memory, true, 0) <= plain);
+    }
+
     /// The LABELS guest's message box check (scripts/guests/labels.c,
     /// #866; Windows, runs 50367668728 and 50375896949: "a message box's
     /// text control measures as DT_CALCRECT"): the box's text control is
