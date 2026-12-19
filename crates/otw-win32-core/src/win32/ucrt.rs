@@ -1637,7 +1637,7 @@ fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
 /// Rename a file (guest paths): the Win32 error if it failed.
 fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32> {
     let from = crt::resolve(ctx, from, FileOp::Delete)?;
-    let to = crt::resolve(ctx, to, FileOp::Write)?;
+    let to = crt::replacing_whole(|| crt::resolve(ctx, to, FileOp::Write))?;
     crt::move_host(&from, &to).map_err(|error| win32_error_of(&error))?;
     crt::note_moved(&from, &to);
     Ok(())

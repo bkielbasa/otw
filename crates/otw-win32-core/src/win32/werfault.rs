@@ -253,7 +253,8 @@ fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, program: &str, pid
             dump_path(&local, program, pid)
         }
     };
-    let host = super::crt::host_path(guest.as_bytes())?;
+    // (Written here, not through an open: the drive's own file, #933.)
+    let host = super::crt::host_path_to_write(guest.as_bytes())?;
     let bytes = super::nt6::crash_dump(ctx, memory, record, context);
     if let Some(folder) = host.parent() {
         std::fs::create_dir_all(folder).ok()?;

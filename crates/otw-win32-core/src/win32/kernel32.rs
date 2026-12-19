@@ -610,6 +610,13 @@ pub fn set_handle_times(ctx: &ApiContext, handle: u32, created: u64, accessed: u
     let Some(file) = shared.files.get(&handle) else {
         return Err(6); // ERROR_INVALID_HANDLE
     };
+    // The same for a handle that is on the host's file although its path
+    // no longer shows it: opened to read before another handle's write
+    // made the path the drive's own copy, or before the file was renamed.
+    // The handle is asked, so its copies answer alike (#933).
+    if crt::open_on_shown(file) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
     set_file_times(file, value(created), value(accessed), value(written))?;
     let kept = shared.kept_times.get(&handle).copied().unwrap_or_default();
     if kept.any() || [accessed, written].contains(&TimeToSet::Keep) {
@@ -1491,7 +1498,11 @@ pub fn dispatch(
                 // times and attributes, to delete it): the drive's own
                 // copy, as for a write (#892).
                 let op = if op == FileOp::Read && access & crt::CHANGING_RIGHTS != 0 && crt::shows_only(&paths.absolute(&path)) { FileOp::Write } else { op };
-                let host = if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) }.map_err(Failed::Resolve)?;
+                let resolve = || if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) };
+                // Emptied as it is opened (CREATE_ALWAYS,
+                // TRUNCATE_EXISTING): a file a drive only shows is not
+                // copied first (#933).
+                let host = if truncate { crt::replacing_whole(resolve) } else { resolve() }.map_err(Failed::Resolve)?;
                 let made = create && !host.exists();
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
@@ -1509,6 +1520,11 @@ pub fn dispatch(
                 let file = if null_device {
                     None
                 } else {
+                    if truncate {
+                        // (After the checks above: a call they refuse
+                        // leaves the drive showing the host's file.)
+                        crt::replace_shown(&host);
+                    }
                     Some(crt::open_host_with(&host, read, write || create || truncate, create, truncate, must_not_exist, append).map_err(Failed::Open)?)
                 };
                 Ok((share_key, file, made))
@@ -1988,7 +2004,9 @@ pub fn dispatch(
             // the process's lock (`slow`): Ok(done), Err(error code).
             let paths = crt::Paths::of(ctx);
             let done = crate::win32::slow::io(ctx, || {
-                let (from, to) = match (paths.resolve(&from, from_op), paths.resolve(&to, FileOp::Write)) {
+                // (The target is replaced whole: no copy first of a file
+                // a drive only shows, #933.)
+                let (from, to) = match (paths.resolve(&from, from_op), crt::replacing_whole(|| paths.resolve(&to, FileOp::Write))) {
                     (Err(code), _) | (_, Err(code)) => return Err(code),
                     (Ok(from), Ok(to)) => (from, to),
                 };
@@ -2013,6 +2031,10 @@ pub fn dispatch(
                     // A copy is a new file: it inherits what its folder
                     // hands down, not the source's DACL (#536).
                     let new = !to.exists();
+                    // (Never through a link to the host's file.)
+                    if !crt::replace_shown(&to) {
+                        return Err(5);
+                    }
                     let copied = std::fs::copy(&from, &to).is_ok();
                     if copied && new {
                         crt::note_made(paths.token(), &to);
@@ -4217,5 +4239,141 @@ mod tests {
         assert!(crt::open_host(&own("handle.txt"), true, false, false, false, false).is_ok(), "it is read");
 
         assert!(host_state() == before, "the host folder was changed:\n{:#?}\nwas\n{before:#?}", host_state());
+    }
+
+    /// #933, what #894 left. On a drive that shows a host folder:
+    /// a handle opened to read stays a handle to the host's file when
+    /// another open makes the path the drive's own copy, so its times are
+    /// still not set through it, nor through a copy of it
+    /// (DuplicateHandle); and a call that replaces a file whole makes no
+    /// copy of the host's file first: one that fails leaves the drive
+    /// showing the host's file, one that works leaves the new file.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_handle_keeps_off_the_host_file_and_a_replaced_file_is_not_copied() {
+        use crate::win32::{GuestMemory, ImportName};
+        let drive = crate::win32::crt::TestDir::drive("shown933-drive");
+        ::std::fs::create_dir_all(drive.join("TEMP")).unwrap();
+        let host = crate::win32::crt::TestDir::new("shown933-folder");
+        const FILES: [&str; 7] = ["handle.txt", "renamed.txt", "busy.txt", "kept.txt", "there.txt", "always.txt", "cut.txt"];
+        let old = ::std::time::SystemTime::UNIX_EPOCH + ::std::time::Duration::from_secs(1_000_000_000);
+        for name in FILES {
+            ::std::fs::write(host.join(name), format!("the host's {name}")).unwrap();
+            ::std::fs::File::options().write(true).open(host.join(name)).unwrap().set_modified(old).unwrap();
+        }
+        let host_is_as_it_was = || {
+            FILES.iter().all(|name| {
+                ::std::fs::read(host.join(name)).unwrap() == format!("the host's {name}").into_bytes() && ::std::fs::metadata(host.join(name)).unwrap().modified().unwrap() == old
+            }) && ::std::fs::read_dir(host.join(".")).unwrap().count() == FILES.len()
+        };
+        let view = crate::win32::crt::TestDir::new("shown933-view");
+        crt::test_show_as_drive(b'D', &view, &host);
+        let own = |name: &str| view.join(name);
+        let is_own = |name: &str| ::std::fs::symlink_metadata(own(name)).is_ok_and(|m| !m.file_type().is_symlink());
+
+        let ctx = crate::win32::ApiContext::default();
+        let mut m = crate::win32::nt6::testing::Sparse::new(4);
+        let api = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, strings: &[&str], rest: &[u32]| -> (u32, u32) {
+            let mut args = Vec::new();
+            for (i, text) in strings.iter().enumerate() {
+                let at = 0x0001_0000 + 0x4000 * i as u32;
+                m.write_bytes(at, &[text.as_bytes(), &[0]].concat()).unwrap();
+                args.push(at);
+            }
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value;
+            (value, ctx.shared.borrow().last_error)
+        };
+        let call = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| -> (u32, u32) {
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = if name == "SetFileInformationByHandle" {
+                let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+                crate::win32::nt::call(&ctx, m, name, &wide).unwrap().value
+            } else {
+                crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value
+            };
+            (value, ctx.shared.borrow().last_error)
+        };
+        let fresh = |tag: &str| -> String {
+            ::std::fs::write(drive.join("TEMP").join(tag), format!("a program's {tag}")).unwrap();
+            format!("C:\\TEMP\\{tag}")
+        };
+        m.write_bytes(0x3300, &0x01D0_0000_0000_0000u64.to_le_bytes()).unwrap();
+        m.write_bytes(0x3400, &[0u8; 40]).unwrap();
+        m.write_bytes(0x3400 + 16, &0x01D0_0000_0000_0000u64.to_le_bytes()).unwrap();
+
+        // A handle opened to read, sharing everything; then one opened to
+        // write: the path is the drive's own copy, the first handle still
+        // the host's file.
+        let reader = api(&mut m, "CreateFileA", &["D:\\handle.txt"], &[0x8000_0000, 7, 0, 3, 0, 0]).0;
+        assert_ne!(reader, u32::MAX);
+        let writer = api(&mut m, "CreateFileA", &["D:\\handle.txt"], &[0xC000_0000, 7, 0, 3, 0, 0]).0;
+        assert_ne!(writer, u32::MAX);
+        assert!(is_own("handle.txt") && !crt::shows_only(b"D:\\handle.txt"));
+        assert_eq!(call(&mut m, "SetFileTime", &[reader, 0, 0, 0x3300]), (0, 5), "the first handle is on the host's file");
+        assert_eq!(call(&mut m, "SetFileInformationByHandle", &[reader, 0, 0x3400, 40]).0, 0);
+        // Its copy as well.
+        assert_eq!(call(&mut m, "DuplicateHandle", &[u32::MAX, reader, u32::MAX, 0x3500, 0, 0, 2]).0, 1);
+        let copy = m.read_u32(0x3500).unwrap();
+        assert_ne!(copy, reader);
+        assert_eq!(call(&mut m, "SetFileTime", &[copy, 0, 0, 0x3300]), (0, 5));
+        assert_eq!(call(&mut m, "SetFileInformationByHandle", &[copy, 0, 0x3400, 40]).0, 0);
+        assert!(host_is_as_it_was());
+        // The handle opened to write dates the drive's copy.
+        assert_eq!(call(&mut m, "SetFileTime", &[writer, 0, 0, 0x3300]).0, 1);
+        for handle in [reader, copy, writer] {
+            assert_eq!(call(&mut m, "CloseHandle", &[handle]).0, 1);
+        }
+        assert_eq!(metadata_times(&::std::fs::metadata(own("handle.txt")).unwrap()).2, 0x01D0_0000_0000_0000);
+        // The file renamed under a handle opened to read: the handle's
+        // path shows nothing, the handle is the host's file all the same.
+        let reader = api(&mut m, "CreateFileA", &["D:\\renamed.txt"], &[0x8000_0000, 7, 0, 3, 0, 0]).0;
+        assert_ne!(reader, u32::MAX);
+        assert_eq!(api(&mut m, "MoveFileA", &["D:\\renamed.txt", "D:\\elsewhere.txt"], &[]).0, 1);
+        assert_eq!(call(&mut m, "SetFileTime", &[reader, 0, 0, 0x3300]), (0, 5));
+        assert_eq!(call(&mut m, "CloseHandle", &[reader]).0, 1);
+        assert!(host_is_as_it_was());
+
+        // Replaced whole, and refused: nothing was copied, the drive
+        // still shows the host's file. CREATE_ALWAYS on a file another
+        // handle does not share for writing;
+        let holder = api(&mut m, "CreateFileA", &["D:\\busy.txt"], &[0x8000_0000, 1, 0, 3, 0, 0]).0;
+        assert_ne!(holder, u32::MAX);
+        assert_eq!(api(&mut m, "CreateFileA", &["D:\\busy.txt"], &[0x4000_0000, 7, 0, 2, 0, 0]), (u32::MAX, 32));
+        assert!(!is_own("busy.txt"), "no copy for an open that failed");
+        assert_eq!(call(&mut m, "ReadFile", &[holder, 0x3200, 64, 0x3100, 0]).0, 1);
+        let length = m.read_u32(0x3100).unwrap() as usize;
+        assert_eq!(m.read_bytes(0x3200, length).unwrap(), b"the host's busy.txt");
+        assert_eq!(call(&mut m, "CloseHandle", &[holder]).0, 1);
+        // CopyFile that must not replace; MoveFileEx without
+        // MOVEFILE_REPLACE_EXISTING.
+        let source = fresh("copy.txt");
+        assert_eq!(api(&mut m, "CopyFileA", &[&source, "D:\\kept.txt"], &[1]).0, 0);
+        assert!(!is_own("kept.txt"));
+        assert_eq!(api(&mut m, "MoveFileExA", &[&source, "D:\\there.txt"], &[0]), (0, 183));
+        assert!(!is_own("there.txt"));
+        // And done: the new file is the drive's, with what was written
+        // and nothing of the host's file (CREATE_ALWAYS,
+        // TRUNCATE_EXISTING, CopyFile).
+        let file = api(&mut m, "CreateFileA", &["D:\\always.txt"], &[0x4000_0000, 0, 0, 2, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        m.write_bytes(0x3000, b"NEW").unwrap();
+        assert_eq!(call(&mut m, "WriteFile", &[file, 0x3000, 3, 0x3100, 0]).0, 1);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert!(is_own("always.txt"));
+        assert_eq!(::std::fs::read(own("always.txt")).unwrap(), b"NEW");
+        let file = api(&mut m, "CreateFileA", &["D:\\cut.txt"], &[0x4000_0000, 0, 0, 5, 0, 0]).0;
+        assert_ne!(file, u32::MAX);
+        assert_eq!(call(&mut m, "CloseHandle", &[file]).0, 1);
+        assert!(is_own("cut.txt"));
+        assert_eq!(::std::fs::read(own("cut.txt")).unwrap(), b"");
+        assert_eq!(api(&mut m, "CopyFileA", &[&source, "D:\\kept.txt"], &[0]), (1, 0));
+        assert!(is_own("kept.txt"));
+        assert_eq!(::std::fs::read(own("kept.txt")).unwrap(), b"a program's copy.txt");
+        assert_eq!(api(&mut m, "MoveFileExA", &[&source, "D:\\there.txt"], &[1]).0, 1);
+        assert!(is_own("there.txt"));
+        assert_eq!(::std::fs::read(own("there.txt")).unwrap(), b"a program's copy.txt");
+        assert!(host_is_as_it_was());
     }
 }

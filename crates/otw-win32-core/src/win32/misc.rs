@@ -492,7 +492,9 @@ pub fn dispatch(
                     (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
                         .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
                         .map(|()| crate::win32::crt::note_deleted(&from)),
-                    (Ok(from), false) => match paths.resolve(&to, FileOp::Write) {
+                    // (The target is replaced whole: no copy first of a
+                    // file a drive only shows, #933.)
+                    (Ok(from), false) => match crate::win32::crt::replacing_whole(|| paths.resolve(&to, FileOp::Write)) {
                         Ok(to) if to.exists() && !replace => Err(183), // ERROR_ALREADY_EXISTS
                         // A read-only file is not replaced (#773).
                         Ok(to) if to.is_file() && crate::win32::fileattr::read_only(&to) => Err(5),

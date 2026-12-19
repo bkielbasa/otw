@@ -318,9 +318,13 @@ fn main() -> ExitCode {
                     Err(error) => eprintln!("no drive D: for {}: {error}", folder.display()),
                 }
             }
-            // (No links to show it through: the folder itself.)
+            // (No links to show it through: the folder itself, and said
+            // so, since the program can then change the folder, #933.)
             #[cfg(not(unix))]
-            std::env::set_var("OTW_DRIVE_D", folder);
+            {
+                eprintln!("drive D: is {} itself on this host: what the program writes or deletes there changes the folder", folder.display());
+                std::env::set_var("OTW_DRIVE_D", folder);
+            }
         }
     }
     // A DLL it needs is missing (or lacks a function): Windows says so and
