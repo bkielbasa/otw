@@ -94,8 +94,12 @@ fn font_dirs() -> Vec<PathBuf> {
     // itself on a build host (whose shell names DejaVu and Liberation),
     // not through scripts/cargo.sh, which drops the name, laid dialogs
     // out in the host's fonts, and three dialog-font tests failed (#878).
-    #[cfg(test)]
-    let named: Option<Vec<PathBuf>> = named.filter(|_| runner_keeps_font_dirs(std::env::var_os("OTW_HOST_FONT_DIRS").as_deref().and_then(|v| v.to_str())));
+    // (And the unit tests of the crates above, #932: otw-vm's test
+    // program started by itself drew 😀 as a box, with no Noto Emoji among
+    // the host's fonts.)
+    #[cfg(any(test, feature = "testing"))]
+    let named: Option<Vec<PathBuf>> =
+        named.filter(|_| !crate::unit_tests() || runner_keeps_font_dirs(std::env::var_os("OTW_HOST_FONT_DIRS").as_deref().and_then(|v| v.to_str())));
     font_dirs_for(named, own_fonts_dir())
 }
 

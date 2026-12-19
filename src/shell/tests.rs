@@ -300,6 +300,39 @@ fn the_taskbar_clock_follows_the_zone_and_the_users_format() {
     zone::save(&zone::utc());
 }
 
+/// #932: the shell took the second click of a double click by the
+/// machine's clock, and a test thread kept off the CPU for half a second
+/// between its two clicks (48 test threads on a loaded host) had clicked
+/// twice: the folder window did not open, a tray icon heard a second
+/// press. A test's time is its own: it stands still until the test says
+/// that time passes.
+#[test]
+fn a_double_click_is_two_clicks_within_the_tests_own_half_second() {
+    let mut f = fixture("double-click-time");
+    let at = center(f.shell.icon_hit(0));
+    // However long the host takes between the two.
+    let started = super::now();
+    click(&mut f.shell, at);
+    std::thread::sleep(Duration::from_millis(3));
+    assert_eq!(super::now(), started, "the test's time stands still");
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\"));
+    f.shell.explorer = None;
+    assert_eq!(f.shell.explorer_path(), None);
+    // A millisecond short of the double-click time is still one.
+    click(&mut f.shell, at);
+    super::test_time::pass(DOUBLE_CLICK - Duration::from_millis(1));
+    assert_eq!(super::now(), started + DOUBLE_CLICK - Duration::from_millis(1));
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\"));
+    f.shell.explorer = None;
+    // The whole of it later: two clicks, and the folder stays shut.
+    click(&mut f.shell, at);
+    super::test_time::pass(DOUBLE_CLICK);
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.explorer_path(), None);
+}
+
 #[test]
 fn my_computer_opens_explorer_and_folders_navigate() {
     let mut f = fixture("explore");
@@ -1328,7 +1361,7 @@ fn log_off_closes_task_manager_and_the_next_session_starts_without_it() {
     // a desktop icon selected.
     f.shell.open_task_manager();
     assert!(f.shell.task_manager().is_some());
-    f.shell.closing.push(taskmgr::Closing { pid: 0x1234, deadline: std::time::Instant::now() + std::time::Duration::from_secs(5) });
+    f.shell.closing.push(taskmgr::Closing { pid: 0x1234, deadline: crate::shell::now() + std::time::Duration::from_secs(5) });
     f.shell.waited.push(0x1234);
     f.shell.desktop_selected = Some(0);
     // Log off: it goes with the session, as taskmgr.exe does (#571).
@@ -2152,7 +2185,7 @@ fn an_update_shows_in_the_notification_area_and_its_toast_opens_the_page() {
     f.shell.close_settings();
     // A notice: a card once someone is on the desktop; a click opens the
     // page; it goes by itself after a while (into the list).
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.post_notice(updates::Toast::new("Updates are ready", "OTW 0.9.0. Click to install.").notice());
     assert!(f.shell.tick_notice(now));
     let id = f.shell.notices().banners[0].notice.id;
@@ -2861,7 +2894,7 @@ fn end_task_asks_the_program_to_close_and_ends_it_if_it_does_not() {
     assert_eq!(crate::win32::kobj::exit_code(info.pid), None);
     assert_eq!(f.shell.closing.len(), 1);
     // Five seconds later it is ended.
-    f.shell.closing[0].deadline = std::time::Instant::now();
+    f.shell.closing[0].deadline = crate::shell::now();
     f.shell.tick();
     assert_eq!(crate::win32::kobj::exit_code(info.pid), Some(1));
     assert!(f.shell.task_manager().unwrap().rows.iter().all(|r| r.pid != info.pid));
@@ -3175,7 +3208,7 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     report(&status);
     // The icon: on, nothing connected (the rune on its oval).
     assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::Bluetooth);
-    assert!(!f.shell.tick_bluetooth_notices(Instant::now()), "the first look is not news");
+    assert!(!f.shell.tick_bluetooth_notices(crate::shell::now()), "the first look is not news");
     // The panel from the icon; Connect asks the adapter, and what the user
     // asked is no notice.
     let icon = f.shell.bluetooth_icon_rect().expect("the icon");
@@ -3185,15 +3218,15 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     assert_eq!(bt::take_test_requests(), [Request::Connect(keys.address)]);
     status.devices[0].connected = true;
     report(&status);
-    assert!(!f.shell.tick_bluetooth_notices(Instant::now()));
+    assert!(!f.shell.tick_bluetooth_notices(crate::shell::now()));
     assert_eq!(bluetooth::tray_tip(), "Bluetooth: on, Keyboard connected");
     assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::BluetoothConnected);
     press(&mut f.shell, Key::Escape);
     // It goes by itself: a short notice naming it, which opens Settings.
     status.devices[0].connected = false;
     report(&status);
-    assert!(f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
-    f.shell.tick_notice(Instant::now());
+    assert!(f.shell.tick_bluetooth_notices(crate::shell::now() + bt_panel::ASKED_FOR));
+    f.shell.tick_notice(crate::shell::now());
     let card = f.shell.notices().banners[0].notice.clone();
     assert_eq!((card.title.as_str(), card.glyph, card.seconds, card.sound, card.app.id.as_str()), ("Keyboard disconnected", icons::Builtin::Keyboard, Some(updates::NOTICE_SECONDS), false, notice::BLUETOOTH));
     let mut surface = Surface::new(1024, 700, 24);
@@ -3210,8 +3243,8 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     assert!(!f.shell.settings().unwrap().bluetooth.as_ref().unwrap().notices);
     status.devices[0].connected = true;
     report(&status);
-    assert!(!f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
-    f.shell.tick_notice(Instant::now());
+    assert!(!f.shell.tick_bluetooth_notices(crate::shell::now() + bt_panel::ASKED_FOR));
+    f.shell.tick_notice(crate::shell::now());
     assert!(f.shell.notices().banners.is_empty());
     // The same switch as Bluetooth's among the senders of notices.
     assert!(!f.shell.app_prefs(notice::BLUETOOTH).enabled);
@@ -3429,7 +3462,7 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     assert!(f.shell.quick.is_none());
     assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Sound));
     // Kept once it has stayed still a moment, in the registry.
-    let now = Instant::now();
+    let now = crate::shell::now();
     assert_eq!(f.shell.keep_volume(now), None, "not while it may still move");
     let kept = f.shell.keep_volume(now + sound::SAVE_AFTER).expect("kept");
     assert_eq!(kept, master());
@@ -3859,7 +3892,9 @@ fn startup_programs_wait_for_the_startup_delay() {
     let hkcu = f.shell.user().unwrap().hkcu().join("\\");
     registry::set(&format!("{hkcu}\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize"), "StartupDelayInMSec", 4, &150u32.to_le_bytes());
     assert!(launches(&mut f).is_empty(), "not yet");
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    super::test_time::pass(std::time::Duration::from_millis(149));
+    assert!(launches(&mut f).is_empty(), "nor a millisecond before it is over");
+    super::test_time::pass(std::time::Duration::from_millis(1));
     assert_eq!(launches(&mut f).len(), 6);
     end_accounts();
 }
@@ -4110,9 +4145,9 @@ fn the_pointer_over_a_programs_icon_moves_and_opens_its_own_popup() {
 
 #[test]
 fn a_programs_notice_shows_and_says_how_it_ended() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     let mut f = fixture("tray-notice");
-    let now = Instant::now();
+    let now = crate::shell::now();
     let balloon = |token: u64, title: &str, text: &str| notifications::balloon_notice("CHAT.EXE", token, title, text, 0, None);
     f.shell.show_notice(balloon(1, "Download done", "file.zip is ready"), None);
     // Shown at the next tick, painted above the taskbar.
@@ -4213,7 +4248,7 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     assert!(bridge.click(5, TrayEvent::Up(Button::Left), at).is_none());
     // Enter on the chat's icon, and the notice shown then clicked.
     press(&mut f.shell, Key::Enter);
-    f.shell.tick_notice(std::time::Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     let rect = f.shell.banner_rect(f.shell.notices().banners[0].notice.id).unwrap();
     f.shell.pointer_down(rect.left + 100, rect.top + 40, Button::Left, false, &[]);
     let delivered: Vec<(TrayInput, bool, bool)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.input, d.user, d.keyboard)).collect();
@@ -4373,7 +4408,7 @@ fn wifi_is_joined_from_the_network_icon_remembered_across_a_restart_and_joined_a
     click(&mut f.shell, at);
     type_text(&mut f.shell, "latte123");
     press(&mut f.shell, Key::Enter);
-    let start = Instant::now();
+    let start = crate::shell::now();
     net_ticks(&mut f.shell, start, 3);
     f.shell.refresh_panel();
     let quick = f.shell.quick.as_ref().expect("still open");
@@ -4424,7 +4459,7 @@ fn a_sign_in_page_is_announced_once_and_its_notice_opens_it() {
     let url = "http://portal.train/login";
     f.shell.set_network_check(checked(Connectivity::SignIn { url: url.into() }));
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "TrainWiFi".into(), security: wifi::Security::Open, credential: Some(wifi::Credential::None), hidden: false, auto: false });
-    let start = Instant::now();
+    let start = crate::shell::now();
     net_ticks(&mut f.shell, start, 3);
     assert_eq!(f.shell.connectivity(), Connectivity::SignIn { url: url.into() });
     assert_eq!(crate::win32::netcfg::ncsi::current(), Connectivity::SignIn { url: url.into() }, "programs are told too");
@@ -4440,7 +4475,7 @@ fn a_sign_in_page_is_announced_once_and_its_notice_opens_it() {
     net_ticks(&mut f.shell, start + Duration::from_secs(60), 3);
     assert_eq!(network_notices(&f.shell).len(), 1);
     // Its card's click: the page, here without a browser to open it in.
-    f.shell.tick_notice(Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     let card = f.shell.banner_rect(told[0].id).expect("a card");
     let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
@@ -4468,7 +4503,7 @@ fn with_a_browser_the_sign_in_page_opens_by_itself() {
     let _radio = wifi_only();
     f.shell.set_network_check(checked(Connectivity::SignIn { url: "http://portal.train/".into() }));
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "TrainWiFi".into(), security: wifi::Security::Open, credential: Some(wifi::Credential::None), hidden: false, auto: false });
-    net_ticks(&mut f.shell, Instant::now(), 3);
+    net_ticks(&mut f.shell, crate::shell::now(), 3);
     let launch = f.shell.take_launch().expect("the browser opens");
     assert!(launch.path.to_ascii_lowercase().ends_with("firefox.exe"), "{}", launch.path);
     assert!(launch.arguments.contains("http://portal.train/"), "{}", launch.arguments);
@@ -4485,7 +4520,7 @@ fn no_internet_is_told_apart_from_no_network_on_the_icon_and_in_its_tip() {
     crate::win32::netcfg::set_test_cards(Some(vec![card.clone()]));
     network::forget_tray();
     f.shell.set_network_check(checked(Connectivity::Local(Limit::NoWayOut)));
-    net_ticks(&mut f.shell, Instant::now(), 1);
+    net_ticks(&mut f.shell, crate::shell::now(), 1);
     assert_eq!(f.shell.network_icon(), Some(wlan::Shown::Cable(wlan::Reach::NoInternet)));
     assert_eq!(f.shell.network_tip(), "Ethernet: no internet");
     // The panel says why and offers to check again.
@@ -4496,7 +4531,7 @@ fn no_internet_is_told_apart_from_no_network_on_the_icon_and_in_its_tip() {
     // The cable out: no network, a different icon and words.
     crate::win32::netcfg::set_test_cards(Some(vec![CardStatus { link: false, address: None, ..card }]));
     network::forget_tray();
-    net_ticks(&mut f.shell, Instant::now(), 1);
+    net_ticks(&mut f.shell, crate::shell::now(), 1);
     assert_eq!(f.shell.connectivity(), Connectivity::NoNetwork);
     assert_eq!(f.shell.network_icon(), Some(wlan::Shown::Disconnected));
     assert_eq!(f.shell.network_tip(), "Not connected: no cable");
@@ -4510,7 +4545,7 @@ fn a_metered_connection_holds_back_update_checks_for_wifi_and_for_the_cable() {
     let mut f = fixture("metered");
     let _radio = wifi_only();
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "TrainWiFi".into(), security: wifi::Security::Open, credential: Some(wifi::Credential::None), hidden: false, auto: false });
-    net_ticks(&mut f.shell, Instant::now(), 3);
+    net_ticks(&mut f.shell, crate::shell::now(), 3);
     assert!(!f.shell.on_metered());
     let told = crate::win32::netcfg::status::metered;
     assert!(!told(), "programs are told it is not (#574)");
@@ -4519,7 +4554,7 @@ fn a_metered_connection_holds_back_update_checks_for_wifi_and_for_the_cable() {
     assert!(told(), "programs are told (NLM's cost, the connectivity hint)");
     // A hotspot that says it is metered is, unasked.
     f.shell.net_ask(net_panel::Ask::Join { attempt: wlan::next_attempt(), ssid: "Pixel hotspot".into(), security: wifi::Security::Wpa3Personal, credential: Some(wifi::Credential::Password("hotspot123".into())), hidden: false, auto: true });
-    net_ticks(&mut f.shell, Instant::now(), 3);
+    net_ticks(&mut f.shell, crate::shell::now(), 3);
     assert!(f.shell.on_metered());
     // A cable in use instead: its own setting, off by default.
     wifi::request(wifi::Request::Power(false));
@@ -4565,7 +4600,7 @@ fn a_sign_in_page_found_on_the_logon_screen_is_told_after_logging_on() {
     crate::win32::netcfg::set_test_cards(Some(vec![card]));
     network::forget_tray();
     f.shell.set_network_check(checked(Connectivity::SignIn { url: "http://portal.hotel.test/login".into() }));
-    let start = Instant::now();
+    let start = crate::shell::now();
     net_ticks(&mut f.shell, start, 2);
     assert!(network_notices(&f.shell).is_empty(), "not over the logon screen");
     assert_eq!(f.shell.network_icon(), None);
@@ -4604,7 +4639,7 @@ fn banner_titles(shell: &Shell) -> Vec<String> {
 #[test]
 fn a_burst_of_notices_stacks_three_cards_the_rest_wait_and_each_plays_its_sound() {
     let mut f = fixture("notice-burst");
-    let now = Instant::now();
+    let now = crate::shell::now();
     for i in 1..=5 {
         f.shell.post_notice(program_notice("TRAYW.EXE", &format!("N{i}")));
     }
@@ -4642,7 +4677,7 @@ fn a_burst_of_notices_stacks_three_cards_the_rest_wait_and_each_plays_its_sound(
 #[test]
 fn do_not_disturb_holds_notices_in_the_list_silently_but_lets_priority_and_alarms_through() {
     let mut f = fixture("notice-dnd");
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.set_dnd(true);
     assert!(f.shell.notice_prefs().dnd, "kept");
     f.shell.post_notice(program_notice("TRAYW.EXE", "Held"));
@@ -4680,7 +4715,7 @@ fn do_not_disturb_holds_notices_in_the_list_silently_but_lets_priority_and_alarm
 #[test]
 fn do_not_disturb_comes_on_by_itself_at_set_hours_and_while_a_program_is_full_screen() {
     let mut f = fixture("notice-dnd-auto");
-    let now = Instant::now();
+    let now = crate::shell::now();
     // A program full screen: held.
     f.shell.set_full_screen(true);
     assert_eq!(f.shell.quiet_now(), Some(notice::Quiet::FullScreen));
@@ -4709,7 +4744,7 @@ fn do_not_disturb_comes_on_by_itself_at_set_hours_and_while_a_program_is_full_sc
 #[test]
 fn the_bell_opens_the_centre_by_mouse_and_win_n_and_the_keyboard_uses_and_clears() {
     let mut f = fixture("notice-centre");
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.post_notice(program_notice("TRAYW.EXE", "Download done").token(9).action(notice::Action::Program));
     f.shell.post_notice(notice::Notice::new(notice::App::bluetooth(), "Keyboard connected", "").glyph(icons::Builtin::Keyboard).action(notice::Action::Settings(settings::Section::Bluetooth)));
     f.shell.tick_notice(now);
@@ -4782,7 +4817,7 @@ fn the_bell_opens_the_centre_by_mouse_and_win_n_and_the_keyboard_uses_and_clears
 #[test]
 fn win_shift_v_moves_the_keyboard_to_the_cards_without_taking_it_before() {
     let mut f = fixture("notice-keys");
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.post_notice(program_notice("TRAYW.EXE", "First").choice("Open", notice::Action::Settings(settings::Section::Sound)));
     f.shell.tick_notice(now);
     // A card never takes the keyboard: keys go where they went (to the
@@ -4820,12 +4855,12 @@ fn the_list_survives_a_restart_and_each_user_has_their_own_choices() {
     let mut f = fixture("notice-keep");
     f.shell.post_notice(program_notice("TRAYW.EXE", "Kept"));
     f.shell.post_notice(updates::Toast::new("Updates are ready", "OTW 0.9.0.").notice());
-    f.shell.tick_notice(Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     // Another shell on the same drive (a restart): the list is back.
     let volume = f.shell.volume.clone();
     let mut again = Shell::new(volume, Vec::new());
     again.set_screen(1024, 700);
-    again.tick_notice(Instant::now());
+    again.tick_notice(crate::shell::now());
     let titles: Vec<String> = again.notices().list.iter().map(|n| n.title.clone()).collect();
     assert_eq!(titles, ["Updates are ready", "Kept"]);
     assert_eq!(again.notices().list[0].action, notice::Action::Settings(settings::Section::Updates));
@@ -4841,7 +4876,7 @@ fn the_list_survives_a_restart_and_each_user_has_their_own_choices() {
     // Turned off: its notices come no more.
     assert_eq!(again.post_notice(program_notice("TRAYW.EXE", "Not shown")), 0);
     // "Show notifications for" makes cards stay longer.
-    let now = Instant::now();
+    let now = crate::shell::now();
     again.post_notice(program_notice("OTHER.EXE", "Long"));
     again.tick_notice(now);
     assert!(!again.tick_notice(now + Duration::from_secs(29)));
@@ -4864,13 +4899,13 @@ fn the_notifications_page_lists_the_senders_and_changes_their_choices() {
     click(&mut f.shell, center(chip));
     assert!(!f.shell.app_prefs("trayw.exe").banners);
     f.shell.post_notice(program_notice("TRAYW.EXE", "Quiet"));
-    f.shell.tick_notice(Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     assert!(!banner_titles(&f.shell).contains(&"Quiet".to_string()));
     // Do not disturb from the page shows on the bell's tip.
     let dnd = f.shell.settings().unwrap().notifications.as_ref().unwrap().items().into_iter().find(|i| i.id == notify_page::Id::Dnd).unwrap().rect;
     click(&mut f.shell, center(dnd));
     assert!(f.shell.notice_prefs().dnd);
-    f.shell.tick_notice(Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     assert!(f.shell.bell_tip().contains("Do not disturb"));
     // ms-settings:notifications names the page.
     assert_eq!(settings::section_of_page("notifications").0, Some(settings::Section::Notifications));
@@ -5123,7 +5158,7 @@ fn the_keyboard_reaches_the_chevron_and_every_hidden_icon() {
 
 #[test]
 fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hint_shows_once() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     let mut f = fixture("overflow-attention");
     f.shell.set_tray(vec![program_icon("On the taskbar", false), trayw_icon(1, false)]);
     // The first icon behind ^: the hint above it, said once for the user.
@@ -5140,7 +5175,7 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
     assert!(again.hint_rect().is_none(), "once per user");
     // A program's notice up there (its balloon at start, most likely):
     // the hint waits until it goes, then shows its full time.
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.overflow.hint = Some(now);
     f.shell.show_notice(super::notifications::balloon_notice("TRAYW.EXE", 9, "TRAYW", "The icon is in the notification area", 0, None), None);
     f.shell.tick_notices_now();
@@ -5151,7 +5186,7 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
     assert!(f.shell.hint_rect().is_some());
     assert!(!f.shell.tick_overflow(later + overflow::HINT - Duration::from_millis(1)), "its time from when the notice went");
     // A click dismisses it at once.
-    f.shell.overflow.hint = Some(Instant::now());
+    f.shell.overflow.hint = Some(crate::shell::now());
     click(&mut f.shell, (300, 300));
     assert!(f.shell.hint_rect().is_none());
     // A balloon from the hidden icon: ^ lights up once, for a moment.
@@ -5520,7 +5555,7 @@ fn a_delay_counts_down_without_the_keyboard_and_takes_the_screen_again_when_the_
     // The programs have the keyboard meanwhile (a menu can be opened).
     f.shell.focus_program();
     assert!(!f.shell.wants_keyboard());
-    let now = Instant::now();
+    let now = crate::shell::now();
     f.shell.capture_tick(now + Duration::from_millis(1100));
     assert_eq!(f.shell.capture_countdown(), Some(2));
     // The countdown is drawn, and never in the picture: the screen is
@@ -5560,7 +5595,7 @@ fn the_notice_opens_copies_and_saves_the_screenshot_as_png_or_bmp() {
     let names = screenshots_saved(&f);
     let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
     // Its card shows the thumbnail.
-    assert!(f.shell.tick_notice(Instant::now()));
+    assert!(f.shell.tick_notice(crate::shell::now()));
     let id = f.shell.notices().banners[0].notice.id;
     let card = f.shell.banner_rect(id).unwrap();
     assert!(card.height() > 100, "the card has room for the picture: {card:?}");
@@ -5674,7 +5709,7 @@ fn the_launchers_take_a_screenshot_starts_the_overlay_or_the_full_screen() {
     press(&mut f.shell, Key::Escape);
     f.shell.launcher_do(launcher::model::Do::Screenshot(capture::Mode::Screen, 5));
     assert_eq!(f.shell.capture_countdown(), Some(5));
-    assert!(f.shell.capture_tick(Instant::now() + Duration::from_secs(6)));
+    assert!(f.shell.capture_tick(crate::shell::now() + Duration::from_secs(6)));
     f.shell.screen_taken(screen_shot());
     assert!(!f.shell.capturing());
     assert_eq!(screenshots_saved(&f).len(), 1);
@@ -5720,7 +5755,7 @@ fn the_notices_edit_opens_the_markup_whose_blur_goes_over_the_file_its_thumbnail
     let names = screenshots_saved(&f);
     let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
     // The card's buttons: Edit first.
-    assert!(f.shell.tick_notice(Instant::now()));
+    assert!(f.shell.tick_notice(crate::shell::now()));
     let id = f.shell.notices().banners[0].notice.id;
     let card = f.shell.banner_rect(id).unwrap();
     let labels: Vec<String> = f.shell.banner_parts().into_iter().filter(|i| i.rect.height() < card.height() && i.name != "Dismiss").map(|i| i.name).collect();
@@ -5747,7 +5782,7 @@ fn the_notices_edit_opens_the_markup_whose_blur_goes_over_the_file_its_thumbnail
     // The clipboard held the screenshot: once the picture stays still it
     // holds the blurred one (never the clear one).
     assert_ne!(f.shell.screenshots.copied_version, f.shell.markup().unwrap().doc.version());
-    f.shell.capture_tick(Instant::now() + Duration::from_secs(1));
+    f.shell.capture_tick(crate::shell::now() + Duration::from_secs(1));
     assert_eq!(f.shell.screenshots.copied_version, f.shell.markup().unwrap().doc.version());
     clipboard_follows(&f, &guest, &edited);
     // Ctrl+S: over the file; its pixels under the blur are gone.
@@ -5877,20 +5912,20 @@ fn a_screenshots_notice_keeps_its_buttons_and_gets_its_thumbnail_back_after_a_re
     let mut f = fixture("notice-shot-restart");
     f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
     f.shell.screen_taken(screen_shot());
-    f.shell.tick_notice(Instant::now());
+    f.shell.tick_notice(crate::shell::now());
     let before = f.shell.notices().list[0].clone();
     assert!(before.picture.is_some());
     // A restart: the list comes back with the buttons, without pictures.
     let mut again = Shell::new(f.shell.volume.clone(), Vec::new());
     again.set_screen(1024, 700);
-    again.tick_notice(Instant::now());
+    again.tick_notice(crate::shell::now());
     let back = again.notices().list[0].clone();
     assert_eq!((back.title.as_str(), &back.choices, &back.action), (before.title.as_str(), &before.choices, &before.action));
     assert!(back.picture.is_none());
     // Made again from its file, once.
-    assert!(again.capture_tick(Instant::now()));
+    assert!(again.capture_tick(crate::shell::now()));
     assert_eq!(again.notices().list[0].picture, before.picture);
-    assert!(!again.capture_tick(Instant::now()));
+    assert!(!again.capture_tick(crate::shell::now()));
     // Its buttons work as before: Edit opens it. Saved with a blur, the
     // notice shows it as it is now.
     let edit = back.choices.iter().find(|c| c.label == "Edit").unwrap().action.clone();
@@ -5907,8 +5942,8 @@ fn a_screenshots_notice_keeps_its_buttons_and_gets_its_thumbnail_back_after_a_re
     std::fs::remove_file(disk(&f, &format!("My Documents/Screenshots/{}", names[0]))).unwrap();
     let mut third = Shell::new(f.shell.volume.clone(), Vec::new());
     third.set_screen(1024, 700);
-    third.tick_notice(Instant::now());
-    assert!(!third.capture_tick(Instant::now()));
+    third.tick_notice(crate::shell::now());
+    assert!(!third.capture_tick(crate::shell::now()));
     assert!(third.notices().list[0].picture.is_none());
     assert_eq!(third.notices().list[0].choices.len(), 4);
 }

@@ -716,8 +716,8 @@ impl Quick {
                     typed.pop();
                     Outcome::Redraw
                 }
-                Key::Enter => self.bt_activate(Part::SaveName, Instant::now()),
-                Key::Escape => self.bt_activate(Part::CancelName, Instant::now()),
+                Key::Enter => self.bt_activate(Part::SaveName, crate::shell::now()),
+                Key::Escape => self.bt_activate(Part::CancelName, crate::shell::now()),
                 _ => return None,
             });
         }
@@ -1080,7 +1080,7 @@ mod tests {
 
     #[test]
     fn connect_and_disconnect_ask_the_adapter_and_connecting_shows() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut quick = open(adapter());
         assert_eq!(click(&mut quick, Part::Toggle(0), now), Outcome::Bluetooth(Request::Disconnect(Address([1, 0, 0, 0, 0, 0xAA]))));
         assert_eq!(click(&mut quick, Part::Toggle(1), now), Outcome::Bluetooth(Request::Connect(Address([2, 0, 0, 0, 0, 0xAA]))));
@@ -1107,7 +1107,7 @@ mod tests {
 
     #[test]
     fn the_more_menu_renames_removes_and_leads_to_settings() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut quick = open(adapter());
         assert!(!has(&quick, Part::Rename));
         assert_eq!(click(&mut quick, Part::More(1), now), Outcome::Redraw);
@@ -1156,7 +1156,7 @@ mod tests {
 
     #[test]
     fn a_device_removed_closes_what_was_open_for_it() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut quick = open(adapter());
         click(&mut quick, Part::More(1), now);
         let mut status = adapter();
@@ -1168,7 +1168,7 @@ mod tests {
 
     #[test]
     fn searching_starts_at_once_and_lists_devices_strongest_first_without_the_paired() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut quick = open(adapter());
         assert_eq!(quick.bt_label(Part::Search), "Add a device");
         assert_eq!(click(&mut quick, Part::Search, now), Outcome::Bluetooth(Request::Scan(true)));
@@ -1204,13 +1204,13 @@ mod tests {
         quick.bt.searched = true;
         let mut status = Status { scanning: true, ..adapter() };
         status.devices.push(device(4, "MX Master", DeviceKind::Mouse, false, false));
-        report(&mut quick, status.clone(), Instant::now());
+        report(&mut quick, status.clone(), crate::shell::now());
         (quick, status, Address([4, 0, 0, 0, 0, 0xAA]))
     }
 
     #[test]
     fn pairing_with_a_number_to_compare_shows_it_large_and_connects() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let (mut quick, mut status, mouse) = searching_with_mouse();
         assert_eq!(click(&mut quick, Part::Found(0), now), Outcome::Bluetooth(Request::Pair { address: mouse, le: true }));
         assert_eq!(quick.bt_card().unwrap().line, "Connecting… Make sure MX Master is in pairing mode.");
@@ -1250,7 +1250,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_types_its_pin_and_the_panel_waits() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut quick = open(adapter());
         let keys = Address([2, 0, 0, 0, 0, 0xBB]);
         let mut status = adapter();
@@ -1276,7 +1276,7 @@ mod tests {
 
     #[test]
     fn a_failed_pairing_says_why_and_offers_to_try_again() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let (mut quick, mut status, mouse) = searching_with_mouse();
         click(&mut quick, Part::Found(0), now);
         status.message = Some("Pairing with MX Master failed: the numbers didn't match.".into());
@@ -1307,7 +1307,7 @@ mod tests {
 
     #[test]
     fn the_page_reaches_everything_from_the_keyboard() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let snap = Snapshot { bluetooth: adapter(), ..Snapshot::default() };
         let mut quick = Quick::open(View::Bluetooth, Rect::sized(SCREEN.0 - 120, SCREEN.1 - 25, 16, 16), SCREEN, 34, Scale::NORMAL, snap, vec![Tile::Bluetooth], true);
         let mut order = Vec::new();
@@ -1407,7 +1407,7 @@ mod tests {
                 quick.bt.searched = *searched;
                 if let Some(step) = step {
                     let device = status.devices.iter().find(|d| d.address == mouse).cloned().unwrap_or_default();
-                    quick.bt.pairing = Some(Pairing { device, since: Instant::now(), step: step.clone() });
+                    quick.bt.pairing = Some(Pairing { device, since: crate::shell::now(), step: step.clone() });
                 }
                 if *name == "on" {
                     quick.bt.menu = Some(Address([2, 0, 0, 0, 0, 0xAA]));
@@ -1437,7 +1437,7 @@ mod tests {
 
     #[test]
     fn notices_name_devices_that_come_and_go_by_themselves() {
-        let start = Instant::now();
+        let start = crate::shell::now();
         let mut watcher = Watcher::default();
         let mut status = adapter();
         assert_eq!(watcher.see(&status, start), None, "the first look is only a look");

@@ -437,7 +437,7 @@ impl Shell {
 
     /// Time passed, now (for a host that drives the notices alone).
     pub fn tick_notices_now(&mut self) -> bool {
-        self.tick_notice(Instant::now())
+        self.tick_notice(crate::shell::now())
     }
 
     // ── The sound ────────────────────────────────────────────────────────
@@ -555,7 +555,7 @@ impl Shell {
         let layout = self.banner_layout();
         let hot = layout.part_at(x, y);
         let held = hot.map(Part::notice).or_else(|| self.notify.banner_focus.and_then(|f| f.id).map(Part::notice));
-        let changed = self.notify.board.hold(held, Instant::now());
+        let changed = self.notify.board.hold(held, crate::shell::now());
         changed | (core::mem::replace(&mut self.notify.banner_hot, hot) != hot)
     }
 
@@ -566,7 +566,7 @@ impl Shell {
         self.close_panel(false);
         self.tray_focus = None;
         self.notify.banner_focus = Some(Focus { id: Some(Part::Body(last)), ring: true });
-        self.notify.board.hold(Some(last), Instant::now());
+        self.notify.board.hold(Some(last), crate::shell::now());
         true
     }
 
@@ -581,7 +581,7 @@ impl Shell {
         match act {
             KeyAct::Close => {
                 self.notify.banner_focus = None;
-                self.notify.board.hold(None, Instant::now());
+                self.notify.board.hold(None, crate::shell::now());
             }
             KeyAct::Activate(part) => {
                 self.use_part(part);
@@ -599,7 +599,7 @@ impl Shell {
             _ => {}
         }
         let held = self.notify.banner_focus.and_then(|f| f.id).map(Part::notice);
-        self.notify.board.hold(held, Instant::now());
+        self.notify.board.hold(held, crate::shell::now());
         true
     }
 

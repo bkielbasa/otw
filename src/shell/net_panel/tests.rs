@@ -73,11 +73,11 @@ fn center(r: Rect) -> (i32, i32) {
 
 fn click(quick: &mut Quick, id: Id) -> Outcome {
     let (x, y) = center(item(quick, id).rect);
-    quick.press(x, y, Instant::now())
+    quick.press(x, y, crate::shell::now())
 }
 
 fn key(quick: &mut Quick, k: Key) -> Outcome {
-    quick.key(k, Mods::default(), Instant::now())
+    quick.key(k, Mods::default(), crate::shell::now())
 }
 
 fn type_text(quick: &mut Quick, text: &str) {
@@ -120,7 +120,7 @@ fn without_a_wifi_card_wifi_is_not_shown_at_all() {
 
 #[test]
 fn the_wifi_tile_and_switch_show_the_radio_as_it_is_while_it_changes_and_say_when_it_does_not() {
-    let start = Instant::now();
+    let start = crate::shell::now();
     let mut quick = open(View::Main, snap(radio(true, State::Disconnected)), false);
     assert_eq!(ids(&quick)[..2], [Id::Tile(Tile::Wifi), Id::More(Tile::Wifi)], "Wi-Fi in place of the cable's tile");
     assert!(has(&quick, Id::Tile(Tile::Airplane)));
@@ -166,7 +166,7 @@ fn networks_show_once_per_name_known_first_then_by_signal_and_hidden_ones_last()
 
 #[test]
 fn while_nothing_is_heard_it_says_it_is_looking_and_it_asks_for_scans_while_open() {
-    let start = Instant::now();
+    let start = crate::shell::now();
     let mut quick = open(View::Network, snap(Status { networks: Vec::new(), scanning: true, ..radio(true, State::Disconnected) }), false);
     assert!(notes(&quick).contains(&"Looking for networks…".to_owned()));
     assert!(quick.net_scan_due(start), "at once");
@@ -191,20 +191,20 @@ fn a_refresh_never_moves_the_row_under_the_pointer_or_the_keyboard() {
     // The café gets the strongest: sorted it would be first.
     let mut wifi = radio(true, State::Disconnected);
     wifi.networks[3].signal = -30;
-    quick.show(snap(wifi.clone()), Instant::now());
+    quick.show(snap(wifi.clone()), crate::shell::now());
     assert_eq!(item(&quick, row(&quick, "Cafe Guest")).rect, cafe, "still under the pointer");
     assert_eq!(rows(&quick)[2], "Cafe Guest");
     // The pointer goes: the next refresh sorts it.
     quick.hover(quick.rect.left + 2, quick.rect.top + 2);
     wifi.networks[3].signal = -31;
-    quick.show(snap(wifi.clone()), Instant::now());
+    quick.show(snap(wifi.clone()), crate::shell::now());
     assert_eq!(rows(&quick)[0], "Cafe Guest");
     // The keyboard on a row keeps it too, and a network that went is gone.
     quick.focus = Focus { id: Some(row(&quick, "TrainWiFi")), ring: true };
     let at = rows(&quick).iter().position(|r| r == "TrainWiFi").unwrap();
     wifi.networks[2].signal = -20;
     wifi.networks.remove(4);
-    quick.show(snap(wifi), Instant::now());
+    quick.show(snap(wifi), crate::shell::now());
     assert_eq!(rows(&quick).iter().position(|r| r == "TrainWiFi"), Some(at));
     assert!(!rows(&quick).contains(&"Hidden network".to_owned()));
 }
@@ -226,7 +226,7 @@ fn a_wrong_password_is_said_in_words_and_what_was_typed_stays_to_be_fixed() {
     assert_eq!(panel::describe(&item(&quick, net(Part::Connect))), "Connecting…, button, unavailable");
     // The card says no.
     let failed = Status { failure: Some((attempt, Failure::WrongPassword)), ..radio(true, State::Disconnected) };
-    quick.show(snap(failed.clone()), Instant::now());
+    quick.show(snap(failed.clone()), crate::shell::now());
     assert!(notes(&quick).contains(&"The password for Cafe Guest is not correct.".to_owned()));
     assert_eq!(quick.net.password.text, "espresso", "kept");
     assert_eq!(quick.focus.id, Some(net(Part::Password)));
@@ -236,7 +236,7 @@ fn a_wrong_password_is_said_in_words_and_what_was_typed_stays_to_be_fixed() {
     let attempt = attempt_of(&outcome);
     assert!(matches!(&outcome, Outcome::Net(Ask::Join { credential: Some(Credential::Password(p)), .. }) if p == "espresso1"));
     // Joined: it goes up to the top, the row closed.
-    quick.show(snap(Status { failure: Some((attempt - 1, Failure::WrongPassword)), ..radio(true, joined("Cafe Guest", Security::Wpa2Personal)) }), Instant::now());
+    quick.show(snap(Status { failure: Some((attempt - 1, Failure::WrongPassword)), ..radio(true, joined("Cafe Guest", Security::Wpa2Personal)) }), crate::shell::now());
     assert_eq!(item(&quick, net(Part::Current)).name, "Cafe Guest");
     assert!(!rows(&quick).contains(&"Cafe Guest".to_owned()));
     assert_eq!(quick.net.open, None);
@@ -338,7 +338,7 @@ fn a_remembered_network_joins_with_its_password_kept_and_a_changed_one_is_asked(
     let attempt = attempt_of(&outcome);
     assert!(matches!(outcome, Outcome::Net(Ask::Join { credential: None, auto: true, .. })));
     // The network's password changed: now it is asked.
-    quick.show(Snapshot { net: NetSnap { wifi: Status { failure: Some((attempt, Failure::WrongPassword)), ..s.net.wifi.clone() }, ..s.net.clone() }, ..s.clone() }, Instant::now());
+    quick.show(Snapshot { net: NetSnap { wifi: Status { failure: Some((attempt, Failure::WrongPassword)), ..s.net.wifi.clone() }, ..s.net.clone() }, ..s.clone() }, crate::shell::now());
     assert!(has(&quick, net(Part::Password)));
     assert_eq!(quick.focus.id, Some(net(Part::Password)));
     type_text(&mut quick, "new password");
@@ -513,7 +513,7 @@ fn every_state_fits_on_the_screen_and_paints_at_every_scale() {
                 // Open a row and the details too, where there are.
                 if let Some(id) = quick.items().iter().find(|i| matches!(i.id, Id::Net(Part::Row(_)))).map(|i| i.id) {
                     let (x, y) = center(item(&quick, id).rect);
-                    quick.press(x, y, Instant::now());
+                    quick.press(x, y, crate::shell::now());
                 }
                 let r = quick.rect;
                 assert!(r.left >= 0 && r.right <= screen.0 && r.top >= 0 && r.bottom <= screen.1 - TASKBAR, "{scale:?} {screen:?}: {r:?}");

@@ -451,7 +451,7 @@ fn a_marked_up_screenshot_is_one_item_replaced_as_it_changes() {
     let guest = f.shell.screenshots.saved.clone().expect("saved");
     f.shell.open_markup(&guest);
     assert!(f.shell.markup().is_some());
-    let mut at = std::time::Instant::now();
+    let mut at = crate::shell::now();
     // A pen stroke from where the last one ended: each picture differs.
     let mut stroke = |f: &mut Fixture, arrow: Key| {
         press(&mut f.shell, Key::Char('p'));

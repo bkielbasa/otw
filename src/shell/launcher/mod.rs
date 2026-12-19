@@ -279,17 +279,17 @@ impl Shell {
     /// another logs on), scanned again when stale.
     fn start_index(&mut self) {
         let user = self.user_hkcu();
-        let stale = self.launcher.indexed_at.is_some_and(|at| at.elapsed() > STALE);
+        let stale = self.launcher.indexed_at.is_some_and(|at| crate::shell::now().saturating_duration_since(at) > STALE);
         if self.launcher.index.is_none() || self.launcher.index_user != user {
             let roots = self.index_roots();
             self.launcher.index = Some(files::Index::new(roots));
             self.launcher.index_user = user;
-            self.launcher.indexed_at = Some(std::time::Instant::now());
+            self.launcher.indexed_at = Some(crate::shell::now());
         } else if stale {
             if let Some(index) = self.launcher.index.as_mut() {
                 index.rescan();
             }
-            self.launcher.indexed_at = Some(std::time::Instant::now());
+            self.launcher.indexed_at = Some(crate::shell::now());
         }
         // A first slice at once: the user's top folders answer straight away.
         self.scan_index(SCAN_OPEN);

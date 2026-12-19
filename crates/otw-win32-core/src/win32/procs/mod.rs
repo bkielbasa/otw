@@ -249,7 +249,22 @@ struct Entry {
 
 static TABLE: Mutex<BTreeMap<u32, Entry>> = Mutex::new(BTreeMap::new());
 
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
+std::thread_local! {
+    /// A unit test's own table (this thread only; never freed, a few
+    /// words a test). The unit tests of one process ran on the one table:
+    /// a shell test that listed the running programs' windows (the
+    /// launcher, Task Manager) found those another test had just put
+    /// there for its own Task Manager, and the launcher's first words
+    /// were "HANG.EXE - window, running, 1 of 1" (#932).
+    static TEST_TABLE: &'static Mutex<BTreeMap<u32, Entry>> = Box::leak(Box::default());
+}
+
 fn table() -> std::sync::MutexGuard<'static, BTreeMap<u32, Entry>> {
+    #[cfg(all(feature = "std", any(test, feature = "testing")))]
+    if crate::unit_tests() {
+        return TEST_TABLE.with(|table| *table).lock().unwrap_or_else(PoisonError::into_inner);
+    }
     TABLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

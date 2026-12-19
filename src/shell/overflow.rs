@@ -193,7 +193,7 @@ impl Shell {
             self.close_overflow();
         }
         if !show_all && self.overflow.hint.is_none() && self.login.is_none() && !self.overflowed().is_empty() && !store.hint_shown() {
-            self.overflow.hint = Some(Instant::now());
+            self.overflow.hint = Some(crate::shell::now());
             store.set_hint_shown();
         }
         self.refresh_taskbar_page();
@@ -583,7 +583,7 @@ impl Shell {
     /// ^ lights up once (not again while it is lit).
     pub fn program_icon_attention(&mut self, index: usize) {
         if index < self.tray.len() && !self.on_bar(index) && self.overflow.flash.is_none() && !self.overflow_open() {
-            self.overflow.flash = Some(Instant::now());
+            self.overflow.flash = Some(crate::shell::now());
         }
     }
 

@@ -21,7 +21,6 @@ use super::{about, account, apps, bluetooth, datetime, display, fit, firewall, n
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
-use std::time::Instant;
 use crate::win32::user::Painter;
 
 const WIDTH: i32 = 840;
@@ -1072,7 +1071,7 @@ impl Shell {
                     adapter::Changed::Now => {
                         self.refresh_display(None);
                         if let Some(page) = self.display_page() {
-                            page.shown(previous, Instant::now());
+                            page.shown(previous, crate::shell::now());
                         }
                         return;
                     }
@@ -1105,7 +1104,7 @@ impl Shell {
     /// whether the window needs painting again.
     pub(super) fn tick_settings(&mut self) -> bool {
         let clock = self.tick_datetime() | self.tick_network() | self.tick_bluetooth() | self.tick_apps();
-        let Some(outcome) = self.display_page().map(|page| page.tick(Instant::now())) else {
+        let Some(outcome) = self.display_page().map(|page| page.tick(crate::shell::now())) else {
             return clock;
         };
         let redraw = outcome != display::Outcome::Nothing;

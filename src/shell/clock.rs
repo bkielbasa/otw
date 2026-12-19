@@ -1060,11 +1060,11 @@ pub(crate) mod tests {
     }
 
     fn press(quick: &mut Quick, key: Key) -> Outcome {
-        quick.key(key, Mods::default(), std::time::Instant::now())
+        quick.key(key, Mods::default(), crate::shell::now())
     }
 
     fn shifted(quick: &mut Quick, key: Key) -> Outcome {
-        quick.key(key, Mods { shift: true, ..Mods::default() }, std::time::Instant::now())
+        quick.key(key, Mods { shift: true, ..Mods::default() }, crate::shell::now())
     }
 
     fn item(quick: &Quick, part: Part) -> Item<Id> {
@@ -1073,7 +1073,7 @@ pub(crate) mod tests {
 
     fn click(quick: &mut Quick, part: Part, mods: Mods) -> Outcome {
         let r = item(quick, part).rect;
-        quick.press_with(r.left + r.width() / 2, r.top + r.height() / 2, mods, std::time::Instant::now())
+        quick.press_with(r.left + r.width() / 2, r.top + r.height() / 2, mods, crate::shell::now())
     }
 
     fn day(year: i64, month: i64, day: i64) -> Part {
@@ -1295,7 +1295,7 @@ pub(crate) mod tests {
         let mut quick = open(true);
         let mut snap = quick.snap.clone();
         snap.clock.today = d(2026, 12, 18);
-        assert!(quick.show(snap, std::time::Instant::now()));
+        assert!(quick.show(snap, crate::shell::now()));
         assert_eq!(quick.calendar.cursor, d(2026, 12, 18));
         assert_eq!(item(&quick, day(2026, 12, 18)).state, "today");
     }

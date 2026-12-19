@@ -648,7 +648,7 @@ impl Shell {
                 let profile = Profile { ssid: ssid.clone(), security, credential, auto, hidden, metered: saved.is_some_and(|p| p.metered), chosen: 0 };
                 self.net.skip.retain(|s| *s != ssid);
                 wifi::request(join(&profile, attempt));
-                self.net.pending = Some(Pending { attempt, profile, by_hand: true, since: Instant::now() });
+                self.net.pending = Some(Pending { attempt, profile, by_hand: true, since: crate::shell::now() });
             }
             Ask::Disconnect { ssid } => {
                 // Left by hand: not joined again by itself until chosen.

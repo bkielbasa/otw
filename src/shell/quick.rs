@@ -314,7 +314,7 @@ impl Quick {
             bt: bt_panel::State::default(),
             net: NetUi { password: super::Edit::secret(), ..NetUi::default() },
         };
-        quick.net_follow(std::time::Instant::now());
+        quick.net_follow(crate::shell::now());
         quick.place();
         if keyboard && view == View::Clock {
             quick.focus_today();
@@ -964,9 +964,9 @@ mod tests {
         assert_eq!(quick.view, View::Keyboard);
         // A click on a layout picks it; the link goes to Settings.
         let (x, y) = center(rect_of(&quick, Id::Layout(GERMAN.hkl())));
-        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Layout(GERMAN.hkl()));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Layout(GERMAN.hkl()));
         let (x, y) = center(rect_of(&quick, Id::Link(Section::Keyboard)));
-        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Settings(Section::Keyboard));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Settings(Section::Keyboard));
         // Right-aligned to the indicator, above the taskbar.
         assert!(quick.rect.right <= 940 + panel::MARGIN && quick.rect.bottom <= SCREEN.1 - TASKBAR);
         // Painted: the one on in the selection colour.
@@ -994,7 +994,7 @@ mod tests {
     }
 
     fn key(quick: &mut Quick, key: Key) -> Outcome {
-        quick.key(key, Mods::default(), std::time::Instant::now())
+        quick.key(key, Mods::default(), crate::shell::now())
     }
 
     #[test]
@@ -1048,7 +1048,7 @@ mod tests {
 
     #[test]
     fn the_bluetooth_tile_shows_the_radio_as_it_is_while_it_changes_and_says_when_it_does_not() {
-        let start = std::time::Instant::now();
+        let start = crate::shell::now();
         let mut quick = open(View::Main, snap(), false);
         let tile = rect_of(&quick, Id::Tile(Tile::Bluetooth));
         let (x, y) = center(tile);
@@ -1092,9 +1092,9 @@ mod tests {
             [Id::Back, Id::BluetoothSwitch, Id::Bt(Part::Toggle(0)), Id::Bt(Part::More(0)), Id::Bt(Part::Toggle(1)), Id::Bt(Part::More(1)), Id::Bt(Part::Search), Id::Link(Section::Bluetooth)]
         );
         let (x, y) = center(rect_of(&quick, Id::Bt(Part::Toggle(0))));
-        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Bluetooth(Request::Disconnect(Address([1, 0, 0, 0, 0, 1]))));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Bluetooth(Request::Disconnect(Address([1, 0, 0, 0, 0, 1]))));
         let (x, y) = center(rect_of(&quick, Id::Link(Section::Bluetooth)));
-        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Settings(Section::Bluetooth));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Settings(Section::Bluetooth));
         // Many devices: five, then how many more.
         let many: Vec<_> = (0..8).map(|n| device(n, &format!("Pad {n}"), DeviceKind::Gamepad, false)).collect();
         let quick = open(View::Bluetooth, Snapshot { bluetooth: Status { devices: many, ..adapter(true) }, ..snap() }, false);
@@ -1120,7 +1120,7 @@ mod tests {
     fn the_volume_follows_the_slider_the_mute_button_and_the_keys() {
         let mut quick = open(View::Main, snap(), false);
         let slider = rect_of(&quick, Id::Volume);
-        let now = std::time::Instant::now();
+        let now = crate::shell::now();
         assert_eq!(quick.press(slider.left + (slider.width() - 1) / 4, slider.top + 4, now), Outcome::Volume { volume: 0.25, muted: false });
         assert_eq!(quick.drag(slider.right + 50), Some(Outcome::Volume { volume: 1.0, muted: false }));
         quick.dragging = false;
@@ -1214,7 +1214,7 @@ mod tests {
         assert_eq!(airplane(true, &Status::default(), true), (Vec::new(), false));
         let mut quick = open(View::Main, snap(), false);
         let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Airplane)));
-        assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Airplane(true));
+        assert_eq!(quick.press(x, y, crate::shell::now()), Outcome::Airplane(true));
     }
 
     #[test]
@@ -1269,13 +1269,13 @@ mod tests {
         let bottom = quick.rect.bottom;
         let height = quick.rect.height();
         quick.focus.id = Some(Id::Link(Section::Bluetooth));
-        assert!(quick.show(snap(), std::time::Instant::now()));
+        assert!(quick.show(snap(), crate::shell::now()));
         assert_eq!(quick.rect.bottom, bottom);
         assert!(quick.rect.height() > height, "the devices take room");
         assert_eq!(quick.focus.id, Some(Id::Link(Section::Bluetooth)));
         // The device the focus was on goes: the focus goes to the first.
         quick.focus.id = Some(Id::Bt(bt_panel::Part::Toggle(0)));
-        quick.show(Snapshot { bluetooth: Status { devices: Vec::new(), ..adapter(true) }, ..snap() }, std::time::Instant::now());
+        quick.show(Snapshot { bluetooth: Status { devices: Vec::new(), ..adapter(true) }, ..snap() }, crate::shell::now());
         assert_eq!(quick.focus.id, Some(Id::Back));
     }
 }

@@ -18,7 +18,6 @@ use crate::platform::prelude::*;
 
 use super::panel::Scale;
 use super::popup::{Anchor, Command, Item, Menu, Outcome, Style};
-use std::time::Instant;
 
 use super::edit::CaretPaint;
 use super::{Button, DialogKind, DOUBLE_CLICK, Edit, EditCommand, Focus, Key, Look, MenuOwner, Mods, OpenMenu, Shell};
@@ -225,7 +224,7 @@ impl Shell {
     /// text box and near it (Windows' 4 by 4 pixels). A third is a first
     /// again.
     fn text_double_click(&mut self, x: i32, y: i32) -> bool {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let double = matches!(self.text_press, Some((px, py, at)) if (px - x).abs() <= 2 && (py - y).abs() <= 2 && now.duration_since(at) < DOUBLE_CLICK);
         self.text_press = if double { None } else { Some((x, y, now)) };
         double
@@ -239,7 +238,7 @@ impl Shell {
         if before == Some((b.at, b.rect)) || !b.rect.contains(x, y) {
             return;
         }
-        self.text_press = Some((x, y, Instant::now()));
+        self.text_press = Some((x, y, crate::shell::now()));
         if let Some(edit) = self.text_box_mut() {
             edit.press(&b.look, x, false, false);
         }

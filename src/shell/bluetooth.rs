@@ -203,7 +203,7 @@ impl Page {
 
     /// What the adapter says now. Returns whether anything changed.
     pub fn show(&mut self, status: Status) -> bool {
-        self.read_at = Some(std::time::Instant::now());
+        self.read_at = Some(crate::shell::now());
         if status == self.status {
             return false;
         }
@@ -438,7 +438,7 @@ thread_local! {
 }
 
 fn tray_status() -> Status {
-    let now = std::time::Instant::now();
+    let now = crate::shell::now();
     let fresh = TRAY.with(|t| t.borrow().as_ref().filter(|(at, _)| now.duration_since(*at) < std::time::Duration::from_secs(1)).map(|(_, s)| s.clone()));
     fresh.unwrap_or_else(|| {
         let status = bluetooth::status();
@@ -530,7 +530,7 @@ impl Shell {
             Outcome::Notices(on) => return self.set_bt_notices(on),
             Outcome::Request(request) => request,
         };
-        self.bt_watch.asked(&request, std::time::Instant::now());
+        self.bt_watch.asked(&request, crate::shell::now());
         bluetooth::request(request);
         forget_tray();
         let status = bluetooth::status();
@@ -545,7 +545,7 @@ impl Shell {
         let Some(page) = self.settings.as_mut().filter(|w| w.section == Section::Bluetooth).and_then(|w| w.bluetooth.as_mut()) else {
             return false;
         };
-        if page.read_at.is_some_and(|at| at.elapsed() < REFRESH) {
+        if page.read_at.is_some_and(|at| crate::shell::now().saturating_duration_since(at) < REFRESH) {
             return false;
         }
         page.show(bluetooth::status())

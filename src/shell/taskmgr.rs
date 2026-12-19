@@ -749,13 +749,13 @@ impl Shell {
         };
         let now = procs::now();
         window.show(&infos, &shares, &|info: &Info| info.hung(now), machine);
-        window.refreshed = Some(Instant::now());
+        window.refreshed = Some(crate::shell::now());
     }
 
     /// Time passed: the figures every second, and programs asked to close
     /// that did not are ended. Whether the window changed.
     pub(super) fn tick_task_manager(&mut self) -> bool {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut changed = false;
         let due: Vec<u32> = self.closing.iter().filter(|c| now >= c.deadline).map(|c| c.pid).collect();
         self.closing.retain(|c| now < c.deadline);
@@ -845,7 +845,7 @@ impl Shell {
             // A program that answers is asked to close first.
             if !now && !info.hung(at) && procs::ask_to_close(pid) {
                 self.closing.retain(|c| c.pid != pid);
-                self.closing.push(Closing { pid, deadline: Instant::now() + CLOSE_WAIT });
+                self.closing.push(Closing { pid, deadline: crate::shell::now() + CLOSE_WAIT });
                 ended.push(info.name().to_string());
                 continue;
             }

@@ -106,6 +106,52 @@ use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
 pub use crate::win32::user::TASKBAR_HEIGHT;
 pub use edit::{Edit, EditCommand, Look};
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// The moment, for everything the shell times by itself: the second
+/// click of a double click, a notice's stay, a page's next reading, a
+/// countdown. One place asks the machine, so that a unit test's time is
+/// its own ([`test_time`]).
+#[cfg(not(test))]
+#[inline]
+pub(crate) fn now() -> Instant {
+    Instant::now()
+}
+
+#[cfg(test)]
+pub(crate) use test_time::now;
+
+/// A unit test's time: it stands at the moment the test's thread first
+/// asked, and moves only when the test says so ([`pass`](test_time::pass)).
+/// With the machine's clock, a test thread kept off the CPU for half a
+/// second between the two clicks of its double click (48 test threads on
+/// a loaded host) had clicked twice instead: the folder did not open, the
+/// tray icon heard a second press and no double click (#932).
+#[cfg(test)]
+pub(crate) mod test_time {
+    use super::{Duration, Instant};
+
+    ::std::thread_local! {
+        static NOW: ::core::cell::Cell<Option<Instant>> = const { ::core::cell::Cell::new(None) };
+    }
+
+    pub(crate) fn now() -> Instant {
+        NOW.with(|now| match now.get() {
+            Some(at) => at,
+            None => {
+                let at = Instant::now();
+                now.set(Some(at));
+                at
+            }
+        })
+    }
+
+    /// Time passes for this test's thread, without waiting.
+    pub(crate) fn pass(time: Duration) {
+        let at = now() + time;
+        NOW.with(|now| now.set(Some(at)));
+    }
+}
+
 const CELL_WIDTH: i32 = 75;
 const CELL_HEIGHT: i32 = 70;
 const ROW_HEIGHT: i32 = 17;
@@ -3691,11 +3737,11 @@ impl Shell {
         let mut changed = self.refresh_firewall();
         changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
-        changed |= self.tick_panel(Instant::now());
-        changed |= self.tick_notice(Instant::now());
-        changed |= self.tick_overflow(Instant::now());
-        changed |= self.tick_bluetooth_notices(Instant::now());
-        changed |= self.tick_net(Instant::now());
+        changed |= self.tick_panel(crate::shell::now());
+        changed |= self.tick_notice(crate::shell::now());
+        changed |= self.tick_overflow(crate::shell::now());
+        changed |= self.tick_bluetooth_notices(crate::shell::now());
+        changed |= self.tick_net(crate::shell::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
         changed |= self.tick_startup();
@@ -3854,7 +3900,7 @@ impl Shell {
     // ── Input ────────────────────────────────────────────────────────────
 
     fn double_click(&mut self, target: ClickTarget) -> bool {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let double = matches!(&self.last_click, Some((last, time)) if *last == target && now.duration_since(*time) < DOUBLE_CLICK);
         self.last_click = if double { None } else { Some((target, now)) };
         double

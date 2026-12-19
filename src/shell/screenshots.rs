@@ -129,7 +129,7 @@ impl Shell {
             return;
         }
         self.screenshots.stage = if delay > 0 {
-            Stage::Countdown { until: Instant::now() + Duration::from_secs(delay as u64), shown: delay, then }
+            Stage::Countdown { until: crate::shell::now() + Duration::from_secs(delay as u64), shown: delay, then }
         } else {
             Stage::Freezing(then)
         };
@@ -605,7 +605,7 @@ impl Shell {
 
     /// Close the markup window (what was not saved is gone).
     pub fn close_markup(&mut self) {
-        self.markup_follow(Instant::now(), true);
+        self.markup_follow(crate::shell::now(), true);
         if let Some(editor) = self.screenshots.markup.take() {
             self.save_markup_prefs(editor.prefs);
         }
@@ -644,7 +644,7 @@ impl Shell {
         let clipboard = self.clip_system();
         let Some(editor) = self.screenshots.markup.as_mut() else { return false };
         if editor.doc.version() != self.screenshots.copied_version && self.screenshots.changed_at.is_none() {
-            self.screenshots.changed_at = Some(Instant::now());
+            self.screenshots.changed_at = Some(crate::shell::now());
         }
         match outcome {
             markup::Outcome::Nothing => return false,

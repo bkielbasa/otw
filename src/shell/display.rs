@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn the_question_reverts_after_fifteen_seconds_without_an_answer() {
         let mut page = page(Takes::Now);
-        let start = Instant::now();
+        let start = crate::shell::now();
         page.shown(Mode::new(1024, 768), start);
         assert_eq!(page.tick(start + Duration::from_millis(500)), Outcome::Nothing);
         assert_eq!(page.tick(start + Duration::from_secs(1)), Outcome::Redraw);
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn the_question_is_answered_by_mouse_and_keyboard() {
         let mut page = page(Takes::Now);
-        let now = Instant::now();
+        let now = crate::shell::now();
         page.shown(Mode::new(800, 600), now);
         // While it is asked, the list does not take clicks.
         let (x, y) = center(page.apply_rect());

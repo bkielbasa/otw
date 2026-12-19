@@ -18,7 +18,7 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
     path::PathBuf,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use super::volume::{join, VolPath, Volume};
@@ -272,7 +272,11 @@ impl Job {
         if self.finished {
             return Status::Done(None);
         }
-        let started = Instant::now();
+        // (The shell's time: a unit test's stands still, so its job does
+        // all of a slice's work whatever the host's load, and a slice of
+        // no time is one piece. By the machine's clock, a loaded host ended
+        // the slice a test took for the whole job, #932.)
+        let started = crate::shell::now();
         loop {
             let status = if matches!(self.kind, Kind::Compress(_)) { self.compress_piece() } else { self.extract_piece() };
             match status {
@@ -287,7 +291,7 @@ impl Job {
                     return Status::Failed(why);
                 }
             }
-            if started.elapsed() >= budget {
+            if crate::shell::now().saturating_duration_since(started) >= budget {
                 return Status::Working;
             }
         }
@@ -528,6 +532,22 @@ mod tests {
         assert!(root.join("Out/Tree/sub/empty").is_dir());
         // No temporary files are left.
         assert!(fs::read_dir(root.join("Out/Tree/sub")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".otw-partial")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// #932: a slice ends by the shell's time, which stands still in a
+    /// unit test: a slice of any length does the whole job however loaded
+    /// the host is, and a slice of no time one piece.
+    #[test]
+    fn a_tests_slice_is_the_whole_job_and_one_of_no_time_a_piece() {
+        let (volume, root) = temp("slices");
+        fs::write(root.join("big.bin"), noise(3 * CHUNK)).unwrap();
+        let mut job = Job::compress(&volume, &Token::legacy(), &[path("big.bin")], path("one.zip")).unwrap();
+        assert_eq!(job.step(Duration::from_millis(1)), Status::Done(None));
+        let mut job = Job::compress(&volume, &Token::legacy(), &[path("big.bin")], path("pieces.zip")).unwrap();
+        assert_eq!(job.step(Duration::ZERO), Status::Working);
+        assert_eq!(run(&mut job), Status::Done(None));
+        assert_eq!(fs::read(root.join("one.zip")).unwrap(), fs::read(root.join("pieces.zip")).unwrap());
         let _ = fs::remove_dir_all(root);
     }
 

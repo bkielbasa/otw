@@ -74,6 +74,31 @@ fn ended(pid: u32) {
     forget(pid);
 }
 
+/// #932: the unit tests of one process shared the table, and a shell
+/// test's launcher listed the window another test had put there for its
+/// Task Manager. A test's table is its thread's.
+#[test]
+fn a_unit_tests_processes_are_its_own() {
+    let mine = other("MINE.EXE", Token::legacy(), 0);
+    let mine_pid = mine.pid;
+    let theirs = ::std::thread::spawn(move || {
+        let before: Vec<u32> = snapshot().iter().map(|i| i.pid).collect();
+        let theirs = other("THEIRS.EXE", Token::legacy(), 0);
+        (before, theirs.pid, find(mine_pid).is_some(), snapshot().len())
+    })
+    .join()
+    .unwrap();
+    assert!(theirs.0.is_empty(), "another test's thread starts with no processes: {:?}", theirs.0);
+    assert!(!theirs.2, "and does not find this one's");
+    assert_eq!(theirs.3, 1, "only its own");
+    // Nor does this one see the other's.
+    let pids: Vec<u32> = snapshot().iter().map(|i| i.pid).collect();
+    assert_eq!(pids, [mine.pid]);
+    assert!(find(theirs.1).is_none() && heartbeat_of(theirs.1).is_none());
+    ended(mine.pid);
+    assert!(snapshot().is_empty());
+}
+
 #[test]
 fn a_thread_that_stops_looking_for_messages_is_not_responding_after_five_seconds() {
     let beat = Heartbeat::default();

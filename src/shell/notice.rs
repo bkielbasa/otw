@@ -709,7 +709,7 @@ impl Board {
             self.ended(&banner, Event::TimedOut);
         }
         for (notice, _, listed) in core::mem::take(&mut self.waiting) {
-            let banner = Banner { notice, shown: Instant::now(), until: None, held: false, listed };
+            let banner = Banner { notice, shown: crate::shell::now(), until: None, held: false, listed };
             self.ended(&banner, Event::TimedOut);
         }
     }
@@ -722,7 +722,7 @@ impl Board {
         let (urgent, quiet): (VecDeque<_>, VecDeque<_>) = core::mem::take(&mut self.waiting).into_iter().partition(|(n, ..)| through(n));
         self.waiting = urgent;
         for (notice, _, listed) in quiet {
-            let banner = Banner { notice, shown: Instant::now(), until: None, held: false, listed };
+            let banner = Banner { notice, shown: crate::shell::now(), until: None, held: false, listed };
             self.ended(&banner, Event::TimedOut);
         }
         self.waiting.len() != before
@@ -1106,7 +1106,7 @@ mod tests {
     #[test]
     fn a_burst_stacks_three_cards_and_the_rest_wait_their_turn() {
         let mut board = Board::default();
-        let now = Instant::now();
+        let now = crate::shell::now();
         for i in 1..=5 {
             board.post(n("a.exe", &format!("N{i}")).token(i), banner());
         }
@@ -1142,7 +1142,7 @@ mod tests {
         for i in 1..=5 {
             board.post(n("a.exe", &format!("N{i}")), banner());
         }
-        board.tick(Instant::now(), 5, true);
+        board.tick(crate::shell::now(), 5, true);
         board.post(n("clock.exe", "Alarm").urgent(), banner());
         board.post(n("clock.exe", "Alarm 2").urgent(), banner());
         let waiting: Vec<&str> = board.waiting.iter().map(|(n, ..)| n.title.as_str()).collect();
@@ -1152,7 +1152,7 @@ mod tests {
     #[test]
     fn the_pointer_on_a_card_keeps_it_and_after_it_leaves_a_little_time_is_left() {
         let mut board = Board::default();
-        let now = Instant::now();
+        let now = crate::shell::now();
         let id = board.post(n("a.exe", "Hi"), banner());
         board.tick(now, 5, true);
         assert!(board.hold(Some(id), now + Duration::from_secs(1)));
@@ -1171,7 +1171,7 @@ mod tests {
     #[test]
     fn clicking_does_its_action_and_takes_it_out_of_the_list_and_its_program_hears() {
         let mut board = Board::default();
-        let now = Instant::now();
+        let now = crate::shell::now();
         let id = board.post(n("a.exe", "Hi").token(7).action(Action::Program), banner());
         board.tick(now, 5, true);
         board.take_events();
@@ -1198,7 +1198,7 @@ mod tests {
     fn held_back_notices_go_to_the_list_silently_and_their_program_hears_it_timed_out() {
         let mut board = Board::default();
         board.post(n("a.exe", "Hi").token(3), Route::Centre);
-        assert!(!board.tick(Instant::now(), 5, true), "no card");
+        assert!(!board.tick(crate::shell::now(), 5, true), "no card");
         assert_eq!(board.take_sounds(), 0);
         assert_eq!(board.take_events(), [(3, Event::TimedOut)]);
         assert_eq!(board.count(), 1);
@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn a_program_taking_its_balloon_back_hides_it_and_its_icon_going_leaves_it_to_read() {
         let mut board = Board::default();
-        let now = Instant::now();
+        let now = crate::shell::now();
         board.post(n("a.exe", "Hi").token(1).action(Action::Program), banner());
         board.tick(now, 5, true);
         board.take_events();
@@ -1264,7 +1264,7 @@ mod tests {
     #[test]
     fn a_card_kept_out_of_the_list_is_forgotten_when_it_goes() {
         let mut board = Board::default();
-        let now = Instant::now();
+        let now = crate::shell::now();
         board.post_unlisted(n("a.exe", "Hi").token(5), true);
         board.tick(now, 5, true);
         assert_eq!(board.count(), 0);
@@ -1283,7 +1283,7 @@ mod tests {
         }
         board.post(n("b.exe", "Silent").token(9), Route::Banner { sound: false });
         board.post_unlisted(n("c.exe", "Not kept").token(10), false);
-        board.tick(Instant::now(), 5, true);
+        board.tick(crate::shell::now(), 5, true);
         board.take_events();
         board.into_centre();
         assert!(board.banners.is_empty() && board.waiting.is_empty());
@@ -1294,7 +1294,7 @@ mod tests {
         assert!(events.contains(&(10, Event::Forgotten)), "one not kept is forgotten: {events:?}");
         assert_eq!(board.count(), 6, "the listed ones stay in the list");
         // Nothing comes up after the centre closes.
-        assert!(!board.tick(Instant::now(), 5, true));
+        assert!(!board.tick(crate::shell::now(), 5, true));
     }
 
     #[test]
@@ -1305,7 +1305,7 @@ mod tests {
         for i in 1..=5 {
             board.post(n("a.exe", &format!("N{i}")).token(i), banner());
         }
-        board.tick(Instant::now(), 5, true);
+        board.tick(crate::shell::now(), 5, true);
         board.post(n("clock.exe", "Alarm").urgent().token(7), banner());
         board.take_events();
         assert!(board.quiet_waiting(|n| n.urgent));

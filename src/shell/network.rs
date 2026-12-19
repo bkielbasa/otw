@@ -662,7 +662,7 @@ thread_local! {
 
 /// The cards, asked at most once a second (the taskbar paints often).
 pub(super) fn tray_cards() -> Vec<CardStatus> {
-    let now = std::time::Instant::now();
+    let now = crate::shell::now();
     let fresh = TRAY.with(|t| t.borrow().as_ref().filter(|(at, _)| now.duration_since(*at) < std::time::Duration::from_secs(1)).map(|(_, c)| c.clone()));
     fresh.unwrap_or_else(|| {
         let cards = netcfg::cards();

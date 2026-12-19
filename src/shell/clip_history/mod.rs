@@ -133,7 +133,7 @@ impl State {
                         waiting = true;
                     }
                 }
-                if waiting && asking.since.elapsed() < self.render_wait.unwrap_or(RENDER_WAIT) {
+                if waiting && crate::shell::now().saturating_duration_since(asking.since) < self.render_wait.unwrap_or(RENDER_WAIT) {
                     return true;
                 }
                 // Done (or given up): kept with what is there.
@@ -151,7 +151,7 @@ impl State {
         if asks.is_empty() {
             return false;
         }
-        self.asking = Some(Asking { notified, asks, since: std::time::Instant::now() });
+        self.asking = Some(Asking { notified, asks, since: crate::shell::now() });
         true
     }
 }

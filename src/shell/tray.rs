@@ -263,7 +263,7 @@ impl Shell {
         self.close_centre();
         self.close_overflow();
         let mut quick = Quick::open(view, anchor, self.screen, TASKBAR_HEIGHT, self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
-        quick.read_at = Some(std::time::Instant::now());
+        quick.read_at = Some(crate::shell::now());
         self.quick = Some(quick);
         self.quick_root = view;
     }
@@ -307,7 +307,7 @@ impl Shell {
             return false;
         }
         let snap = self.quick_snapshot();
-        self.quick.as_mut().is_some_and(|q| q.show(snap, std::time::Instant::now()))
+        self.quick.as_mut().is_some_and(|q| q.show(snap, crate::shell::now()))
     }
 
     /// Time passed: the open panel reads the system again now and then,
@@ -332,7 +332,7 @@ impl Shell {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Close => self.close_panel(true),
             Outcome::Bluetooth(request) => {
-                self.bt_watch.asked(&request, std::time::Instant::now());
+                self.bt_watch.asked(&request, crate::shell::now());
                 crate::platform::bluetooth::request(request);
                 bluetooth::forget_tray();
                 self.refresh_panel();
@@ -346,7 +346,7 @@ impl Shell {
                 let (_, remembered) = self.airplane_saved();
                 let (requests, remember) = quick::airplane(on, &status, remembered);
                 for request in requests {
-                    self.bt_watch.asked(&request, std::time::Instant::now());
+                    self.bt_watch.asked(&request, crate::shell::now());
                     crate::platform::bluetooth::request(request);
                 }
                 bluetooth::forget_tray();
@@ -398,7 +398,7 @@ impl Shell {
         let quick = self.quick.as_mut()?;
         if quick.rect.contains(x, y) {
             if button == Button::Left {
-                let outcome = quick.press_with(x, y, self.mods, std::time::Instant::now());
+                let outcome = quick.press_with(x, y, self.mods, crate::shell::now());
                 self.panel_outcome(outcome);
             }
             return Some(PointerOutcome::Handled);
@@ -432,7 +432,7 @@ impl Shell {
         let Some(quick) = self.quick.as_mut() else {
             return false;
         };
-        let outcome = quick.key(key, mods, std::time::Instant::now());
+        let outcome = quick.key(key, mods, crate::shell::now());
         self.panel_outcome(outcome);
         true
     }

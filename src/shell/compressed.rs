@@ -8,7 +8,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::archive::{self, Answer, Job, Status};
 use super::volume::{join, parse_path, Entry, VolPath, Volume};
@@ -183,7 +183,7 @@ impl Shell {
     pub(super) fn start_job(&mut self, mut job: Job, after: After) {
         self.menu = None;
         let status = job.step(self.job_first_slice);
-        self.job = Some(JobWindow { job, shown: false, waiting: false, after, painted: (Instant::now(), 0) });
+        self.job = Some(JobWindow { job, shown: false, waiting: false, after, painted: (crate::shell::now(), 0) });
         self.job_status(status);
     }
 
@@ -193,11 +193,11 @@ impl Shell {
         let tasks = self.tick_task_manager();
         self.forget_waits();
         // The master volume, kept across restarts once it stays still.
-        self.keep_volume(std::time::Instant::now());
+        self.keep_volume(crate::shell::now());
         // The launcher's file index, a few folders at a time.
         let tasks = self.tick_launcher() || tasks;
         // A screenshot's countdown.
-        let tasks = self.capture_tick(std::time::Instant::now()) || tasks;
+        let tasks = self.capture_tick(crate::shell::now()) || tasks;
         // Clipboard history: a copy kept as soon as it is whole.
         let tasks = self.tick_clipboard() || tasks;
         // Alt+Tab's switcher, drawn a moment after it was asked for.
@@ -233,8 +233,8 @@ impl Shell {
                 // Not every slice: a few times a second.
                 let permille = window.job.permille();
                 let (at, shown) = window.painted;
-                if at.elapsed() >= Duration::from_millis(200) || permille >= shown + 20 {
-                    window.painted = (Instant::now(), permille);
+                if crate::shell::now().saturating_duration_since(at) >= Duration::from_millis(200) || permille >= shown + 20 {
+                    window.painted = (crate::shell::now(), permille);
                     return true;
                 }
                 false

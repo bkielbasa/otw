@@ -777,7 +777,7 @@ impl Shell {
             page.message = Some((format!("{gone} was uninstalled."), false));
         }
         page.apps = apps;
-        page.read_at = Some(std::time::Instant::now());
+        page.read_at = Some(crate::shell::now());
         page.icons = icons;
         page.kinds = kinds;
         page.startup = startup;
@@ -907,7 +907,7 @@ impl Shell {
             return false;
         }
         // (An installer changes it thousands of times: once a second.)
-        let recent = self.settings.as_ref().and_then(|w| w.apps.as_ref()).and_then(|p| p.read_at).is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1));
+        let recent = self.settings.as_ref().and_then(|w| w.apps.as_ref()).and_then(|p| p.read_at).is_some_and(|at| crate::shell::now().saturating_duration_since(at) < std::time::Duration::from_secs(1));
         if recent {
             return false;
         }

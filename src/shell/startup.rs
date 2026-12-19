@@ -409,10 +409,10 @@ impl super::Shell {
             }
             let session = self.startup.as_mut().expect("enabled");
             session.ran = Some(logon);
-            session.due = Some(std::time::Instant::now() + wait);
+            session.due = Some(crate::shell::now() + wait);
             session.waiting = delayed;
         }
-        let due = self.startup.as_ref().and_then(|s| s.due).is_some_and(|at| std::time::Instant::now() >= at);
+        let due = self.startup.as_ref().and_then(|s| s.due).is_some_and(|at| crate::shell::now() >= at);
         if due {
             let session = self.startup.as_mut().expect("enabled");
             session.due = None;

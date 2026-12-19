@@ -308,6 +308,37 @@ mod tests {
         assert_eq!(z, ["Żółw ąę.txt", "zolwik.txt"]);
     }
 
+    /// How long this thread has worked: the processor time it was given,
+    /// not the time that passed. A search timed by the clock took what the
+    /// other tests' threads took too: on a loaded host (48 test threads on
+    /// 20 cores, load 52) one of 421 ms failed the 400 ms bar, which is for
+    /// the search's own work (#932).
+    #[cfg(unix)]
+    fn work_time() -> std::time::Duration {
+        let mut spent = ::libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: the C library fills the timespec it is given.
+        let ok = unsafe { ::libc::clock_gettime(::libc::CLOCK_THREAD_CPUTIME_ID, &mut spent) } == 0;
+        assert!(ok, "the thread's processor time");
+        std::time::Duration::new(spent.tv_sec as u64, spent.tv_nsec as u32)
+    }
+
+    /// (A host without a thread's processor time: the time that passed.)
+    #[cfg(not(unix))]
+    fn work_time() -> std::time::Duration {
+        static START: ::std::sync::OnceLock<::std::time::Instant> = ::std::sync::OnceLock::new();
+        START.get_or_init(::std::time::Instant::now).elapsed()
+    }
+
+    #[test]
+    fn a_threads_work_time_does_not_count_its_waiting() {
+        let started = work_time();
+        ::std::thread::sleep(::std::time::Duration::from_millis(30));
+        let waited = work_time().saturating_sub(started);
+        if cfg!(unix) {
+            assert!(waited.as_millis() < 20, "{waited:?}");
+        }
+    }
+
     /// The issue's bar: a key's results under 50 ms for a user folder of
     /// 100,000 files.
     #[test]
@@ -322,9 +353,9 @@ mod tests {
             index.records.push(Record { bits: fuzzy::letters(&loose), name, loose, parent: 0, dir: false });
         }
         for query in ["rep", "invoice 0042", "hldy", "zz", "photo"] {
-            let started = std::time::Instant::now();
+            let started = work_time();
             let found = index.search(query, 6);
-            let took = started.elapsed();
+            let took = work_time().saturating_sub(started);
             // Debug builds are several times slower than the desktop's.
             let limit = if cfg!(debug_assertions) { 400 } else { 50 };
             assert!(took.as_millis() < limit, "{query}: {took:?}");

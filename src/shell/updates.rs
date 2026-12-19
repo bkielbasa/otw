@@ -837,7 +837,7 @@ impl super::Shell {
     /// Time passed: updates go on; what they have to say becomes a
     /// notice. Returns whether the screen changed.
     pub(super) fn tick_updates(&mut self) -> bool {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let on_desktop = self.login.is_none();
         let mut changed = false;
         match (on_desktop, self.updates.logon.is_some()) {
@@ -878,7 +878,7 @@ impl super::Shell {
         match action {
             Action::CheckNow => {
                 if let (Some(volume), Some(host)) = (self.volume.as_ref(), self.update_host.as_deref()) {
-                    self.updates.check_now(volume, host, true, Instant::now());
+                    self.updates.check_now(volume, host, true, crate::shell::now());
                 }
             }
             Action::Install => {
@@ -1003,7 +1003,7 @@ mod tests {
         let fake = Fake { volume: volume.clone(), served: RefCell::new(HashMap::new()), started: RefCell::new(Vec::new()), running: RefCell::new(Vec::new()), esp };
         let mut updates = Updates::new();
         updates.key = public();
-        let start = Instant::now();
+        let start = crate::shell::now();
         updates.logged_on(Some(&volume), Some(&fake), start);
         Setup { root, fake, updates, start }
     }

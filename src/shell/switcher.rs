@@ -635,7 +635,7 @@ impl Shell {
         self.switcher.tab(back);
         // (Drawn a moment later, `switcher_due`: a quick Alt+Tab does
         // not flash it.)
-        self.switcher.wait(Instant::now());
+        self.switcher.wait(crate::shell::now());
         self.switcher_follow();
         was != self.switcher.picked() || drawn != self.switcher.is_drawn()
     }
@@ -643,7 +643,7 @@ impl Shell {
     /// The moment after Alt+Tab passed: the switcher is drawn. Whether
     /// the screen changed (`tick`).
     pub(super) fn switcher_due(&mut self) -> bool {
-        self.switcher.due(Instant::now())
+        self.switcher.due(crate::shell::now())
     }
 
     /// The switcher is drawn (the tests do not wait for it).
@@ -1148,7 +1148,7 @@ mod tests {
     /// more is asked of it, and Ctrl+Alt+Tab's at once, to stay.
     #[test]
     fn it_is_drawn_a_moment_later_unless_more_is_asked_of_it() {
-        let now = Instant::now();
+        let now = crate::shell::now();
         let mut s = State::default();
         s.observe(vec![item(1), item(2), item(3)], Some(Entry::Window(7, 1)));
         s.wait(now);

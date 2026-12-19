@@ -264,7 +264,6 @@ mod tests {
     use super::*;
     use crate::shell::notice::{Action, App, Board, Route};
     use crate::shell::Key;
-    use std::time::Instant;
 
     fn board(count: usize, choices: bool) -> Board {
         let mut board = Board::default();
@@ -275,7 +274,7 @@ mod tests {
             }
             board.post(n, Route::Banner { sound: false });
         }
-        board.tick(Instant::now(), 5, true);
+        board.tick(crate::shell::now(), 5, true);
         board
     }
 
@@ -362,7 +361,7 @@ mod tests {
         // The picture sits inside the card, under the text, above the buttons.
         let mut board = Board::default();
         board.post(with, Route::Banner { sound: false });
-        board.tick(Instant::now(), 5, true);
+        board.tick(crate::shell::now(), 5, true);
         for scale in [Scale(100), Scale(150), Scale(200)] {
             let layout = layout(&board.banners, (1920, 1080), 34, scale);
             let card = layout.cards[0].1;
