@@ -4179,6 +4179,28 @@ pub fn create_window(
         return 0;
     }
 
+    // Its size, held between its track sizes: WM_GETMINMAXINFO is the
+    // first message of a window with a sizing frame or neither WS_POPUP
+    // nor WS_CHILD, after the hook; CREATESTRUCT still says the size
+    // asked for (#925).
+    if let Some((min, max)) = ask_min_max(ctx, memory, hwnd) {
+        let mut shared = ctx.shared.borrow_mut();
+        let resized = shared.gui.window_mut(hwnd).is_some_and(|window| {
+            let frames = 2 * frame_width(window.style, window.ex_style);
+            let held = held_size((window.width, window.height), min, max, (frames, frames));
+            let resized = held != (window.width, window.height);
+            (window.width, window.height) = held;
+            resized
+        });
+        if resized && !child {
+            ensure_surface(&mut shared, hwnd);
+            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
+        }
+    }
+    if memory.stopping() || !is_window(ctx, hwnd) {
+        free_scratch(ctx, cs);
+        return 0;
+    }
     if send(ctx, memory, hwnd, WM_NCCREATE, 0, cs) == 0 {
         send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
         destroy_window_record(ctx, hwnd);
@@ -5580,6 +5602,135 @@ pub fn sized_when_made(style: u32) -> bool {
     style & (WS_CHILD | WS_POPUP) != 0
 }
 
+// ── The least and the most a window is sized to (#925) ──────────────────
+//
+// Windows Server 2022 and 2025, windows-oracle run 50481905052 of
+// scripts/windows-oracle/track925.c, kept as
+// testdata/track925-windows.txt. A window with a sizing frame
+// (WS_THICKFRAME) and one that is neither WS_POPUP nor WS_CHILD has its
+// size held, whoever sizes it:
+//
+// * CreateWindowEx sends it WM_GETMINMAXINFO (after HCBT_CREATEWND,
+//   before WM_NCCREATE, which still says the size asked for) and makes it
+//   no larger than the ptMaxTrackSize and no smaller than the
+//   ptMinTrackSize the window left there, nor than its two frames;
+// * DefWindowProc's WM_WINDOWPOSCHANGING, for a placement with a size
+//   (no SWP_NOSIZE), sends WM_GETMINMAXINFO and writes the held size into
+//   the WINDOWPOS: no larger than ptMaxTrackSize, no smaller than
+//   ptMinTrackSize nor than the least a window of its kind is
+//   (`least_size`), the smallest winning. A window that answers
+//   WM_WINDOWPOSCHANGING itself, and SWP_NOSENDCHANGING, get the size
+//   asked for.
+//
+// A WS_POPUP or WS_CHILD window without a sizing frame, captioned or not,
+// is sent no WM_GETMINMAXINFO and takes any size. The numbers are
+// Windows' with its frame of 8 (7 without a caption) put in; OTW's frames
+// are its own (`frame_width`), so its windows keep the client area
+// Windows leaves them: 120 wide under a caption.
+
+/// Whether a window of this style has its size held (above).
+pub fn tracks_size(style: u32) -> bool {
+    style & WS_THICKFRAME != 0 || style & (WS_POPUP | WS_CHILD) == 0
+}
+
+/// SM_CXMINTRACK and SM_CYMINTRACK (and SM_CXMIN, SM_CYMIN) where a
+/// sizing frame is `system_frame` wide: a caption over a client area 120
+/// wide and nothing high. 136 x 39 on Windows, whose frame is 8.
+pub fn min_track_metric(system_frame: i32) -> (i32, i32) {
+    (120 + 2 * system_frame, CAPTION_HEIGHT + 2 * system_frame)
+}
+
+/// SM_CXMAXTRACK and SM_CYMAXTRACK: the screen, two frames and 4 (1044 x
+/// 788 on Windows' screen of 1024 x 768).
+pub fn max_track_metric(screen: (i32, i32), system_frame: i32) -> (i32, i32) {
+    (screen.0 + 2 * system_frame + 4, screen.1 + 2 * system_frame + 4)
+}
+
+/// Whether Windows counts the window as captioned for its least size:
+/// either bit of WS_CAPTION (a WS_POPUP | WS_THICKFRAME | WS_BORDER one
+/// is held to 136 x 39 like a WS_OVERLAPPEDWINDOW one), and any window
+/// that is neither WS_POPUP nor WS_CHILD, which Windows gives a caption.
+fn track_captioned(style: u32) -> bool {
+    style & WS_CAPTION != 0 || style & (WS_POPUP | WS_CHILD) == 0
+}
+
+/// The ptMinTrackSize WM_GETMINMAXINFO is given: the system's for a
+/// captioned window, a tool window's and an uncaptioned one's two frames
+/// (16 x 16 and 14 x 14 on Windows). `frame` is the window's own.
+pub fn given_min_track(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (i32, i32) {
+    if track_captioned(style) && ex_style & WS_EX_TOOLWINDOW == 0 {
+        min_track_metric(system_frame)
+    } else {
+        (2 * frame, 2 * frame)
+    }
+}
+
+/// The least DefWindowProc's WM_WINDOWPOSCHANGING leaves a window,
+/// whatever smaller ptMinTrackSize it answered: the system's minimum
+/// under a caption; a tool window's caption with its small close button
+/// when it has a system menu (42 x 39 on Windows, 20 x 39 without);
+/// two frames without a caption (14 x 14).
+pub fn least_size(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (i32, i32) {
+    if !track_captioned(style) {
+        (2 * frame, 2 * frame)
+    } else if ex_style & WS_EX_TOOLWINDOW != 0 {
+        let button = if style & WS_SYSMENU != 0 { SMALL_CAPTION_BUTTON.0 } else { 0 };
+        (2 * system_frame + 4 + button, CAPTION_HEIGHT + 2 * system_frame)
+    } else {
+        min_track_metric(system_frame)
+    }
+}
+
+/// A size held between the window's track sizes: no more than `max`, no
+/// less than `min` nor `least` (the smallest wins over the largest: a
+/// window that says 500 x 400 at least and 150 x 120 at most is 500 x
+/// 400).
+pub fn held_size(size: (i32, i32), min: (i32, i32), max: (i32, i32), least: (i32, i32)) -> (i32, i32) {
+    (size.0.min(max.0).max(min.0.max(least.0)), size.1.min(max.1).max(min.1.max(least.1)))
+}
+
+/// OTW's sizing frame as the system metrics say it.
+const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
+
+/// WM_GETMINMAXINFO sent to a window whose size is held: the
+/// ptMinTrackSize and ptMaxTrackSize it leaves in the MINMAXINFO, which
+/// it is given filled in (the size and place it would be maximized to:
+/// the screen, or its parent's client area, and its two frames; the
+/// track sizes of `given_min_track` and SM_CXMAXTRACK). None: a window
+/// that is not held (it is sent nothing).
+pub fn ask_min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Option<((i32, i32), (i32, i32))> {
+    let (style, ex_style, area, screen) = {
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(hwnd)?;
+        let area = if window.style & WS_CHILD != 0 { shared.gui.window(window.parent).map_or(shared.gui.screen, client_size) } else { shared.gui.screen };
+        (window.style, window.ex_style, area, shared.gui.screen)
+    };
+    if !tracks_size(style) {
+        return None;
+    }
+    let frame = frame_width(style, ex_style);
+    let min = given_min_track(style, ex_style, SYSTEM_FRAME, frame);
+    let max = max_track_metric(screen, SYSTEM_FRAME);
+    // MINMAXINFO: ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize,
+    // ptMaxTrackSize; the same in both layouts.
+    let info = scratch(ctx, 40);
+    if info == 0 {
+        return Some((min, max));
+    }
+    let given = [0, 0, area.0 + 2 * frame, area.1 + 2 * frame, -frame, -frame, min.0, min.1, max.0, max.1];
+    let _ = memory.write_bytes(info, &given.iter().flat_map(|v: &i32| v.to_le_bytes()).collect::<Vec<u8>>());
+    send(ctx, memory, hwnd, WM_GETMINMAXINFO, 0, info);
+    let left: Vec<i32> = memory.read_bytes(info, 40).map_or(given.to_vec(), |bytes| bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect());
+    free_scratch(ctx, info);
+    Some(((left[6], left[7]), (left[8], left[9])))
+}
+
+/// The least a window can be dragged to, without asking it: what
+/// `least_size` says of its styles.
+pub fn least_size_of(window: &GuestWindow) -> (i32, i32) {
+    least_size(window.style, window.ex_style, SYSTEM_FRAME, frame_width(window.style, window.ex_style))
+}
+
 pub fn set_window_pos(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -5590,6 +5741,23 @@ pub fn set_window_pos(
     cx: i32,
     cy: i32,
     flags: u32,
+) -> bool {
+    let frame = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
+    set_window_pos_framed(ctx, memory, hwnd, after, (x, y, cx, cy), flags, frame)
+}
+
+/// SetWindowPos of a window whose frame was `frame_before` (`nc_insets`)
+/// before what the caller just changed of it: SetMenu, which gives the
+/// window its menu and then places it, says a client area that moved
+/// (#924).
+pub fn set_window_pos_framed(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    after: u32,
+    (x, y, cx, cy): (i32, i32, i32, i32),
+    flags: u32,
+    insets_before: Option<(i32, i32, i32, i32)>,
 ) -> bool {
     const SWP_NOSIZE: u32 = 0x1;
     const SWP_NOMOVE: u32 = 0x2;
@@ -5750,23 +5918,6 @@ pub fn set_window_pos(
     };
     // (A window nobody sees, itself hidden or inside a hidden window, and
     // not shown by this: SWP_NOREDRAW is added, 0x001c for a MoveWindow.
-) -> bool {
-    let frame = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
-    set_window_pos_framed(ctx, memory, hwnd, after, (x, y, cx, cy), flags, frame)
-}
-
-/// SetWindowPos of a window whose frame was `frame_before` (`nc_insets`)
-/// before what the caller just changed of it: SetMenu, which gives the
-/// window its menu and then places it, says a client area that moved
-/// (#924).
-pub fn set_window_pos_framed(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    hwnd: u32,
-    after: u32,
-    (x, y, cx, cy): (i32, i32, i32, i32),
-    flags: u32,
-    insets_before: Option<(i32, i32, i32, i32)>,
     // #882, run 50393678413.)
     let unseen = !shown && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
     // (A menu bar that wraps into more or fewer rows moves the client
@@ -6029,6 +6180,23 @@ pub fn def_window_proc(
                 let inside = focus == hwnd || is_descendant(&ctx.shared.borrow().gui, focus, hwnd);
                 if !inside {
                     set_focus(ctx, memory, hwnd);
+                }
+            }
+            0
+        }
+        // The size asked for, held between the window's track sizes
+        // (#925, above).
+        WM_WINDOWPOSCHANGING => {
+            if lparam != 0 {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam);
+                if view.get32(memory, 6) & 0x1 == 0 {
+                    let least = ctx.shared.borrow().gui.window(hwnd).map(least_size_of);
+                    if let (Some(least), Some((min, max))) = (least, ask_min_max(ctx, memory, hwnd)) {
+                        let asked = (view.get32(memory, 4) as i32, view.get32(memory, 5) as i32);
+                        let held = held_size(asked, min, max, least);
+                        view.set(memory, 4, held.0 as u32);
+                        view.set(memory, 5, held.1 as u32);
+                    }
                 }
             }
             0
@@ -8484,13 +8652,15 @@ fn keyboard_move_size(
         );
         flush_paints(ctx, memory);
     };
+    // (No smaller than DefWindowProc then leaves it, #925.)
+    let least = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), least_size_of);
     let adjust = |rect: Rect, dx: i32, dy: i32| {
         if size {
             Rect::new(
                 rect.left,
                 rect.top,
-                (rect.right + dx).max(rect.left + 112),
-                (rect.bottom + dy).max(rect.top + 27),
+                (rect.right + dx).max(rect.left + least.0),
+                (rect.bottom + dy).max(rect.top + least.1),
             )
         } else {
             rect.offset(dx, dy)
@@ -8579,7 +8749,8 @@ pub(crate) fn move_size_loop(
                 let mut rect = start;
                 match hit {
                     HTCAPTION => rect = rect.offset(dx, dy),
-                    _ => rect = crate::win32::cursor::resized(start, hit, dx, dy, (112, 27)),
+                    // (No smaller than DefWindowProc then leaves it, #925.)
+                    _ => rect = crate::win32::cursor::resized(start, hit, dx, dy, ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), least_size_of)),
                 }
                 // Keep the caption reachable.
                 let rect = if hit == HTCAPTION {
@@ -11964,14 +12135,13 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         16 => sw,
         17 => sh - TASKBAR_HEIGHT - CAPTION_HEIGHT,
         19 => 1,
-        // The least a window is: a caption between two frames.
-        28 => 112,
-        29 => CAPTION_HEIGHT + 2 * (SIZE_FRAME + PADDED_BORDER),
+        // The least a window is: a caption between two frames, over a
+        // client area 120 wide (#925).
+        28 | 34 => min_track_metric(SYSTEM_FRAME).0,
+        29 | 35 => min_track_metric(SYSTEM_FRAME).1,
         30 => CAPTION_BUTTON.0,
         31 => CAPTION_BUTTON.1,
         32 | 33 => SIZE_FRAME,
-        34 => 112,
-        35 => CAPTION_HEIGHT + 2 * (SIZE_FRAME + PADDED_BORDER),
         36 | 37 => 4,
         38 | 39 => 75,
         43 => 3,
@@ -11983,8 +12153,8 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         54 | 55 => MENU_BUTTON,
         57 => 160,
         58 => 24,
-        59 => sw + 8,
-        60 => sh + 8,
+        59 => max_track_metric((sw, sh), SYSTEM_FRAME).0,
+        60 => max_track_metric((sw, sh), SYSTEM_FRAME).1,
         61 => sw + 8,
         62 => sh - TASKBAR_HEIGHT + 8,
         68 => DRAG_WIDTH,
@@ -15025,11 +15195,11 @@ mod tests {
         };
         let rects = || crate::win32::menu::bar_rects(&ctx.shared.borrow(), 0x20);
         let (frame, top) = (4, 4 + CAPTION_HEIGHT);
-        sized(&mut program, 2000, 200);
-        assert_eq!(state(), (1, top + MENU_HEIGHT, (1992, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
+        sized(&mut program, 1000, 200);
+        assert_eq!(state(), (1, top + MENU_HEIGHT, (992, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
         let widths: Vec<(i32, u32)> = rects().iter().map(|r| (r.width(), 0)).collect();
         let mut most = 1;
-        for width in [400, 250, 200, 172, 150, 136, 100] {
+        for width in [400, 250, 200, 172, 150, 136, 128] {
             let before = state().0;
             sized(&mut program, width, 200);
             let (laid, rows) = crate::win32::menu::bar_layout(&widths, width - 2 * frame);
@@ -15050,11 +15220,23 @@ mod tests {
         let hit = |x: i32, y: i32| nc_hit_test(ctx.shared.borrow().gui.window(0x20).unwrap(), x, y);
         let bottom = top + rows * 19 + 1;
         for y in [top, top + 19, bottom - 2, bottom - 1] {
-            assert!((frame..100 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
+            assert!((frame..128 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
         }
-        assert!((frame..100 - frame).all(|x| hit(x, bottom) == HTCLIENT));
+        assert!((frame..128 - frame).all(|x| hit(x, bottom) == HTCLIENT));
         assert_eq!(hit(50, top - 1), HTCAPTION);
         // The bar is drawn in its rows: the last row's label, and the
+        // (#925: no narrower. Asked to be 100 or 60 wide, Windows'
+        // window is 136, its client area 120 wide; OTW's, whose frame is
+        // 4, is 128 with the same client area and the same rows.)
+        for line in ["  100 wide: window 136 x 200, client 120 x 65 at 8,127;", "  60 wide: window 136 x 200, client 120 x 65 at 8,127;"] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let narrowest = state();
+        for width in [100, 60] {
+            sized(&mut program, width, 200);
+            assert_eq!(ctx.shared.borrow().gui.window(0x20).unwrap().width, 128);
+            assert_eq!((state(), state().2 .0), (narrowest, 120), "asked to be {width} wide");
+        }
         // line under it.
         {
             let last = rects().last().unwrap().offset(-300, -200);
@@ -15066,12 +15248,12 @@ mod tests {
             assert!((last.left..last.right).any(|x| (last.top..last.bottom).any(|y| surface.get(x, y) != ground)), "the label");
             let line = surface.get(frame, bottom - 1);
             assert_ne!(line, ground);
-            assert!((frame..100 - frame).all(|x| surface.get(x, bottom - 1) == line), "the line under the rows");
+            assert!((frame..128 - frame).all(|x| surface.get(x, bottom - 1) == line), "the line under the rows");
         }
         // A window too low for its rows: no client area, and the bar as
         // far as its bottom frame.
-        sized(&mut program, 100, 60);
-        assert_eq!(state(), (rows, bottom, (92, 0)));
+        sized(&mut program, 128, 60);
+        assert_eq!(state(), (rows, bottom, (120, 0)));
         assert_eq!((hit(20, top), hit(20, 60 - frame - 1), hit(20, 60 - 1)), (HTMENU, HTMENU, HTBOTTOM));
         // Items appended: the bar's rows stay until DrawMenuBar.
         let api = |program: &mut OrderProgram, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, program, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
@@ -15105,12 +15287,362 @@ mod tests {
     /// A program of an owner "A" (0x10), a popup "P" (0x20) and P's
     /// child (0x30), their procedure DefWindowProc: what #895's
     /// measurement printed of each message, in its words. P answers
+        // (#924: the client area moved and changed size, which
+        // WM_WINDOWPOSCHANGED says: 0x0037, neither SWP_NOCLIENTSIZE nor
+        // SWP_NOCLIENTMOVE; the menu the window has set again: 0x1837,
+        // as for any SWP_FRAMECHANGED that changes nothing.)
+        for line in ["  (SetMenu(0))\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 161\n", "  (SetMenu of a bar of 9 again)\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 103\n"] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        assert!(include_str!("testdata/track925-windows.txt").contains("    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n    WM_NCCALCSIZE 1\n    WM_WINDOWPOSCHANGED 10 x 10 flags 1837\n"));
+        program.seen.clear();
     /// WM_MOUSEACTIVATE with `answer` when it has one.
     struct ClickProgram<'a> {
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
+        program.seen.clear();
         ctx: &'a ApiContext,
         memory: crate::win32::nt6::testing::Sparse,
         said: Vec<String>,
         answer: Option<u32>,
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
+        program.seen.clear();
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
+        assert_eq!(program.seen[..2], [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)]);
+    }
+
+    /// #925: a program whose windows' procedure is the one of
+    /// scripts/windows-oracle/track925.c, saying what it is told in that
+    /// program's words. `mode`: 0 DefWindowProc's answers; 1, 2 and 7 it
+    /// answers WM_GETMINMAXINFO with a ptMinTrackSize of 20 x 20, 300 x
+    /// 250 and 5 x 5; 3 it answers WM_WINDOWPOSCHANGING itself; 4 a
+    /// ptMaxTrackSize of 150 x 120; 5 it answers WM_GETMINMAXINFO itself,
+    /// leaving what it was given; 6 at least 500 x 400 and at most 150 x
+    /// 120.
+    struct HeldProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        said: Vec<String>,
+        mode: u32,
+    }
+
+    impl HeldProgram<'_> {
+        fn min_max(&mut self, at: u32) -> Vec<i32> {
+            self.memory.read_bytes(at, 40).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+        }
+    }
+
+    impl GuestMemory for HeldProgram<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+            let ctx = self.ctx;
+            let track = |m: &[i32]| format!("max size {} x {} at {},{}; track {} x {} to {} x {}", m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9]);
+            match msg {
+                WM_GETMINMAXINFO => {
+                    let given = self.min_max(lparam);
+                    self.said.push(format!("WM_GETMINMAXINFO given: {}", track(&given)));
+                    if self.mode == 5 {
+                        return Some(0);
+                    }
+                    let result = def_window_proc(ctx, self, hwnd, msg, wparam, lparam);
+                    let after = self.min_max(lparam);
+                    self.said.push(format!("WM_GETMINMAXINFO after DefWindowProc: {}", track(&after)));
+                    let (min, max): (Option<(i32, i32)>, Option<(i32, i32)>) = match self.mode {
+                        1 => (Some((20, 20)), None),
+                        2 => (Some((300, 250)), None),
+                        4 => (None, Some((150, 120))),
+                        6 => (Some((500, 400)), Some((150, 120))),
+                        7 => (Some((5, 5)), None),
+                        _ => (None, None),
+                    };
+                    for (at, point) in [(24, min), (32, max)] {
+                        if let Some((x, y)) = point {
+                            self.write_u32(lparam + at, x as u32);
+                            self.write_u32(lparam + at + 4, y as u32);
+                        }
+                    }
+                    return Some(result);
+                }
+                WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED => {
+                    let view = crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::WINDOWPOS, lparam);
+                    let read = |memory: &mut crate::win32::nt6::testing::Sparse| (view.get32(memory, 4) as i32, view.get32(memory, 5) as i32, view.get32(memory, 6));
+                    let (cx, cy, flags) = read(&mut self.memory);
+                    if msg == WM_WINDOWPOSCHANGED {
+                        self.said.push(format!("WM_WINDOWPOSCHANGED {cx} x {cy} flags {flags:04x}"));
+                    } else {
+                        self.said.push(format!("WM_WINDOWPOSCHANGING given {cx} x {cy} flags {flags:04x}"));
+                        if self.mode == 3 {
+                            return Some(0);
+                        }
+                        let result = def_window_proc(ctx, self, hwnd, msg, wparam, lparam);
+                        let (cx, cy, flags) = read(&mut self.memory);
+                        self.said.push(format!("WM_WINDOWPOSCHANGING after DefWindowProc {cx} x {cy} flags {flags:04x}"));
+                        return Some(result);
+                    }
+                }
+                WM_NCCREATE | WM_CREATE => {
+                    let view = crate::win32::x64::View::new(&mut self.memory, &crate::win32::x64::CREATESTRUCT, lparam);
+                    let (cy, cx) = (view.get32(&mut self.memory, 4) as i32, view.get32(&mut self.memory, 5) as i32);
+                    self.said.push(format!("{} {cx} x {cy}", if msg == WM_CREATE { "WM_CREATE" } else { "WM_NCCREATE" }));
+                }
+                WM_SIZE => self.said.push(format!("WM_SIZE {wparam}: {} x {}", lparam & 0xFFFF, lparam >> 16)),
+                _ => {}
+            }
+            Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    const TRACK_ORACLE: &str = include_str!("testdata/track925-windows.txt");
+
+    /// What Windows' window of `style` (the measurement's name for it)
+    /// said in `mode` at `step`, a line like "(MoveWindow 60,60 10 x
+    /// 10)": the messages, without the two this program is not told
+    /// (WM_NCCALCSIZE, which OTW sends 64-bit programs only, and the
+    /// hook's HCBT_CREATEWND), and with Windows' numbers changed to
+    /// OTW's (`ours`: its frames are 4 wide, Windows' 8, or 7 without a
+    /// caption).
+    fn windows_said(mode: u32, style: &str, step: &str, ours: &[(&str, &str)]) -> Vec<String> {
+        let lines = TRACK_ORACLE.lines().skip_while(|line| !line.starts_with(&format!(" mode {mode} (")));
+        let mut lines = lines.skip_while(|line| !line.starts_with(&format!("  {style} (style "))).skip_while(|line| line.trim() != step).skip(1);
+        let said: Vec<String> = lines
+            .by_ref()
+            .take_while(|line| line.starts_with("    "))
+            .filter(|line| !line.contains("WM_NCCALCSIZE") && !line.contains("HCBT_CREATEWND"))
+            .map(|line| ours.iter().fold(line.trim().to_string(), |line, (windows, otw)| line.replace(windows, otw)))
+            .collect();
+        assert!(!said.is_empty() || style.ends_with("WS_POPUP"), "{mode} {style} {step}");
+        said
+    }
+
+    /// Windows' numbers in OTW's frames: a captioned window's (8 there,
+    /// 4 here) and an uncaptioned sizing frame's (7 there).
+    const CAPTIONED: &[(&str, &str)] = &[("1040 x 784 at -8,-8", "1032 x 776 at -4,-4"), ("136 x 39", "128 x 31"), ("1044 x 788", "1036 x 780")];
+    /// (A WS_POPUP | WS_CAPTION window 10 x 10, which nothing holds: no
+    /// client area inside Windows' frames of 8, 4 x 0 inside OTW's
+    /// dialog frames of 3.)
+    const POPUP_CAPTION: &[(&str, &str)] = &[("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 4 x 0")];
+    /// (Asked to be 10 x 10 such a window is 14 x 14 there, with no
+    /// client area; here it is 10 x 10, over OTW's two frames of 4.)
+    const UNCAPTIONED: &[(&str, &str)] = &[
+        ("1038 x 782 at -7,-7", "1032 x 776 at -4,-4"),
+        ("track 14 x 14", "track 8 x 8"),
+        ("14 x 14", "10 x 10"),
+        ("1044 x 788", "1036 x 780"),
+        ("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 2 x 2"),
+        ("WM_SIZE 0: 6 x 6", "WM_SIZE 0: 12 x 12"),
+    ];
+
+    /// #925 (Windows Server 2022 and 2025, run 50481905052, kept as
+    /// testdata/track925-windows.txt): the rule itself, over every
+    /// window the measurement made (44 styles with DefWindowProc's
+    /// answers, 7 under each of 8 procedures, and windows made 30000 x
+    /// 30000), with Windows' frames put in: which windows are held, the
+    /// ptMinTrackSize and ptMaxTrackSize WM_GETMINMAXINFO is given, and
+    /// the size after CreateWindowEx, SetWindowPos, MoveWindow,
+    /// DeferWindowPos and SetWindowPlacement (held), and after
+    /// SWP_NOSENDCHANGING and a placement with SWP_NOSIZE (not held).
+    #[test]
+    fn a_windows_size_is_held_where_windows_holds_it() {
+        let numbers = |text: &str| text.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|word| word.parse::<i32>().ok()).collect::<Vec<i32>>();
+        let hex = |text: &str| u32::from_str_radix(text.split(|c: char| !c.is_ascii_hexdigit()).next().unwrap(), 16).unwrap();
+        let section = TRACK_ORACLE.lines().take_while(|line| !line.starts_with("MenuItemFromPoint"));
+        // (style, ex style, mode) of the window the lines are about.
+        let mut window = None;
+        let (mut sizes, mut asked) = (0, 0);
+        for line in section {
+            if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':') {
+                window = if let Some((_, rest)) = line.split_once("(style ") {
+                    let (style, rest) = rest.split_once(" ex ").unwrap();
+                    Some((hex(style), hex(rest), numbers(rest.rsplit_once("mode ").unwrap().1)[0]))
+                } else {
+                    let (style, mode) = line.trim().strip_prefix("style ").unwrap().split_once(", mode ").unwrap();
+                    Some((hex(style), 0, numbers(mode)[0]))
+                };
+                continue;
+            }
+            let Some((style, ex_style, mode)) = window else { continue };
+            // Windows' frames: 8 under a caption, 7 without.
+            let frame = if track_captioned(style) { 8 } else { 7 };
+            let given = given_min_track(style, ex_style, 8, frame);
+            let limit = max_track_metric((1024, 768), 8);
+            if let Some(told) = line.trim().strip_prefix("WM_GETMINMAXINFO given: ") {
+                // (A child's: its parent's client area, 584 x 461 there.)
+                let area = if style & WS_CHILD != 0 { (584, 461) } else { (1024, 768) };
+                assert!(tracks_size(style), "{line}");
+                assert_eq!(numbers(told), [area.0 + 2 * frame, area.1 + 2 * frame, -frame, -frame, given.0, given.1, limit.0, limit.1], "{style:#x} {ex_style:#x}: {line}");
+                asked += 1;
+                continue;
+            }
+            // "   step: 136 x 39" or "   step: window 136 x 39, client …".
+            if !line.starts_with("   ") || line.starts_with("    ") || line.starts_with("   (") {
+                continue;
+            }
+            let Some((step, rest)) = line.trim().split_once(": ") else { continue };
+            let got = numbers(rest);
+            let (min, max) = match mode {
+                1 => ((20, 20), limit),
+                2 => ((300, 250), limit),
+                4 => (given, (150, 120)),
+                6 => ((500, 400), (150, 120)),
+                7 => ((5, 5), limit),
+                _ => (given, limit),
+            };
+            let placed = |size: (i32, i32)| if tracks_size(style) && mode != 3 { held_size(size, min, max, least_size(style, ex_style, 8, frame)) } else { size };
+            let expected = if step.starts_with("made") {
+                let size = if step.contains("30000") { (30000, 30000) } else { (10, 10) };
+                if tracks_size(style) { held_size(size, min, max, (2 * frame, 2 * frame)) } else { size }
+            } else if step.contains("SWP_NOSENDCHANGING") || step == "SWP_FRAMECHANGED alone" || step == "moved alone" {
+                (10, 10)
+            } else if step.contains("200 x 150") {
+                placed((200, 150))
+            } else if step.contains("100 x 20") {
+                placed((100, 20))
+            } else if step.contains("30000") {
+                placed((30000, 30000))
+            } else {
+                placed((10, 10))
+            };
+            assert_eq!((got[0], got[1]), expected, "{style:#x} {ex_style:#x} mode {mode}: {line}");
+            sizes += 1;
+        }
+        assert!(sizes >= 1300 && asked >= 90, "{sizes} sizes, {asked} WM_GETMINMAXINFO");
+        // OTW's own numbers: its sizing frame is 4, so a captioned
+        // window is at least 128 x 31, its client area 120 wide as on
+        // Windows; the metrics say the same.
+        assert_eq!((min_track_metric(8), max_track_metric((1024, 768), 8)), ((136, 39), (1044, 788)), "Windows' SM_CXMINTRACK and SM_CXMAXTRACK");
+        assert_eq!([28, 29, 34, 35, 59, 60].map(|index| system_metric(index, 1024, 768)), [128, 31, 128, 31, 1036, 780]);
+        let window = GuestWindow { style: FRAME_WINDOW, ..Default::default() };
+        assert_eq!(least_size_of(&window), (128, 31));
+        assert_eq!(client_size(&GuestWindow { width: 128, height: 31, ..window }), (120, 0));
+    }
+
+    /// #925: the messages. A window of each kind, hidden, 200 x 150 (or
+    /// what Windows' was by then), is moved and sized to 10 x 10 or 30000
+    /// x 30000 and says what Windows' window said, in OTW's numbers:
+    /// DefWindowProc's WM_WINDOWPOSCHANGING asks WM_GETMINMAXINFO and
+    /// leaves the held size in the WINDOWPOS, which is what happens; a
+    /// WS_POPUP window is asked nothing; a window that answers
+    /// WM_WINDOWPOSCHANGING itself is 10 x 10.
+    #[test]
+    fn def_window_proc_holds_the_size_at_wm_windowposchanging() {
+        const THICK_POPUP: u32 = WS_POPUP | WS_THICKFRAME;
+        const MOVE: &str = "(MoveWindow 60,60 10 x 10)";
+        const HUGE: &str = "(SetWindowPos 30000 x 30000)";
+        for (mode, name, style, from, step, ours, becomes) in [
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), HUGE, CAPTIONED, (1036, 780)),
+            (0, "WS_POPUP", WS_POPUP, (200, 150), MOVE, CAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_CAPTION", WS_POPUP | WS_CAPTION, (200, 150), MOVE, POPUP_CAPTION, (10, 10)),
+            (1, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
+            (1, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (20, 20)),
+            (2, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (300, 250), MOVE, CAPTIONED, (300, 250)),
+            // (10 x 10: no client area inside Windows' frames, 2 x 0 inside OTW's.)
+            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, &[("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 2 x 0")], (10, 10)),
+            (4, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (150, 120), HUGE, CAPTIONED, (150, 120)),
+            (5, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
+            (6, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (500, 400), MOVE, CAPTIONED, (500, 400)),
+            (7, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (10, 10)),
+        ] {
+            let ctx = ApiContext::default();
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.screen = (1024, 768);
+                shared.gui.windows.push(GuestWindow { hwnd: 0x20, class: "Track".into(), style, wndproc: PROGRAM_PROC, x: 50, y: 50, width: from.0, height: from.1, ..Default::default() });
+            }
+            let mut program = HeldProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), said: Vec::new(), mode };
+            if step == MOVE {
+                // MoveWindow: SWP_NOZORDER | SWP_NOACTIVATE.
+                set_window_pos(&ctx, &mut program, 0x20, 0, 60, 60, 10, 10, 0x14);
+            } else {
+                set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 30000, 30000, 0x16);
+            }
+            assert_eq!(program.said, windows_said(mode, name, step, ours), "mode {mode}, {name}, {step}");
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(0x20).unwrap();
+            assert_eq!((window.width, window.height), becomes, "mode {mode}, {name}, {step}");
+        }
+        // A placement without a size asks nothing and holds nothing: a
+        // window 10 x 10 (by SWP_NOSENDCHANGING there) stays so when it
+        // is moved or its frame changes, and is held when it is given
+        // the size it has.
+        for line in ["   SWP_FRAMECHANGED alone: 10 x 10\n   moved alone: 10 x 10\n   SetWindowPos 10 x 10 again: 136 x 39\n", "    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n"] {
+            assert!(TRACK_ORACLE.contains(line), "{line}");
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x20, class: "Track".into(), style: FRAME_WINDOW, wndproc: PROGRAM_PROC, x: 50, y: 50, width: 10, height: 10, ..Default::default() });
+        let mut program = HeldProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), said: Vec::new(), mode: 0 };
+        let size = || ctx.shared.borrow().gui.window(0x20).map(|w| (w.width, w.height)).unwrap();
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 0, 0, 0x37);
+        set_window_pos(&ctx, &mut program, 0x20, 0, 70, 70, 0, 0, 0x15);
+        assert_eq!(size(), (10, 10));
+        assert!(!program.said.iter().any(|line| line.contains("WM_GETMINMAXINFO")), "{:?}", program.said);
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 10, 10, 0x16);
+        assert_eq!(size(), (128, 31));
+        // A sizing frame without a caption: no smaller than its two
+        // frames (14 x 14 on Windows, 8 x 8 here).
+        ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().style = WS_POPUP | WS_THICKFRAME;
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 5, 5, 0x16);
+        assert_eq!(size(), (8, 8));
+    }
+
+    /// #925: CreateWindowEx. A window with a sizing frame, or neither
+    /// WS_POPUP nor WS_CHILD, is sent WM_GETMINMAXINFO before
+    /// WM_NCCREATE and made no smaller than the ptMinTrackSize it left
+    /// there (20 x 20 if it says so: the least DefWindowProc leaves
+    /// later does not count here, only its two frames, 16 x 16 on
+    /// Windows) and no larger than the ptMaxTrackSize; WM_NCCREATE and
+    /// WM_CREATE still say 10 x 10. A WS_POPUP window is made as asked.
+    #[test]
+    fn create_window_holds_the_size_between_the_windows_track_sizes() {
+        for (mode, name, style, asked, ours, made) in [
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (128, 31)),
+            (0, "WS_POPUP", WS_POPUP, 10, CAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_THICKFRAME", WS_POPUP | WS_THICKFRAME, 10, UNCAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_CAPTION", WS_POPUP | WS_CAPTION, 10, POPUP_CAPTION, (10, 10)),
+            (1, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (20, 20)),
+            (2, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (300, 250)),
+            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (128, 31)),
+            (6, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (500, 400)),
+            // (Windows' two frames are 16, more than was asked; OTW's 8.)
+            (7, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (10, 10)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 30000, CAPTIONED, (1036, 780)),
+            (4, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 30000, CAPTIONED, (150, 120)),
+        ] {
+            let ctx = ApiContext::default();
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.screen = (1024, 768);
+                shared.gui.classes.push(crate::win32::GuestClass { name: "Track".into(), wndproc: PROGRAM_PROC, atom: 0xC925, ..Default::default() });
+            }
+            let mut program = HeldProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), said: Vec::new(), mode };
+            let hwnd = create_window(&ctx, &mut program, CreateParams { class: "Track".into(), style, x: 50, y: 50, width: asked, height: asked, ..CreateParams::default() });
+            assert_ne!(hwnd, 0);
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(hwnd).unwrap();
+            assert_eq!((window.width, window.height), made, "mode {mode}, {name}, {asked}");
+            if asked == 10 {
+                // (Windows' own two frames, 16 x 16, where the window
+                // said 5 x 5: OTW's are 8 x 8.)
+                let said = windows_said(mode, name, "(CreateWindowEx 10 x 10)", ours);
+                assert_eq!(program.said, said, "mode {mode}, {name}");
+            } else {
+                let line = format!("  style {style:08x}, mode {mode}:\n   made 30000 x 30000: {}\n", if made.0 == 1036 { "1044 x 788".to_string() } else { format!("{} x {}", made.0, made.1) });
+                assert!(TRACK_ORACLE.contains(&line), "{line}");
+            }
+        }
+        for line in ["  style 80000000, mode 0:\n   made 30000 x 30000: 30000 x 30000\n", "   made 10 x 10: window 16 x 16, client 0 x 0, style 04cf0000 ex 00000100\n", "    HCBT_CREATEWND 10 x 10\n    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788\n"] {
+            assert!(TRACK_ORACLE.contains(line), "{line}");
+        }
     }
 
     fn click_name(hwnd: u32) -> &'static str {
@@ -15287,15 +15819,6 @@ mod tests {
 
     /// #895 (the same run): what the window's own answer to
     /// WM_MOUSEACTIVATE does, with WS_EX_NOACTIVATE and without alike.
-        // (#924: the client area moved and changed size, which
-        // WM_WINDOWPOSCHANGED says: 0x0037, neither SWP_NOCLIENTSIZE nor
-        // SWP_NOCLIENTMOVE; the menu the window has set again: 0x1837,
-        // as for any SWP_FRAMECHANGED that changes nothing.)
-        for line in ["  (SetMenu(0))\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 161\n", "  (SetMenu of a bar of 9 again)\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 103\n"] {
-            assert!(ORACLE.contains(line), "{line}");
-        }
-        assert!(include_str!("testdata/track925-windows.txt").contains("    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n    WM_NCCALCSIZE 1\n    WM_WINDOWPOSCHANGED 10 x 10 flags 1837\n"));
-        program.seen.clear();
     /// MA_ACTIVATE (1): activated, and it gets the button.
     /// MA_ACTIVATEANDEAT (2): activated, the press is not given to it
     /// (the release is). MA_NOACTIVATE (3): not activated, it gets the
@@ -15304,12 +15827,6 @@ mod tests {
     #[test]
     fn a_windows_answer_to_wm_mouseactivate_decides_the_activation_and_the_press() {
         for answer in 1..=4 {
-        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
-        program.seen.clear();
-        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
-        assert_eq!(program.seen[..2], [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)]);
-    }
-
             for (title, ex_style) in [("WS_EX_NOACTIVATE", 0x0800_0080), ("without WS_EX_NOACTIVATE", 0x80)] {
                 let windows = oracle_895(&format!(" answer {answer}, {title}:"));
                 let ctx = ApiContext::default();
