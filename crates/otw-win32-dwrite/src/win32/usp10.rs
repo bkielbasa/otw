@@ -154,6 +154,7 @@ pub const SSA_HOTKEYONLY: u32 = 0x2400;
 /// SCRIPT_VISATTR's uJustification values.
 const JUSTIFY_CHARACTER: u16 = 2;
 const JUSTIFY_BLANK: u16 = 4;
+const JUSTIFY_ARABIC_BLANK: u16 = 1;
 const CLUSTER_START: u16 = 0x10;
 const DIACRITIC: u16 = 0x20;
 const ZERO_WIDTH: u16 = 0x40;
@@ -1668,12 +1669,21 @@ pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose:
         // own tables instead.
         let compose = compose.filter(|_| !has_engine(analysis.script()));
         let points = analyzer::code_points(text);
+        // An Arabic item's letters have the classes of their forms.
+        let forms = (analysis.script() == script::ARABIC).then(|| {
+            let options = shaping::Options::of(analysis);
+            arabic::forms_linked(text, options.link_before, options.link_after)
+        });
         for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
             // (A space inside a Hebrew item is a character like its
             // letters to Windows' justification: uJustification 2, where
             // a Latin item's is 4; run 50315332375.)
-            let justify = if code == 0x20 && analysis.script() != script::HEBREW { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
+            let justify = match &forms {
+                Some(forms) if arabic::classed(code) => u16::from(arabic::justification(code, forms[at])),
+                _ if code == 0x20 && analysis.script() != script::HEBREW => JUSTIFY_BLANK,
+                _ => JUSTIFY_CHARACTER,
+            };
             if let Some(compose) = compose.filter(|_| k > 0 && analyzer::is_mark(code) && !points.get(k + 1).is_some_and(|p| analyzer::is_mark(p.1))) {
                 let (before_at, before, _) = points[k - 1];
                 let composed = u16::try_from(before).ok().zip(u16::try_from(code).ok()).and_then(|(b, m)| crate::win32::unicode::compose(b, m));
@@ -2025,36 +2035,28 @@ pub fn script_break_for(text: &[u16], analysis: Analysis) -> Vec<u8> {
 
 /// ScriptJustify, and SSA_FIT over a whole string: glyphs from left to
 /// right with their SCRIPT_VISATTRs and advances, `dx` more or less
-/// width, shared as Windows shares it (`lpk::justified`, measured: more
-/// to the blanks but one that ends the glyphs, else to every glyph but
-/// the last; less from every glyph; what is left over to the last
-/// takers).
-pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32) -> Vec<i32> {
+/// width, a kashida at least `min_kashida` wide, shared as Windows
+/// shares it (`lpk::justified_kashida`, measured: more to the kashida
+/// points of Arabic words, else to the blanks but one that ends the
+/// glyphs, else to every glyph but the last; less from every glyph;
+/// what is left over to the last takers).
+pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32, min_kashida: i32) -> Vec<i32> {
     let kinds: Vec<u8> = visattrs.iter().map(|&a| (a & 0xF) as u8).collect();
     let zero: Vec<bool> = visattrs.iter().map(|&a| a & ZERO_WIDTH != 0).collect();
-    crate::win32::lpk::justified(&kinds, &zero, advances, dx)
+    let diacritics: Vec<bool> = visattrs.iter().map(|&a| a & DIACRITIC != 0).collect();
+    crate::win32::lpk::justified_kashida(&kinds, &zero, &diacritics, advances, dx, min_kashida)
 }
 
 /// Whether ScriptJustify answers S_FALSE and leaves the advances as they
-/// were: of two glyphs or more, made wider with no glyph before the last
-/// that takes width (a blank, a character that is not zero-width), or
-/// made narrower when the first glyph is of no class. Lines with Arabic
-/// letters' classes are not judged here (their kashida: #833).
-/// (Windows, #865: run 50362900312, uspprobe's `sj` lines, all 4666
-/// without an Arabic class; run 50375119556, the USP guest's made-up
-/// lines: "0 4" 147 wider and "0 2 2 4 ..." 24 narrower are S_FALSE,
-/// one glyph alone S_OK.)
+/// were (`lpk::justify_does_nothing`: nothing takes the width; a
+/// zero-width character takes none).
+/// (Windows, #865: run 50362900312, uspprobe's `sj` lines; run
+/// 50375119556, the USP guest's made-up lines: "0 4" 147 wider and
+/// "0 2 2 4 ..." 24 narrower are S_FALSE, one glyph alone S_OK.)
 pub fn justify_does_nothing(visattrs: &[u16], dx: i32) -> bool {
-    let class = |a: u16| if a & ZERO_WIDTH != 0 && a & 0xF == 2 { 0 } else { a & 0xF };
-    let n = visattrs.len();
-    if n < 2 || dx == 0 || visattrs.iter().any(|&a| a & 0xF >= 7) {
-        return false;
-    }
-    if dx > 0 {
-        !visattrs[..n - 1].iter().any(|&a| matches!(class(a), 1 | 2 | 4))
-    } else {
-        class(visattrs[0]) == 0
-    }
+    let kinds: Vec<u8> = visattrs.iter().map(|&a| if a & ZERO_WIDTH != 0 && a & 0xF == 2 { 0 } else { (a & 0xF) as u8 }).collect();
+    let diacritics: Vec<bool> = visattrs.iter().map(|&a| a & DIACRITIC != 0).collect();
+    crate::win32::lpk::justify_does_nothing(&kinds, &diacritics, dx)
 }
 
 /// The width a tab takes at `x` (SSA_TAB, SCRIPT_TABDEF): to the next of
@@ -2102,6 +2104,8 @@ struct RunGlyphs {
     /// On a DC with a raster font: each glyph's character (0: none), drawn
     /// as TextOutW draws it in the bitmap face.
     codes: Vec<u32>,
+    /// After SSA_FIT: the advances before it (empty: not fitted).
+    natural: Vec<i32>,
 }
 
 /// A SCRIPT_STRING_ANALYSIS.
@@ -2421,6 +2425,43 @@ pub fn font_properties(font: &Font) -> [u16; 4] {
     [blank, 0, invalid, kashida]
 }
 
+/// A font's kashida glyph and its advance (None: the font has none).
+pub fn font_kashida(font: &Font) -> Option<(u16, i32)> {
+    let glyph = font_properties(font)[3];
+    (glyph != 0xFFFF).then(|| (glyph, font.advance(glyph))).filter(|k| k.1 > 0)
+}
+
+/// Justified glyphs as ScriptTextOut and ScriptStringOut draw them, in
+/// visual order: each as (the glyph's index, its advance), a kashida
+/// glyph as (None, its advance). A glyph of `takes` whose justified
+/// advance is at least a kashida's `width` more than its own has
+/// kashidas drawn before it (`lpk::kashida_fill`) and keeps its own
+/// advance; any other glyph has the justified advance.
+///
+/// As Windows draws them (measured, #849, run 50470916569, `drawn6`:
+/// ScriptTextOut with piJustify, each glyph of four Arabic words in
+/// turn 1 to 30 wider, DejaVu Sans and Tahoma: under a kashida's width
+/// the picture is the one with the glyph at the left of a wider cell;
+/// from it on, the one with kashida glyphs before the glyph, whatever
+/// its uJustification — ScriptTextOut is given none. Latin's "abc" is
+/// always the wider cell). Not the same picture: DejaVu Sans with three
+/// kashidas or more whose first is narrower (15, 16, 23 and 30 wider
+/// there; Tahoma's are the same at every width): #931.
+pub fn with_kashidas(justified: &[i32], natural: &[i32], takes: &[bool], width: i32) -> Vec<(Option<usize>, i32)> {
+    let mut out = Vec::with_capacity(justified.len());
+    for (g, &advance) in justified.iter().enumerate() {
+        let own = natural.get(g).copied().unwrap_or(advance);
+        let fill = if takes.get(g).copied().unwrap_or(false) { crate::win32::lpk::kashida_fill(advance - own, width) } else { Vec::new() };
+        if fill.is_empty() {
+            out.push((Some(g), advance));
+        } else {
+            out.extend(fill.into_iter().map(|f| (None, f)));
+            out.push((Some(g), own));
+        }
+    }
+    out
+}
+
 /// A glyph's ABC widths, its advance the one GDI draws (a + b + c).
 fn glyph_abc(font: &Font, glyph: u16) -> (i32, i32, i32) {
     let (a, b, _) = font.abc(glyph);
@@ -2571,10 +2612,17 @@ fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, controls: &Co
         let order = analysis.visual.clone();
         let visattrs: Vec<u16> = order.iter().flat_map(|&k| analysis.runs[k].shaped.visattrs.iter().copied()).collect();
         let advances: Vec<i32> = order.iter().flat_map(|&k| analysis.runs[k].advances.iter().copied()).collect();
-        let fitted = justify(&visattrs, &advances, req_width - natural);
+        // Arabic by kashidas as wide as the font's (Windows, #849, run
+        // 50470916569, `sweep5`: 720 lines of DejaVu Sans and Tahoma
+        // from 1 to 120 wider are ScriptJustify's with iMinKashida the
+        // kashida glyph's advance, every one). A font with no kashida
+        // glyph: none (not measured).
+        let min_kashida = if raster { 0 } else { analysis.fonts.first().and_then(font_kashida).map_or(0, |k| k.1) };
+        let fitted = justify(&visattrs, &advances, req_width - natural, min_kashida);
         let mut at = 0;
         for &k in &order {
             let n = analysis.runs[k].advances.len();
+            analysis.runs[k].natural = analysis.runs[k].advances.clone();
             analysis.runs[k].advances.copy_from_slice(&fitted[at..at + n]);
             at += n;
         }
@@ -2745,7 +2793,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         if let Some(dx) = dx {
             apply_logical_widths(&shaped.clusters, &mut advances, item.analysis.reversed(), &dx[item.pos.min(dx.len())..end.min(dx.len())]);
         }
-        runs.push(RunGlyphs { shaped, advances, offsets, codes });
+        runs.push(RunGlyphs { shaped, advances, offsets, codes, natural: Vec::new() });
     }
     runs
 }
@@ -2793,22 +2841,13 @@ pub fn shape_gdi_line_with(linked: &ttfont::Linked, units: &[u16], how: &crate::
         levels[item.pos..end].fill(item.analysis.level());
     }
     let classes = units.iter().map(|&u| gcp_class_of(u32::from(u))).collect();
-    // Each glyph's uJustification, Arabic's as Windows names them (a
-    // space SCRIPT_JUSTIFY_ARABIC_BLANK, the letters ARABIC_NORMAL and
-    // its kashida classes, which OTW does not tell apart: #833).
-    let kinds = analysis
-        .visual
-        .iter()
-        .flat_map(|&k| {
-            let arabic = analysis.items[k].analysis.script() == script::ARABIC;
-            analysis.runs[k].shaped.visattrs.iter().map(move |&a| match ((a & 0xF) as u8, arabic) {
-                (crate::win32::lpk::JUSTIFY_BLANK, true) => crate::win32::lpk::JUSTIFY_ARABIC_BLANK,
-                (_, true) => crate::win32::lpk::JUSTIFY_ARABIC_NORMAL,
-                (kind, false) => kind,
-            })
-        })
-        .collect();
-    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, edges, levels, classes, rises: Vec::new(), kinds })
+    // Each glyph's uJustification as ScriptShape gives it (Arabic's a
+    // space SCRIPT_JUSTIFY_ARABIC_BLANK and its letters' kashida
+    // classes), and which are diacritics.
+    let attrs = || analysis.visual.iter().flat_map(|&k| analysis.runs[k].shaped.visattrs.iter().copied());
+    let kinds = attrs().map(|a| (a & 0xF) as u8).collect();
+    let diacritics = attrs().map(|a| a & DIACRITIC != 0).collect();
+    Some(crate::win32::lpk::Line { fonts: linked.fonts.clone(), glyphs, advances, offsets, owners, widths, edges, levels, classes, rises: Vec::new(), kinds, diacritics })
 }
 
 /// GetCharacterPlacement's class of a character (lpClass, GCPCLASS_*) by
@@ -2927,6 +2966,24 @@ fn string_analyse(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
 fn with_string<R>(ctx: &ApiContext, ssa: u64, f: impl FnOnce(&mut StringAnalysis) -> R) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     shared.ext.get_mut::<State>().strings.get_mut(&(ssa as u32)).map(f)
+}
+
+/// For a string fitted with SSA_FIT whose font has a kashida glyph: the
+/// glyph, its advance, and over the glyphs in visual order their
+/// advances before the fit and which may have kashidas before them (the
+/// glyphs of Arabic items that are no blanks).
+fn kashida_plan(analysis: &StringAnalysis) -> Option<(LinkedGlyph, i32, Vec<i32>, Vec<bool>)> {
+    let (glyph, width) = font_kashida(analysis.fonts.first()?)?;
+    let (mut natural, mut takes) = (Vec::new(), Vec::new());
+    let mut fitted = false;
+    for &item in &analysis.visual {
+        let run = &analysis.runs[item];
+        let arabic = analysis.items[item].analysis.script() == script::ARABIC;
+        fitted |= !run.natural.is_empty();
+        natural.extend(if run.natural.is_empty() { run.advances.iter().copied() } else { run.natural.iter().copied() });
+        takes.extend(run.shaped.visattrs.iter().zip(&run.shaped.glyphs).map(|(&a, g)| arabic && g.font == 0 && a & 0xF != JUSTIFY_ARABIC_BLANK && a & 0xF != JUSTIFY_BLANK));
+    }
+    fitted.then_some((LinkedGlyph { font: 0, glyph, visible: true }, width, natural, takes))
 }
 
 /// A string analysis' glyphs in visual order: glyphs, advances,
@@ -3129,6 +3186,25 @@ fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         (s.flags & SSA_GLYPHS != 0).then(|| (s.hdc, s.flags, s.fonts.clone(), visual_glyphs(s), s.hotkey.and_then(|h| Some((h, s.hotkey_span(h)?))), s.raster, s.outline))
     }) else {
         return E_INVALIDARG;
+    };
+    // SSA_FIT's kashidas: glyphs of their own before the Arabic glyphs
+    // made wider (`with_kashidas`; a blank is only wider: `sweep5`, the
+    // lines widened at their spaces are drawn as GDI draws them).
+    let (glyphs, advances, offsets, owners, codes) = match with_string(ctx, ssa, |s| kashida_plan(s)).flatten().filter(|_| raster.is_none()) {
+        Some((kashida, width, natural, takes)) => {
+            let list = with_kashidas(&advances, &natural, &takes, width);
+            let pick = |g: Option<usize>| g.unwrap_or(0);
+            (
+                list.iter().map(|&(g, _)| g.map_or(kashida, |g| glyphs[g])).collect::<Vec<_>>(),
+                list.iter().map(|&(_, a)| a).collect::<Vec<_>>(),
+                list.iter().map(|&(g, _)| g.map_or((0, 0), |g| offsets[g])).collect::<Vec<_>>(),
+                // (A kashida is its glyph's character's: the next entry
+                // that is a glyph.)
+                (0..list.len()).map(|k| owners[pick(list[k..].iter().find_map(|e| e.0))]).collect::<Vec<_>>(),
+                list.iter().map(|&(g, _)| g.map_or(0, |g| codes[g])).collect::<Vec<_>>(),
+            )
+        }
+        None => (glyphs, advances, offsets, owners, codes),
     };
     let rect = read_rect(memory, rect_at);
     let Some((font, attrs)) = ttfont::dc_font(ctx, hdc) else { return E_INVALIDARG };
@@ -3867,13 +3943,26 @@ fn script_text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) ->
     let analysis = item_analysis(ctx, memory, hdc, psc, psa);
     let mut glyphs = read_u16s(memory, glyphs_at, count);
     let mut advances = read_i32s(memory, if justify_at != 0 { justify_at } else { advances_at }, count);
+    let mut natural = read_i32s(memory, advances_at, count);
     let mut offsets: Vec<(i32, i32)> = if offsets_at != 0 { read_i32s(memory, offsets_at, count * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { vec![(0, 0); count] };
     let mut dir = 1;
     if analysis.rtl() && analysis.logical_order() {
         glyphs.reverse();
         advances.reverse();
+        natural.reverse();
         offsets.reverse();
         dir = -1;
+    }
+    // piJustify on an Arabic item: kashidas before the glyphs made
+    // wider by a kashida's width or more (`with_kashidas`).
+    if justify_at != 0 && analysis.script() == script::ARABIC && !analysis.no_glyph_index() {
+        if let Some((kashida, width)) = dc_font(ctx, hdc).and_then(|(font, _)| font_kashida(&font).map(|k| (k, font.glyph(0x20)))).map(|((glyph, width), blank)| ((glyph, blank), width)) {
+            let takes: Vec<bool> = glyphs.iter().map(|&g| g != kashida.1).collect();
+            let list = with_kashidas(&advances, &natural, &takes, width);
+            glyphs = list.iter().map(|&(g, _)| g.map_or(kashida.0, |g| glyphs[g])).collect();
+            offsets = list.iter().map(|&(g, _)| g.map_or((0, 0), |g| offsets[g])).collect();
+            advances = list.iter().map(|&(_, a)| a).collect();
+        }
     }
     // ExtTextOut's ETO_PDY pairs, the glyph offsets moved into them.
     let ((sx, sy), dx) = offset_dx(&advances, &offsets, dir);
@@ -4214,7 +4303,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             let visattrs = read_u16s(memory, a[0], glyphs);
             let advances = read_i32s(memory, a[1], glyphs);
-            write_i32s(memory, a[5], &justify(&visattrs, &advances, int(a[3])));
+            write_i32s(memory, a[5], &justify(&visattrs, &advances, int(a[3]), int(a[4])));
             u64::from(if justify_does_nothing(&visattrs, int(a[3])) { S_FALSE } else { S_OK })
         }
         // (locale, SCRIPT_DIGITSUBSTITUTE*)

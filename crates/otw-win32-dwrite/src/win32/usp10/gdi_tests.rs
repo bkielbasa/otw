@@ -2430,3 +2430,31 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
     assert!(checked >= 100, "{checked}");
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// ScriptStringOut after SSA_FIT and ScriptTextOut with piJustify draw
+/// the kashidas (#849): salam in DejaVu Sans three kashidas wider has
+/// ink through the gap before the seen, where the line only widened
+/// there has none on the baseline's rows.
+#[test]
+fn a_fitted_arabic_line_is_drawn_with_its_kashidas() {
+    let (ctx, mut m) = crate::win32::nt6::testing::x86();
+    let Some(hdc) = dc_with(&ctx, &mut m, "DejaVu Sans", 24) else { return };
+    let len = put(&mut m, 0x1000, "\u{633}\u{644}\u{627}\u{645}");
+    let natural = extent(&ctx, &mut m, hdc, len);
+    let kw = {
+        let (font, _) = crate::win32::ttfont::dc_font(&ctx, hdc).unwrap();
+        font_kashida(&font).unwrap().1
+    };
+    let more = 3 * kw;
+    assert_eq!(usp(&ctx, &mut m, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, SSA_GLYPHS | SSA_FIT, (natural + more) as u32, 0, 0, 0, 0, 0, 0x800]), S_OK);
+    let ssa = m.read_u32(0x800).unwrap();
+    assert_eq!(usp(&ctx, &mut m, "ScriptStringOut", &[ssa, 10, 10, 0, 0, 0, 0, 0]), S_OK);
+    let fitted = pixels(&ctx, &mut m, hdc);
+    // The columns with ink, over every row: no gap as wide as a
+    // kashida inside the line.
+    let columns: Vec<bool> = (0..W).map(|x| (0..H).any(|y| fitted[(y * W + x) as usize] & 0xFF_FFFF != 0xFF_FFFF)).collect();
+    let (first, last) = (columns.iter().position(|&c| c).unwrap(), columns.iter().rposition(|&c| c).unwrap());
+    assert!(last - first >= (natural + more) as usize - 8, "{first}..{last} of {natural} + {more}");
+    let gap = columns[first..=last].split(|&c| c).map(<[bool]>::len).max().unwrap_or(0);
+    assert!(gap < kw as usize, "a gap of {gap} in the fitted line");
+}

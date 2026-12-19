@@ -296,27 +296,27 @@ fn breaks_fall_after_spaces() {
 
 #[test]
 fn justify_widens_the_blanks_else_the_characters() {
-    assert_eq!(justify(&[0x12, 0x14, 0x12], &[10, 5, 10], 4), [10, 9, 10]);
-    assert_eq!(justify(&[0x12, 0x12, 0x12], &[10, 10, 10], 3), [11, 12, 10]);
-    assert_eq!(justify(&[0x12, 0x14], &[10, 5], 0), [10, 5]);
+    assert_eq!(justify(&[0x12, 0x14, 0x12], &[10, 5, 10], 4, 1), [10, 9, 10]);
+    assert_eq!(justify(&[0x12, 0x12, 0x12], &[10, 10, 10], 3, 1), [11, 12, 10]);
+    assert_eq!(justify(&[0x12, 0x14], &[10, 5], 0, 1), [10, 5]);
     // Windows' ScriptJustify (#829, run 50315332375, DejaVu Sans).
     let latin = |text: &str| text.chars().map(|c| if c == ' ' { 0x14 } else { 0x12 }).collect::<Vec<u16>>();
     // "ab cd ef": the spaces, what is left over to the last.
-    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8]);
-    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], -5), [14, 15, 8, 12, 14, 7, 13, 7]);
+    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], 13, 1), [14, 15, 14, 13, 15, 15, 14, 8]);
+    assert_eq!(justify(&latin("ab cd ef"), &[14, 15, 8, 13, 15, 8, 14, 8], -5, 1), [14, 15, 8, 12, 14, 7, 13, 7]);
     // A space that ends the glyphs takes nothing.
-    assert_eq!(justify(&latin("ab cd ef "), &[14, 15, 8, 13, 15, 8, 14, 8, 8], 13), [14, 15, 14, 13, 15, 15, 14, 8, 8]);
-    assert_eq!(justify(&latin("ab "), &[14, 15, 8], 13), [20, 22, 8]);
-    assert_eq!(justify(&latin("ab "), &[14, 15, 8], -5), [13, 13, 6]);
-    assert_eq!(justify(&latin(" cd"), &[8, 13, 15], 13), [21, 13, 15]);
+    assert_eq!(justify(&latin("ab cd ef "), &[14, 15, 8, 13, 15, 8, 14, 8, 8], 13, 1), [14, 15, 14, 13, 15, 15, 14, 8, 8]);
+    assert_eq!(justify(&latin("ab "), &[14, 15, 8], 13, 1), [20, 22, 8]);
+    assert_eq!(justify(&latin("ab "), &[14, 15, 8], -5, 1), [13, 13, 6]);
+    assert_eq!(justify(&latin(" cd"), &[8, 13, 15], 13, 1), [21, 13, 15]);
     // No blank: every glyph but the last.
-    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], 13), [16, 17, 16, 18, 17, 8]);
-    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], -5), [14, 14, 12, 14, 13, 7]);
+    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], 13, 1), [16, 17, 16, 18, 17, 8]);
+    assert_eq!(justify(&latin("abcdef"), &[14, 15, 13, 15, 14, 8], -5, 1), [14, 14, 12, 14, 13, 7]);
     // Hebrew "shalom olam", its space a character: 15 12 6 14 8 15 6 12 16.
-    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], 13), [16, 13, 7, 16, 10, 17, 8, 14, 16]);
-    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], -5), [15, 12, 6, 14, 7, 14, 5, 11, 15]);
-    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], 13), [19, 10, 17, 16]);
-    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], -5), [14, 5, 11, 14]);
+    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], 13, 1), [16, 13, 7, 16, 10, 17, 8, 14, 16]);
+    assert_eq!(justify(&[0x12; 9], &[15, 12, 6, 14, 8, 15, 6, 12, 16], -5, 1), [15, 12, 6, 14, 7, 14, 5, 11, 15]);
+    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], 13, 1), [19, 10, 17, 16]);
+    assert_eq!(justify(&[0x12; 4], &[15, 6, 12, 16], -5, 1), [14, 5, 11, 14]);
     // A Hebrew item's space is no blank.
     let shaped = shape(&w("\u{5d0} \u{5d1}"), Analysis::new(HEBREW, true, 1), 3, glyph);
     assert_eq!(shaped.visattrs.iter().map(|a| a & 0xF).collect::<Vec<_>>(), [2, 2, 2]);
@@ -969,9 +969,9 @@ fn fit_widens_the_blanks_and_narrows_the_last_glyphs() {
     let advances = [12, 6, 8, 7, 8, 14, 6, 10, 7, 6, 6, 14, 13];
     let visattrs: Vec<u16> = "Fit this line".chars().map(|c| if c == ' ' { 0x14 } else { 0x12 }).collect();
     // 10 less: the last ten glyphs one less each.
-    assert_eq!(justify(&visattrs, &advances, -10), [12, 6, 8, 6, 7, 13, 5, 9, 6, 5, 5, 13, 12]);
+    assert_eq!(justify(&visattrs, &advances, -10, 4), [12, 6, 8, 6, 7, 13, 5, 9, 6, 5, 5, 13, 12]);
     // 40 more: 20 to each space.
-    assert_eq!(justify(&visattrs, &advances, 40), [12, 6, 8, 27, 8, 14, 6, 10, 27, 6, 6, 14, 13]);
+    assert_eq!(justify(&visattrs, &advances, 40, 4), [12, 6, 8, 27, 8, 14, 6, 10, 27, 6, 6, 14, 13]);
 }
 
 #[test]
@@ -1492,4 +1492,79 @@ fn script_justify_says_s_false_when_no_glyph_takes_the_width() {
     assert_eq!(call(&[2, 0, 2, 2, 4, 2], &[7, 2, 7, 14, 10, 12], 57), (S_OK, vec![14, 2, 14, 22, 45, 12]));
     assert_eq!(call(&[2, 0, 2, 4, 2, 2, 2, 2, 4], &[5, 6, 9, 20, 12, 18, 1, 19, 20], 94), (S_OK, vec![13, 6, 17, 64, 20, 26, 10, 28, 20]));
     assert_eq!(call(&[2, 0, 4, 4, 2, 0, 4], &[11, 3, 3, 5, 15, 8, 10], 48), (S_OK, vec![11, 3, 27, 29, 15, 8, 10]));
+}
+
+/// uJustification of the Arabic letters as Windows' ScriptShape gives
+/// them (#849, run 50470916569, uspprobe's `letter6` lines in DejaVu
+/// Sans — Tahoma's are the same): every letter alone, before a beh,
+/// between two and after one, the glyphs listed from the left. The
+/// class is the letter's in the form it takes.
+#[test]
+fn arabic_letters_have_the_class_of_their_form_as_on_windows() {
+    let mut classes = std::collections::BTreeSet::new();
+    let mut count = 0;
+    let mut wrong = Vec::new();
+    for line in include_str!("testdata/letter849-windows.txt").lines() {
+        let code = u16::from_str_radix(&line["letter6 DejaVu Sans ".len()..][..4], 16).unwrap();
+        // (Arabic Extended-A's letters join on Windows and not yet
+        // here: #928.)
+        if code >= 0x08A0 {
+            continue;
+        }
+        let measured = |word: &str| -> Vec<u8> { line.split_once(word).unwrap().1.split_whitespace().map_while(|t| t.parse().ok()).collect() };
+        // (The text, and the measured glyphs from the left: a
+        // right-to-left item's last character first.)
+        for (text, word) in [(vec![code], " alone "), (vec![code, 0x628], " first "), (vec![0x628, code, 0x628], " middle "), (vec![0x628, code], " last ")] {
+            let forms = arabic::forms(&text);
+            let got: Vec<u8> = text.iter().zip(&forms).rev().map(|(&c, &form)| arabic::justification(u32::from(c), form)).collect();
+            if got != measured(word) {
+                wrong.push(format!("U+{code:04X}{word}{got:?}"));
+            }
+            classes.extend(got);
+        }
+        count += 1;
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(count > 200, "{count}");
+    assert_eq!(classes.into_iter().collect::<Vec<_>>(), [0, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    // A space in the item is an Arabic blank; a joiner, a mark and
+    // punctuation have no class.
+    assert_eq!(arabic::justification(0x20, arabic::Form::None), 1);
+    for code in [0x200D, 0x064E, 0x060C, 0x061F] {
+        assert!(arabic::classed(code) && arabic::justification(code, arabic::Form::None) == 0);
+    }
+    assert!(!arabic::classed(0x31));
+}
+
+/// An Arabic item's glyphs are shaped with those classes: salam is
+/// seen (initial, 14), lam (medial, 7), alef (final, 9), meem (alone,
+/// 0), a space between words 1 and a zero-width joiner none.
+#[test]
+fn an_arabic_items_glyphs_have_their_letters_classes() {
+    let analysis = Analysis::new(script::ARABIC, true, 1);
+    let classes = |text: &str| -> Vec<u16> {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let run = shape_logical(&text, analysis, 0, |_, code| LinkedGlyph { font: 0, glyph: code as u16, visible: true });
+        run.attrs.iter().map(|a| a & 0xF).collect()
+    };
+    assert_eq!(classes("\u{633}\u{644}\u{627}\u{645}"), [14, 7, 9, 0]);
+    assert_eq!(classes("\u{628}\u{628} \u{628}\u{640}\u{628}"), [0, 9, 1, 0, 8, 9]);
+    assert_eq!(classes("\u{628}\u{200d}"), [0, 0]);
+    // A Latin item's are characters and blanks as before.
+    let latin = shape_logical(&[0x61, 0x20], Analysis::new(script::LATIN, false, 0), 0, |_, code| LinkedGlyph { font: 0, glyph: code as u16, visible: true });
+    assert_eq!(latin.attrs.iter().map(|a| a & 0xF).collect::<Vec<_>>(), [2, 4]);
+}
+
+/// ScriptTextOut's and ScriptStringOut's kashidas (#849, run
+/// 50470916569, `drawn6`): a glyph that may have them and is a
+/// kashida's width wider or more keeps its advance behind kashida
+/// glyphs; under it, and any other glyph, is only wider.
+#[test]
+fn justified_glyphs_are_drawn_behind_kashidas() {
+    // Three behs 24 7 7, the medial one 15 wider, kashidas 7 wide.
+    assert_eq!(with_kashidas(&[24, 22, 7], &[24, 7, 7], &[true; 3], 7), [(Some(0), 24), (None, 1), (None, 7), (None, 7), (Some(1), 7), (Some(2), 7)]);
+    assert_eq!(with_kashidas(&[24, 13, 7], &[24, 7, 7], &[true; 3], 7), [(Some(0), 24), (Some(1), 13), (Some(2), 7)]);
+    // A blank widened, and a line with no kashida glyph.
+    assert_eq!(with_kashidas(&[24, 22, 7], &[24, 7, 7], &[true, false, true], 7), [(Some(0), 24), (Some(1), 22), (Some(2), 7)]);
+    assert_eq!(with_kashidas(&[24, 22], &[24, 7], &[true; 2], 0), [(Some(0), 24), (Some(1), 22)]);
 }

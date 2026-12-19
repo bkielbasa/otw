@@ -328,7 +328,9 @@ fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize,
         let justify = run.attrs[from] & 0xF;
         let zero = run.attrs[from] & ZERO_WIDTH;
         out.attrs.push(if first {
-            (if justify == 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero
+            // (A mark that starts a cluster is a character; an Arabic
+            // letter of no class stays one.)
+            (if justify == 0 && run.attrs[from] & DIACRITIC != 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero
         } else if gdef.class(g.id) == MARK {
             DIACRITIC | ZERO_WIDTH
         } else if g.class == MARK || run.attrs[from] & DIACRITIC != 0 {

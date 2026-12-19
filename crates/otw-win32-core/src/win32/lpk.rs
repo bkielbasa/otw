@@ -138,6 +138,9 @@ pub struct Line {
     /// Each glyph's SCRIPT_VISATTR::uJustification (empty: a space's
     /// SCRIPT_JUSTIFY_BLANK, any other's SCRIPT_JUSTIFY_CHARACTER).
     pub kinds: Vec<u8>,
+    /// The glyphs that are diacritics (SCRIPT_VISATTR::fDiacritic; empty:
+    /// none).
+    pub diacritics: Vec<bool>,
 }
 
 impl Line {
@@ -351,15 +354,79 @@ pub fn cluster_span(owners: &[usize], advances: &[i32], unit: usize) -> Option<(
 }
 
 /// SCRIPT_VISATTR::uJustification: a character, a blank, and Arabic's
-/// blank and letters.
+/// blank and letters (SCRIPT_JUSTIFY_ARABIC_NORMAL to _SEEN_M).
 pub const JUSTIFY_CHARACTER: u8 = 2;
 pub const JUSTIFY_BLANK: u8 = 4;
 pub const JUSTIFY_ARABIC_BLANK: u8 = 1;
 pub const JUSTIFY_ARABIC_NORMAL: u8 = 7;
+pub const JUSTIFY_ARABIC_KASHIDA: u8 = 8;
+pub const JUSTIFY_ARABIC_ALEF: u8 = 9;
+pub const JUSTIFY_ARABIC_HA: u8 = 10;
+pub const JUSTIFY_ARABIC_RA: u8 = 11;
+pub const JUSTIFY_ARABIC_BA: u8 = 12;
+pub const JUSTIFY_ARABIC_BARA: u8 = 13;
+pub const JUSTIFY_ARABIC_SEEN: u8 = 14;
+pub const JUSTIFY_ARABIC_SEEN_M: u8 = 15;
+
+/// Whether a glyph of this class parts the words of a line and takes
+/// width as a blank or a character does.
+fn parts_words(kind: u8) -> bool {
+    matches!(kind, JUSTIFY_ARABIC_BLANK | JUSTIFY_CHARACTER | JUSTIFY_BLANK)
+}
+
+/// `amount` shared evenly among `takers`, the last ones one more of what
+/// does not divide.
+fn share(out: &mut [i32], takers: &[usize], amount: i32) {
+    let count = takers.len() as i32;
+    if count == 0 {
+        return;
+    }
+    let (each, rest) = (amount / count, (amount % count) as usize);
+    for (k, &i) in takers.iter().enumerate() {
+        out[i] += each + i32::from(takers.len() - k <= rest);
+    }
+}
+
+/// `dx` more width among the blanks and characters before the last
+/// glyph (`class` each glyph's class): the blanks up to three times
+/// `average`, then every taker (see `justified`).
+fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, average: i32, dx: i32) {
+    let n = out.len();
+    let takers: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| parts_words(class(i))).collect();
+    let blanks: Vec<usize> = takers.iter().copied().filter(|&i| class(i) != JUSTIFY_CHARACTER).collect();
+    let characters: Vec<usize> = takers.iter().copied().filter(|&i| class(i) == JUSTIFY_CHARACTER).collect();
+    if takers.is_empty() {
+        return;
+    }
+    let mut rest = dx;
+    if !blanks.is_empty() {
+        let limit = 3 * average;
+        if characters.is_empty() || dx <= limit * blanks.len() as i32 {
+            share(out, &blanks, dx);
+            return;
+        }
+        for &b in &blanks {
+            out[b] += limit;
+        }
+        rest = dx - limit * blanks.len() as i32;
+        let count = characters.len() as i32;
+        if rest / count < (average + 2) / 4 {
+            let odd = rest % count;
+            share(out, &takers, rest - odd);
+            for &i in &characters[characters.len() - odd as usize..] {
+                out[i] += 1;
+            }
+            return;
+        }
+    }
+    share(out, &takers, rest);
+}
 
 /// Glyphs from left to right (their uJustification, whether they are
-/// zero-width, their advances) made `dx` wider or narrower: Uniscribe's
-/// ScriptJustify and SSA_FIT, and GetCharacterPlacement's GCP_JUSTIFY.
+/// zero-width, their advances) made `dx` wider or narrower with no
+/// kashida: GetCharacterPlacement's GCP_JUSTIFY, and what
+/// `justified_kashida` (ScriptJustify, SSA_FIT) does for a line with no
+/// Arabic letter's class.
 /// As Windows shares it (measured, #829, #833 and #865, Windows
 /// 10.0.26100, runs 50305170450, 50312675457, 50315332375 and
 /// 50362900312: Segoe UI, Tahoma, DejaVu Sans and the System font, and
@@ -387,9 +454,8 @@ pub const JUSTIFY_ARABIC_NORMAL: u8 = 7;
 ///   space is a character like its letters: "shalom" 15 6 12 16
 ///   becomes 19 10 17 16);
 /// - a glyph of no class (SCRIPT_JUSTIFY_NONE: a mark, which OTW has as
-///   a zero-width character) takes none, and Arabic letters none here
-///   (ScriptJustify stretches their kashida points, which OTW does not:
-///   #833);
+///   a zero-width character) takes none, and Arabic letters none
+///   (GCP_JUSTIFY without GCP_KASHIDA widens Arabic at its spaces only);
 /// - less width is taken from every glyph, the last and those of no
 ///   class too, what does not divide from the last ones ("ab cd ef" 5
 ///   narrower: its last five glyphs one less), and an advance may go
@@ -401,14 +467,6 @@ pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -
     let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
     // (A mark is SCRIPT_JUSTIFY_NONE on Windows.)
     let class = |i: usize| if zero(i) && kinds[i] == JUSTIFY_CHARACTER { 0 } else { kinds[i] };
-    // `amount` shared evenly among `takers`, the last ones one more.
-    fn share(out: &mut [i32], takers: &[usize], amount: i32) {
-        let count = takers.len() as i32;
-        let (each, rest) = (amount / count, (amount % count) as usize);
-        for (k, &i) in takers.iter().enumerate() {
-            out[i] += each + i32::from(takers.len() - k <= rest);
-        }
-    }
     if dx == 0 || n == 0 {
         return out;
     }
@@ -423,37 +481,241 @@ pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -
         }
         return out;
     }
-    let takers: Vec<usize> = (0..n - 1).filter(|&i| matches!(class(i), JUSTIFY_BLANK | JUSTIFY_ARABIC_BLANK | JUSTIFY_CHARACTER)).collect();
-    let blanks: Vec<usize> = takers.iter().copied().filter(|&i| class(i) != JUSTIFY_CHARACTER).collect();
-    let characters: Vec<usize> = takers.iter().copied().filter(|&i| class(i) == JUSTIFY_CHARACTER).collect();
-    if takers.is_empty() {
-        return out;
+    let counted: Vec<i32> = (0..n - 1).filter(|&i| !zero(i) && kinds[i] != 0).map(|i| advances[i]).collect();
+    let average = if counted.is_empty() { 0 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
+    widen(&mut out[..n], &class, average, dx);
+    out
+}
+
+/// The kashida points of a line of glyphs from left to right, by their
+/// uJustification: for each word that has one, the glyph that is the
+/// point and the glyph that takes its width (None: the point is there
+/// but its width is lost). As Windows' ScriptJustify chooses them
+/// (measured, #849: runs 50362900312 and 50468767157, uspprobe's `sj`
+/// lines of made-up classes — all 30600 lines of up to four glyphs over
+/// every class, and every random one of up to eleven; run 50334625634,
+/// the items of 60 Arabic words in DejaVu Sans and Tahoma):
+/// - the words are the runs between glyphs of class 1, 2 or 4 (blanks
+///   and characters) before the last glyph;
+/// - a word's point is its glyph of the highest priority: KASHIDA (8),
+///   then SEEN (14) and SEEN_M (15), HA (10), ALEF (9), a BARA (13)
+///   followed by a BA (12), BARA, RA (11), NORMAL (7), BA; of equals
+///   the first, but the last plain BARA. The line's last glyph is a
+///   point only as KASHIDA, SEEN or SEEN_M;
+/// - KASHIDA, SEEN and SEEN_M take the width themselves; the others
+///   give it to the glyph after them, "BARA then BA" to the one after
+///   the BA. A taker past the line's end is no point at all ("0 7",
+///   "7 13 12": nothing to stretch); one that is a blank or a character
+///   before the last glyph is a point whose width is lost ("7 1 8" 13
+///   wider: 7 to the KASHIDA and the first word's 6 to no glyph);
+/// - a KASHIDA, SEEN or SEEN_M with diacritics (fDiacritic glyphs, its
+///   marks) before it gives the width to the first of them: the kashida
+///   is drawn left of the letter's marks (run 50470916569, the `sj6`
+///   lines: "0d 8 1 11 4" 81 wider with iMinKashida 7 is 41 to the
+///   diacritic and 40 to the last glyph).
+pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<usize>)> {
+    let n = kinds.len();
+    let own = |k: u8| matches!(k, JUSTIFY_ARABIC_KASHIDA | JUSTIFY_ARABIC_SEEN | JUSTIFY_ARABIC_SEEN_M);
+    let bara_ba = |i: usize| kinds[i] == JUSTIFY_ARABIC_BARA && kinds.get(i + 1) == Some(&JUSTIFY_ARABIC_BA);
+    let priority = |i: usize| match kinds[i] {
+        JUSTIFY_ARABIC_KASHIDA => 9,
+        JUSTIFY_ARABIC_SEEN | JUSTIFY_ARABIC_SEEN_M => 8,
+        JUSTIFY_ARABIC_HA => 7,
+        JUSTIFY_ARABIC_ALEF => 6,
+        JUSTIFY_ARABIC_BARA if bara_ba(i) => 5,
+        JUSTIFY_ARABIC_BARA => 4,
+        JUSTIFY_ARABIC_RA => 3,
+        JUSTIFY_ARABIC_NORMAL => 2,
+        JUSTIFY_ARABIC_BA => 1,
+        _ => 0,
+    };
+    let mut points = Vec::new();
+    let mut start = 0;
+    while start < n {
+        let end = (start..n).find(|&i| i + 1 < n && parts_words(kinds[i])).unwrap_or(n);
+        let mut best: Option<(usize, u8)> = None;
+        for i in start..end {
+            let p = priority(i);
+            if p == 0 || (i + 1 >= n && !own(kinds[i])) {
+                continue;
+            }
+            if best.is_none_or(|(_, b)| p > b || (p == b && p == 4)) {
+                best = Some((i, p));
+            }
+        }
+        if let Some((point, p)) = best {
+            let taker = if own(kinds[point]) {
+                (0..point).rev().find(|&i| !diacritics.get(i).copied().unwrap_or(false)).map_or(0, |i| i + 1)
+            } else if p == 5 {
+                point + 2
+            } else {
+                point + 1
+            };
+            if taker < n {
+                points.push((point, (taker + 1 >= n || !parts_words(kinds[taker])).then_some(taker)));
+            }
+        }
+        start = end + 1;
     }
-    let mut rest = dx;
-    if !blanks.is_empty() {
-        let counted: Vec<i32> = (0..n - 1).filter(|&i| !zero(i) && kinds[i] != 0).map(|i| advances[i]).collect();
-        let average = if counted.is_empty() { 0 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
-        let limit = 3 * average;
-        if characters.is_empty() || dx <= limit * blanks.len() as i32 {
-            share(&mut out, &blanks, dx);
-            return out;
-        }
-        for &b in &blanks {
-            out[b] += limit;
-        }
-        rest = dx - limit * blanks.len() as i32;
-        let count = characters.len() as i32;
-        if rest / count < (average + 2) / 4 {
-            let odd = rest % count;
-            share(&mut out, &takers, rest - odd);
-            for &i in &characters[characters.len() - odd as usize..] {
-                out[i] += 1;
+    points
+}
+
+/// Uniscribe's ScriptJustify, and ScriptStringAnalyse's SSA_FIT: glyphs
+/// from left to right made `dx` wider or narrower, a kashida at least
+/// `min_kashida` wide (iMinKashida). A line with no Arabic letter's
+/// class (7 to 15), one glyph alone and a narrower line go by
+/// `justified`. With one, as Windows shares the width (measured, #849:
+/// the same runs as `kashida_points`, whose `sj` lines — 38000 of run
+/// 50362900312 and 46900 of run 50468767157, the second with lines of
+/// up to eleven glyphs, any amount up to 300 and any iMinKashida — this
+/// gives every one of; and the 9980 lines of run 50470916569 with
+/// fDiacritic, fZeroWidth and glyphs that start no cluster, but 261 of
+/// the 6517 where a diacritic has a class of its own):
+/// - with iMinKashida over 0 and kashida points, the width goes to
+///   min(points, dx / iMinKashida) of them, those with a taker first,
+///   evenly, the earlier ones one more of what does not divide; a
+///   point's share with no taker is lost (the line then ends up less
+///   than `dx` wider);
+/// - else (no point, iMinKashida 0 or less, or `dx` under iMinKashida)
+///   the blanks and characters before the last glyph take it as in
+///   `justified`, the blanks' limit three times the average advance of
+///   those takers and of the kashida points' takers (zero-width glyphs
+///   and diacritics not counted; 5 when none is left to count);
+/// - with no blank or character before the last glyph either: a line
+///   that has kashida points and iMinKashida over `dx` shares the width
+///   among all its glyphs, the last ones one more ("9 12 0" 4 wider with
+///   iMinKashida 7: 1 1 2); any other is left as it is.
+///
+/// Not covered: glyphs with fDiacritic that have a class of their own
+/// (ScriptShape gives a mark none): Windows moves some widths there
+/// that this does not, and for some such lines (a blank that is a
+/// diacritic before a KASHIDA, SEEN or SEEN_M, with no kashida used)
+/// its ScriptJustify never returns (#930). And a zero-width character
+/// (fZeroWidth with class 2) takes none here, as in `justified`, where
+/// Windows gives it a character's share (#929).
+pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool], advances: &[i32], dx: i32, min_kashida: i32) -> Vec<i32> {
+    let n = kinds.len().min(advances.len());
+    if dx <= 0 || n < 2 {
+        return justified(kinds, zero_width, advances, dx);
+    }
+    let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
+    let diacritic = |i: usize| diacritics.get(i).copied().unwrap_or(false);
+    // (A mark is SCRIPT_JUSTIFY_NONE on Windows.)
+    let kinds: Vec<u8> = (0..n).map(|i| if zero(i) && kinds[i] == JUSTIFY_CHARACTER { 0 } else { kinds[i] }).collect();
+    let kinds = &kinds[..];
+    let mut out = advances.to_vec();
+    let points = kashida_points(kinds, diacritics);
+    if min_kashida > 0 && !points.is_empty() {
+        let used = points.len().min((dx / min_kashida) as usize);
+        if used > 0 {
+            let takers = points.iter().filter_map(|p| p.1).map(Some).chain(points.iter().filter(|p| p.1.is_none()).map(|_| None)).take(used);
+            let (each, rest) = (dx / used as i32, (dx % used as i32) as usize);
+            for (k, taker) in takers.enumerate() {
+                if let Some(taker) = taker {
+                    out[taker] += each + i32::from(k < rest);
+                }
             }
             return out;
         }
     }
-    share(&mut out, &takers, rest);
+    let class = |i: usize| kinds[i];
+    if !(0..n - 1).any(|i| parts_words(kinds[i])) {
+        if min_kashida > 0 && !points.is_empty() {
+            share(&mut out[..n], &(0..n).collect::<Vec<_>>(), dx);
+        }
+        return out;
+    }
+    let counted: Vec<i32> = (0..n).filter(|&i| !zero(i) && !diacritic(i) && ((i + 1 < n && parts_words(kinds[i])) || points.iter().any(|p| p.1 == Some(i)))).map(|i| advances[i]).collect();
+    let average = if counted.is_empty() { 5 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
+    widen(&mut out[..n], &class, average, dx);
     out
+}
+
+/// Whether ScriptJustify answers S_FALSE and leaves the advances as
+/// they were: of two glyphs or more, made narrower when the first glyph
+/// is of no class, or made wider with no blank or character before the
+/// last glyph and no kashida point, whatever iMinKashida ("0 7" 13
+/// wider, "13 12" with iMinKashida 0). (A line with a point and
+/// iMinKashida 0, or whose points all lose their width, is S_OK and
+/// unchanged; one glyph alone S_OK.)
+/// Windows, #865 and #849: every `sj` line of runs 50362900312,
+/// 50468767157 and 50470916569 that it returned for (100385, 785 of
+/// them S_FALSE).
+pub fn justify_does_nothing(kinds: &[u8], diacritics: &[bool], dx: i32) -> bool {
+    let n = kinds.len();
+    if n < 2 || dx == 0 {
+        return false;
+    }
+    if dx < 0 {
+        return kinds[0] == 0;
+    }
+    !kinds[..n - 1].iter().any(|&k| parts_words(k)) && kashida_points(kinds, diacritics).is_empty()
+}
+
+/// The kashida glyphs that fill `extra` more width before a glyph, each
+/// `width` wide: their advances from left to right, ceil(extra / width)
+/// of them, the first as much narrower as makes the sum `extra`. None
+/// when `extra` is under a kashida's width.
+/// As Windows lists them in GetCharacterPlacementW's GCP_KASHIDA and
+/// draws them in ScriptTextOut with piJustify and ScriptStringOut after
+/// SSA_FIT (measured, #833 and #849: run 50334625634, salam in DejaVu
+/// Sans, kashida 7 wide, 13 wider is two kashidas 6 and 7 before the
+/// seen, 40 wider six of 5 7 7 7 7 7; run 50470916569, `sweep5` and
+/// `drawn6`: every amount from 1 to 120 on eight lines in DejaVu Sans
+/// and Tahoma, and ScriptTextOut's picture the same as these glyphs
+/// drawn, for a glyph of any class of an Arabic item, when the amount
+/// is at least the kashida's width; under it nothing is drawn and the
+/// glyph stays at the left of its wider cell).
+pub fn kashida_fill(extra: i32, width: i32) -> Vec<i32> {
+    if width <= 0 || extra < width {
+        return Vec::new();
+    }
+    let count = (extra + width - 1) / width;
+    let mut out = vec![width; count as usize];
+    out[0] = extra - (count - 1) * width;
+    out
+}
+
+/// GetCharacterPlacementW's GCP_KASHIDA: `placement` of a line (as
+/// `placement` gives it) whose glyphs are `stretch` wider each, the
+/// font's kashida glyph `kashida` (its index and advance) put before
+/// each such glyph (`kashida_fill`). lpGlyphs and lpDx grow; lpOrder
+/// stays as it was, so a character at or after a kashida names the
+/// glyph now at its old place, and lpCaretPos is that glyph's edge
+/// (Windows, run 50334625634: salam 13 wider is glyphs 1390 5366 1385
+/// 1385 5293, lpDx 15 14 6 7 20, lpOrder 2 1 1 0 as before and carets
+/// 34 28 28 14 — the seen's caret the first kashida's right edge less
+/// one).
+pub fn insert_kashidas(placement: &mut Placement, stretch: &[i32], kashida: (u16, i32)) {
+    let (mut glyphs, mut dx) = (Vec::new(), Vec::new());
+    for (g, (&glyph, &advance)) in placement.glyphs.iter().zip(&placement.dx).enumerate() {
+        for fill in kashida_fill(stretch.get(g).copied().unwrap_or(0), kashida.1) {
+            glyphs.push(kashida.0);
+            dx.push(fill);
+        }
+        glyphs.push(glyph);
+        dx.push(advance);
+    }
+    let edges = |dx: &[i32]| {
+        let mut x = 0;
+        let lefts: Vec<i32> = dx.iter().map(|&advance| (x, x += advance).0).collect();
+        (lefts, x)
+    };
+    let (was, _) = edges(&placement.dx);
+    let (lefts, x) = edges(&dx);
+    for (i, &glyph) in placement.order.iter().enumerate() {
+        let glyph = glyph as usize;
+        if glyph < placement.dx.len() && i < placement.carets.len() {
+            // A caret at its glyph's left stays at the left of the glyph
+            // now there; one at the right (a right-to-left character's,
+            // a pixel inside) as far from the right.
+            let from_right = was[glyph] + placement.dx[glyph] - placement.carets[i];
+            placement.carets[i] = if placement.carets[i] == was[glyph] { lefts[glyph] } else { lefts[glyph] + dx[glyph] - from_right };
+        }
+    }
+    placement.glyphs = glyphs;
+    placement.dx = dx;
+    placement.width = x;
 }
 
 impl Line {
@@ -463,6 +725,30 @@ impl Line {
             return self.kinds.clone();
         }
         self.owners.iter().map(|&o| if units.get(o) == Some(&0x20) { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER }).collect()
+    }
+
+    /// GCP_JUSTIFY with GCP_KASHIDA: how much wider each glyph is to be
+    /// by kashidas, the font's kashida `width` wide, for the line to be
+    /// `target` wide; None when no kashida is used (the line is not
+    /// wider by a kashida's width, or has no kashida point), and then
+    /// `justify` widens it. The advances stay as they are: the kashidas
+    /// are glyphs of their own (`insert_kashidas`).
+    /// As Windows does it (measured, #833: run 50470916569, `sweep5`,
+    /// 720 lines of DejaVu Sans and Tahoma, every one): ScriptJustify's
+    /// kashida points over the whole line with iMinKashida the
+    /// kashida's width (" beh beh beh " 13 wider: 6 and 7 before the
+    /// medial beh, the spaces as they were; 3 wider: the first space).
+    pub fn kashida_stretch(&self, units: &[u16], target: i32, width: i32) -> Option<Vec<i32>> {
+        let extra = target - self.width();
+        if width <= 0 || extra < width || self.glyphs.is_empty() {
+            return None;
+        }
+        let kinds = self.justify_kinds(units);
+        if kashida_points(&kinds, &self.diacritics).is_empty() {
+            return None;
+        }
+        let wider = justified_kashida(&kinds, &[], &self.diacritics, &self.advances, extra, width);
+        Some(wider.iter().zip(&self.advances).map(|(new, old)| new - old).collect())
     }
 
     /// GetCharacterPlacement's GCP_JUSTIFY (with GCP_MAXEXTENT): the line
@@ -910,5 +1196,99 @@ mod tests {
         let linked = Linked { fonts: Vec::new(), glyphs: Vec::new(), starts: Vec::new() };
         assert!(shape(&linked, &wide("abc"), false, None).is_none());
         assert!(shape(&linked, &wide("سلام"), false, None).is_none());
+    }
+
+    /// Numbers after a word of a kept line ("c 1 2 a 3": `after(line, "c")`
+    /// is 1 2).
+    fn numbers(text: &str) -> Vec<i32> {
+        text.split(';').next().unwrap_or("").split_whitespace().map_while(|t| t.parse().ok()).collect()
+    }
+
+    /// ScriptJustify as Windows 10.0.26100 justified 2500 lines (#849):
+    /// every 59th line of run 50362900312, every 131st and 20th of run
+    /// 50468767157's patterns and random lines, every 10th and 4th of run
+    /// 50470916569's narrower and flagged ones. Each is "c" the glyphs'
+    /// uJustification (0x100: no cluster start, 0x200: fDiacritic, 0x400:
+    /// fZeroWidth), "a" their advances, iDx, iMinKashida, the HRESULT and
+    /// what each glyph gained. (Not among them: the lines Windows never
+    /// returned for, those with a diacritic of a class of its own, and
+    /// those with a zero-width character, which takes none here.)
+    #[test]
+    fn justified_kashida_is_windows_on_the_kept_lines() {
+        let mut modes = [0; 3];
+        let mut wrong_hr = Vec::new();
+        for line in include_str!("testdata/justify849-windows.txt").lines() {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let says_nothing = line.contains("hr=1:");
+            let gained = numbers(line.split_once(": ").unwrap().1);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let out = justified_kashida(&kinds, &zero, &diacritics, &advances, dx, min);
+            let got: Vec<i32> = out.iter().zip(&advances).map(|(o, a)| o - a).collect();
+            assert_eq!(got, gained, "{line}");
+            if justify_does_nothing(&kinds, &diacritics, dx) != says_nothing {
+                wrong_hr.push(line);
+            }
+            let points = kashida_points(&kinds, &diacritics);
+            modes[if dx > 0 && min > 0 && !points.is_empty() && dx >= min { 0 } else if kinds.iter().any(|&k| k >= JUSTIFY_ARABIC_NORMAL) { 1 } else { 2 }] += 1;
+        }
+        // Lines widened by kashidas, Arabic ones widened without, and
+        // lines with no Arabic class.
+        assert!(modes.iter().all(|&m| m > 300), "{modes:?}");
+        assert!(wrong_hr.is_empty(), "{} {:?}", wrong_hr.len(), &wrong_hr[..wrong_hr.len().min(12)]);
+    }
+
+    /// The kashida points, one a word: the highest class, the first of
+    /// equals but the last plain BARA; the width to the glyph after it,
+    /// to a KASHIDA or SEEN itself.
+    #[test]
+    fn kashida_points_are_a_words_highest_class() {
+        let points = |kinds: &[u8]| kashida_points(kinds, &[]);
+        // salam as ScriptShape gives it, from the left: meem (alone, 0),
+        // lam-alef (7), seen (initial, 14): the seen, which takes it.
+        assert_eq!(points(&[0, 7, 14]), [(2, Some(2))]);
+        // A tatweel before anything.
+        assert_eq!(points(&[14, 8, 9]), [(1, Some(1))]);
+        // Three behs (final 9, medial 12, initial 0): the alef class,
+        // the width to the glyph right of it.
+        assert_eq!(points(&[9, 12, 0]), [(0, Some(1))]);
+        // BARA followed by BA: two glyphs on; a plain BARA: the last.
+        assert_eq!(points(&[13, 12, 0]), [(0, Some(2))]);
+        assert_eq!(points(&[13, 0, 13, 0]), [(2, Some(3))]);
+        // Two words: a point each; the first's taker is the blank, so
+        // its share goes to no glyph.
+        assert_eq!(points(&[7, 1, 8]), [(0, None), (2, Some(2))]);
+        // The line's last glyph is a point only as a KASHIDA or SEEN.
+        assert_eq!(points(&[0, 9]), []);
+        assert_eq!(points(&[0, 14]), [(1, Some(1))]);
+        // A SEEN's marks left of it take its kashida.
+        assert_eq!(kashida_points(&[9, 0, 0, 14], &[false, true, true, false]), [(3, Some(1))]);
+    }
+
+    #[test]
+    fn justified_kashida_shares_among_as_many_points_as_fit() {
+        let j = |kinds: &[u8], advances: &[i32], dx: i32, min: i32| justified_kashida(kinds, &[], &[], advances, dx, min);
+        // Two words with a point each, 13 wider: one kashida of 7 fits,
+        // the first point's; 14: both.
+        assert_eq!(j(&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 13, 7), [24, 20, 7, 8, 24, 7, 7]);
+        assert_eq!(j(&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 15, 7), [24, 15, 7, 8, 24, 14, 7]);
+        // Under a kashida: the blank, as a line with no Arabic.
+        assert_eq!(j(&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 6, 7), [24, 7, 7, 14, 24, 7, 7]);
+        // No blank and under a kashida: every glyph, the last ones more.
+        assert_eq!(j(&[9, 12, 0], &[24, 7, 7], 5, 7), [25, 9, 9]);
+        // iMinKashida 0: no kashida; nothing takes the width.
+        assert_eq!(j(&[9, 12, 0], &[24, 7, 7], 5, 0), [24, 7, 7]);
+        assert!(justify_does_nothing(&[0, 0], &[], 5) && !justify_does_nothing(&[2, 0], &[], 5) && !justify_does_nothing(&[9, 12, 0], &[], 5) && justify_does_nothing(&[0, 0, 7], &[], 5));
+    }
+
+    #[test]
+    fn kashida_fill_is_whole_kashidas_after_a_narrower_first() {
+        assert_eq!(kashida_fill(6, 7), [] as [i32; 0]);
+        assert_eq!(kashida_fill(7, 7), [7]);
+        assert_eq!(kashida_fill(13, 7), [6, 7]);
+        assert_eq!(kashida_fill(40, 7), [5, 7, 7, 7, 7, 7]);
+        assert_eq!(kashida_fill(40, 0), [] as [i32; 0]);
     }
 }
