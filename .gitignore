@@ -20,3 +20,4 @@ perf.data*
 # Decompiler/disassembler output derived from Microsoft's Notepad
 /docs/win95-notepad-decompiled/
 /docs/win95-notepad-disassembly.md
+__pycache__/
