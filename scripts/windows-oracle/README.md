@@ -45,6 +45,7 @@ compare with it.
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
 | `lv977.c` | a list view's icon views past lvicon927.c (#977, #975, #978), comctl32 version 5, the system font: when items added take their places (a batch, one at a time after LVM_GETITEMRECT, LVM_GETITEMCOUNT, LVM_GETVIEWRECT, LVM_GETORIGIN, UpdateWindow or the message loop), LVM_GETITEMPOSITION in each view by image list, LVM_SETITEMPOSITION and LVM_SETITEMPOSITION32 in six styles and LVM_ARRANGE after them, items added after one was moved, large icons' labels that break into lines at three spacings (focused and not, with LVS_NOLABELWRAP), and LVM_ENSUREVISIBLE | `crates/otw-win32-comctl/src/win32/testdata/lv977-windows.txt` |
 | `bars985.c` | what the MIRROR guest's "leftovers" left unexplained (#985), comctl32 version 5: the font a toolbar, a status bar and a rebar have before WM_SETFONT and its metrics, TBSTYLE_LIST and other toolbars' TB_GETITEMRECT and TB_GETBUTTONSIZE without and with images and DEFAULT_GUI_FONT, status bars' heights and SB_GETRECT in several parents and fonts, RB_HITTEST along every row of rebars with and without grippers, labels, RBBS_CHILDEDGE and RBS_BANDBORDERS (and RB_GETBANDBORDERS, the children's places), the WM_MEASUREITEM owner-drawn list boxes send, SendInput's absolute moves | `crates/otw-win32-comctl/src/win32/testdata/bars985-windows.txt` (the rebar lines replayed in `rebar.rs`; the others in the tests of `commctrl.rs` and `crates/otw-win32-core/src/win32/controls.rs` that cite its run) |
+| `lv989.c` | a list view's icons left of or above 0 (#989), past lv977.c: LVM_GETORIGIN, the bars and LVM_GETVIEWRECT as LVM_SETITEMPOSITION32 puts an item at negative points and back (large and small icons, two sizes, LVS_NOLABELWRAP's wide label), LVM_ARRANGE with the origin left of 0 in views of four widths, and LVM_ARRANGE(LVA_SNAPTOGRID) of items moved off their cells (large icons, LVS_ALIGNLEFT, small icons, LVS_AUTOARRANGE) | `crates/otw-win32-comctl/src/win32/testdata/lv989-windows.txt` |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
 | `user940.c` (built twice: plain, and with `/DV6` for comctl32 6's manifest as `user940v6.exe`, run as `user940v6.exe combo`) | who is told the mouse capture moved (#940): SetCapture of another window, of the same one and of none, ReleaseCapture, a hidden or disabled window's capture, a popup menu, the keyboard and mouse move/size loops and scroll bars held (SendInput); a list box's caret in single- and multiple-selection lists and a combo's list (#939); how high a combo box's list drops for the height it was made with, CB_GETMINVISIBLE and CB_SETMINVISIBLE (#938), the list window's parent and owner, an owner-drawn combo's WM_MEASUREITEM, the wheel sent and typed to a closed and a dropped combo (#941); the styles CreateWindowEx and SetWindowLong add (#953); WM_GETMINMAXINFO in a sizing drag, the keyboard Size and maximizing with seven answers (#954) | `crates/otw-win32-core/src/win32/testdata/user940-windows.txt` and `user940-v6-windows.txt` (Server 2025) |
 | `auth651.c` with `auth651i.c` (`cl auth651.c auth651i.c winhttp.lib wininet.lib ws2_32.lib advapi32.lib`; run plain and as `auth651.exe second`) | WinHTTP's and WinINet's NTLM, Negotiate and Digest against a server on its own thread that prints every request (#651): WinHttpQueryAuthSchemes of challenges in one header and in several; the messages of NTLM with WinHttpSetCredentials, with the USERNAME/PASSWORD options and with default credentials under each WINHTTP_OPTION_AUTOLOGON_POLICY to localhost, 127.0.0.1, the runner's address and its dotted name; Negotiate with no Kerberos; Digest of MD5, MD5-sess, SHA-256, `auth-int` and no `qop`; the scheme chosen among several; names without a domain and user principal names; a challenge without a timestamp; a proxy's 407 for http and CONNECT; WinINet's InternetConnect credentials and INTERNET_OPTION_USERNAME. Runs 50504222517 and 50504752242 (Server 2025, build 26100) | two rounds' messages in `crates/otw-win32-net/src/win32/inet/testdata/ntlm-windows.txt` (replayed by `inet/ntlm_tests.rs`); the Digest headers, the schemes and the policy's answers inline in `inet/digest.rs`, `inet/handshake_tests.rs` and `nt6/winhttp_requests/tests.rs` |
@@ -1076,6 +1077,36 @@ a status bar's SB_GETRECT keeping 18 for the grip in a sizable parent
 even without SBARS_SIZEGRIP; a band without RBBS_CHILDEDGE as high as
 its child (20, not 24), its child's right edge 4 before the band's end
 or its chevron.
+
+Run 50504499585 (2026-12-19, Windows Server 2025 and 2022, a workflow
+of its own on branch `ci-989`: `cl /nologo /W3 lv989.c user32.lib
+gdi32.lib comctl32.lib`; both printed the same): #989. What it settled:
+
+* Large and small icons' view rectangle is their items' bounds (to 2
+  past the right and bottom) and the origin's point, taken when the
+  items, the window's size or the view change, not when the view
+  scrolls; the bars count from its left and top. A bar is shown while
+  the view is wider (higher) than the client area, or as wide and
+  reaching past it; one that fits but reaches past the client area is
+  given the view's range with a page of all of it, not shown, and the
+  origin goes to the view's left (an item at -20,2 among large icons of
+  75, bounds from -28: SB_HORZ 0..165 page 166, LVM_GETORIGIN -28,0).
+  Each bar's position is the origin's place in the view, as far as the
+  bar goes (the view from -68, a page of 169 of 206: position 37, the
+  origin -31). The origin stays when the items come back; both bars
+  going at once leave the window none (GetScrollInfo fails).
+* LVM_ARRANGE skips each cell that overlaps the item placed before it
+  where that one shows, scrolled by the origin: with the origin at -28
+  large icons of 75 go to every other cell (21, 171, 321 in a row of
+  five; one to a row of two, the "unexplained" arrangement of lv977.c),
+  at -13 to every cell; a label of 111 with LVS_NOLABELWRAP sends the
+  next item to the next row.
+* LVA_SNAPTOGRID moves each item to its nearest cell (from its point
+  less the cell's offset, half a cell or more away from 0), in the order
+  LVM_ARRANGE takes them; one that finds the one before it in its row
+  there or further on goes to the cell after it, past the client area
+  too; with LVS_ALIGNLEFT the order is by columns but the push still
+  across, so two may share a cell; LVS_AUTOARRANGE changes nothing.
 
 Run 50496805347 (2026-12-19, Windows Server 2025, a workflow of its own
 on branch `ci-977`: `cl /nologo /W3 lv977.c user32.lib gdi32.lib
