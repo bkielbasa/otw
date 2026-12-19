@@ -67,6 +67,13 @@ pub struct InstalledApp {
     /// DisplayIcon: the file its icon is in, and which icon
     /// (`"C:\\Program Files\\Notepad++\\notepad++.exe,0"`).
     pub icon: Option<(String, i32)>,
+    /// InstallLocation: the program's folder, when the key names it.
+    pub location: Option<String>,
+    /// winget installed it as a portable program
+    /// (`WinGetInstallerType = portable`): its files are in winget's
+    /// package folder and its key is winget's, updated by replacing the
+    /// files ([`crate::portable`]).
+    pub portable: bool,
 }
 
 /// Splits a `DisplayIcon` value into the file and the icon's index:
@@ -220,7 +227,11 @@ pub fn newer_version(package: &Package, installed: &str) -> Option<String> {
 
 /// [`newer_version`] with the package's version list, which maps a
 /// registry version to the package version whose range holds it.
-pub fn newer_version_mapped(package: &Package, installed: &str, versions: &[VersionArp]) -> Option<String> {
+pub fn newer_version_mapped(
+    package: &Package,
+    installed: &str,
+    versions: &[VersionArp],
+) -> Option<String> {
     if installed.trim().is_empty() || package.latest_version.is_empty() {
         // An unknown version is not offered an update (as winget does).
         return None;
@@ -499,16 +510,31 @@ impl Launch {
     /// the installer type's own (NSIS `/S`, Inno Setup `/VERYSILENT ...`,
     /// WiX Burn and Windows Installer `/quiet /norestart`), then its custom
     /// switch, and its upgrade switch when updating.
+    ///
+    /// A zip with an installer inside runs as that installer's type does;
+    /// `path` is then the installer unpacked from it
+    /// ([`crate::nested::unpack`]). Portable programs run no installer
+    /// ([`crate::portable`]).
     pub fn for_installer(installer: &Installer, path: &Path, upgrade: bool) -> Result<Launch> {
-        let kind = installer.installer_type.as_str();
+        let kind = installer.effective_type();
         let default_silent = match kind {
             "nullsoft" => Some("/S"),
             "inno" => Some("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
             "burn" | "msi" | "wix" => Some("/quiet /norestart"),
             "exe" | "" => None,
+            "portable" => {
+                return Err(Error::Unsupported(
+                    "a portable program has no installer to run; its files are put in place".into(),
+                ))
+            }
             other => {
                 return Err(Error::Unsupported(format!(
-                    "{other} installers cannot be run by the App Center yet"
+                    "{} installers cannot be run by the App Center yet",
+                    if installer.installer_type == "zip" {
+                        format!("zip/{other}")
+                    } else {
+                        other.to_string()
+                    }
                 )))
             }
         };
@@ -546,7 +572,7 @@ impl Launch {
 /// Installer's "restart needed" codes (3010, 1641).
 pub fn succeeded(installer: &Installer, code: u32) -> bool {
     code == 0
-        || (matches!(installer.installer_type.as_str(), "msi" | "wix" | "burn")
+        || (matches!(installer.effective_type(), "msi" | "wix" | "burn")
             && (code == 3010 || code == 1641))
 }
 
@@ -556,6 +582,27 @@ pub trait System {
     fn installed_apps(&self) -> Vec<InstalledApp>;
     /// Runs it and waits; its exit code.
     fn run(&mut self, launch: &Launch) -> Result<u32>;
+
+    /// The values of `app`'s uninstall key, read now (none where the
+    /// system cannot tell).
+    fn uninstall_values(&self, app: &InstalledApp) -> Vec<(String, RegValue)> {
+        let _ = app;
+        Vec::new()
+    }
+
+    /// Sets values of `app`'s uninstall key (a portable program's
+    /// `DisplayVersion` after its files were replaced).
+    fn set_uninstall_values(
+        &mut self,
+        app: &InstalledApp,
+        values: &[(String, RegValue)],
+    ) -> Result<()> {
+        let _ = values;
+        Err(Error::Unsupported(format!(
+            "the uninstall entry of {} cannot be changed here",
+            app.name
+        )))
+    }
 
     /// Runs installers that need an administrator's rights one after the
     /// other, asking for those rights once for all of them where the
@@ -620,6 +667,21 @@ pub fn installers_for(manifest: &Manifest, app: Option<&InstalledApp>) -> Vec<In
     let Some(app) = app else {
         return manifest.installers.clone();
     };
+    // A program winget installed as a portable one is updated by a
+    // portable installer (its key is winget's own); any other is not.
+    let manifest = Manifest {
+        installers: manifest
+            .installers
+            .iter()
+            .filter(|i| i.is_portable() == app.portable)
+            .cloned()
+            .collect(),
+        ..manifest.clone()
+    };
+    if app.portable {
+        return manifest.installers;
+    }
+    let manifest = &manifest;
     let same_key: Vec<Installer> = manifest
         .installers
         .iter()
@@ -664,9 +726,20 @@ pub struct Installed {
 /// Progress of [`install`], for the front end to show.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    Downloading { url: String },
-    Downloaded { done: u64, total: Option<u64> },
-    Running { launch: Launch },
+    Downloading {
+        url: String,
+    },
+    Downloaded {
+        done: u64,
+        total: Option<u64>,
+    },
+    Running {
+        launch: Launch,
+    },
+    /// A portable program's files are being replaced in its folder.
+    Replacing {
+        name: String,
+    },
 }
 
 /// What [`plan`] chose to install.
@@ -684,9 +757,31 @@ impl Planned {
         format!("{}-{}.exe", self.id, self.version)
     }
 
-    /// How to run it once downloaded to `path`.
+    /// How to run it once downloaded to `path` (for a zip, the installer
+    /// unpacked from it).
     pub fn launch(&self, path: &Path, upgrade: bool) -> Result<Launch> {
         Launch::for_installer(&self.installer, path, upgrade)
+    }
+
+    /// Readies the download at `path` to run: a zip's installer is
+    /// unpacked beside it. The launch, and the unpacked folder to delete
+    /// after it ran.
+    pub fn prepare(
+        &self,
+        path: &Path,
+        upgrade: bool,
+    ) -> Result<(Launch, Option<crate::nested::Unpacked>)> {
+        if !crate::nested::is_nested_installer(&self.installer) {
+            return Ok((self.launch(path, upgrade)?, None));
+        }
+        let unpacked = crate::nested::unpack(&self.installer, path)?;
+        match self.launch(&unpacked.installer, upgrade) {
+            Ok(launch) => Ok((launch, Some(unpacked))),
+            Err(e) => {
+                unpacked.remove();
+                Err(e)
+            }
+        }
     }
 }
 
@@ -711,6 +806,31 @@ pub fn plan<F: Fetch>(
     let choice = select::choose(&candidates, &prefs)
         .map_err(|e| Error::NotFound(format!("{} {}: {e}", manifest.id, manifest.version)))?;
     let installer = choice.installer.clone();
+    if installer.is_portable() {
+        // Its files are put in place by the App Center itself, over the
+        // version winget installed.
+        if !previous.is_some_and(|p| p.portable) {
+            return Err(Error::Unsupported(format!(
+                "{} {}: a portable program is updated here, not installed",
+                manifest.id, manifest.version
+            )));
+        }
+        if let Some(p) = previous.filter(|p| p.scope == Scope::Machine) {
+            return Err(Error::Unsupported(format!(
+                "{}: a portable program installed for every user cannot be updated here yet",
+                p.name
+            )));
+        }
+        return Ok(Planned {
+            id: manifest.id,
+            name: manifest.name,
+            version: manifest.version,
+            installer,
+        });
+    }
+    if crate::nested::is_nested_installer(&installer) {
+        crate::nested::nested_path(&installer)?;
+    }
     let launch_check = Launch::for_installer(&installer, Path::new("setup"), previous.is_some())?;
     if !launch_check.silent {
         return Err(Error::Unsupported(format!(
@@ -789,7 +909,39 @@ pub fn install<F: Fetch>(
         &planned.fallback_name(),
         &mut |n, total| step(Step::Downloaded { done: n, total }),
     )?;
-    let launch = planned.launch(&done.path, previous.is_some())?;
+    if planned.installer.is_portable() {
+        let result = match previous {
+            Some(previous) => {
+                step(Step::Replacing {
+                    name: previous.name.clone(),
+                });
+                crate::portable::update(
+                    system,
+                    &mut crate::portable::RealFiles,
+                    previous,
+                    &crate::portable::NewVersion {
+                        installer: &planned.installer,
+                        download: &done.path,
+                        sha256: &done.sha256,
+                        version: &planned.version,
+                    },
+                )
+            }
+            None => Err(Error::Unsupported(
+                "a portable program is updated here, not installed".into(),
+            )),
+        };
+        let _ = std::fs::remove_file(&done.path);
+        result?;
+        return Ok(finish_install(system, state, package, previous, planned));
+    }
+    let (launch, unpacked) = match planned.prepare(&done.path, previous.is_some()) {
+        Ok(ready) => ready,
+        Err(e) => {
+            let _ = std::fs::remove_file(&done.path);
+            return Err(e);
+        }
+    };
     step(Step::Running {
         launch: launch.clone(),
     });
@@ -819,6 +971,9 @@ pub fn install<F: Fetch>(
         system.run(&launch)
     };
     let _ = std::fs::remove_file(&done.path);
+    if let Some(unpacked) = unpacked {
+        unpacked.remove();
+    }
     let code = code?;
     if !succeeded(&planned.installer, code) {
         return Err(Error::Installer {
@@ -826,6 +981,18 @@ pub fn install<F: Fetch>(
             code,
         });
     }
+    Ok(finish_install(system, state, package, previous, planned))
+}
+
+/// After the installer ran well: the program found in the registry, and
+/// recorded.
+fn finish_install(
+    system: &dyn System,
+    state: &mut State,
+    package: &Package,
+    previous: Option<&InstalledApp>,
+    planned: Planned,
+) -> Installed {
     let found = find_after(
         &system.installed_apps(),
         package,
@@ -835,11 +1002,11 @@ pub fn install<F: Fetch>(
     if let Some(app) = &found {
         state.record(&planned.id, &planned.version, &app.key);
     }
-    Ok(Installed {
+    Installed {
         id: planned.id,
         version: planned.version,
         app: found,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -858,6 +1025,8 @@ pub(crate) mod tests {
             msi: false,
             uninstall: None,
             icon: None,
+            location: None,
+            portable: false,
         }
     }
 
@@ -1214,6 +1383,52 @@ pub(crate) mod tests {
         );
         assert!(Launch::for_installer(&inst("msix"), path, false).is_err());
         assert!(Launch::for_installer(&inst("portable"), path, false).is_err());
+        // A zip runs as the installer inside it does.
+        let zip = |nested: &str| Installer {
+            nested_installer_type: Some(nested.into()),
+            ..inst("zip")
+        };
+        let unpacked = Path::new("C:\\dl\\setup.zip.unpacked\\setup.exe");
+        let l = Launch::for_installer(&zip("inno"), unpacked, false).unwrap();
+        assert_eq!(
+            (l.program.as_str(), l.args.as_str()),
+            (
+                "C:\\dl\\setup.zip.unpacked\\setup.exe",
+                "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+            )
+        );
+        let l = Launch::for_installer(&zip("msi"), Path::new("C:\\u\\x.msi"), false).unwrap();
+        assert_eq!(
+            (l.program.as_str(), l.args.as_str(), l.elevate),
+            ("msiexec.exe", "/i \"C:\\u\\x.msi\" /quiet /norestart", true)
+        );
+        assert_eq!(
+            Launch::for_installer(&zip("nullsoft"), path, false)
+                .unwrap()
+                .args,
+            "/S"
+        );
+        assert_eq!(
+            Launch::for_installer(&zip("burn"), path, false)
+                .unwrap()
+                .args,
+            "/quiet /norestart"
+        );
+        assert_eq!(
+            Launch::for_installer(&zip("wix"), path, false)
+                .unwrap()
+                .program,
+            "msiexec.exe"
+        );
+        assert!(
+            !Launch::for_installer(&zip("exe"), path, false)
+                .unwrap()
+                .silent
+        );
+        assert!(Launch::for_installer(&zip("portable"), path, false).is_err());
+        let err = Launch::for_installer(&zip("msix"), path, false).unwrap_err();
+        assert!(err.to_string().contains("zip/msix"), "{err}");
+        assert!(succeeded(&zip("msi"), 3010) && !succeeded(&zip("inno"), 3010));
     }
 
     /// NotepadNext's installer (NSIS with NsisMultiUser) refuses `/S` alone
@@ -1495,6 +1710,251 @@ pub(crate) mod tests {
         assert_eq!(system.ran.len(), 1);
         assert!(!system.ran[0].elevate, "{:?}", system.ran[0]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Adds package `id` `version` to the fake source: its manifest's
+    /// `Installers` list as given, and the files its URLs serve.
+    pub(crate) fn add_package(
+        src: &mut crate::source::Source<FakeFetch>,
+        id: &str,
+        version: &str,
+        installers: &str,
+        files: &[(&str, Vec<u8>)],
+    ) -> Package {
+        let package = Package {
+            id: id.into(),
+            name: id.into(),
+            latest_version: version.into(),
+            hash: "fedcba9876".into(),
+            ..Default::default()
+        };
+        src.fetch.files.insert(
+            format!("{BASE}/packages/{id}/fedcba98/versionData.mszyml"),
+            mszip(
+                format!("sV: 1.0\nvD:\n- v: {version}\n  rP: manifests/p/{id}/{version}\n")
+                    .as_bytes(),
+            ),
+        );
+        src.fetch.files.insert(
+            format!("{BASE}/manifests/p/{id}/{version}"),
+            format!("PackageIdentifier: {id}\nPackageVersion: '{version}'\nPackageName: {id}\nPublisher: P\nInstallers:\n{installers}").into_bytes(),
+        );
+        for (url, data) in files {
+            src.fetch.files.insert(url.to_string(), data.clone());
+        }
+        package
+    }
+
+    #[test]
+    fn a_zip_with_an_installer_inside_runs_it_unpacked_and_cleans_up() {
+        let dir = temp_dir("install-nested");
+        let mut src = fake_source(&dir.join("cache"));
+        let zip = crate::zip::build(&[
+            ("Tool Setup/setup.exe", b"MZ tool setup 2.0"),
+            ("Tool Setup/tool.cab", b"cab"),
+        ]);
+        let sha = crate::hash::sha256_hex(&zip);
+        let package = add_package(
+            &mut src,
+            "Example.Tool",
+            "2.0",
+            &format!("- Architecture: x64\n  InstallerType: zip\n  NestedInstallerType: inno\n  NestedInstallerFiles:\n  - RelativeFilePath: Tool Setup\\setup.exe\n  InstallerUrl: https://dl.test/tool.zip\n  InstallerSha256: {sha}\n  ProductCode: Tool_is1\n  Scope: user\n"),
+            &[("https://dl.test/tool.zip", zip)],
+        );
+        let mut old = app("Tool_is1", "Tool", "Example", "1.0");
+        old.scope = Scope::User;
+        let mut system = FakeSystem {
+            apps: vec![old.clone()],
+            ran: Vec::new(),
+            code: 0,
+            becomes: Some(InstalledApp {
+                version: "2.0".into(),
+                ..old.clone()
+            }),
+        };
+        let mut state = State::default();
+        let done = install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            None,
+            Some(&old),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(done.app.unwrap().version, "2.0");
+        // The installer inside, run as Inno Setup runs, from its folder
+        // beside the download (FakeSystem saw it there).
+        let ran = &system.ran[0];
+        assert!(
+            Path::new(&ran.program).ends_with(
+                Path::new("tool.zip.unpacked")
+                    .join("Tool Setup")
+                    .join("setup.exe")
+            ),
+            "{ran:?}"
+        );
+        assert_eq!(ran.args, "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
+        assert!(!ran.elevate);
+        // Afterwards neither the zip nor what was unpacked is left.
+        assert_eq!(std::fs::read_dir(dir.join("dl")).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_zip_without_its_installer_runs_nothing() {
+        let dir = temp_dir("install-nested-bad");
+        let mut src = fake_source(&dir.join("cache"));
+        let zip = crate::zip::build(&[("readme.txt", b"no installer here")]);
+        let sha = crate::hash::sha256_hex(&zip);
+        let package = add_package(
+            &mut src,
+            "Example.Tool",
+            "2.0",
+            &format!("- Architecture: x64\n  InstallerType: zip\n  NestedInstallerType: exe\n  NestedInstallerFiles:\n  - RelativeFilePath: setup.exe\n  InstallerSwitches:\n    Silent: /q\n  InstallerUrl: https://dl.test/tool.zip\n  InstallerSha256: {sha}\n  Scope: user\n"),
+            &[("https://dl.test/tool.zip", zip)],
+        );
+        let mut old = app("Tool", "Tool", "Example", "1.0");
+        old.scope = Scope::User;
+        let mut system = FakeSystem {
+            apps: vec![old.clone()],
+            ran: Vec::new(),
+            code: 0,
+            becomes: None,
+        };
+        let err = install(
+            &src,
+            &mut system,
+            &mut State::default(),
+            &package,
+            None,
+            Some(&old),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("setup.exe"), "{err}");
+        assert!(system.ran.is_empty());
+        assert_eq!(std::fs::read_dir(dir.join("dl")).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// jq as the winget community repository has it: a portable exe, and
+    /// (for this test) an NSIS installer of the same package too.
+    fn jq_package(
+        src: &mut crate::source::Source<FakeFetch>,
+        exe: &[u8],
+        served: &[u8],
+    ) -> Package {
+        let sha = crate::hash::sha256_hex(exe);
+        add_package(
+            src,
+            "jqlang.jq",
+            "1.8.2",
+            &format!("- Architecture: x64\n  InstallerType: nullsoft\n  InstallerUrl: https://dl.test/jq-setup.exe\n  InstallerSha256: {sha}\n  Scope: user\n\
+- Architecture: x64\n  InstallerType: portable\n  Commands:\n  - jq\n  InstallerUrl: https://dl.test/jq-windows-amd64.exe\n  InstallerSha256: {sha}\n"),
+            &[
+                ("https://dl.test/jq-windows-amd64.exe", served.to_vec()),
+                ("https://dl.test/jq-setup.exe", served.to_vec()),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_portable_program_is_updated_by_replacing_its_files() {
+        let dir = temp_dir("install-portable");
+        let mut src = fake_source(&dir.join("cache"));
+        let package = jq_package(&mut src, b"MZ jq 1.8.2", b"MZ jq 1.8.2");
+        let (mut m, location, _) = crate::portable::tests::jq_machine(&dir, b"MZ jq 1.8.1");
+        let jq = m.apps[0].clone();
+        let mut state = State::default();
+        let mut steps = Vec::new();
+        let done = install(
+            &src,
+            &mut m,
+            &mut state,
+            &package,
+            None,
+            Some(&jq),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |s| steps.push(s),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(location.join("jq.exe")).unwrap(),
+            b"MZ jq 1.8.2"
+        );
+        assert_eq!(done.app.unwrap().version, "1.8.2");
+        assert_eq!(state.records[0].key, jq.key);
+        assert!(
+            steps.contains(&Step::Replacing { name: "jq".into() }),
+            "{steps:?}"
+        );
+        assert_eq!(std::fs::read_dir(dir.join("dl")).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_portable_download_that_fails_its_hash_changes_nothing() {
+        let dir = temp_dir("install-portable-hash");
+        let mut src = fake_source(&dir.join("cache"));
+        let package = jq_package(&mut src, b"MZ jq 1.8.2", b"MZ something else");
+        let (mut m, location, _) = crate::portable::tests::jq_machine(&dir, b"MZ jq 1.8.1");
+        let jq = m.apps[0].clone();
+        let err = install(
+            &src,
+            &mut m,
+            &mut State::default(),
+            &package,
+            None,
+            Some(&jq),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::HashMismatch { .. }), "{err}");
+        assert_eq!(
+            std::fs::read(location.join("jq.exe")).unwrap(),
+            b"MZ jq 1.8.1"
+        );
+        assert_eq!(m.installed_apps()[0].version, "1.8.1");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn portable_programs_get_portable_installers_and_others_do_not() {
+        let mut src = fake_source(&temp_dir("portable-choice").join("cache"));
+        let _ = jq_package(&mut src, b"MZ", b"MZ");
+        let versions = src.versions(&Package {
+            id: "jqlang.jq".into(),
+            hash: "fedcba9876".into(),
+            ..Default::default()
+        });
+        let m = src.manifest(&versions.unwrap()[0]).unwrap();
+        let mut portable = app(
+            "jqlang.jq_Microsoft.Winget.Source_8wekyb3d8bbwe",
+            "jq",
+            "jqlang",
+            "1.8.1",
+        );
+        portable.portable = true;
+        let list = installers_for(&m, Some(&portable));
+        assert!(
+            list.len() == 1 && list[0].installer_type == "portable",
+            "{list:?}"
+        );
+        let list = installers_for(&m, Some(&app("jq", "jq", "jqlang", "1.8.1")));
+        assert!(
+            list.len() == 1 && list[0].installer_type == "nullsoft",
+            "{list:?}"
+        );
+        assert_eq!(installers_for(&m, None).len(), 2);
     }
 
     #[test]

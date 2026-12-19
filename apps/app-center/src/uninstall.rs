@@ -38,6 +38,8 @@ impl From<&Program> for InstalledApp {
             msi: p.msi,
             uninstall: p.uninstall.clone(),
             icon: p.icon_file(),
+            location: p.location.clone(),
+            portable: p.winget_type.as_deref() == Some("portable"),
         }
     }
 }

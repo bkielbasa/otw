@@ -8,7 +8,8 @@
 //! ([`manifest`]). It searches the index ([`search`]), picks the installer
 //! that suits OTW best ([`select`]) and downloads it, checking its SHA-256
 //! ([`download`], [`hash`]). It matches installed programs to packages and
-//! updates them ([`upgrade`], [`normalize`]), several at a time with one
+//! updates them ([`upgrade`], [`normalize`]; zip installers through
+//! [`nested`], winget's portable programs through [`portable`]), several at a time with one
 //! request for an administrator's rights ([`updater`], [`batch`]). It lists
 //! what is installed as Settings → Apps does and uninstalls it
 //! ([`uninstall`]).
@@ -24,7 +25,9 @@ pub mod hash;
 pub mod index;
 pub mod manifest;
 pub mod mszip;
+pub mod nested;
 pub mod normalize;
+pub mod portable;
 pub mod search;
 pub mod select;
 pub mod source;

@@ -18,8 +18,9 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD,
+    REG_EXPAND_SZ, REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
@@ -395,9 +396,63 @@ pub fn helper_main() -> Option<i32> {
 /// This machine.
 pub struct Windows;
 
+/// Where `app`'s uninstall key is: the hive and the key's path.
+fn uninstall_key(app: &InstalledApp) -> (Hive, String) {
+    let view = uninstall::view_of(app.scope, app.arch.as_ref());
+    (view.hive, format!("{}\\{}", view.path, app.key))
+}
+
+/// Sets values of an uninstall key (text and DWORD values).
+fn set_values(hive: Hive, path: &str, values: &[(String, RegValue)]) -> Result<()> {
+    let wpath = wide(path);
+    let (root, flags) = match hive {
+        Hive::LocalMachine => (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY),
+        Hive::CurrentUser => (HKEY_CURRENT_USER, 0),
+    };
+    let mut key: HKEY = 0;
+    // SAFETY: wpath is NUL-terminated; key is written on success.
+    let status = unsafe { RegOpenKeyExW(root, wpath.as_ptr(), 0, KEY_SET_VALUE | flags, &mut key) };
+    if status != 0 {
+        return Err(Error::Io(std::io::Error::from_raw_os_error(status as i32)));
+    }
+    let mut result = Ok(());
+    for (name, value) in values {
+        let wname = wide(name);
+        let (kind, data): (u32, Vec<u8>) = match value {
+            RegValue::Text(t) => (REG_SZ, wide(t).iter().flat_map(|u| u.to_le_bytes()).collect()),
+            RegValue::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
+        };
+        // SAFETY: the name is NUL-terminated and data is data.len() bytes.
+        let status = unsafe {
+            RegSetValueExW(key, wname.as_ptr(), 0, kind, data.as_ptr(), data.len() as u32)
+        };
+        if status != 0 {
+            result = Err(Error::Io(std::io::Error::from_raw_os_error(status as i32)));
+            break;
+        }
+    }
+    // SAFETY: opened above.
+    unsafe { RegCloseKey(key) };
+    result
+}
+
 impl System for Windows {
     fn installed_apps(&self) -> Vec<InstalledApp> {
         installed_apps()
+    }
+
+    fn uninstall_values(&self, app: &InstalledApp) -> Vec<(String, RegValue)> {
+        let (hive, path) = uninstall_key(app);
+        WinRegistry.values(hive, &path)
+    }
+
+    fn set_uninstall_values(
+        &mut self,
+        app: &InstalledApp,
+        values: &[(String, RegValue)],
+    ) -> Result<()> {
+        let (hive, path) = uninstall_key(app);
+        set_values(hive, &path, values)
     }
 
     fn run(&mut self, launch: &Launch) -> Result<u32> {

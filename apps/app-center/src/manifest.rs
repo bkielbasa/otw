@@ -106,6 +106,12 @@ pub struct Installer {
     pub installer_type: String,
     /// For zip installers, the type of what is inside.
     pub nested_installer_type: Option<String>,
+    /// For zip installers, `NestedInstallerFiles`: the installer (one) or
+    /// the portable programs (any number) in the archive.
+    pub nested_files: Vec<NestedFile>,
+    /// `Commands`: the names a portable program is called by, the first
+    /// one its link's.
+    pub commands: Vec<String>,
     pub url: String,
     pub sha256: String,
     pub scope: Option<String>,
@@ -125,6 +131,15 @@ pub struct Installer {
     pub elevation: Option<String>,
 }
 
+/// A `NestedInstallerFiles` item: a file in a zip installer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NestedFile {
+    /// `RelativeFilePath`, as the manifest writes it (either slash).
+    pub relative_path: String,
+    /// `PortableCommandAlias`: the name of a portable program's link.
+    pub alias: Option<String>,
+}
+
 /// An `AppsAndFeaturesEntries` item: how the program appears in the
 /// uninstall registry, where that differs from the manifest's own fields.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -142,6 +157,20 @@ impl Installer {
             .as_ref()
             .map(Arch::to_string)
             .unwrap_or_else(|| "?".into())
+    }
+
+    /// The type of installer that runs: the nested one for a zip.
+    pub fn effective_type(&self) -> &str {
+        match (self.installer_type.as_str(), &self.nested_installer_type) {
+            ("zip", Some(nested)) => nested,
+            (kind, _) => kind,
+        }
+    }
+
+    /// A portable program: one exe (`portable`) or an archive of them
+    /// (`zip` with `NestedInstallerType: portable`).
+    pub fn is_portable(&self) -> bool {
+        self.effective_type() == "portable"
     }
 
     pub fn type_label(&self) -> String {
@@ -250,6 +279,23 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
             .unwrap_or_default()
     };
     let root_arp = arp(root);
+    let nested_files = |y: &Yaml| -> Vec<NestedFile> {
+        y["NestedInstallerFiles"]
+            .as_vec()
+            .map(|v| {
+                v.iter()
+                    .filter_map(|e| {
+                        Some(NestedFile {
+                            relative_path: opt(e, "RelativeFilePath")?,
+                            alias: opt(e, "PortableCommandAlias"),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let root_nested_files = nested_files(root);
+    let root_commands = string_list(&root["Commands"]);
 
     let mut installers = Vec::new();
     for item in root["Installers"]
@@ -275,6 +321,22 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
             architecture: opt(item, "Architecture").map(|a| Arch::parse(&a)),
             installer_type,
             nested_installer_type: nested,
+            nested_files: {
+                let own = nested_files(item);
+                if own.is_empty() {
+                    root_nested_files.clone()
+                } else {
+                    own
+                }
+            },
+            commands: {
+                let own = string_list(&item["Commands"]);
+                if own.is_empty() {
+                    root_commands.clone()
+                } else {
+                    own
+                }
+            },
             url,
             sha256: opt(item, "InstallerSha256").unwrap_or_default(),
             scope: opt(item, "Scope").or_else(|| root_scope.clone()),
@@ -412,6 +474,19 @@ mod tests {
     }
 
     #[test]
+    fn nested_files_and_commands_default_from_the_top_level() {
+        let text = "PackageIdentifier: A.B\nPackageVersion: '1'\nInstallerType: zip\nNestedInstallerType: inno\nNestedInstallerFiles:\n- RelativeFilePath: sub\\setup.exe\nCommands:\n- ab\nInstallers:\n- Architecture: x64\n  InstallerUrl: https://e.com/a.zip\n- Architecture: x86\n  InstallerUrl: https://e.com/b.exe\n  InstallerType: portable\n  Commands:\n  - b\n";
+        let m = parse_manifest(text).unwrap();
+        let (zip, exe) = (&m.installers[0], &m.installers[1]);
+        assert_eq!(zip.effective_type(), "inno");
+        assert_eq!(zip.nested_files[0].relative_path, "sub\\setup.exe");
+        assert_eq!(zip.nested_files[0].alias, None);
+        assert_eq!(zip.commands, ["ab"]);
+        assert!(exe.is_portable() && exe.nested_installer_type.is_none());
+        assert_eq!(exe.commands, ["b"]);
+    }
+
+    #[test]
     fn zip_installers_keep_the_nested_type() {
         let m = parse_manifest(&fixture("notepadpp-8.9.9.1.yaml")).unwrap();
         let zips: Vec<&Installer> = m
@@ -424,6 +499,18 @@ mod tests {
             .iter()
             .all(|i| i.nested_installer_type.as_deref() == Some("portable")));
         assert_eq!(zips[0].type_label(), "zip/portable");
+        assert!(zips
+            .iter()
+            .all(|i| i.is_portable() && i.effective_type() == "portable"));
+        assert_eq!(
+            zips[0].nested_files,
+            [NestedFile {
+                relative_path: "notepad++.exe".into(),
+                alias: Some("notepad++".into())
+            }]
+        );
+        assert!(!m.installers[0].is_portable());
+        assert!(m.installers[0].nested_files.is_empty());
         assert_eq!(m.installers[0].installer_type, "nullsoft");
         assert_eq!(m.version, "8.9.9.1");
     }

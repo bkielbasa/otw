@@ -501,6 +501,10 @@ fn run_install(
                     launch.program, launch.args
                 );
             }
+            Step::Replacing { name } => {
+                eprintln!();
+                println!("SHA-256 verified. Replacing the files of {name}");
+            }
         },
     )?;
     match &done.app {

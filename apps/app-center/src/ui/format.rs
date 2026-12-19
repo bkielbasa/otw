@@ -126,6 +126,11 @@ pub fn friendly_error(e: &Error) -> Message {
              update, so it was deleted instead of run. Nothing was changed. Select \
              Retry to download it again.",
         ),
+        Error::InUse(_) => msg(
+            "The app is open",
+            "Its files are in use, so it was left as it was. Close the app, then \
+             select Retry.",
+        ),
     }
 }
 
@@ -356,6 +361,12 @@ mod tests {
         let m = friendly_error(&Error::Untrusted("SHA-256 abc, expected def".into()));
         assert!(!m.detail.contains("SHA"), "{}", m.detail);
         assert!(m.detail.contains("Nothing was changed") && m.detail.contains("Retry"));
+        let m = friendly_error(&Error::InUse("C:\\x\\jq.exe".into()));
+        assert!(
+            m.detail.contains("Close the app") && !m.detail.contains("jq"),
+            "{}",
+            m.detail
+        );
     }
 
     #[test]

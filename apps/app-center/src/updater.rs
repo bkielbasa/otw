@@ -9,6 +9,7 @@ use crate::batch::BatchEvent;
 use crate::download;
 use crate::error::{Error, Result};
 use crate::index::Package;
+use crate::nested::Unpacked;
 use crate::select::Preferences;
 use crate::source::{Fetch, Source};
 use crate::upgrade::{self, Elevated, Installed, InstalledApp, Launch, Planned, System};
@@ -82,8 +83,24 @@ struct Ready<'j> {
     job: &'j Job,
     planned: Planned,
     path: PathBuf,
-    launch: Launch,
+    /// Its SHA-256, checked.
+    sha256: String,
+    /// How its installer runs; None for a portable program, whose files
+    /// are put in place instead ([`crate::portable`]).
+    launch: Option<Launch>,
+    /// A zip's installer, unpacked beside the download.
+    unpacked: Option<Unpacked>,
     code: Option<Result<u32>>,
+}
+
+impl Ready<'_> {
+    /// Deletes the download and what was unpacked from it.
+    fn remove_files(&self) {
+        let _ = std::fs::remove_file(&self.path);
+        if let Some(u) = &self.unpacked {
+            u.remove();
+        }
+    }
 }
 
 /// Updates `jobs`, downloading into `dir`. `cancel` stops what has not
@@ -160,14 +177,23 @@ pub fn update_all<F: Fetch>(
                 continue;
             }
         };
-        match planned.launch(&done.path, true) {
-            Ok(launch) => {
+        let prepared = if planned.installer.is_portable() {
+            Ok((None, None))
+        } else {
+            planned
+                .prepare(&done.path, true)
+                .map(|(launch, unpacked)| (Some(launch), unpacked))
+        };
+        match prepared {
+            Ok((launch, unpacked)) => {
                 report(Progress::Downloaded { key: key.clone() });
                 ready.push(Ready {
                     job,
                     planned,
                     path: done.path,
+                    sha256: done.sha256,
                     launch,
+                    unpacked,
                     code: None,
                 })
             }
@@ -181,7 +207,7 @@ pub fn update_all<F: Fetch>(
     // 2. Cancelled while downloading: nothing is installed.
     if cancelled() {
         for r in ready {
-            let _ = std::fs::remove_file(&r.path);
+            r.remove_files();
             finish(report, r.job, Err(Error::Cancelled));
         }
         return;
@@ -189,21 +215,45 @@ pub fn update_all<F: Fetch>(
 
     // 3. Run them: the user's own first, each as it is; then the rest with
     // one request for an administrator's rights.
-    let (admin, own): (Vec<usize>, Vec<usize>) = (0..ready.len())
-        .partition(|&i| upgrade::needs_admin(&ready[i].launch, Some(&ready[i].job.previous)));
+    // A portable program is the user's own (the App Center updates no
+    // other) and has no installer: its files are replaced here.
+    let (admin, own): (Vec<usize>, Vec<usize>) = (0..ready.len()).partition(|&i| {
+        ready[i]
+            .launch
+            .as_ref()
+            .is_some_and(|l| upgrade::needs_admin(l, Some(&ready[i].job.previous)))
+    });
     for &i in &own {
         let r = &mut ready[i];
         report(Progress::Installing {
             key: r.job.key.clone(),
         });
-        r.code = Some(system.run(&r.launch));
+        r.code = Some(match &r.launch {
+            Some(launch) => system.run(launch),
+            None => crate::portable::update(
+                system,
+                &mut crate::portable::RealFiles,
+                &r.job.previous,
+                &crate::portable::NewVersion {
+                    installer: &r.planned.installer,
+                    download: &r.path,
+                    sha256: &r.sha256,
+                    version: &r.planned.version,
+                },
+            )
+            .map(|()| 0),
+        });
     }
     if !admin.is_empty() {
         let items: Vec<Elevated> = admin
             .iter()
             .map(|&i| {
                 let r = &ready[i];
-                Elevated::new(&r.planned, Some(&r.job.previous), r.launch.clone())
+                let launch = r
+                    .launch
+                    .clone()
+                    .expect("only installers need an administrator");
+                Elevated::new(&r.planned, Some(&r.job.previous), launch)
             })
             .collect();
         let mut codes: Vec<Option<Result<u32>>> = (0..admin.len()).map(|_| None).collect();
@@ -249,7 +299,7 @@ pub fn update_all<F: Fetch>(
         Vec::new()
     };
     for r in ready {
-        let _ = std::fs::remove_file(&r.path);
+        r.remove_files();
         let result = match r
             .code
             .unwrap_or_else(|| Err(Error::Launch("not run".into())))
@@ -772,5 +822,47 @@ mod tests {
             Err(Error::Declined)
         ));
         assert_eq!(s.ran, ["a"], "not asked again for the second");
+    }
+
+    #[test]
+    fn a_portable_program_is_updated_with_the_others() {
+        let dir = temp_dir("update-all-portable");
+        let mut src = crate::source::tests::fake_source(&dir.join("cache"));
+        let sha = crate::hash::sha256_hex(b"MZ jq 1.8.2");
+        let package = crate::upgrade::tests::add_package(
+            &mut src,
+            "jqlang.jq",
+            "1.8.2",
+            &format!("- Architecture: x64\n  InstallerType: portable\n  Commands:\n  - jq\n  InstallerUrl: https://dl.test/jq.exe\n  InstallerSha256: {sha}\n"),
+            &[("https://dl.test/jq.exe", b"MZ jq 1.8.2".to_vec())],
+        );
+        let (mut m, location, _) = crate::portable::tests::jq_machine(&dir, b"MZ jq 1.8.1");
+        let job = Job {
+            key: "jq".into(),
+            package,
+            previous: m.apps[0].clone(),
+        };
+        let mut finished = Vec::new();
+        update_all(
+            &src,
+            &mut m,
+            &[job],
+            &Preferences::default(),
+            &dir.join("dl"),
+            None,
+            &mut |p| {
+                if let Progress::Finished { result, .. } = p {
+                    finished.push(result.map(|i| i.version).map_err(|e| e.to_string()));
+                }
+            },
+        );
+        assert_eq!(finished, [Ok("1.8.2".to_string())]);
+        assert_eq!(
+            std::fs::read(location.join("jq.exe")).unwrap(),
+            b"MZ jq 1.8.2"
+        );
+        assert_eq!(m.installed_apps()[0].version, "1.8.2");
+        assert_eq!(std::fs::read_dir(dir.join("dl")).unwrap().count(), 0);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

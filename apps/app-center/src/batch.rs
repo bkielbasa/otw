@@ -25,6 +25,8 @@
 //!   is not there, downloaded) into a folder only administrators can
 //!   write, and that copy's SHA-256 is checked against the manifest's
 //!   before it runs. A copy that does not match is deleted, not run.
+//! - A zip installer's installer is unpacked from that checked copy into
+//!   a folder beside it, in the same safe folder ([`crate::nested`]).
 //!
 //! Both files are plain text, one record per line, fields separated by
 //! tabs (backslash, tab and newline escaped in the results).
@@ -227,7 +229,7 @@ fn prepare<F: Fetch>(
     system: &dyn System,
     entry: &PlanEntry,
     downloads: &Path,
-) -> Result<(Launch, std::path::PathBuf)> {
+) -> Result<(Launch, std::path::PathBuf, Option<crate::nested::Unpacked>)> {
     let package = trusted
         .index
         .get(&entry.id)
@@ -283,11 +285,20 @@ fn prepare<F: Fetch>(
             planned.id, planned.version
         )));
     }
+    // A zip's installer is unpacked from the checked copy, in the safe
+    // folder too.
+    let (launch, unpacked) = match planned.prepare(&copy, previous.is_some()) {
+        Ok(ready) => ready,
+        Err(e) => {
+            let _ = std::fs::remove_file(&copy);
+            return Err(e);
+        }
+    };
     let launch = Launch {
         elevate: false,
-        ..planned.launch(&copy, previous.is_some())?
+        ..launch
     };
-    Ok((launch, copy))
+    Ok((launch, copy, unpacked))
 }
 
 /// Copies `from` to a new file `to` (one already there is an error, so
@@ -313,7 +324,7 @@ pub fn run_plan<F: Fetch>(
 ) {
     for (i, entry) in entries.iter().enumerate() {
         report(BatchEvent::Checking(i));
-        let (launch, copy) = match prepare(trusted, &*system, entry, downloads) {
+        let (launch, copy, unpacked) = match prepare(trusted, &*system, entry, downloads) {
             Ok(ready) => ready,
             Err(e @ (Error::Untrusted(_) | Error::HashMismatch { .. })) => {
                 report(BatchEvent::Refused(i, e.to_string()));
@@ -330,6 +341,9 @@ pub fn run_plan<F: Fetch>(
             Err(e) => report(BatchEvent::Failed(i, e.to_string())),
         }
         let _ = std::fs::remove_file(&copy);
+        if let Some(unpacked) = unpacked {
+            unpacked.remove();
+        }
     }
 }
 

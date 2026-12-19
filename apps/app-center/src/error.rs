@@ -34,6 +34,9 @@ pub enum Error {
     /// What the elevated helper would not trust: a plan that names more
     /// than packages, an installer that is not the one its manifest names.
     Untrusted(String),
+    /// A file of the program being updated is in use (the program is
+    /// running): nothing was changed.
+    InUse(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -68,6 +71,7 @@ impl fmt::Display for Error {
             Error::Launch(e) => write!(f, "{e}"),
             Error::Unsupported(e) => write!(f, "{e}"),
             Error::Untrusted(e) => write!(f, "{e}"),
+            Error::InUse(e) => write!(f, "{e} is in use; close the program and try again"),
         }
     }
 }
@@ -102,6 +106,7 @@ impl Error {
             Error::Launch(s) => Error::Launch(s.clone()),
             Error::Unsupported(s) => Error::Unsupported(s.clone()),
             Error::Untrusted(s) => Error::Untrusted(s.clone()),
+            Error::InUse(s) => Error::InUse(s.clone()),
         }
     }
 }

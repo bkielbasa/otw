@@ -88,6 +88,22 @@ wants an administrator) and waits for it. Then it reads the registry
 again and records the program. An `exe` installer without a silent switch
 in its manifest is not run.
 
+A `zip` with an installer inside (`NestedInstallerType` exe, msi, wix,
+nullsoft, inno or burn) is unpacked beside the download (`src/nested.rs`)
+and the one file `NestedInstallerFiles` names runs as its type does; the
+unpacked folder is deleted afterwards. A program winget installed as a
+portable one (its uninstall key, under the user's, has
+`WinGetInstallerType` = `portable`) is updated from a portable installer
+(`portable`, or `zip` with portable programs inside) without running
+anything (`src/portable.rs`): the new exe or the unpacked archive is put
+in its folder (`InstallLocation`, in winget's
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages`), the old version's folder
+goes, winget's links are pointed at the new exes and the key's
+`DisplayVersion` (and a single exe's `SHA256`) set, all or nothing: a
+program that is running, a damaged archive or any failure midway leaves
+the old version as it was. Portable programs installed for every user are
+not updated yet.
+
 `pin` keeps `upgrade --all` away from a package (an `upgrade <id>` still
 updates it); `skip` passes over one version, and a newer one is offered
 again.
@@ -272,7 +288,8 @@ and `src/bin/app-center-gui/` a thin Win32 front end.
 | Module | |
 |--------|---|
 | `source` | the source's URLs, the `Fetch` trait (HTTP or a fake), index caching |
-| `zip` | minimal ZIP/ZIP64 reader for `source2.msix` |
+| `zip` | minimal ZIP/ZIP64 reader for `source2.msix`, and unpacking zip installers |
+| `nested`, `portable` | zip installers with an installer inside; updating winget's portable programs in place |
 | `sqlite` | minimal read-only SQLite file-format reader (tables, WITHOUT ROWID tables, overflow pages) |
 | `index` | packages, tags and commands from `index.db` |
 | `mszip` | `.mszyml` (Compression API MSZIP buffer) decompression |

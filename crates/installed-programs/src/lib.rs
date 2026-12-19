@@ -118,6 +118,10 @@ pub struct Program {
     pub msi: bool,
     /// NoRemove = 1: the program says it cannot be uninstalled.
     pub no_remove: bool,
+    /// WinGetInstallerType: winget's installer type of a program winget
+    /// installed itself without an installer of the program's own
+    /// (`portable`: its files in winget's package folder).
+    pub winget_type: Option<String>,
 }
 
 fn find<'a>(values: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
@@ -187,6 +191,7 @@ pub fn from_values(key: &str, values: &[(String, Value)], view: View) -> Option<
         location: text(values, "InstallLocation").map(|l| l.trim_matches('"').trim_end_matches('\\').to_string()).filter(|l| !l.is_empty()),
         msi: flag(values, "WindowsInstaller"),
         no_remove: flag(values, "NoRemove"),
+        winget_type: text(values, "WinGetInstallerType").map(|t| t.to_ascii_lowercase()),
     })
 }
 
@@ -546,6 +551,20 @@ mod tests {
         assert_eq!(npp.location.as_deref(), Some("C:\\Program Files\\Notepad++"));
         assert!(npp.machine() && apps[3].msi && apps[3].view.wow32 && !apps[4].machine());
         assert_eq!(apps[4].path(), "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext");
+    }
+
+    #[test]
+    fn a_winget_portable_entry_tells_its_folder_and_kind() {
+        // What winget 1.11 writes for a portable package (measured on
+        // Windows Server 2025, #575): its own key under the user's
+        // Uninstall, WinGetInstallerType "portable", InstallLocation.
+        let mut r = Fake::default();
+        let key = "jqlang.jq_Microsoft.Winget.Source_8wekyb3d8bbwe";
+        r.add(USER, key, &[("WinGetPackageIdentifier", "jqlang.jq"), ("WinGetInstallerType", "portable"), ("DisplayName", "jq"), ("DisplayVersion", "1.8.1"), ("Publisher", "jqlang"), ("InstallLocation", "C:\\Users\\ann\\AppData\\Local\\Microsoft\\WinGet\\Packages\\jqlang.jq_Microsoft.Winget.Source_8wekyb3d8bbwe")]);
+        let p = read(&r, USER, key).unwrap();
+        assert_eq!(p.winget_type.as_deref(), Some("portable"));
+        assert_eq!(p.location.as_deref(), Some("C:\\Users\\ann\\AppData\\Local\\Microsoft\\WinGet\\Packages\\jqlang.jq_Microsoft.Winget.Source_8wekyb3d8bbwe"));
+        assert_eq!(list(&sample())[0].winget_type, None);
     }
 
     #[test]
