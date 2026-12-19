@@ -42,6 +42,8 @@ pub struct Controls {
     pub month_cals: std::collections::HashMap<u32, crate::win32::monthcal::MonthCal>,
     /// msctls_updown32 controls (#635).
     pub up_downs: std::collections::HashMap<u32, crate::win32::updown::UpDown>,
+    /// msctls_trackbar32 controls (#916).
+    pub trackbars: std::collections::HashMap<u32, crate::win32::trackbar::Trackbar>,
     /// tooltips_class32 controls (#729), and the tooltips toolbars and
     /// status bars made themselves, by control.
     pub tooltips: std::collections::HashMap<u32, crate::win32::tooltips::Tooltip>,
@@ -158,7 +160,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PropertySheetW" | "PropertySheetA" | "PropertySheet" | "CreatePropertySheetPageW"
         | "CreatePropertySheetPageA" | "CreatePropertySheetPage" | "DestroyPropertySheetPage" => 1,
-        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" | "OTW_UpDownProc" => 4,
+        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" | "OTW_UpDownProc" | "OTW_TrackbarProc" => 4,
         "OTW_UpDownBuddyProc" | "OTW_TooltipSubclassProc" => 6,
         _ => return None,
     })
@@ -195,6 +197,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "OTW_DateTimeProc" => crate::win32::datetime::date_time_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_TrackbarProc" => crate::win32::trackbar::trackbar_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_UpDownBuddyProc" => crate::win32::updown::buddy_proc(ctx, memory, args[0], args[1], args[2], args[3], args[5]),
         "OTW_TooltipSubclassProc" => crate::win32::tooltips::subclass_proc(ctx, memory, args[0], args[1], args[2], args[3], args[5]),
         _ => return None,
@@ -5713,6 +5716,7 @@ impl crate::win32::dlls::Dll for CommonControls {
             "OTW_DateTimeProc" => crate::win32::datetime::date_time_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_TrackbarProc" => crate::win32::trackbar::trackbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TreeViewProc" => treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_RebarProc" => rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TooltipProc" => crate::win32::tooltips::tooltip_proc(ctx, memory, hwnd, msg, wparam, lparam),

@@ -38,6 +38,7 @@ compare with it.
 | `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
 | `wrap897.c` | a menu bar too narrow for its items (#897): the items' rectangles, the client area and WM_NCHITTEST in windows of ten widths and four frames, a window too low for its rows, what AppendMenu, RemoveMenu, DrawMenuBar and SetMenu tell the window, the keys and the mouse across the rows, MF_MENUBREAK, MF_MENUBARBREAK and MF_HELP; a list view in list, icon and small-icon view (#898): the scroll bar styles, client area and GetScrollInfo item by item, every WM_HSCROLL / WM_VSCROLL code with the bar's nPos and nTrackPos before and after, a thumb dragged with SendInput, LVM_ENSUREVISIBLE, LVM_SCROLL, the wheel, a program's own SetScrollInfo, LVS_NOSCROLL; a tree view with a row wider than it (#899): the same for its horizontal bar, with TVS_NOHSCROLL, TVS_NOSCROLL, lines and full-row selection; a click into a WS_EX_NOACTIVATE window whose procedure is DefWindowProc, or answers WM_MOUSEACTIVATE with each of its four values (#895): every activation, focus, button and key message of the popup and its owner. Run as `wrap897.exe menu`, `lists`, `trees` and `activate` | `crates/otw-win32-core/src/win32/testdata/wrap897-windows.txt` (the four outputs one after the other) |
 | `combo861.c` | a combo box's dropped list (#861): a press on the combo's button and its release (who has the capture, when the list is told 0x01AE), the press held and moved into the list, a program taking the capture, the pointer over the list, a press and a release on an item, a press outside (on the desktop, the program's window, the combo's button), F4, the arrows, Enter and Escape sent and as a message loop gives them, WM_GETDLGCODE, the list dropping on the edit's text, an empty list, how high the list drops for the height the combo was made with (CBS_NOINTEGRALHEIGHT too) and where at the foot of the screen, an owner-drawn combo's list style, WM_MEASUREITEM and WM_DRAWITEM, and LB_SETCARETINDEX of a single-selection list box | `crates/otw-win32-core/src/win32/testdata/combo861-drop-windows.txt` (Server 2022; Server 2025's lines are the same), replayed step by step in `controls/combo_tests.rs` |
+| `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) |
 
 ## Running it
 
@@ -688,3 +689,35 @@ more than 12 above it; the dialog is in the middle of the work area less
 its frame's left and top, whether it has an owner or not. What is not
 explained: the width with TDF_SIZE_TO_CONTENT (556 for the probe's long
 content), with command links (540, 531, 410) and of dialog 118 (383).
+
+Runs 50481584825, 50482317302 and 50483337421 (2026-12-19, Windows
+Server 2025 10.0.26100.34034 and Server 2022 10.0.20348.6019, `cl /nologo
+/W3 trackbar916.c user32.lib gdi32.lib comctl32.lib` and the same with
+`/DTRACK_V6 /Fetrackbar916v6.exe`, x64, from a workflow of its own on
+branch `ci-916`): #916, the trackbar. The last run's Server 2025 output
+of the plain build is kept (the earlier two found the probe's own
+mistakes and printed more sizes); Server 2022's differs in the times of
+a held press and in which of the tooltip's notifications arrive.
+`crates/otw-win32-comctl/src/win32/trackbar.rs` says what it settled and
+its tests replay the file. Beyond that:
+
+* The thumb's rectangle is the one of the last layout: TBM_SETPOS and
+  the TBM_SETRANGE family with wParam FALSE leave it, and so does
+  TBM_SETSEL. The control lays out on a redrawing message,
+  TBM_SETTHUMBLENGTH, WM_SIZE and a change of style.
+* TBM_GETTIC with index -1 reads before the array (a different number
+  each run).
+* A press on the channel pages again by a 500 ms timer and at each
+  WM_MOUSEMOVE, and looks at where the pointer really is
+  (GetCursorPos), not at the message: sent presses with the pointer
+  elsewhere page once.
+* With TBS_TOOLTIPS the tooltip's tool has uFlags 0x63 and the parent
+  of the trackbar gets the tooltip's TTN_ notifications (-530, -521,
+  -522) as the tip is shown and hidden.
+* Version 6 (themed) lays out differently: the thumb is 19 long (22
+  with TBS_BOTH), proportionally smaller in a low control,
+  and the channel's rectangle follows it; a press on the thumb says no
+  TB_THUMBTRACK until it moves; TBS_NOTIFYBEFOREMOVE sends
+  TRBN_THUMBPOSCHANGING before each move by a key, a page or the thumb,
+  and a nonzero answer keeps the position (the WM_HSCROLL of a key
+  still follows). Everything else measured is the same as version 5.

@@ -2852,6 +2852,8 @@ pub const BUILTIN_PROCS: &[&str] = &[
     // The up-down control and its buddy's subclass (#635).
     "OTW_UpDownProc",
     "OTW_UpDownBuddyProc",
+    // The trackbar (#916).
+    "OTW_TrackbarProc",
     // A tooltip's subclass of its tools' windows (TTF_SUBCLASS, #729).
     "OTW_TooltipSubclassProc",
     // OLE's clipboard window (#669).

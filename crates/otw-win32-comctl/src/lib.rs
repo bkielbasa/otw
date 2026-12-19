@@ -1,5 +1,5 @@
 //! The common controls (COMCTL32): `comctl32`, `listsort`, `listselect`, `commctrl`, `treeview`, `rebar`, `tabs`, `header`,
-//! `datetime`, `monthcal`, `updown`, `tooltips`.
+//! `datetime`, `monthcal`, `updown`, `trackbar`, `tooltips`.
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -50,6 +50,7 @@ pub mod win32 {
     pub mod datetime;
     pub mod monthcal;
     pub mod updown;
+    pub mod trackbar;
     pub mod tooltips;
     pub mod taskdialog;
 
