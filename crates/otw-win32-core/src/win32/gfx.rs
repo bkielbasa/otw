@@ -1300,9 +1300,16 @@ pub enum Stretch {
     Gdi { mode: u32, by_one: bool },
     /// TransparentBlt's (Windows, #1035): each destination pixel takes
     /// the source pixel under its centre, `(2j + 1) n / 2m`, growing or
-    /// shrinking. A reflected axis takes the mirror image of that source
-    /// pixel (`n - 1 -` it), which is near Windows' but not it (#1045).
-    Centre,
+    /// shrinking. Into a mapping that turns it round along either axis
+    /// each axis is given by its ends where the mapping puts them, in
+    /// sixteenths of a pixel (the lower, the length, and whether it runs
+    /// back): pixel `X` takes the source pixel under its top-left
+    /// corner, `floor((X - lower) n / length)`; on an axis that runs
+    /// back, whose pixels are the rounded corners' one further on,
+    /// `n - 1 - floor((X - 1 - lower) n / length)` (Windows, #1045: 3
+    /// onto 185.5 back to 184 is 185 and 186, from the source's last and
+    /// first pixels; 3 onto 2 across it, from the first two).
+    Centre { x: Option<(i64, i64, bool)>, y: Option<(i64, i64, bool)> },
 }
 
 /// One axis of a Windows stretch (#863): `n` source pixels from `s0` onto
@@ -1602,19 +1609,28 @@ pub fn blit_stretch(
         (Stretch::Gdi { .. }, _) if uses_source => return,
         _ => None,
     };
+    let centred = match stretch {
+        Stretch::Centre { x, y } => Some((x, y)),
+        _ => None,
+    };
     for band in &region.rects {
         for y in band.top..band.bottom {
             let mut fy = y - dest_n.top;
-            let centre = |j: i32, n: i32, m: i32, reflected: bool| {
+            let centre = |j: i32, n: i32, m: i32, reflected: bool, ends: Option<(i64, i64, bool)>, start: i32| {
+                if let Some((lower, length, back)) = ends.filter(|&(_, length, _)| length > 0) {
+                    let at = start + j - i32::from(back);
+                    let k = ((16 * at as i64 - lower) * n as i64).div_euclid(length).clamp(0, n as i64 - 1) as i32;
+                    return if back { n - 1 - k } else { k };
+                }
                 let k = ((2 * j as i64 + 1) * n as i64 / (2 * m as i64)) as i32;
                 if reflected { n - 1 - k } else { k }
             };
-            if mirror_y && gdi.is_none() && stretch != Stretch::Centre {
+            if mirror_y && gdi.is_none() && centred.is_none() {
                 fy = dh - 1 - fy;
             }
             let sy = sy0
-                + if stretch == Stretch::Centre {
-                    centre(fy, sh, dh, mirror_y)
+                + if let Some((_, ends)) = centred {
+                    centre(fy, sh, dh, mirror_y, ends, dest_n.top)
                 } else if sh == dh {
                     fy
                 } else {
@@ -1626,7 +1642,7 @@ pub fn blit_stretch(
                     _ => rop,
                 };
                 let mut fx = x - dest_n.left;
-                if mirror_x && gdi.is_none() && stretch != Stretch::Centre {
+                if mirror_x && gdi.is_none() && centred.is_none() {
                     fx = dw - 1 - fx;
                 }
                 let s = if let Some((across, down, mode, src)) = &gdi {
@@ -1659,8 +1675,8 @@ pub fn blit_stretch(
                     }
                 } else if uses_source {
                     let sx = sx0
-                        + if stretch == Stretch::Centre {
-                            centre(fx, sw, dw, mirror_x)
+                        + if let Some((ends, _)) = centred {
+                            centre(fx, sw, dw, mirror_x, ends, dest_n.left)
                         } else if sw == dw {
                             fx
                         } else {
@@ -1734,6 +1750,18 @@ pub fn plg_blit(
     // its edge that is in.
     let (u_forward, v_forward) = (ux > 0.0 || (ux == 0.0 && uy > 0.0), vy > 0.0 || (vy == 0.0 && vx > 0.0));
     let inside = |t: f64, forward: bool| if forward { (0.0..1.0).contains(&t) } else { t > 0.0 && t <= 1.0 };
+    // A parallelogram that is a rectangle on the device: each axis by
+    // itself, its ends in sixteenths of a pixel, pixel X taking the
+    // source pixel under its top-left corner, floor((X - near) n /
+    // length), the mirror image of it on an axis that runs back
+    // (Windows, #1045: 3 onto 4.5..7.5 is 5, 6 and 7 from 0, 0 and 1;
+    // 3 onto 185.5 back to 184 is 184 and 185 from 2 and 0).
+    let q = |v: f64| (v * 16.0 + 0.5).floor() as i64;
+    let aligned = (uy == 0.0 && vx == 0.0).then(|| ((q(a.0.min(b.0)), (q(b.0) - q(a.0)).abs(), b.0 < a.0), (q(a.1.min(c.1)), (q(c.1) - q(a.1)).abs(), c.1 < a.1)));
+    let pick = |p: i32, (near, length, back): (i64, i64, bool), n: i32| -> i32 {
+        let k = ((16 * p as i64 - near) * n as i64).div_euclid(length.max(1)).clamp(0, n as i64 - 1) as i32;
+        if back { n - 1 - k } else { k }
+    };
     for band in &region.rects {
         for y in band.top..band.bottom {
             for x in band.left..band.right {
@@ -1748,13 +1776,17 @@ pub fn plg_blit(
                 if !inside(cu, u_forward) || !inside(cv, v_forward) {
                     continue;
                 }
-                // What they take: the source under their centre.
-                let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
-                let u = ((px * vy - py * vx) / det).clamp(0.0, 1.0 - 1e-9);
-                let v = ((ux * py - uy * px) / det).clamp(0.0, 1.0 - 1e-9);
+                // What they take: the source under their centre (a
+                // rectangle's: see `aligned`).
+                let (col, row) = if let Some((across, down)) = aligned {
+                    (pick(x, across, sw.abs()), pick(y, down, sh.abs()))
+                } else {
+                    let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+                    let u = ((px * vy - py * vx) / det).clamp(0.0, 1.0 - 1e-9);
+                    let v = ((ux * py - uy * px) / det).clamp(0.0, 1.0 - 1e-9);
+                    ((u * sw.abs() as f64).floor() as i32, (v * sh.abs() as f64).floor() as i32)
+                };
                 // A negative source extent runs the other way.
-                let col = (u * sw.abs() as f64).floor() as i32;
-                let row = (v * sh.abs() as f64).floor() as i32;
                 let col = if sw < 0 { sw.abs() - 1 - col } else { col };
                 let row = if sh < 0 { sh.abs() - 1 - row } else { row };
                 if mask.is_some_and(|(m, mx, my)| !mask_bit(m, mx + col, my + row)) {

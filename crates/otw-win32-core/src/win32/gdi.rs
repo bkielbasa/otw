@@ -6425,7 +6425,16 @@ fn blit_dcs(
         // Windows, #828.)
         let source_mirrored = bit_blt && source.as_ref().is_some_and(|(_, info)| info.attrs.mirrored());
         let mut dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
+        let flipped = match &source {
+            Some((_, info)) if bit_blt && matches!(select, Select::All) => dst.flipped_bit_blt(info, (x, y, w, h), (src.0, src.1)),
+            _ => None,
+        };
         let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
+            Some((surface, info)) if flipped.is_some() => {
+                let (to, from) = flipped.unwrap_or_default();
+                dest_rect = to;
+                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
+            }
             // StretchBlt (and the calls that stretch as it does): where
             // Windows puts extents of either sign (#842). BitBlt between
             // a mirrored DC and an unmirrored one goes the same way, its
@@ -6449,10 +6458,18 @@ fn blit_dcs(
         };
         // Which source pixels make each destination pixel: Windows' own
         // rules for BitBlt and StretchBlt (#863), in the destination's
-        // SetStretchBltMode; TransparentBlt's are not measured and stay
-        // the nearest pixel.
+        // SetStretchBltMode; TransparentBlt's own (gfx::Stretch::Centre).
         let stretch = match select {
-            Select::Transparent(_) => gfx::Stretch::Centre,
+            Select::Transparent(_) => {
+                // (Into a mapping that turns it round, both axes by
+                // their exact ends: Windows, #1045.)
+                let q = |v: f64| (v * 16.0 + 0.5).floor() as i64;
+                let (near, far) = (dst.pt_sixteenths(x, y), dst.pt_sixteenths(x.wrapping_add(w), y.wrapping_add(h)));
+                let ends = |a: f64, b: f64| (q(a.min(b)), (q(b) - q(a)).abs(), b < a);
+                let (across, down) = (ends(near.0, far.0), ends(near.1, far.1));
+                let turned = (across.2 || down.2) && !dst.attrs.mirrored();
+                gfx::Stretch::Centre { x: turned.then_some(across), y: turned.then_some(down) }
+            }
             _ => gfx::Stretch::Gdi { mode: dst.attrs.stretch_mode, by_one: true },
         };
         let fill = dst.fill.clone();
@@ -7025,11 +7042,25 @@ fn plg_blt(
         },
         None => None,
     };
+    // A parallelogram whose corners are whole pixels of a rectangle on
+    // the device is StretchBlt's, pixel for pixel (Windows, #1045: in
+    // MM_TEXT, a mapping that flips, and from a mapped source alike).
+    let device = {
+        let shared = ctx.shared.borrow();
+        resolve(&shared, hdc).map(|s| points.map(|(x, y)| s.ctx.pt_sixteenths(x, y)))
+    };
+    if let Some([a, b, c]) = device {
+        let whole = |v: f64| (v * 16.0 + 0.5).floor() as i64 % 16 == 0;
+        if mask.is_none() && a.1 == b.1 && a.0 == c.0 && [a.0, a.1, b.0, c.1].into_iter().all(whole) {
+            let [p, q, r] = points;
+            return blit_dcs(ctx, memory, hdc, (p.0, p.1, q.0 - p.0, r.1 - p.1), src_dc, src, 0xCC, Select::All, false);
+        }
+    }
     with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
         let Some((source, info)) = source else { return };
-        // (The points unrounded, the source's extents from its mapped
-        // corners: Windows, #1035.)
-        let corners = points.map(|(x, y)| dst.pt_f64(x, y));
+        // (The points in sixteenths, the source's extents from its mapped
+        // corners: Windows, #1035, #1045.)
+        let corners = points.map(|(x, y)| dst.pt_sixteenths(x, y));
         let (sx, sy) = info.pt(src.0, src.1);
         let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
         let mask = mask_bits.as_ref().map(|(m, x, y)| (m, *x, *y));
@@ -8036,10 +8067,13 @@ mod tests {
         plg(&ctx, &mut memory, dst, [(2, 0), (2, 2), (0, 0)], src, 0);
         assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [BLUE, RED]);
         assert_eq!(row(&ctx, &mut memory, dst, 1, 2), [MAGENTA, GREEN]);
-        // B left of A: mirrored.
+        // B left of A: mirrored, a rectangle with whole-pixel corners,
+        // so as StretchBlt from 2 back 2, one further on: 1 and 2 (off
+        // the surface), from green and red (Windows, #1045: in a
+        // mapping that flips, 3 + 5 at 187 back is 183..188).
         let dst = colour_dc(&ctx, &mut memory, 2, 2, WHITE);
         plg(&ctx, &mut memory, dst, [(2, 0), (0, 0), (2, 2)], src, 0);
-        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [GREEN, RED]);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 2), [WHITE, GREEN]);
     }
 
     #[test]

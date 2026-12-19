@@ -218,23 +218,8 @@ impl Bench {
     }
 }
 
-/// What OTW does not do as Windows yet (#1045): where a PlgBlt and a
-/// reflected TransparentBlt take their source pixels from (their places
-/// are right), and a BitBlt between two DCs that both flip it, whose
-/// widths differ by one (169..186 from 41..57 on Windows, 170..187 from
-/// 42..57 here).
-fn known(case: &str) -> Option<bool> {
-    let f: Vec<&str> = case.split(' ').collect();
-    match (f[1], f[2], f[3]) {
-        ("BitBlt", "xflip" | "yflip", "both") => Some(false),
-        ("PlgBlt", map, _) if map != "text" => Some(true),
-        ("TransparentBlt", "xflip" | "yflip", "dest") => Some(true),
-        _ => None,
-    }
-}
-
 /// Each blit of the probe's lands where Windows put it, from the source
-/// pixels Windows took (but for those `known` lists).
+/// pixels Windows took.
 #[test]
 fn blits_in_scaled_mappings_are_where_windows_puts_them() {
     let text = include_str!("../../testdata/caps1032-blit-windows.txt");
@@ -253,13 +238,7 @@ fn blits_in_scaled_mappings_are_where_windows_puts_them() {
     for want in &cases {
         let f: Vec<&str> = want.split(' ').collect();
         let got = bench.case(f[1], f[2], f[3].lines().next().unwrap());
-        let same = match known(want) {
-            // Placed right; the source pixels not yet.
-            Some(true) => got.lines().next() == want.lines().next(),
-            Some(false) => continue,
-            None => &got == want,
-        };
-        if !same {
+        if &got != want {
             wrong.push(format!("windows:\n{want}\notw:\n{got}"));
         }
     }
@@ -286,4 +265,57 @@ fn a_mapped_point_is_rounded_and_an_extent_is_its_corners_difference() {
     // TransparentBlt and AlphaBlend fail on a flipped source.
     assert_eq!(bench.case("TransparentBlt", "xflip", "source"), "blit TransparentBlt xflip source ret 0 nothing");
     assert_eq!(bench.case("AlphaBlend", "yflip", "both"), "blit AlphaBlend yflip both ret 0 nothing");
+}
+
+/// caps1032b `plg` (#1045): PlgBlt, TransparentBlt and StretchBlt of
+/// sources 3 to 8 square onto 1 to 24 square in seven mappings of the
+/// destination (flips, fractional scales): where they land and which
+/// source pixels their top row and left column take.
+#[test]
+fn plg_transparent_and_stretch_blits_take_windows_source_pixels() {
+    let text = include_str!("../../testdata/caps1032b-plg-windows.txt");
+    let mut cases: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("plg ") {
+            cases.push(line.into());
+        } else {
+            let last = cases.last_mut().unwrap();
+            last.push('\n');
+            last.push_str(line);
+        }
+    }
+    let mut bench = Bench::new();
+    let mut wrong = Vec::new();
+    for want in &cases {
+        let f: Vec<&str> = want.split(' ').collect();
+        let (call, map, w, sw): (&str, &str, i32, i32) = (f[1], f[2], f[3].parse().unwrap(), f[5].parse().unwrap());
+        let (we, ve, vo) = match map {
+            "text" => ((1, 1), (1, 1), (0, 0)),
+            "x1.5" => ((2, 2), (3, 3), (0, 0)),
+            "x4/3" => ((3, 3), (4, 4), (0, 0)),
+            "x0.5" => ((2, 2), (1, 1), (0, 0)),
+            "xflip" => ((1, 1), (-1, 1), (190, 0)),
+            "yflip" => ((1, 1), (1, -1), (0, 190)),
+            "xflip1.5" => ((2, 2), (-3, 3), (190, 0)),
+            other => panic!("map {other}"),
+        };
+        bench.clear();
+        let (dc, src) = (bench.dc, bench.src);
+        set_map(&bench.ctx, &mut bench.m, dc, ((0, 0), we, vo, ve, (0, 0)), false);
+        let ret = match call {
+            "PlgBlt" => {
+                let points: Vec<u8> = [3, 5, 3 + w, 5, 3, 5 + w].iter().flat_map(|v: &i32| v.to_le_bytes()).collect();
+                bench.m.write_bytes(POINTS, &points);
+                bench.gdi("PlgBlt", &[dc, POINTS, src, 2, 3, sw as u32, sw as u32, 0, 0, 0])
+            }
+            "TransparentBlt" => bench.gdi("GdiTransparentBlt", &[dc, 3, 5, w as u32, w as u32, src, 2, 3, sw as u32, sw as u32, 0x00FE_FEFE]),
+            _ => bench.gdi("StretchBlt", &[dc, 3, 5, w as u32, w as u32, src, 2, 3, sw as u32, sw as u32, 0x00CC_0020]),
+        };
+        unmap(&bench.ctx, &mut bench.m, dc);
+        let got = format!("plg {call} {map} {w} from {sw} ret {}{}", (ret != 0) as u32, bench.report(true));
+        if &got != want {
+            wrong.push(format!("windows:\n{want}\notw:\n{got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
