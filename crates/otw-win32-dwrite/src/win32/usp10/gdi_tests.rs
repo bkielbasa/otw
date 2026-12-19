@@ -2427,8 +2427,8 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
 }
 
 /// A mark with no letter is shaped on a dotted circle, and a mark after
-/// a ligature is of the ligature's cluster (#913): every Arabic and
-/// Hebrew item of uspprobe's `circle9` lines (Windows Server 2025
+/// a ligature is of the ligature's cluster (#913): every Arabic,
+/// Hebrew and Thai (#950) item of uspprobe's `circle9` lines (Windows Server 2025
 /// 10.0.26100.34034, run 50482272516, `testdata/circle913-windows.txt`)
 /// in DejaVu Sans and Liberation Sans, in visual and in logical order:
 /// ScriptShape's result, glyphs, clusters and each glyph's
@@ -2453,6 +2453,7 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
             let script = match script {
                 24 => script::HEBREW,
                 26 => script::ARABIC,
+                31 => script::THAI,
                 _ => continue,
             };
             if circle_unrelated(name, &text, script, rtl) {
@@ -2787,8 +2788,9 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
 /// unless the font draws its missing glyph for it. Each item Windows
 /// made that OTW makes too is shaped and its glyphs' classes compared,
 /// the items with marks and joiners too (#944: a Hebrew item's joiners
-/// and marked letters, U+0301 alone, U+034F after a letter). (Not
-/// compared: Thai, Mongolian and Devanagari.)
+/// and marked letters, U+0301 alone, U+034F after a letter; #950:
+/// Thai, which DejaVu Sans shapes with its missing glyph). (Not
+/// compared: Mongolian, and Devanagari, which DejaVu Sans refuses.)
 #[test]
 fn zero_width_glyphs_have_windows_classes() {
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
@@ -2811,7 +2813,7 @@ fn zero_width_glyphs_have_windows_classes() {
             let part = &text[start..end];
             // (Not yet OTW's: a grapheme joiner between Arabic letters,
             // which Windows shapes as no glyph of its own, #979.)
-            if matches!(script, 31 | 62 | 34) || (script == 26 && part.contains(&0x034F)) {
+            if matches!(script, 62 | 34) || (script == 26 && part.contains(&0x034F)) {
                 continue;
             }
             // OTW's item of the same characters.

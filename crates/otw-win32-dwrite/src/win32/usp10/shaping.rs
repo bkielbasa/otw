@@ -439,9 +439,20 @@ pub fn placements(positions: &[Position], buf: &[Glyph], reversed: bool, advance
 /// Whether a font can draw a run of a complex script (ScriptShape's
 /// USP_E_SCRIPT_NOT_IN_FONT when not): some of its letters are in the
 /// font and, for Arabic, the font's GSUB has its joining forms.
-pub fn script_in_font(s: u16, text: &[u16], glyph: impl Fn(u32) -> u16, gsub: Option<&[u8]>) -> bool {
+pub fn script_in_font(s: u16, text: &[u16], glyph: impl Fn(u32) -> u16, gsub: Option<&[u8]>, gpos: Option<&[u8]>) -> bool {
     if !needs_engine(s) {
         return true;
+    }
+    // Thai in a font that lists `thai` among its OpenType scripts is
+    // shaped all the same, with the missing glyph; in one that does not
+    // and has none of the text's Thai characters it is the error, a mark
+    // alone too (#950, run 50482272516: DejaVu Sans, which has no Thai
+    // character and lists `thai`, shapes ko kai, mai han-akat and the
+    // mark alone; Liberation Sans, which lists no `thai`, refuses both).
+    if s == script::THAI {
+        let listed = [Layout::gsub(gsub), Layout::gpos(gpos)].iter().any(|t| t.scripts().contains(&script_tag(s)));
+        let thai: Vec<u32> = super::analyzer::code_points(text).into_iter().map(|(_, c, _)| c).filter(|c| (0x0E00..=0x0E7F).contains(c)).collect();
+        return listed || thai.is_empty() || thai.iter().any(|&c| glyph(c) != 0);
     }
     let letters: Vec<u32> = super::analyzer::code_points(text)
         .into_iter()

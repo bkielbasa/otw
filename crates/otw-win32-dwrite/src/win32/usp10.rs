@@ -1966,7 +1966,7 @@ fn hebrew_letter(code: u32) -> bool {
 /// Whether ScriptShape puts dotted circles into a run of this script
 /// (`shape_logical_how`).
 fn shapes_circles(s: u16) -> bool {
-    matches!(s, script::ARABIC | script::HEBREW)
+    matches!(s, script::ARABIC | script::HEBREW | script::THAI)
 }
 
 /// `shape_logical_with`; `circles`: a mark of an Arabic or Hebrew item
@@ -2037,6 +2037,9 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 && match analysis.script() {
                     script::ARABIC => !based && u16::try_from(code).is_ok_and(arabic_mark),
                     script::HEBREW => !based && u16::try_from(code).is_ok_and(hebrew_mark),
+                    // A Thai mark where the Thai engine finds it invalid
+                    // (#950: mai han-akat alone, or before ko kai).
+                    script::THAI => is_thai(code) && analyzer::is_mark(code) && thai_mark_is_invalid(&points[..k], code),
                     _ => false,
                 };
             let circle = if bare { Some(glyph_of(at, DOTTED_CIRCLE)).filter(|g| g.glyph != 0) } else { None };
@@ -2123,13 +2126,15 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 continue;
             }
             unit_of.push(at);
-            if !glyphs.is_empty() && ((hebrew && matches!(unit, ZWJ | ZWNJ)) || (unit == 0x034F && !own_marks)) {
+            let thai = analysis.script() == script::THAI;
+            if !glyphs.is_empty() && ((hebrew && matches!(unit, ZWJ | ZWNJ)) || (thai && unit == ZWJ) || (unit == 0x034F && !own_marks)) {
                 // A Hebrew item's joiner, and U+034F (the grapheme
                 // joiner) in an item of a script that composes no
                 // marks of its own, is of the cluster of the character
                 // before it: the blank glyph, no class, fZeroWidth (#944:
                 // alef, ZWJ, bet in DejaVu Sans is classes 2 0zn 0,
-                // clusters 2 2 0; "a", U+034F `2 0zn`).
+                // clusters 2 2 0; "a", U+034F `2 0zn`; a Thai item's
+                // zero-width joiner the same, #950).
                 let owner = cluster_of[at.saturating_sub(1)];
                 for c in cluster_of.iter_mut().skip(at).take(units) {
                     *c = owner;
@@ -2180,6 +2185,17 @@ pub fn finish(run: Logical, analysis: Analysis) -> Shaped {
             if attrs[g] & CLUSTER_START != 0 && attrs[g] & 0xF == JUSTIFY_CHARACTER && attrs[g + 1] & CLUSTER_START == 0 {
                 attrs[g] &= !0xF;
             }
+        }
+    }
+    // A Thai cluster's last glyph is a character (class 2) when another
+    // cluster follows it, every other glyph has no class: ko kai, ZWSP,
+    // kho khai is classes 2 2 0, ko kai, ZWJ, kho khai 0 2 0, mai
+    // han-akat alone on its circle and then ko kai 0 2 0 (#950, runs
+    // 50481723269 and 50482272516, DejaVu Sans).
+    if analysis.script() == script::THAI && !analysis.no_glyph_index() {
+        for g in 0..attrs.len() {
+            let last = attrs.get(g + 1).is_none_or(|&a| a & CLUSTER_START != 0);
+            attrs[g] = (attrs[g] & !0xF) | if last && g + 1 < attrs.len() { JUSTIFY_CHARACTER } else { 0 };
         }
     }
     if analysis.script() == script::ARABIC && !analysis.rtl() {
@@ -3991,7 +4007,7 @@ fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, 
         return Ok((display_zero_width(finish(logical.unclassed(), analysis), text, analysis, |c| c as u16), Vec::new()));
     }
     let t = tables(font);
-    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
+    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub, t.gpos) {
         return Err(shaping::USP_E_SCRIPT_NOT_IN_FONT);
     }
     let ids: Vec<u16> = logical.glyphs.iter().map(|g| g.glyph).collect();
@@ -4046,7 +4062,7 @@ fn shape_linked(fonts: &[Font], text: &[u16], analysis: Analysis, run: &Logical)
     if t.gsub.is_none() && t.gpos.is_none() {
         return None;
     }
-    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub) {
+    if !shaping::script_in_font(analysis.script(), text, |c| font.glyph(c), t.gsub, t.gpos) {
         return None;
     }
     let (out, glyphs) = shaping::substitute_with(t, shaping::script_tag(analysis.script()), [0; 4], analysis.script(), text, &[], run, &ids, k, shaping::Options::of(analysis));

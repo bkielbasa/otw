@@ -579,7 +579,7 @@ pub(super) fn shape_open_type(data: &crate::win32::fonts::FaceData, text: &[u16]
     if tables.gsub.is_none() && tables.gpos.is_none() {
         return None;
     }
-    if !shaping::script_in_font(s, text, |c| data.glyph_index(c), tables.gsub) {
+    if !shaping::script_in_font(s, text, |c| data.glyph_index(c), tables.gsub, tables.gpos) {
         return None;
     }
     let analysis = usp10::Analysis::new(s, rtl, u8::from(rtl));
