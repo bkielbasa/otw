@@ -40,6 +40,7 @@ use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::security::Token;
 use crate::win32::theme;
+use crate::win32::toasts;
 use crate::win32::user::Painter;
 
 pub const APPS_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
@@ -116,6 +117,44 @@ pub fn balloon_notice(program: &str, token: u64, title: &str, text: &str, flags:
     const NIIF_NOSOUND: u32 = 0x10;
     let mut notice = Notice::new(App::program(program), title, text).icon(icon).token(token).action(Action::Program);
     if flags & NIIF_NOSOUND != 0 {
+        notice = notice.silent();
+    }
+    notice
+}
+
+/// A program's WinRT toast as a notice (#584): its AppUserModelID is the
+/// sender (named by its program, as its Start-menu shortcut names it on
+/// Windows: OTW keeps no shortcut's id), its texts the title and lines
+/// (the attribution last), its buttons the choices (a link's opens the
+/// link, the system's `dismiss` closes the card), an alarm, reminder or
+/// call urgent and sticky, `duration="long"` 25 seconds, `<audio
+/// silent="true">` silent.
+pub fn toast_notice(program: &str, token: u64, toast: &toasts::Toast) -> Notice {
+    let name = App::program(program).name;
+    let app = if toast.app_id.is_empty() { App::program(program) } else { App::new(&toast.app_id, &name) };
+    let mut lines: Vec<&str> = toast.lines.iter().map(String::as_str).filter(|l| !l.is_empty()).collect();
+    if !toast.attribution.is_empty() {
+        lines.push(&toast.attribution);
+    }
+    let mut notice = Notice::new(app, &toast.title, &lines.join("\n")).token(token).action(Action::Program);
+    for action in &toast.actions {
+        let does = match action.activation {
+            toasts::Activation::Protocol => Action::Open(action.arguments.clone()),
+            toasts::Activation::System => Action::Dismiss,
+            toasts::Activation::Foreground | toasts::Activation::Background => Action::Program,
+        };
+        notice = notice.choice(&action.label, does);
+    }
+    if toast.urgent {
+        notice = notice.urgent();
+    }
+    if toast.sticky {
+        notice = notice.sticky();
+    }
+    if toast.long {
+        notice = notice.seconds(toasts::LONG_SECONDS);
+    }
+    if toast.silent {
         notice = notice.silent();
     }
     notice
@@ -308,6 +347,30 @@ impl Shell {
             self.notify.board.withdraw(old);
         }
         self.post_notice(notice)
+    }
+
+    /// A program's WinRT toast (#584): as [`Shell::show_notice`], but the
+    /// one it replaces (of the same tag and group) leaves the list too,
+    /// and with `quiet` (its `SuppressPopup`) it goes into the list
+    /// without a card.
+    pub fn show_toast(&mut self, mut notice: Notice, replaces: Option<u64>, quiet: bool) -> u64 {
+        if let Some(old) = replaces {
+            self.notify.board.hide_token(old, false);
+        }
+        if !quiet {
+            return self.post_notice(notice);
+        }
+        self.load_notices();
+        if notice.arrived == 0 {
+            notice.arrived = crate::win32::clock::now_us() / 1_000_000;
+        }
+        self.remember_app(&notice.app);
+        let prefs = self.notice_prefs();
+        let app = self.app_prefs(&notice.app.id);
+        match notice::route(&notice, &prefs, &app, self.quiet_now()) {
+            Route::Drop => self.notify.board.post(notice, Route::Drop),
+            _ => self.notify.board.post(notice, Route::Centre),
+        }
     }
 
     /// Notice `token` taken back by its program: gone, from the list too.
@@ -861,6 +924,35 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_toast_becomes_a_notice_from_its_app_id() {
+        // #584: the sender is its AppUserModelID, named by its program;
+        // the texts, the attribution under them; the buttons; a reminder
+        // urgent and sticky; long; silent.
+        use crate::win32::toasts::{Action as Button, Activation, Toast};
+        let button = |label: &str, arguments: &str, activation| Button { label: label.into(), arguments: arguments.into(), activation };
+        let toast = Toast {
+            app_id: "Mail.App".into(),
+            title: "From Ann".into(),
+            lines: vec!["Lunch?".into(), String::new()],
+            attribution: "Via Mail".into(),
+            actions: vec![button("Reply", "r", Activation::Foreground), button("Open", "https://example.com/", Activation::Protocol), button("Close", "dismiss", Activation::System), button("Later", "l", Activation::Background)],
+            urgent: true,
+            sticky: true,
+            long: true,
+            silent: true,
+            ..Toast::default()
+        };
+        let n = toast_notice("C:\\Mail\\MAIL.EXE", 9, &toast);
+        assert_eq!((n.app.id.as_str(), n.app.name.as_str(), n.title.as_str(), n.text.as_str()), ("Mail.App", "MAIL", "From Ann", "Lunch?\nVia Mail"));
+        assert_eq!((n.token, n.action.clone(), n.urgent, n.sticky, n.seconds, n.sound), (Some(9), Action::Program, true, true, Some(25), false));
+        let choices: Vec<(&str, Action)> = n.choices.iter().map(|c| (c.label.as_str(), c.action.clone())).collect();
+        assert_eq!(choices, [("Reply", Action::Program), ("Open", Action::Open("https://example.com/".into())), ("Close", Action::Dismiss), ("Later", Action::Program)]);
+        // No id: the program is the sender.
+        let n = toast_notice("CHAT.EXE", 1, &Toast::default());
+        assert_eq!((n.app.id.as_str(), n.sound, n.seconds), ("chat.exe", true, None));
+    }
 
     #[test]
     fn a_balloon_becomes_a_notice_from_its_program() {

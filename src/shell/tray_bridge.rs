@@ -5,7 +5,9 @@
 //! place, and turns what the user does to an icon back into the input
 //! for its program (`notifyicon::TrayInput`), naming the program, window
 //! and icon it is for. The desktop only takes the programs' locks and
-//! wakes the program afterwards.
+//! wakes the program afterwards. A program's WinRT toasts (#584) come
+//! with its icons' requests, and what becomes of them goes back the same
+//! way ([`ToastDelivery`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -13,9 +15,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::notice;
-use super::notifications::balloon_notice;
+use super::notifications::{balloon_notice, toast_notice};
 use super::{Shell, TrayEvent, TrayItem};
 use crate::win32::notifyicon::{self, Placed, TrayInput};
+use crate::win32::toasts::{self, Request};
 use crate::win32::GuiState;
 
 /// A program's icon: which program (the desktop's id for it), its
@@ -63,10 +66,52 @@ fn by_user(event: TrayEvent) -> bool {
 pub fn notice_input(event: notice::Event) -> Option<TrayInput> {
     match event {
         notice::Event::Shown => Some(TrayInput::BalloonShow),
-        notice::Event::Clicked => Some(TrayInput::BalloonClick),
-        notice::Event::TimedOut => Some(TrayInput::BalloonTimeout),
+        notice::Event::Clicked | notice::Event::Chose(_) => Some(TrayInput::BalloonClick),
+        notice::Event::TimedOut | notice::Event::Closed => Some(TrayInput::BalloonTimeout),
         notice::Event::Hidden => Some(TrayInput::BalloonHide),
         notice::Event::Forgotten => None,
+    }
+}
+
+/// What became of a program's WinRT toast (#584), for the program
+/// (`program`: the desktop's id for it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastDelivery {
+    pub program: u64,
+    pub pid: u32,
+    pub event: toasts::Event,
+}
+
+/// A program's toast on the screen or in the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShownToast {
+    token: u64,
+    program: u64,
+    pid: u32,
+    key: u32,
+    app_id: String,
+    tag: String,
+    group: String,
+    launch: String,
+    /// Each button's arguments, when it activates the program.
+    choices: Vec<Option<String>>,
+}
+
+/// What a notice's `event` is for its toast's program (and whether the
+/// toast has left the list: nothing more comes of it).
+fn toast_event(toast: &ShownToast, event: notice::Event) -> (Option<toasts::Event>, bool) {
+    use notice::Event as E;
+    let key = toast.key;
+    match event {
+        E::Clicked => (Some(toasts::Event::Activated(key, toast.launch.clone())), true),
+        E::Chose(i) => (toast.choices.get(i as usize).cloned().flatten().map(|args| toasts::Event::Activated(key, args)), true),
+        E::TimedOut => (Some(toasts::Event::Dismissed(key, toasts::TIMED_OUT)), false),
+        E::Closed => (Some(toasts::Event::Dismissed(key, toasts::USER_CANCELED)), false),
+        // Showing raises nothing; taking back was heard already (its
+        // program hid it, or a newer one of its tag replaced it, which
+        // raises nothing either).
+        E::Shown | E::Hidden => (None, false),
+        E::Forgotten => (None, true),
     }
 }
 
@@ -109,6 +154,10 @@ pub struct Bridge {
     /// Programs that are still to hear `TaskbarCreated`: their locks were
     /// busy when the others did.
     unannounced: Vec<u64>,
+    /// The programs' toasts (#584), by token, and what became of them for
+    /// their programs (a busy program's waits).
+    toasts: Vec<ShownToast>,
+    toast_out: Vec<ToastDelivery>,
     /// Input for icons whose programs' locks were busy, oldest first:
     /// given to them once they give their locks up (#563).
     owed: Vec<Delivery>,
@@ -133,6 +182,8 @@ struct Gathered {
     guids: Vec<Option<[u8; 16]>>,
     balloons: Vec<(Owner, String, notifyicon::Balloon, Option<super::icons::Bitmap>)>,
     focus: Option<Owner>,
+    /// Toasts shown and taken back: (program, pid, its file name, what).
+    toasts: Vec<(u64, u32, String, Request)>,
 }
 
 impl Bridge {
@@ -169,6 +220,7 @@ impl Bridge {
     pub fn begin(&mut self, programs: Vec<(u64, u64)>) {
         self.unannounced.retain(|p| programs.iter().any(|&(q, _)| q == *p));
         self.owed.retain(|d| programs.iter().any(|&(q, _)| q == d.owner.program));
+        self.toast_out.retain(|d| programs.iter().any(|&(q, _)| q == d.program));
         self.seen = programs;
         self.gathering = Some(Gathered::default());
         self.since = notifyicon::sequence();
@@ -260,6 +312,9 @@ impl Bridge {
         if let Some((hwnd, id)) = requests.focus {
             g.focus = Some(Owner { program, pid, hwnd, id });
         }
+        for request in gui.take_toast_requests() {
+            g.toasts.push((program, pid, name.to_owned(), request));
+        }
     }
 
     /// Gathered: the taskbar shows the icons, notices come and go, the
@@ -301,6 +356,9 @@ impl Bridge {
                 shell.program_icon_attention(index);
             }
         }
+        for (program, pid, name, request) in g.toasts {
+            self.toast_request(shell, program, pid, &name, request);
+        }
         if let Some(index) = g.focus.and_then(|f| self.owners.iter().position(|o| *o == f)) {
             shell.focus_program_icon(index);
         }
@@ -309,6 +367,69 @@ impl Bridge {
         // (Published again only when the screen changes: every icon not
         // gathered yet keeps its place then.)
         self.since = 0;
+    }
+
+    /// A program's toast shown or taken back (#584).
+    fn toast_request(&mut self, shell: &mut Shell, program: u64, pid: u32, name: &str, request: Request) {
+        match request {
+            Request::Show(toast) => {
+                // A toast of the same tag and group (and sender) replaces
+                // it.
+                let replaces = self
+                    .toasts
+                    .iter()
+                    .find(|t| !toast.tag.is_empty() && t.app_id == toast.app_id && t.tag == toast.tag && t.group == toast.group)
+                    .map(|t| t.token);
+                self.toasts.retain(|t| Some(t.token) != replaces);
+                self.next_token += 1;
+                let token = self.next_token;
+                let choices = toast
+                    .actions
+                    .iter()
+                    .map(|a| matches!(a.activation, toasts::Activation::Foreground | toasts::Activation::Background).then(|| a.arguments.clone()))
+                    .collect();
+                self.toasts.push(ShownToast {
+                    token,
+                    program,
+                    pid,
+                    key: toast.key,
+                    app_id: toast.app_id.clone(),
+                    tag: toast.tag.clone(),
+                    group: toast.group.clone(),
+                    launch: toast.launch.clone(),
+                    choices,
+                });
+                shell.show_toast(toast_notice(name, token, &toast), replaces, toast.suppress_popup);
+            }
+            Request::Hide(key) => {
+                let gone: Vec<u64> = self.toasts.iter().filter(|t| t.program == program && t.key == key).map(|t| t.token).collect();
+                self.toasts.retain(|t| !gone.contains(&t.token));
+                for token in gone {
+                    shell.hide_notice(token);
+                }
+            }
+            Request::Remove { app_id, tag, group } => {
+                let matches = |t: &ShownToast| t.app_id == app_id && tag.as_ref().is_none_or(|g| *g == t.tag) && group.as_ref().is_none_or(|g| *g == t.group);
+                let gone: Vec<u64> = self.toasts.iter().filter(|t| matches(t)).map(|t| t.token).collect();
+                self.toasts.retain(|t| !gone.contains(&t.token));
+                for token in gone {
+                    shell.hide_notice(token);
+                }
+            }
+        }
+    }
+
+    /// What became of the programs' toasts since the last call (and what
+    /// a busy program could not be given before).
+    pub fn take_toast_events(&mut self) -> Vec<ToastDelivery> {
+        core::mem::take(&mut self.toast_out)
+    }
+
+    /// A toast's event whose program's lock was busy: it waits.
+    pub fn owe_toast(&mut self, d: ToastDelivery) {
+        if self.toast_out.len() < OWED {
+            self.toast_out.push(d);
+        }
     }
 
     /// Where the icons are, for `Shell_NotifyIconGetRect` (again after
@@ -358,13 +479,23 @@ impl Bridge {
             })
             .collect();
         for (token, event) in shell.take_notice_events() {
+            if let Some(at) = self.toasts.iter().position(|t| t.token == token) {
+                let (heard, done) = toast_event(&self.toasts[at], event);
+                if let Some(event) = heard {
+                    self.toast_out.push(ToastDelivery { program: self.toasts[at].program, pid: self.toasts[at].pid, event });
+                }
+                if done {
+                    self.toasts.remove(at);
+                }
+                continue;
+            }
             let Some(owner) = self.notices.iter().find(|(t, _)| *t == token).map(|(_, o)| *o) else { continue };
-            if matches!(event, notice::Event::Clicked | notice::Event::Forgotten) {
+            if matches!(event, notice::Event::Clicked | notice::Event::Chose(_) | notice::Event::Forgotten) {
                 self.notices.retain(|(t, _)| *t != token);
             }
             let Some(input) = notice_input(event) else { continue };
             let at = self.owners.iter().position(|o| *o == owner).and_then(|i| shell.program_icon_rects().get(i).map(|r| (r.left + r.width() / 2, r.top + r.height() / 2))).unwrap_or((0, 0));
-            out.push(Delivery { owner, input, at, user: event == notice::Event::Clicked, keyboard: false });
+            out.push(Delivery { owner, input, at, user: matches!(event, notice::Event::Clicked | notice::Event::Chose(_)), keyboard: false });
         }
         out
     }

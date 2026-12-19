@@ -8,7 +8,7 @@
 
 use alloc::vec::Vec;
 
-use otw_vm::shell::tray_bridge::Delivery;
+use otw_vm::shell::tray_bridge::{Delivery, ToastDelivery};
 use otw_vm::shell::TrayEvent;
 use otw_vm::win32::{foreground, kobj, notifyicon};
 
@@ -106,6 +106,31 @@ impl Desktop {
         }
     }
 
+    /// What became of a program's WinRT toast (#584), to the program,
+    /// which hears it at its next call; it is woken. One clicked may take
+    /// the foreground, as on Windows. A program whose lock is busy gets
+    /// it at a later step.
+    fn deliver_toast(&mut self, d: ToastDelivery) {
+        {
+            let running = RUNNING.lock().unwrap();
+            let Some(r) = running.0.iter().find(|r| r.id == d.program) else { return };
+            let Some(mut shared) = look_state_mut(r, Look::Input) else {
+                if !r.lock.abandoned() {
+                    self.tray.owe_toast(d);
+                }
+                return;
+            };
+            if matches!(d.event, otw_vm::win32::toasts::Event::Activated(..)) {
+                foreground::shell_allows(d.pid);
+            }
+            shared.gui.toast_event(d.event.clone());
+        }
+        if trace() {
+            log!("OTW kernel: [tray] toast {:?} to pid {:#x}", d.event, d.pid);
+        }
+        kobj::wake(d.pid, kobj::KEY_MESSAGES);
+    }
+
     /// A click on program icon `index` (`PointerOutcome::Tray`) at `at`.
     pub(super) fn tray_click(&mut self, index: usize, event: TrayEvent, at: (i32, i32)) {
         if let Some(d) = self.tray.click(index, event, at) {
@@ -127,6 +152,9 @@ impl Desktop {
         }
         for d in self.tray.take(&mut self.shell) {
             self.deliver_tray(d);
+        }
+        for d in self.tray.take_toast_events() {
+            self.deliver_toast(d);
         }
         changed
     }

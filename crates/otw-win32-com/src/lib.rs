@@ -1,4 +1,4 @@
-//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`), component categories (`catmgr`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`).
+//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`), component categories (`catmgr`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -41,6 +41,7 @@ pub mod win32 {
     pub mod xml;
     pub mod taskschd;
     pub mod winrt;
+    pub mod toast;
     pub mod catmgr;
     pub mod bindctx;
     pub mod picture;

@@ -25,7 +25,8 @@
 //! - **Programs** hear how their balloon went ([`Event`]): shown, clicked,
 //!   timed out or dismissed, hidden; which the desktop turns into
 //!   `NIN_BALLOONSHOW`, `NIN_BALLOONUSERCLICK`, `NIN_BALLOONTIMEOUT` and
-//!   `NIN_BALLOONHIDE`.
+//!   `NIN_BALLOONHIDE`; and how their WinRT toast went (#584): which
+//!   button was used, whether the user closed it or its time was up.
 //!
 //! Pure: the rules are functions of the notices, the choices and the time;
 //! the screen (`banner`, `centre`), the registry and the files
@@ -55,8 +56,8 @@ pub const KEPT: usize = 200;
 /// keyboard leaves it.
 pub const AFTER_HOVER: Duration = Duration::from_secs(3);
 /// Buttons a notice may have (a screenshot's: Edit, Copy, Copy path, Save
-/// as).
-pub const CHOICES: usize = 4;
+/// as; a WinRT toast's five, #584).
+pub const CHOICES: usize = 5;
 
 // ── Senders ──────────────────────────────────────────────────────────────
 
@@ -467,9 +468,12 @@ pub fn route(notice: &Notice, prefs: &Prefs, app: &AppPrefs, quiet: Option<Quiet
 pub enum Event {
     Shown,
     Clicked,
-    /// Its time was up, the user dismissed its card, or it went straight
-    /// to the list.
+    /// Its button `n` was used (`Clicked` too, for a balloon).
+    Chose(u8),
+    /// Its time was up, or it went straight to the list.
     TimedOut,
+    /// The user closed its card (`TimedOut` too, for a balloon).
+    Closed,
     /// Taken back, replaced, or dropped.
     Hidden,
     /// It left the list: the program will hear no more of it (nothing is
@@ -654,7 +658,7 @@ impl Board {
     fn ended(&mut self, banner: &Banner, event: Event) {
         if let Some(token) = banner.notice.token {
             self.events.push((token, event));
-            if !banner.listed && event != Event::Clicked {
+            if !banner.listed && !matches!(event, Event::Clicked | Event::Chose(_)) {
                 self.events.push((token, Event::Forgotten));
             }
         }
@@ -685,7 +689,7 @@ impl Board {
             self.dirty = true;
         }
         if let Some(token) = notice.token {
-            self.events.push((token, Event::Clicked));
+            self.events.push((token, choice.map_or(Event::Clicked, |i| Event::Chose(i as u8))));
         }
         Some(action)
     }
@@ -697,7 +701,7 @@ impl Board {
             return false;
         };
         let banner = self.banners.remove(at);
-        self.ended(&banner, Event::TimedOut);
+        self.ended(&banner, Event::Closed);
         true
     }
 
@@ -1121,7 +1125,7 @@ mod tests {
         assert!(board.dismiss(first));
         board.tick(now, 5, true);
         assert_eq!(titles(&board), ["N2", "N3", "N4"]);
-        assert_eq!(board.take_events(), [(1, Event::TimedOut), (4, Event::Shown)]);
+        assert_eq!(board.take_events(), [(1, Event::Closed), (4, Event::Shown)]);
         assert_eq!(board.count(), 5, "dismissed, still in the list");
         // Their time up: they go, the last shows.
         assert!(board.tick(now + Duration::from_secs(5), 5, true));
@@ -1192,6 +1196,22 @@ mod tests {
         assert_eq!(board.choose(id, Some(0)), Some(Action::Dismiss));
         assert!(board.banners.is_empty() && board.count() == 1);
         assert_eq!(board.choose(id, Some(5)), None, "no such button");
+    }
+
+    #[test]
+    fn a_programs_notice_says_which_button_was_used_and_whether_the_user_closed_it() {
+        // #584: a toast's buttons, and its × told from its time running
+        // out.
+        let mut board = Board::default();
+        let now = crate::shell::now();
+        let id = board.post(n("a.exe", "Hi").token(4).action(Action::Program).choice("Yes", Action::Program).choice("No", Action::Program), banner());
+        board.tick(now, 5, true);
+        assert_eq!(board.choose(id, Some(1)), Some(Action::Program));
+        assert_eq!(board.take_events(), [(4, Event::Shown), (4, Event::Chose(1))]);
+        let id = board.post(n("a.exe", "Bye").token(5), banner());
+        board.tick(now, 5, true);
+        assert!(board.dismiss(id));
+        assert_eq!(board.take_events(), [(5, Event::Shown), (5, Event::Closed)]);
     }
 
     #[test]
@@ -1420,9 +1440,8 @@ mod tests {
         assert_eq!(age(100, 100 + 86_400), "1 day ago");
         assert_eq!(age(100, 100 + 3 * 86_400), "3 days ago");
         assert_eq!(age(200, 100), "Now", "a clock set back");
-        // At most four buttons (a screenshot's: Edit, Copy, Copy path,
-        // Save as).
-        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing).choice("4", Action::Nothing).choice("5", Action::Nothing);
-        assert_eq!(many.choices.len(), 4);
+        // At most five buttons (a WinRT toast's five, #584).
+        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing).choice("4", Action::Nothing).choice("5", Action::Nothing).choice("6", Action::Nothing);
+        assert_eq!(many.choices.len(), 5);
     }
 }

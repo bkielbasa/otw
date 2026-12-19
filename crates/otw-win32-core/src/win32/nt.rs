@@ -2004,10 +2004,32 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr(p(1), u64::from(copy));
             ok(0)
         }
-        "SetCurrentProcessExplicitAppUserModelID" => ok(0),
+        // (id): kept for the process (its toasts' sender, #584).
+        "SetCurrentProcessExplicitAppUserModelID" => {
+            let units = unicode::read_wstr(memory, p(0));
+            if p(0) == 0 || units.is_empty() {
+                return ok(0x8007_0057); // E_INVALIDARG
+            }
+            ctx.shared.borrow_mut().app_user_model_id = Some(String::from_utf16_lossy(&units));
+            ok(0)
+        }
+        // (&id): a CoTaskMemAlloc'd copy; none set: E_FAIL and null (as
+        // Windows answers, #584).
         "GetCurrentProcessExplicitAppUserModelID" => {
-            let _ = memory.write_ptr(p(0), 0);
-            ok(0x8000_4005)
+            let id = ctx.shared.borrow().app_user_model_id.clone();
+            let Some(id) = id else {
+                let _ = memory.write_ptr(p(0), 0);
+                return ok(0x8000_4005);
+            };
+            let units: Vec<u16> = id.encode_utf16().collect();
+            let copy = alloc(ctx, units.len() as u32 * 2 + 2);
+            if copy == 0 {
+                let _ = memory.write_ptr(p(0), 0);
+                return ok(0x8007_000E); // E_OUTOFMEMORY
+            }
+            unicode::write_wide(memory, copy, &units, true);
+            let _ = memory.write_ptr(p(0), u64::from(copy));
+            ok(0)
         }
         "GetComputerNameExA" | "GetComputerNameExW" => {
             // (format, buffer, &size): the NetBIOS names (0, 4, 5) and
@@ -2359,6 +2381,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 /// Where an HSTRING's header keeps the address of its characters.
 const HSTRING_TEXT: u32 = 16;
+
+/// A new HSTRING of `text` (an empty one is null), as
+/// `WindowsCreateString` makes them: for a WinRT method's result.
+pub fn new_hstring(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    if units.is_empty() {
+        return 0;
+    }
+    let length = units.len() as u32 / 2;
+    let block = alloc(ctx, 32 + length * 2 + 2);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block + 32, &units);
+    let _ = memory.write_bytes(block + 32 + length * 2, &[0, 0]);
+    let _ = memory.write_u32(block, 0);
+    let _ = memory.write_u32(block + 4, length);
+    let _ = memory.write_ptr(block + HSTRING_TEXT, (block + 32) as u64);
+    block
+}
 
 /// The text of an HSTRING (null: empty).
 pub fn hstring_text(memory: &mut dyn GuestMemory, string: u32) -> String {
@@ -3255,6 +3297,28 @@ mod tests {
         let (ctx64, mut m64) = x64();
         let got = super::call(&ctx64, &mut m64, "GetCurrentApplicationUserModelId", &[0x1000, 0x2000]).unwrap();
         assert_eq!(got.wide, Some(15703), "APPMODEL_ERROR_NO_APPLICATION");
+    }
+
+    #[test]
+    fn the_explicit_app_user_model_id_is_kept_for_the_process() {
+        // #584 (measured): none set, E_FAIL and null; set, a copy of it.
+        let (ctx, mut m) = x64();
+        let _ = m.write_u64(0x2000, 1);
+        assert_eq!(super::call(&ctx, &mut m, "GetCurrentProcessExplicitAppUserModelID", &[0x2000]).unwrap().wide, Some(0x8000_4005));
+        assert_eq!(m.read_u64(0x2000), Some(0));
+        assert_eq!(super::call(&ctx, &mut m, "SetCurrentProcessExplicitAppUserModelID", &[0]).unwrap().wide, Some(0x8007_0057));
+        let text: Vec<u8> = "OTW.Probe".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x1000, &text);
+        assert_eq!(super::call(&ctx, &mut m, "SetCurrentProcessExplicitAppUserModelID", &[0x1000]).unwrap().wide, Some(0));
+        assert_eq!(ctx.shared.borrow().app_user_model_id.as_deref(), Some("OTW.Probe"));
+        assert_eq!(super::call(&ctx, &mut m, "GetCurrentProcessExplicitAppUserModelID", &[0x2000]).unwrap().wide, Some(0));
+        let copy = m.read_u64(0x2000).unwrap() as u32;
+        assert_ne!(copy, 0x1000);
+        assert_eq!(crate::win32::unicode::read_wstr(&mut m, copy), "OTW.Probe".encode_utf16().collect::<Vec<_>>());
+        // An HSTRING made for a result.
+        let string = super::new_hstring(&ctx, &mut m, "Tag");
+        assert_eq!(super::hstring_text(&mut m, string), "Tag");
+        assert_eq!(super::new_hstring(&ctx, &mut m, ""), 0, "empty: null");
     }
 
     #[test]

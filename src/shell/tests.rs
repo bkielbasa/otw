@@ -4215,7 +4215,7 @@ fn a_programs_notice_shows_and_says_how_it_ended() {
     f.shell.show_notice(balloon(3, "", "Right"), None);
     f.shell.tick_notice(now);
     f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Right, false, &[]);
-    assert_eq!(f.shell.take_notice_events(), [(3, notice::Event::Shown), (3, notice::Event::TimedOut)]);
+    assert_eq!(f.shell.take_notice_events(), [(3, notice::Event::Shown), (3, notice::Event::Closed)]);
     // A newer one of its icon replaces it on the screen; taken back, it is
     // hidden.
     f.shell.show_notice(balloon(4, "", "Four"), None);
@@ -4317,6 +4317,99 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     assert_eq!(f.shell.notices().list[0].text, "Again", "kept to read");
     let hidden: Vec<(Owner, TrayInput)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.owner, d.input)).collect();
     assert_eq!(hidden, [(chat_owner, TrayInput::BalloonHide)]);
+    notifyicon::publish(Vec::new(), None, 0, &[]);
+}
+
+#[test]
+fn the_bridge_shows_a_programs_toasts_and_hands_what_the_user_does_back() {
+    // #584: a WinRT toast is a notice from its AppUserModelID (named by
+    // its program); its buttons, a click, the user closing it and its
+    // time running out go back as Activated and Dismissed; one of the same
+    // tag replaces it silently; Hide and the history take it back.
+    use crate::win32::notifyicon;
+    use crate::win32::toasts::{self, Activation, Event, Request, Toast};
+    use tray_bridge::{Bridge, ToastDelivery};
+    let _placed = TRAY_PLACED.lock().unwrap_or_else(::std::sync::PoisonError::into_inner);
+    let mut f = fixture("tray-toasts");
+    let mut chat = crate::win32::GuiState::default();
+    let action = |label: &str, arguments: &str, activation| toasts::Action { label: label.into(), arguments: arguments.into(), activation };
+    let toast = Toast {
+        key: 0x40,
+        app_id: "Chat.App".into(),
+        title: "New message".into(),
+        lines: vec!["Hi".into(), "there".into()],
+        launch: "open".into(),
+        actions: vec![action("Reply", "reply", Activation::Foreground), action("Web", "https://example.com/", Activation::Protocol)],
+        tag: "m1".into(),
+        ..Toast::default()
+    };
+    let mut bridge = Bridge::default();
+    let step = |bridge: &mut Bridge, shell: &mut Shell, chat: &mut crate::win32::GuiState| {
+        bridge.begin(vec![(20, chat.tray_generation())]);
+        bridge.add(20, "CHAT.EXE", chat, 0x2000, "");
+        bridge.finish(shell);
+        shell.tick_notice(crate::shell::now());
+    };
+    chat.toast_request(Request::Show(toast.clone()));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    let card = f.shell.notices().banners[0].notice.clone();
+    assert_eq!((card.app.id.as_str(), card.app.name.as_str(), card.title.as_str(), card.text.as_str()), ("Chat.App", "CHAT", "New message", "Hi\nthere"));
+    assert_eq!(card.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Reply", "Web"]);
+    // Showing is not heard.
+    assert!(bridge.take(&mut f.shell).is_empty() && bridge.take_toast_events().is_empty());
+    // Its first button: Activated with the button's arguments.
+    let reply = f.shell.banner_parts().into_iter().find(|i| i.id == banner::Id::Choice(card.id, 0)).unwrap().rect;
+    let (x, y) = center(reply);
+    f.shell.pointer_down(x, y, Button::Left, false, &[]);
+    assert!(bridge.take(&mut f.shell).is_empty(), "no icon input");
+    let activated = ToastDelivery { program: 20, pid: 0x2000, event: Event::Activated(0x40, "reply".into()) };
+    assert_eq!(bridge.take_toast_events(), [activated]);
+    assert_eq!(f.shell.notices().count(), 0, "used: out of the list");
+    // Another, clicked: its launch arguments. One of its tag after it
+    // replaces it, silently.
+    chat.toast_request(Request::Show(Toast { key: 0x41, ..toast.clone() }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    chat.toast_request(Request::Show(Toast { key: 0x42, title: "Newer".into(), ..toast.clone() }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    assert_eq!(f.shell.notices().list.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["Newer"]);
+    bridge.take(&mut f.shell);
+    assert!(bridge.take_toast_events().is_empty(), "nothing heard of the replaced one");
+    let id = f.shell.notices().banners[0].notice.id;
+    let (x, y) = center(f.shell.banner_rect(id).unwrap());
+    f.shell.pointer_down(x, y, Button::Left, false, &[]);
+    bridge.take(&mut f.shell);
+    assert_eq!(bridge.take_toast_events(), [ToastDelivery { program: 20, pid: 0x2000, event: Event::Activated(0x42, "open".into()) }]);
+    // Closed by the user (the right button): UserCanceled; its time up:
+    // TimedOut.
+    chat.toast_request(Request::Show(Toast { key: 0x43, tag: String::new(), ..toast.clone() }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    let id = f.shell.notices().banners[0].notice.id;
+    let (x, y) = center(f.shell.banner_rect(id).unwrap());
+    f.shell.pointer_down(x, y, Button::Right, false, &[]);
+    bridge.take(&mut f.shell);
+    assert_eq!(bridge.take_toast_events(), [ToastDelivery { program: 20, pid: 0x2000, event: Event::Dismissed(0x43, toasts::USER_CANCELED) }]);
+    chat.toast_request(Request::Show(Toast { key: 0x44, tag: String::new(), long: true, ..toast.clone() }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    let now = crate::shell::now();
+    f.shell.tick_notice(now);
+    assert!(!f.shell.tick_notice(now + Duration::from_secs(toasts::LONG_SECONDS - 1)), "long: 25 seconds");
+    f.shell.tick_notice(now + Duration::from_secs(toasts::LONG_SECONDS));
+    bridge.take(&mut f.shell);
+    assert_eq!(bridge.take_toast_events(), [ToastDelivery { program: 20, pid: 0x2000, event: Event::Dismissed(0x44, toasts::TIMED_OUT) }]);
+    // Both are in the list; Hide takes one back, the history the other
+    // (nothing heard: the program heard its Hide itself).
+    assert_eq!(f.shell.notices().count(), 2);
+    chat.toast_request(Request::Hide(0x43));
+    chat.toast_request(Request::Remove { app_id: "Chat.App".into(), tag: None, group: None });
+    step(&mut bridge, &mut f.shell, &mut chat);
+    assert_eq!(f.shell.notices().count(), 0);
+    bridge.take(&mut f.shell);
+    assert!(bridge.take_toast_events().is_empty());
+    // SuppressPopup: into the list, no card.
+    chat.toast_request(Request::Show(Toast { key: 0x45, suppress_popup: true, ..toast }));
+    step(&mut bridge, &mut f.shell, &mut chat);
+    assert!(f.shell.notices().banners.is_empty() && f.shell.notices().waiting.is_empty());
+    assert_eq!(f.shell.notices().count(), 1);
     notifyicon::publish(Vec::new(), None, 0, &[]);
 }
 

@@ -782,7 +782,7 @@ CRATES = [
     ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc"]),
-    ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::catmgr", "win32::netlistmgr", "win32::bindctx",
+    ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::toast", "win32::catmgr", "win32::netlistmgr", "win32::bindctx",
                        "win32::picture", "win32::storage"]),
     ("otw-win32-core", ["win32", "win32::*"]),
     ("otw", ["vm", "session", "machine", "shell"]),

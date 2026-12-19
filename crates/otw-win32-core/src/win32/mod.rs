@@ -47,6 +47,7 @@ pub mod clock;
 pub mod collate;
 pub mod netcfg;
 pub mod notifyicon;
+pub mod toasts;
 pub mod jobs;
 pub mod cfb;
 pub mod clipboard;
@@ -1299,6 +1300,10 @@ pub struct GuiState {
     pub tray: Vec<TrayIcon>,
     /// Balloons and `NIM_SETFOCUS` for the desktop (`notifyicon`).
     pub tray_requests: notifyicon::Requests,
+    /// WinRT toasts shown and taken back, for the desktop, and what
+    /// became of them, for the program (`toasts`, #584).
+    pub toast_requests: Vec<toasts::Request>,
+    pub toast_events: Vec<toasts::Event>,
     /// Window and dialog procedures that expect UTF-16 messages.
     pub unicode_procs: std::collections::HashSet<u32>,
     /// The UTF-16 text behind an ANSI string a W function or message is
@@ -1442,6 +1447,8 @@ impl Default for GuiState {
             icons: HashMap::new(),
             tray: Vec::new(),
             tray_requests: Default::default(),
+            toast_requests: Vec::new(),
+            toast_events: Vec::new(),
             unicode_procs: std::collections::HashSet::new(),
             wide_arg: None,
             wide_reply: None,
@@ -1792,6 +1799,8 @@ pub struct SharedState {
     pub error_mode: u32,
     /// The program's own guest path (GetModuleFileName), when known.
     pub program_path: Vec<u8>,
+    /// Its AppUserModelID (`SetCurrentProcessExplicitAppUserModelID`).
+    pub app_user_model_id: Option<String>,
     /// File mapping objects: handle to (file handle or 0, size).
     pub file_mappings: HashMap<u32, (u32, u32)>,
     /// The file mappings made with SEC_IMAGE: their views show the file
@@ -1966,6 +1975,7 @@ impl Default for SharedState {
             com_state: HashMap::new(),
             dpi_contexts: HashMap::new(),
             program_path: Vec::new(),
+            app_user_model_id: None,
             file_mappings: HashMap::new(),
             image_mappings: Default::default(),
             mapped_views: HashMap::new(),
