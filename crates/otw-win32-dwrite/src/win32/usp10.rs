@@ -1453,7 +1453,13 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         // flag as without, Arabic-Indic only for LANG_ARABIC at an odd
         // uBidiLevel; digits after an Arabic letter are Arabic-Indic
         // whatever the language.
-        let mut context: Option<u16> = if controls.level() & 1 != 0 { None } else { Some(0) };
+        // (That is the language's digits where the language reads the
+        // paragraph's way: Thai digits in a left-to-right paragraph,
+        // European ones in a right-to-left one, the reverse of Arabic's;
+        // #974, run 50481309882, `state60` lines with uDefaultLanguage
+        // LANG_THAI.)
+        let language_rtl = matches!(language_digits(controls.language()), Some(ARABIC_NUMERIC | PERSIAN));
+        let mut context: Option<u16> = if (controls.level() & 1 != 0) == language_rtl { None } else { Some(0) };
         for i in 0..n {
             let s = scripts[i];
             if (0x30..=0x39).contains(&text[i]) && !marked[i] {
