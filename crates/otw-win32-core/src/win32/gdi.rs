@@ -341,6 +341,10 @@ pub struct DcAttrs {
     pub arc_direction: u32,
     /// GM_ADVANCED (SetGraphicsMode), rather than GM_COMPATIBLE.
     pub advanced: bool,
+    /// An enhanced metafile is being played: GM_ADVANCED for its
+    /// transform, its rectangles still as GM_COMPATIBLE draws them, a
+    /// pixel short at the right and bottom (#1036).
+    pub compat_shapes: bool,
     /// The world transform (XFORM: eM11, eM12, eM21, eM22, eDx, eDy),
     /// logical to page space; SetWorldTransform, in GM_ADVANCED.
     pub world: [f32; 6],
@@ -384,6 +388,7 @@ impl Default for DcAttrs {
             char_extra: 0,
             arc_direction: 1,
             advanced: false,
+            compat_shapes: false,
             world: IDENTITY,
             dc_brush_color: 0xFFFFFF,
             dc_pen_color: 0,
@@ -486,17 +491,36 @@ impl DcAttrs {
     }
 
     /// Scale a logical width to device units (absolute).
-    /// A pen `width` wide in device pixels across and down, each
-    /// rounded half up (as Windows picks the pen's polygon, #1032).
+    /// A pen `width` wide in device pixels across and down (the world
+    /// transform's and the mapping's scale), each rounded half up and at
+    /// least 1: Windows' wide pen at 1.5 times is 2 wide, at 2.5 times 3,
+    /// at 1.25 or 0.75 times 1 (#1032, #1036).
     pub fn pen_size(&self, width: i32) -> (i32, i32) {
-        if self.map_mode == 1 || self.window_ext.0 == 0 || self.window_ext.1 == 0 {
-            return (width, width);
+        let w = &self.world;
+        let (mut sx, mut sy) = ((w[0] as f64).hypot(w[1] as f64), (w[2] as f64).hypot(w[3] as f64));
+        if self.map_mode != 1 && self.window_ext.0 != 0 && self.window_ext.1 != 0 {
+            sx *= (self.viewport_ext.0 as f64 / self.window_ext.0 as f64).abs();
+            sy *= (self.viewport_ext.1 as f64 / self.window_ext.1 as f64).abs();
         }
-        let scale = |v: i32, w: i32| {
-            let (v, w) = (v.unsigned_abs() as i64, w.unsigned_abs().max(1) as i64);
-            ((width as i64 * v * 2 + w) / (2 * w)).max(1) as i32
-        };
-        (scale(self.viewport_ext.0, self.window_ext.0), scale(self.viewport_ext.1, self.window_ext.1))
+        let size = |s: f64| ((width as f64 * s + 0.5).floor() as i32).max(1);
+        (size(sx), size(sy))
+    }
+
+    /// Logical to device-relative coordinates without rounding: the
+    /// world transform, then the mapping.
+    pub fn lp_to_dp_exact(&self, x: i32, y: i32) -> (f64, f64) {
+        let w = &self.world;
+        let (fx, fy) = (x as f32, y as f32);
+        let (x, y) = ((fx * w[0] + fy * w[2] + w[4]) as f64, (fx * w[1] + fy * w[3] + w[5]) as f64);
+        if self.map_mode == 1 {
+            return (x - self.window_org.0 as f64 + self.viewport_org.0 as f64, y - self.window_org.1 as f64 + self.viewport_org.1 as f64);
+        }
+        let wx = if self.window_ext.0 == 0 { 1 } else { self.window_ext.0 } as f64;
+        let wy = if self.window_ext.1 == 0 { 1 } else { self.window_ext.1 } as f64;
+        (
+            (x - self.window_org.0 as f64) * self.viewport_ext.0 as f64 / wx + self.viewport_org.0 as f64,
+            (y - self.window_org.1 as f64) * self.viewport_ext.1 as f64 / wy + self.viewport_org.1 as f64,
+        )
     }
 
     pub fn scale_x(&self, length: i32) -> i32 {
@@ -1035,8 +1059,8 @@ impl Default for GdiState {
             (3, GdiObject::Brush(Brush::Solid(0x404040))),
             (4, GdiObject::Brush(Brush::Solid(0x000000))),
             (5, GdiObject::Brush(Brush::Null)),
-            (6, GdiObject::Pen(Pen::plain(0, 1, 0xFFFFFF))),
-            (7, GdiObject::Pen(Pen::plain(0, 1, 0x000000))),
+            (6, GdiObject::Pen(Pen::plain(0, 0, 0xFFFFFF))),
+            (7, GdiObject::Pen(Pen::plain(0, 0, 0x000000))),
             (8, GdiObject::Pen(Pen::plain(5, 1, 0))),
             (10, GdiObject::Font(LogFont::named(b"Terminal", 12, 400))),
             (11, GdiObject::Font(LogFont::named(b"Courier", 13, 400))),
@@ -1057,7 +1081,7 @@ impl Default for GdiState {
             ),
             // DC_BRUSH and DC_PEN: drawn in the DC's colours.
             (18, GdiObject::Brush(Brush::Solid(0xFFFFFF))),
-            (19, GdiObject::Pen(Pen::plain(0, 1, 0))),
+            (19, GdiObject::Pen(Pen::plain(0, 0, 0))),
         ];
         for (index, object) in stock {
             objects.insert(STOCK_BASE + index * 4, object);
@@ -1187,7 +1211,8 @@ impl GdiState {
         let color = if dc.pen == DC_PEN { dc.dc_pen_color } else { pen.color };
         // An extended cosmetic pen is always one pixel wide.
         let cosmetic_ext = cosmetic_ext(&pen);
-        let width = if cosmetic_ext { 1 } else { dc.scale_x(pen.width.max(1)).max(1) };
+        // A pen of width 0 is a pixel wide whatever the scale (#1036).
+        let width = if cosmetic_ext || pen.width <= 0 { 1 } else { dc.pen_size(pen.width).0 };
         (pen, width, color)
     }
 
@@ -1229,7 +1254,7 @@ impl GdiState {
             origin: (dc.brush_org.0 + origin.0, dc.brush_org.1 + origin.1),
             mono: self.mono_colors(dc),
             miter: dc.miter_limit,
-            nib: if cosmetic_ext(&pen) { (1, 1) } else { dc.pen_size(pen.width.max(1)) },
+            nib: if cosmetic_ext(&pen) || pen.width <= 0 { (1, 1) } else { dc.pen_size(pen.width) },
         }
     }
 
@@ -1314,6 +1339,20 @@ impl DrawCtx {
     /// A logical rectangle on the surface (a mirrored DC's mirrored).
     pub fn rect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Rect {
         self.attrs.rect_to_dp(left, top, right, bottom).offset(self.origin.0, self.origin.1)
+    }
+
+    /// A logical rectangle on the surface as FillRect fills it: each
+    /// corner where the transform puts it in sixteenths of a pixel,
+    /// rounded to the nearest pixel, halves up (31 x 23 onto 48 x 24:
+    /// 11 is 11.48, 11.5 in sixteenths, so 12; #1036).
+    pub fn rect_rounded(&self, left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        if self.attrs.mirrored() || (!self.attrs.advanced && self.attrs.map_mode == 1) {
+            return self.rect(left, top, right, bottom);
+        }
+        let px = |v: f64| ((v * 16.0).round() as i32 + 8).div_euclid(16);
+        let (l, t) = self.attrs.lp_to_dp_exact(left, top);
+        let (r, b) = self.attrs.lp_to_dp_exact(right, bottom);
+        Rect::new(px(l), px(t), px(r), px(b)).normalized().offset(self.origin.0, self.origin.1)
     }
 
     pub fn brush_origin(&self) -> (i32, i32) {
@@ -2810,6 +2849,28 @@ pub fn stroke_polyline(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i
     gdipen::stroke(target, &ctx.pen, points, closed);
 }
 
+/// [`stroke_polyline`] of logical points. In GM_ADVANCED a solid wide
+/// pen widens them where the world transform puts them, fractions kept
+/// in sixteenths, as Windows does (#1036: from 2,4 under twice the size
+/// and a quarter over, a 2-wide line is rows 8 and 9); GM_COMPATIBLE
+/// rounds them to device pixels first (in a 0.75 mapping, 2,4 is 2,3).
+pub fn stroke_logical(target: &mut Target<'_>, ctx: &DrawCtx, logical: &[(i32, i32)], closed: bool) {
+    if ctx.attrs.advanced && !ctx.attrs.mirrored() && ctx.pen.region && ctx.pen.width > 1 && ctx.pen.dashes.is_empty() {
+        let points: Vec<gdipen::fixed::P16> = logical
+            .iter()
+            .map(|&(x, y)| {
+                let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
+                (((dx + ctx.origin.0 as f64) * 16.0).round() as i32, ((dy + ctx.origin.1 as f64) * 16.0).round() as i32)
+            })
+            .collect();
+        if gdipen::stroke_fixed(target, &ctx.pen, &points, closed) {
+            return;
+        }
+    }
+    let device: Vec<(i32, i32)> = logical.iter().map(|&(x, y)| ctx.pt(x, y)).collect();
+    stroke_polyline(target, ctx, &device, closed);
+}
+
 /// Rectangle with a pen drawn through a region (geometric or wide), as
 /// Windows does (Wine's dibdrv_Rectangle): the outline is the four
 /// sides joined as the pen joins them (a wide plain pen's corners are
@@ -2857,6 +2918,47 @@ pub fn screen_um(pixels: i32) -> u32 {
 /// An extended cosmetic pen: always one pixel wide.
 fn cosmetic_ext(pen: &Pen) -> bool {
     pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC
+}
+
+/// A Rectangle with the null pen (#1036), measured in caps1032b
+/// `world` and the #658 clipboard pictures. Its corners are transformed
+/// without rounding and kept in sixteenths:
+///
+/// - GM_ADVANCED: filled as a path is, a pixel in when its top left
+///   corner is (under twice the size (2,2,15,11) fills 4..29 by 4..21,
+///   under 0.75 times 2..11 by 2..8);
+/// - a played enhanced metafile (GM_ADVANCED for its transform, the
+///   records GM_COMPATIBLE's): the same of (l, t, r - 1, b - 1) (at half
+///   the size from 8,6 9..14 by 7..10; at 16/31 by 12/23 10..15 by
+///   8..11);
+/// - GM_COMPATIBLE in a mapping: the right and bottom a device pixel in,
+///   each side rounded to the nearest pixel, halves up (31 x 23 onto
+///   48 x 24: 3..21 by 2..10, its bottom 11.5 less 1 rounding to 11).
+fn null_pen_rect(target: &mut Target<'_>, ctx: &DrawCtx, r: [i32; 4]) {
+    if ctx.fill.is_null() {
+        return;
+    }
+    let corner = |x: i32, y: i32| {
+        let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
+        (((dx + ctx.origin.0 as f64) * 16.0).round() as i32, ((dy + ctx.origin.1 as f64) * 16.0).round() as i32)
+    };
+    let spans = if ctx.attrs.advanced {
+        let (mut l, mut t, mut rt, mut bt) = (r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3]));
+        if ctx.attrs.compat_shapes {
+            rt -= 1;
+            bt -= 1;
+        }
+        if rt < l || bt < t {
+            (l, t, rt, bt) = (0, 0, 0, 0);
+        }
+        gdipen::fixed::fill(&[vec![corner(l, t), corner(rt, t), corner(rt, bt), corner(l, bt)]])
+    } else {
+        let (a, b) = (corner(r[0], r[1]), corner(r[2], r[3]));
+        let px = |v: i32| (v + 8).div_euclid(16);
+        let rect = Rect::new(px(a.0.min(b.0)), px(a.1.min(b.1)), px(a.0.max(b.0) - 16), px(a.1.max(b.1) - 16));
+        (rect.top..rect.bottom).filter(|_| rect.right > rect.left).map(|y| (y, rect.left, rect.right)).collect()
+    };
+    target.fill_spans(&spans, &ctx.fill, ctx.attrs.rop2, ctx.brush_origin(), ctx.mono);
 }
 
 fn draw_rect_shape(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
@@ -5385,9 +5487,7 @@ pub fn dispatch(
         "LineTo" => {
             let (x, y) = (a(1), a(2));
             with_dc(ctx, memory, args[0], |target, dctx| {
-                let from = dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1);
-                let to = dctx.pt(x, y);
-                stroke_polyline(target, dctx, &[from, to], false);
+                stroke_logical(target, dctx, &[dctx.attrs.pos, (x, y)], false);
             });
             update_pos(ctx, args[0], (x, y));
             ok(1)
@@ -5407,8 +5507,7 @@ pub fn dispatch(
                 let mut at = 0usize;
                 for &count in &counts {
                     let end = (at + count as usize).min(points.len());
-                    let device: Vec<(i32, i32)> = points[at.min(end)..end].iter().map(|p| dctx.pt(p.0, p.1)).collect();
-                    stroke_polyline(target, dctx, &device, false);
+                    stroke_logical(target, dctx, &points[at.min(end)..end], false);
                     at = end;
                 }
             });
@@ -5450,7 +5549,7 @@ pub fn dispatch(
                         }
                     }
                 } else {
-                    stroke_polyline(target, dctx, &device, false);
+                    stroke_logical(target, dctx, &logical, false);
                 }
             });
             if name.ends_with("To") || name == "PolyDraw" {
@@ -5487,6 +5586,10 @@ pub fn dispatch(
         }
         "Rectangle" => {
             with_dc(ctx, memory, args[0], |target, dctx| {
+                if dctx.stroke.is_null() && !dctx.attrs.mirrored() && (dctx.attrs.advanced || dctx.attrs.map_mode != 1) {
+                    null_pen_rect(target, dctx, [a(1), a(2), a(3), a(4)]);
+                    return;
+                }
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
                 draw_rect_shape(target, dctx, rect);
             });

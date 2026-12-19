@@ -12042,7 +12042,7 @@ fn dispatch_call(
                 let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
                 match name {
                     "FillRect" => target.fill_rect(
-                        device,
+                        dctx.rect_rounded(rect.left, rect.top, rect.right, rect.bottom),
                         &fill,
                         gfx::R2_COPYPEN,
                         dctx.brush_origin(),

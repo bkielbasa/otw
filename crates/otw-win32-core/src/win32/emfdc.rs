@@ -1733,6 +1733,7 @@ fn apply_transform(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Playback)
     let x = p.transform();
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&p.hdc) {
         dc.attrs.advanced = true;
+        dc.attrs.compat_shapes = true;
         dc.attrs.world = x;
         dc.attrs.map_mode = 1;
         dc.attrs.window_org = (0, 0);

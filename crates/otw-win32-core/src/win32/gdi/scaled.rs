@@ -82,3 +82,5 @@ impl DrawCtx {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod world_tests;

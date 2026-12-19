@@ -361,10 +361,26 @@ pub fn outline_widened(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover:
     if pen.null || points.len() < 2 {
         return;
     }
-    if pen.width > 1 && pen.dashes.is_empty() && widen_fixed(pen, points, close, cover) {
+    let pts: Vec<fixed::P16> = points.iter().map(|&(x, y)| (x * 16, y * 16)).collect();
+    if widen_fixed(pen, &pts, close, cover) {
         return;
     }
     outline(pen, points, close, cover);
+}
+
+/// A solid wide pen's polyline from points in sixteenths of a pixel (a
+/// transform's fractions kept, as Windows widens them); false, drawing
+/// nothing, for any other pen or a polyline without length.
+pub fn stroke_fixed(target: &mut Target<'_>, pen: &PenDraw, points: &[fixed::P16], close: bool) -> bool {
+    if pen.null || points.len() < 2 {
+        return true;
+    }
+    let mut cover = Coverage::default();
+    if !widen_fixed(pen, points, close, &mut cover) {
+        return false;
+    }
+    paint(target, pen, &cover);
+    true
 }
 
 /// Paint what a pen covers with its brush.
@@ -398,7 +414,10 @@ pub fn outline(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Co
 /// A solid wide polyline as Windows widens it (#1032): its outline in
 /// sixteenths of a pixel, filled by the pixel-corner rule. False when
 /// it has no length (the old geometry draws its dot).
-fn widen_fixed(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Coverage) -> bool {
+fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Coverage) -> bool {
+    if !pen.region || pen.width <= 1 || !pen.dashes.is_empty() {
+        return false;
+    }
     let cap = match pen.endcap {
         PS_ENDCAP_SQUARE => fixed::Cap::Square,
         PS_ENDCAP_FLAT => fixed::Cap::Flat,
@@ -411,8 +430,7 @@ fn widen_fixed(pen: &PenDraw, points: &[(i32, i32)], close: bool, cover: &mut Co
     };
     let size = if pen.nib.0 > 1 || pen.nib.1 > 1 { pen.nib } else { (pen.width, pen.width) };
     let fpen = fixed::Pen { size, cap, join, miter: pen.miter };
-    let pts: Vec<fixed::P16> = points.iter().map(|&(x, y)| (x * 16, y * 16)).collect();
-    let Some(figures) = fixed::outline(fpen, &pts, close && points.len() > 2) else { return false };
+    let Some(figures) = fixed::outline(fpen, points, close && points.len() > 2) else { return false };
     for (y, x0, x1) in fixed::fill(&figures) {
         cover.add_span(y, x0, x1);
     }

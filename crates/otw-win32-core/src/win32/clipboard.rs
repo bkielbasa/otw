@@ -3817,12 +3817,11 @@ mod tests {
             assert_eq!(gdi658(&ctx, m, "GetObjectType", &[emf]), 13, "OBJ_ENHMETAFILE");
             assert_eq!(frame_of(&ctx, m, emf), [0, 0, 847, 635]);
             // At half its size, below its rectangle: its line and DIB.
-            // (Its null-pen rectangle comes out a pixel smaller here and a
-            // pixel bigger at twice the size, and its pen a pixel thinner
-            // there, than on Windows: a scaling world transform, #1036.)
+            // (Played under a scaling world transform: its null-pen
+            // rectangle and its pen as Windows scales them, #1036.)
             for (at, size) in [((8, 6), (16, 12))] {
                 let label = format!("CF_ENHMETAFILE at {},{} {}x{}", at.0, at.1, size.0, size.1);
-                same_grid(play_enhanced(&ctx, m, emf, at, size)[12..].to_vec(), windows_grid(1, &label)[12..].to_vec(), &format!("{label}, from row 12"));
+                same_grid(play_enhanced(&ctx, m, emf, at, size), windows_grid(1, &label), &label);
             }
             // Emptying the clipboard deletes the metafile with its picture.
             user32(&ctx, m, "EmptyClipboard", &[]);
@@ -3933,22 +3932,18 @@ mod tests {
             assert_eq!((picture.0, picture.1, picture.2), (8, expected_frame[2], expected_frame[3]), "section {section}");
             assert_eq!(gdi658(&ctx, m, "GetObjectType", &[picture.3]), 9, "OBJ_METAFILE");
             // (Section 4's window is 31 x 23: at 48 x 24 its rectangle's
-            // bottom falls between pixels, where OTW's comes a row short
-            // of Windows', #1036.)
-            let sizes: &[((u32, u32), (u32, u32))] = if section == 3 { &[((0, 0), (64, 48)), ((8, 6), (16, 12)), ((0, 0), (48, 24))] } else { &[((0, 0), (64, 48)), ((8, 6), (16, 12))] };
-            for &(at, size) in sizes {
+            // bottom falls between pixels, #1036.)
+            for (at, size) in [((0, 0), (64, 48)), ((8, 6), (16, 12)), ((0, 0), (48, 24))] {
                 let label = format!("CF_METAFILEPICT at {},{} {}x{}", at.0, at.1, size.0, size.1);
                 same_grid(play_picture(&ctx, m, picture, at, size), windows_grid(section, &label), &format!("{label}, section {section}"));
             }
             // The enhanced metafile itself, as given.
             assert_eq!(user32(&ctx, m, "GetClipboardData", &[CF_ENHMETAFILE]), emf);
             // At half its size, below its rectangle: its line and DIB.
-            // (Its null-pen rectangle comes out a pixel smaller here and a
-            // pixel bigger at twice the size, and its pen a pixel thinner
-            // there, than on Windows: a scaling world transform, #1036.)
+            // (Under a scaling world transform, #1036.)
             for (at, size) in [((8, 6), (16, 12))] {
                 let label = format!("CF_ENHMETAFILE at {},{} {}x{}", at.0, at.1, size.0, size.1);
-                same_grid(play_enhanced(&ctx, m, emf, at, size)[12..].to_vec(), windows_grid(section, &label)[12..].to_vec(), &format!("{label}, section {section}, from row 12"));
+                same_grid(play_enhanced(&ctx, m, emf, at, size), windows_grid(section, &label), &format!("{label}, section {section}"));
             }
             user32(&ctx, m, "CloseClipboard", &[]);
         }
