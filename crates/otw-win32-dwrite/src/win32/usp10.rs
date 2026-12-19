@@ -369,6 +369,16 @@ pub fn is_complex_script(script: u16) -> bool {
     script_info(script).props[1] != 0
 }
 
+/// Whether a script's items are shaped by an engine of their own. The
+/// script of letters with combining marks (`script::DIACRITICAL`) is
+/// complex to a program (its SCRIPT_PROPERTIES) but shapes as its
+/// letters do: a letter and its mark as the precomposed glyph, on a
+/// raster font too (Windows, #829 and #868: "1" and U+0301 on the System
+/// font shape as 49 and the default glyph, hr 0).
+fn has_engine(script: u16) -> bool {
+    script != script::DIACRITICAL && is_complex_script(script)
+}
+
 /// A script's SCRIPT_PROPERTIES (two DWORDs of bit fields).
 pub fn properties(script: u16) -> [u8; 8] {
     let info = script_info(script);
@@ -399,6 +409,7 @@ const RANGES: &[(u32, u32, u16, u16, u16)] = {
         (0x6FA, 0x6FF, ARABIC, 0, 0),
         (0x700, 0x74F, SYRIAC, 0, 0),
         (0x750, 0x77F, ARABIC, 0, 0),
+        (0x8A0, 0x8FF, ARABIC, 0, 0),
         (0x780, 0x7BF, THAANA, 0, 0),
         (0x7C0, 0x7FF, NKO, 0, 0),
         (0x900, 0x97F, DEVANAGARI, DEVANAGARI_NUMERIC, 0),
@@ -528,6 +539,14 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     if matches!(unit, 0x2212 | 0x2044) {
         return (PUNCTUATION, 1);
     }
+    // The titlo and the Cyrillic marks like it are characters of the
+    // Latin script to Windows (`latin_mark`).
+    if latin_mark(unit) {
+        return (LATIN, 1);
+    }
+    if unit == 0xFE2E {
+        return (CYRILLIC, 1);
+    }
     match unit {
         0x09F2 | 0x09F3 => return (BENGALI_CURRENCY, 1),
         0x0AF1 => return (GUJARATI_CURRENCY, 1),
@@ -637,7 +656,7 @@ impl Analysis {
     /// whole string shaped as one Hebrew item has ")"'s glyph with the
     /// flag too (runs 50305170450 and 50315332375, the USP guest).
     pub fn mirrors(self) -> bool {
-        self.rtl() && !(self.inhibit_sym_swap() && !is_complex_script(self.script()))
+        self.rtl() && !(self.inhibit_sym_swap() && !has_engine(self.script()))
     }
     /// Its glyphs run right to left (fRTL, not fLogicalOrder).
     pub fn reversed(self) -> bool {
@@ -837,6 +856,139 @@ pub fn itemize(text: &[u16], base_rtl: bool) -> Vec<Item> {
     itemize_with(text, &Controls::at_level(u8::from(base_rtl)))
 }
 
+// The marks of ScriptItemize, as Windows 10.0.26100 has them (#889, runs
+// 50468559694 and 50469329291, uspprobe's `marks5`, `markclass` and
+// `marks6` lines: each mark after "a", after zhe, after "1", after a
+// space and alone, at paragraph level 0 and 1).
+
+/// A mark that joins the character before it whatever its script: after
+/// a Latin, Greek, Cyrillic, Armenian or Georgian letter, a digit or
+/// punctuation the two are an item of the script `DIACRITICAL`
+/// (`marked_runs`); after a Hebrew, Arabic, Thai, Devanagari, Han, kana
+/// or Hangul character it is one of that character's item. After a
+/// space it is a letter of the Latin script, the space with it.
+fn joining_mark(unit: u16) -> bool {
+    matches!(unit, 0x0300..=0x036F | 0x0485..=0x0486 | 0x1AB0..=0x1ACE | 0x1DC0..=0x1DFF | 0x20D0..=0x20F0 | 0xFE20..=0xFE2D)
+}
+
+/// The joining marks that, alone at the start of the text, take the
+/// paragraph's direction (level 1 in a right-to-left one), where the
+/// others read left to right there (level 2): the grapheme joiner, the
+/// double diacritics and the left half marks.
+fn neutral_alone(unit: u16) -> bool {
+    matches!(unit, 0x034F | 0x035C..=0x0362 | 0x1DCD | 0x1DFC | 0xFE20 | 0xFE22 | 0xFE24 | 0xFE26 | 0xFE27 | 0xFE29 | 0xFE2B | 0xFE2D)
+}
+
+/// An Arabic mark: after a letter of another script, a digit or
+/// punctuation it joins as `joining_mark` does ("a" and a fatha are an
+/// item of `DIACRITICAL`); alone or after a space it is an Arabic item,
+/// right to left, the space with it.
+fn arabic_mark(unit: u16) -> bool {
+    matches!(unit, 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED | 0x08D3..=0x08E1 | 0x08E3..=0x08FF)
+}
+
+/// A Hebrew point or accent: a Hebrew item wherever it stands, right to
+/// left after a Latin letter too, and a space before it with it.
+fn hebrew_mark(unit: u16) -> bool {
+    matches!(unit, 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7)
+}
+
+/// The Cyrillic marks Windows has as characters of the Latin script,
+/// which read left to right and join no letter: the titlo, the
+/// palatalization, the pokrytie, the hundred thousands and millions
+/// signs, the combining Cyrillic letters and the right half of the
+/// titlo. "a titlo b" is one Latin item, zhe and a titlo two, a space
+/// and a titlo one. (U+0485 and U+0486 are `joining_mark`s.)
+fn latin_mark(unit: u16) -> bool {
+    matches!(unit, 0x0483..=0x0484 | 0x0487..=0x0489 | 0x2DE0..=0x2DFF | 0xA66F..=0xA672 | 0xA674..=0xA67D | 0xA69E..=0xA69F | 0xFE2F)
+}
+
+/// The scripts whose letters make an item with their marks.
+fn marked_letters(script: u16) -> bool {
+    use script::*;
+    matches!(script, LATIN | GREEK | CYRILLIC | ARMENIAN | GEORGIAN)
+}
+
+/// The scripts a `joining_mark` makes an item of `DIACRITICAL` with:
+/// those letters, the European digits and punctuation.
+fn marked_base(script: u16) -> bool {
+    use script::*;
+    marked_letters(script) || matches!(script, NUMERIC | NUMERIC2 | PUNCTUATION | PUNCTUATION2)
+}
+
+/// The text the bidi algorithm resolves for ScriptItemize: `text` with
+/// the characters Windows gives another class than Unicode's replaced
+/// by a letter of that class (#889):
+/// - a `latin_mark`, and a `joining_mark` after a space, are left to
+///   right, and so is the one space before them (" " and U+0301 in a
+///   right-to-left paragraph are one item at level 2, where " a" is the
+///   space at level 1 and the letter at 2);
+/// - a Hebrew point not after a Hebrew character, and an Arabic mark
+///   alone or after a space, are right to left, the space before them
+///   too ("a", sheva, "b" at level 1: the sheva at level 1);
+/// - a marked run of letters reads left to right; one of digits or
+///   punctuation, or of marks alone, has the direction of the strong
+///   character before it, left to right when there is none: "1" and
+///   U+0301, "." and U+0301 and U+0301 alone are at level 2 in a
+///   right-to-left paragraph, and at level 1 after an alef in either.
+fn bidi_text(text: &[u16], scripts: &[u16], joins: &[bool], marked: &[bool], base: &[u16], legacy: bool) -> Vec<u16> {
+    const LEFT: u16 = 0x61;
+    const RIGHT: u16 = 0x5D0;
+    const ARABIC: u16 = 0x627;
+    let n = text.len();
+    let mut out = text.to_vec();
+    let blank = |i: usize| i > 0 && matches!(text[i - 1], 0x20 | 0xA0);
+    for i in 0..n {
+        let u = text[i];
+        let letter = if latin_mark(u) || (joining_mark(u) && !joins[i]) {
+            LEFT
+        } else if hebrew_mark(u) && (i == 0 || scripts[i - 1] != script::HEBREW) {
+            RIGHT
+        } else if arabic_mark(u) && !joins[i] && (i == 0 || blank(i)) {
+            ARABIC
+        } else {
+            continue;
+        };
+        out[i] = letter;
+        if blank(i) {
+            out[i - 1] = letter;
+        }
+    }
+    // A mark in the item of another script's character (an Arabic-Indic
+    // digit, a Hebrew letter) reads as that character.
+    // (and so does a variation selector.)
+    for i in 1..n {
+        if (joins[i] && !marked[i]) || ((0xFE00..=0xFE0F).contains(&text[i]) && !matches!(text[i - 1], 0x20 | 0xA0)) {
+            out[i] = out[i - 1];
+        }
+    }
+    let mut start = 0;
+    while start < n {
+        if !marked[start] {
+            start += 1;
+            continue;
+        }
+        let end = (start..n).find(|&i| !marked[i] || base[i] != base[start]).unwrap_or(n);
+        if marked_letters(base[start]) {
+            for i in start..end {
+                if joins[i] {
+                    out[i] = LEFT;
+                }
+            }
+        } else if !(joins[start] && neutral_alone(text[start])) {
+            let before = analyzer::code_points(&out[..start]).into_iter().rev().find_map(|(_, code, _)| match analyzer::bidi_class_as(code, legacy) {
+                analyzer::Bidi::L => Some(LEFT),
+                analyzer::Bidi::R => Some(RIGHT),
+                analyzer::Bidi::AL => Some(ARABIC),
+                _ => None,
+            });
+            out[start..end].fill(before.unwrap_or(LEFT));
+        }
+        start = end;
+    }
+    out
+}
+
 /// ScriptItemize: the items of `text`, the last one followed by none
 /// (the caller's sentinel is not among them), as Wine's itemizer makes
 /// them (`_ItemizeInternal`, whose tests run on Windows): by script,
@@ -1022,13 +1174,43 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
         i += units;
     }
-    // A combining mark goes with the character before it, and the two
-    // are an item apart from the letters after them (`marked`).
-    let mark = |i: usize, scripts: &[u16]| scripts[i] == DIACRITICAL || matches!(text[i], 0x20D0..=0x20FF | 0xFE20..=0xFE2F);
-    let marked = marked_runs(text, &scripts, &mark);
-    for i in 1..n {
-        if mark(i, &scripts) {
+    // A combining mark goes with the character before it (`joins`), and
+    // the two are an item apart from the letters after them, of the
+    // script `DIACRITICAL` (`marked`); `base`: the scripts they had.
+    let mut joins = vec![false; n];
+    for i in 0..n {
+        let u = text[i];
+        let blank = i > 0 && matches!(text[i - 1], 0x20 | 0xA0);
+        if joining_mark(u) {
+            if blank {
+                // A letter of the Latin script, a no-break space before
+                // it too.
+                scripts[i] = LATIN;
+                if text[i - 1] == 0xA0 {
+                    scripts[i - 1] = LATIN;
+                }
+            } else {
+                scripts[i] = DIACRITICAL;
+                joins[i] = true;
+            }
+        } else if arabic_mark(u) && i > 0 && !blank {
+            joins[i] = joins[i - 1] || marked_base(scripts[i - 1]) || scripts[i - 1] == HEBREW;
+        } else if (0xFE00..=0xFE0F).contains(&u) && i > 0 && !blank && scripts[i - 1] != CONTROL {
+            // A variation selector is of the character before it, and of
+            // a mark's item after a mark: "a", U+FE00, "b" is one item,
+            // "x", U+0301, U+FE00, "y" [x U+0301 U+FE00] [y].
+            joins[i] = joins[i - 1];
             scripts[i] = scripts[i - 1];
+        }
+        if i > 0 && joins[i] && scripts[i - 1] != CONTROL {
+            scripts[i] = scripts[i - 1];
+        }
+    }
+    let marked = marked_runs(&scripts, &joins);
+    let base = scripts.clone();
+    for i in 0..n {
+        if marked[i] {
+            scripts[i] = DIACRITICAL;
         }
     }
     // Joiners go with what follows them.
@@ -1050,7 +1232,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let mut context: Option<u16> = if controls.level() & 1 != 0 { None } else { Some(0) };
         for i in 0..n {
             let s = scripts[i];
-            if (0x30..=0x39).contains(&text[i]) {
+            if (0x30..=0x39).contains(&text[i]) && !marked[i] {
                 let language = if controls.context_digits() { context.unwrap_or(controls.language()) } else { controls.language() };
                 if let Some(digits) = language_digits(language) {
                     scripts[i] = digits;
@@ -1075,6 +1257,8 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     // Paired brackets need rule N0 (unless fUseStandardBidi), which only
     // the full algorithm has.
     let brackets = !controls.use_standard_bidi();
+    // The text as the bidi algorithm reads it (`bidi_text`).
+    let resolved_text = if bidi { bidi_text(text, &scripts, &joins, &marked, &base, legacy) } else { Vec::new() };
     let full = bidi && (bidi::has_explicit(text) || classes.is_some() || controls.needs_full_bidi() || (brackets && bidi::has_bracket(text)));
     if full {
         // Unicode's full algorithm (#799).
@@ -1091,8 +1275,8 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
             arabic_context: controls.arabic_num_context(),
             direct_write: false,
         };
-        let resolved = bidi::resolve(text, &options(controls.override_direction()));
-        let natural = if controls.override_direction() { bidi::resolve(text, &options(false)).levels } else { resolved.levels.clone() };
+        let resolved = bidi::resolve(&resolved_text, &options(controls.override_direction()));
+        let natural = if controls.override_direction() { bidi::resolve(&resolved_text, &options(false)).levels } else { resolved.levels.clone() };
         let computed = resolved.levels;
         overridden = resolved.overridden;
         let uniform = computed.iter().all(|&l| l == computed[0]);
@@ -1105,7 +1289,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let natural = {
             // No explicit codes, and no brackets rule N0 would pair.
             let options = bidi::Options { base: base_level & 1, legacy, ..Default::default() };
-            let mut l = bidi::resolve(text, &options).levels;
+            let mut l = bidi::resolve(&resolved_text, &options).levels;
             let raise = base_level & !1;
             l.iter_mut().for_each(|v| *v += raise);
             l
@@ -1122,7 +1306,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let uniform = computed.iter().all(|&l| l == computed[0]);
         if !(uniform && computed[0] & 1 == 0 && base_level & 1 == 0 && !force_levels) {
             layout_levels = natural;
-            strength = analyzer::bidi_strengths(text, legacy);
+            strength = analyzer::bidi_strengths(&resolved_text, legacy);
             levels = Some(computed);
         }
     }
@@ -1218,6 +1402,17 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         }
     }
     let odd = |l: u8| l & 1 != 0;
+    // The one space before a mark that joins nothing is of the mark's
+    // item (`bidi_text`), like a letter before it: no space to the items.
+    let mut unspaced = text.to_vec();
+    for i in 0..n.saturating_sub(1) {
+        let next = text[i + 1];
+        if text[i] == NUMERIC_SPACE && !joins[i + 1] && (latin_mark(next) || joining_mark(next) || hebrew_mark(next) || arabic_mark(next)) {
+            unspaced[i] = 0x61;
+            scripts[i] = scripts[i + 1];
+        }
+    }
+    let text = &unspaced[..];
     // Leading spaces take the script of what follows them.
     let mut cnt = 0;
     while cnt < n && text[cnt] == NUMERIC_SPACE && levels.as_ref().is_none_or(|l| cnt + 1 < n && l[cnt + 1] == l[0]) {
@@ -1259,7 +1454,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     let mut items = vec![Item { pos: 0, analysis: make(scripts[cnt], 0, layout_rtl) }];
     // Whether the item's characters so far are of a marked run (None:
     // only spaces so far, which go with either).
-    let mut in_marked = (text[0] != NUMERIC_SPACE).then_some(marked[0]);
+    let mut in_marked = (text[0] != NUMERIC_SPACE).then_some((marked[0], base[0]));
     for cnt in 1..n {
         let new_script = if text[cnt] != NUMERIC_SPACE {
             scripts[cnt]
@@ -1291,10 +1486,11 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let strength_break = !level_break && !strength.is_empty() && text[cnt] != NUMERIC_SPACE && str_ != strength[cnt];
         let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL;
         // Letters with a mark are an item of their own (`marked_runs`).
-        let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|m| m != marked[cnt]);
+        // (and two marked runs of different scripts two items).
+        let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|(m, b)| m != marked[cnt] || (m && b != base[cnt]));
         let new_run = level_break || strength_break || script_break || marked_break;
         if text[cnt] != NUMERIC_SPACE {
-            in_marked = Some(marked[cnt]);
+            in_marked = Some((marked[cnt], base[cnt]));
         } else if new_run {
             in_marked = None;
         }
@@ -1332,39 +1528,44 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
 }
 
 /// The characters Windows itemizes apart because of a combining mark
-/// (`mark`: U+0300 to U+036F, U+1DC0 to U+1DFF, U+20D0 to U+20FF, U+FE20
-/// to U+FE2F): a run of characters of one script up to the last mark in
-/// it, and marks that start the text or follow a space only when they
-/// start the text. Windows gives such an item a script of its own (73 on
-/// Windows 10.0.26100), whose properties keep its clusters whole; OTW
-/// keeps the letters' script and breaks the items where Windows does.
+/// (`joins`: each mark that joins the character before it; `scripts`:
+/// the characters' scripts, a mark's the one of what it joins): a run of
+/// letters, digits or punctuation of one script (`marked_base`) up to
+/// the last mark in it, and marks with nothing before them that start
+/// the text or follow a control character. Windows gives such an item a
+/// script of its own (73 on Windows 10.0.26100; here `DIACRITICAL`,
+/// Wine's `Script_Diacritical`: complex, fNeedsCaretInfo, fCDM,
+/// fAmbiguousCharSet), whose properties keep its clusters whole.
 ///
 /// Measured (#868, run 50362900312, uspprobe's `items3` lines of the mark
-/// texts, with a SCRIPT_CONTROL and without, at paragraph level 0 and 1):
-/// "abx́cd" is [abx́] [cd]; "ab x́ cd" is [ab ] [x́ ] [cd]; "x́y" [x́] [y];
-/// "áb́c" [áb́] [c]; "á b́" one item; "a b́" [a ] [b́]; "12á" [12] [á];
-/// "a.́" [a] [.́]; "aж́" [a] [ж́]; "́a" [́] [a]; "1́" one item; " ́" one item
-/// (a mark after a space is no such run).
-fn marked_runs(text: &[u16], scripts: &[u16], mark: &dyn Fn(usize, &[u16]) -> bool) -> Vec<bool> {
+/// texts, with a SCRIPT_CONTROL and without, at paragraph level 0 and 1;
+/// #889, runs 50468559694 and 50469329291), x' an x with U+0301:
+/// "abx'cd" is [abx'] [cd]; "ab x' cd" is [ab ] [x' ] [cd]; "x'y" [x']
+/// [y]; "a'b'c" [a'b'] [c]; "a' b'" one item; "a b'" [a ] [b']; "12a'"
+/// [12] [a']; "a.'" [a] [.']; "a" zhe' [a] [zhe']; U+0301 "a" [U+0301]
+/// [a]; "1'", "12'", ".'", ",'" and "$'" one item; a mark after a space
+/// is none (`joining_mark`); a Hebrew, Arabic, Thai, Devanagari, Han,
+/// kana or Hangul character with U+0301 keeps its script and is no item
+/// apart (alef' bet is one Hebrew item), nor are Arabic-Indic digits.
+fn marked_runs(scripts: &[u16], joins: &[bool]) -> Vec<bool> {
     use script::*;
-    let n = text.len();
+    let n = scripts.len();
     let mut marked = vec![false; n];
     let mut start = 0;
     while start < n {
-        if mark(start, scripts) {
-            // Marks with no letter before them: an item when they start
-            // the text; after a space they are the space's.
-            let end = (start..n).find(|&i| !mark(i, scripts)).unwrap_or(n);
-            if start == 0 {
-                marked[..end].fill(true);
+        if joins[start] {
+            // Marks with nothing before them.
+            let end = (start..n).find(|&i| !joins[i]).unwrap_or(n);
+            if start == 0 || scripts[start - 1] == CONTROL {
+                marked[start..end].fill(true);
             }
             start = end;
             continue;
         }
         let base = scripts[start];
-        let end = (start..n).find(|&i| !mark(i, scripts) && scripts[i] != base).unwrap_or(n);
-        if !matches!(base, CR | CONTROL | UNDEFINED) {
-            if let Some(last) = (start..end).rev().find(|&i| mark(i, scripts)) {
+        let end = (start + 1..n).find(|&i| scripts[i] != base).unwrap_or(n);
+        if marked_base(base) {
+            if let Some(last) = (start..end).rev().find(|&i| joins[i]) {
                 marked[start..=last].fill(true);
             }
         }
@@ -1465,7 +1666,7 @@ pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose:
         // "x" with one, and "e" with two, keep their mark glyphs). Arabic,
         // Hebrew and the other complex scripts compose in their fonts'
         // own tables instead.
-        let compose = compose.filter(|_| !is_complex_script(analysis.script()));
+        let compose = compose.filter(|_| !has_engine(analysis.script()));
         let points = analyzer::code_points(text);
         for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
@@ -2191,7 +2392,7 @@ const RASTER_DEFAULT: u16 = 128;
 /// that the program takes another font. The control characters' items
 /// are shaped (blank).
 fn raster_lacks_script(s: u16) -> bool {
-    s != script::CONTROL && is_complex_script(s)
+    s != script::CONTROL && has_engine(s)
 }
 
 /// The glyph ScriptShape gives a raster font's character (#829, the

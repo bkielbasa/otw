@@ -166,7 +166,7 @@ fn ligates_inhibited(s: u16, options: Options) -> bool {
 /// keeps its forms and lam-alef under a range of no features (salam in
 /// DejaVu Sans: 3 glyphs both ways).
 pub fn ranges_replace_defaults(s: u16, ranges: usize) -> bool {
-    ranges > 0 && !super::is_complex_script(s)
+    ranges > 0 && !super::has_engine(s)
 }
 
 /// `plan` with an item's options.

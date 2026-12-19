@@ -66,8 +66,9 @@ fn latin_punctuation_digits_and_controls_are_items() {
 #[test]
 fn a_combining_mark_and_a_joiner_join_their_neighbours() {
     // (The letters after the mark are the next item: #868.)
-    assert_eq!(items_of("e\u{301}x"), [(0, LATIN, false, 0), (2, LATIN, false, 0)]);
-    assert_eq!(items_of("xe\u{301}"), [(0, LATIN, false, 0)]);
+    // (and they are of the marked item's own script: #889.)
+    assert_eq!(items_of("e\u{301}x"), [(0, DIACRITICAL, false, 0), (2, LATIN, false, 0)]);
+    assert_eq!(items_of("xe\u{301}"), [(0, DIACRITICAL, false, 0)]);
     assert_eq!(items_of("a\u{200d}b"), [(0, LATIN, false, 0)]);
 }
 
@@ -1304,26 +1305,160 @@ fn letters_with_a_mark_are_items_of_their_own_as_on_windows() {
         ("a\u{436}\u{301}", 0, &[(0, 0), (1, 0)]), // a zhe acute
         ("a\u{436}\u{301}", 1, &[(0, 2), (1, 2)]), // a zhe acute
     ];
-    // Not OTW's yet: a Cyrillic titlo and an Arabic fatha after a Latin
-    // letter (Windows: "a titlo b" one item, "zhe titlo" two, "a fatha
-    // b" the letter and the fatha one item).
-    let skipped = ["a\u{483}b", "\u{436}\u{483}", "a\u{64e}b"];
-    // Nor, in a right-to-left paragraph: a mark that starts the text or
-    // follows a digit, a space or a full stop is at level 2 with what it
-    // follows on Windows (the item reads left to right), and a Hebrew
-    // point after a Latin letter at level 1.
-    let skipped_rtl = ["1\u{301}", " \u{301}", "\u{301}", "\u{301}a", "a.\u{301}", "a\u{5b0}b"];
     let mut wrong = Vec::new();
     for &(text, level, expected) in table {
-        if skipped.contains(&text) || (level == 1 && skipped_rtl.contains(&text)) {
-            continue;
-        }
         let got: Vec<(usize, u8)> = itemize_with(&w(text), &state(level)).into_iter().map(|it| (it.pos, it.analysis.level())).collect();
         if got != expected {
             wrong.push(format!("{:?} level {level}: {got:?}, Windows {expected:?}", text.escape_unicode().to_string()));
         }
     }
     assert!(wrong.is_empty(), "{} of {} differ:\n{}", wrong.len(), table.len(), wrong.join("\n"));
+}
+
+/// One line of ScriptItemize's answer on Windows: the text, the
+/// paragraph's level (None: no SCRIPT_CONTROL and SCRIPT_STATE), and
+/// each item's (position, Windows' script number, level).
+type MarkRow = (Vec<u16>, Option<u16>, Vec<(usize, u16, u8)>);
+
+/// The rows of `testdata/marks-windows.txt` (uspprobe's `items3 marks5`
+/// lines of run 50468559694, its `marks6` and `markclass` lines of run
+/// 50469329291; Windows Server 2025 10.0.26100.34034).
+fn mark_rows() -> Vec<(String, MarkRow)> {
+    let hex = |s: &str| s.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect::<Vec<u16>>();
+    // "[0 73 2] [2 5 2]": position, script, level.
+    let triples = |s: &str| -> Vec<(usize, u16, u8)> {
+        s.split('[')
+            .skip(1)
+            .map(|item| {
+                let mut n = item.trim().trim_end_matches(']').split(' ').map(|v| v.parse::<u32>().unwrap());
+                (n.next().unwrap() as usize, n.next().unwrap() as u16, n.next().unwrap() as u8)
+            })
+            .collect()
+    };
+    // " level0 [..] level1 [..] nocontrol [..]" of one text.
+    let modes = |name: &str, text: &[u16], s: &str, out: &mut Vec<(String, MarkRow)>| {
+        let (l0, rest) = s.trim().strip_prefix("level0").unwrap().split_once("level1").unwrap();
+        let (l1, none) = rest.split_once("nocontrol").unwrap();
+        for (level, items) in [(Some(0), l0), (Some(1), l1), (None, none)] {
+            out.push((name.to_string(), (text.to_vec(), level, triples(items))));
+        }
+    };
+    let mut out = Vec::new();
+    for line in include_str!("testdata/marks-windows.txt").lines() {
+        if let Some(rest) = line.strip_prefix("items3 marks5 ") {
+            // "NAME (HEX) control level 1 substitute 0 numericoverride 0: hr=00000000 [0 script 73 level 2 rtl 0 ...] ..."
+            let (name, rest) = rest.split_once(" (").unwrap();
+            let (text, rest) = rest.split_once(") ").unwrap();
+            let (how, items) = rest.split_once(": hr=00000000").unwrap();
+            let level = if how.starts_with("no control") { None } else { Some(u16::from(how.contains("level 1"))) };
+            let items = items
+                .split('[')
+                .skip(1)
+                .map(|item| {
+                    let words: Vec<&str> = item.split(' ').collect();
+                    (words[0].parse().unwrap(), words[2].parse().unwrap(), words[4].parse().unwrap())
+                })
+                .collect();
+            out.push((name.to_string(), (hex(text), level, items)));
+        } else if let Some(rest) = line.strip_prefix("marks6 ") {
+            let (name, rest) = rest.split_once(" (").unwrap();
+            let (text, rest) = rest.split_once("):").unwrap();
+            modes(name, &hex(text), rest, &mut out);
+        } else if let Some(rest) = line.strip_prefix("markclass ") {
+            let (code, rest) = rest.split_once(": a_b").unwrap();
+            let c = u16::from_str_radix(code, 16).unwrap();
+            let (a_b, rest) = rest.split_once(" alone").unwrap();
+            let (alone, rest) = rest.split_once(" space_").unwrap();
+            let (space, rest) = rest.split_once(" 1_").unwrap();
+            let (one, zhe) = rest.split_once(" zhe_zhe").unwrap();
+            modes(&format!("a {code} b"), &[0x61, c, 0x62], a_b, &mut out);
+            modes(code, &[c], alone, &mut out);
+            modes(&format!("space {code}"), &[0x20, c], space, &mut out);
+            modes(&format!("1 {code}"), &[0x31, c], one, &mut out);
+            modes(&format!("zhe {code} zhe"), &[0x436, c, 0x436], zhe, &mut out);
+        }
+    }
+    out
+}
+
+/// The rest of the marks' items (#889), every row Windows answered
+/// (`mark_rows`): the items' positions and levels, which of them have
+/// the marked item's own script (Windows' 73, `DIACRITICAL` here), and
+/// for the Latin, Cyrillic, Hebrew and Arabic ones their script.
+#[test]
+fn the_marks_items_scripts_and_levels_are_windows() {
+    // Windows' numbers of the scripts OTW numbers otherwise.
+    let script_of = |windows: u16| match windows {
+        5 => Some(LATIN),
+        8 => Some(CYRILLIC),
+        24 => Some(HEBREW),
+        26 => Some(ARABIC),
+        73 => Some(DIACRITICAL),
+        _ => None,
+    };
+    // Not OTW's, and no part of #889 (#912 says what Windows
+    // does): the Arabic signs that are no marks (the end of ayah, the
+    // rub el hizb, the place of sajdah, the footnote marker), U+A673
+    // and U+FE2E, code points Windows has no script for, a mark of
+    // Devanagari, Thai, Han or kana alone in a right-to-left paragraph,
+    // a variation selector with nothing before it, and a joiner before
+    // a mark.
+    let unrelated = |name: &str, text: &[u16], level: Option<u16>| {
+        let selector = |u: u16| (0xFE00..=0xFE0F).contains(&u);
+        text.iter().any(|&u| matches!(u, 0x06DD | 0x06DE | 0x06E9 | 0x08E2 | 0x1ACF..=0x1AFF | 0xA673 | 0xFE2E))
+            || (level == Some(1) && text.len() == 1 && matches!(text[0], 0x093C | 0x0E31 | 0x0E47 | 0x302A | 0x3099))
+            || selector(text[0])
+            || (text[0] == 0x20 && selector(text[1]))
+            || name.contains("zwj")
+    };
+    let rows = mark_rows();
+    assert_eq!(rows.len(), 9129);
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for (name, (text, level, expected)) in &rows {
+        if unrelated(name, text, *level) {
+            continue;
+        }
+        checked += 1;
+        let controls = level.map_or(NONE, state);
+        let got = itemize_with(text, &controls);
+        let same = got.len() == expected.len()
+            && got.iter().zip(expected).all(|(it, &(pos, script, lvl))| {
+                it.pos == pos && it.analysis.level() == lvl && (it.analysis.script() == DIACRITICAL) == (script == 73) && script_of(script).is_none_or(|s| s == it.analysis.script())
+            });
+        if !same {
+            let got: Vec<(usize, u16, u8)> = got.iter().map(|it| (it.pos, it.analysis.script(), it.analysis.level())).collect();
+            wrong.push(format!("{name} {level:?}: {got:?}, Windows {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The marked item's own script (#889): its SCRIPT_PROPERTIES are those
+/// of Windows' script 73 (run 50362900312, the `scripts` line: lang 9,
+/// complex, fNeedsCaretInfo, fCDM, fAmbiguousCharSet), and its item is
+/// shaped as its letters are.
+#[test]
+fn the_marked_items_script_has_windows_properties_and_shapes_as_letters() {
+    let p = properties(DIACRITICAL);
+    assert_eq!(u32::from_le_bytes(p[..4].try_into().unwrap()), 9 | 1 << 17 | 1 << 19);
+    assert_eq!(u32::from_le_bytes(p[4..].try_into().unwrap()), 1 << 1 | 1 << 2);
+    assert!(is_complex_script(DIACRITICAL) && !has_engine(DIACRITICAL));
+    assert!(whole_cluster(DIACRITICAL, true));
+    let items = itemize_with(&w("x\u{301}y"), &state(0));
+    assert_eq!(items.iter().map(|it| (it.pos, it.analysis.script())).collect::<Vec<_>>(), [(0, DIACRITICAL), (2, LATIN)]);
+    // "a" and U+0301 as the precomposed glyph, both characters its
+    // cluster, as in a Latin item (Windows, #829).
+    let glyph = |_: usize, code: u32| LinkedGlyph { font: 0, glyph: code as u16, visible: true };
+    let composed = |_: usize, code: u32| code as u16;
+    let run = finish(shape_logical_with(&w("a\u{301}"), items[0].analysis, 3, Some(&composed), glyph), items[0].analysis);
+    assert_eq!(run.glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>(), [0xE1]);
+    assert_eq!(run.clusters, [0, 0]);
+    assert_eq!(shaping::script_tag(DIACRITICAL), *b"latn");
+    // The titlo and its like are Latin characters; U+0485 a mark.
+    assert_eq!(char_script(&[0x483], 0), (LATIN, 1));
+    assert_eq!(char_script(&[0x2DE0], 0), (LATIN, 1));
+    assert!(joining_mark(0x485) && !latin_mark(0x485) && latin_mark(0xFE2F) && !joining_mark(0xFE2F));
 }
 
 /// #865: ScriptJustify's S_FALSE (`justify_does_nothing`), and the
