@@ -124,6 +124,11 @@ pub mod verb {
     pub const SET_CHANNEL_STREAM: u16 = 0x706;
     pub const SET_PIN_CONTROL: u16 = 0x707;
     pub const SET_EAPD: u16 = 0x70C;
+    /// A pin's presence detect (#501): bit 31 of the answer is set while
+    /// something is plugged in (and bit 30 while a monitor's ELD is valid).
+    pub const GET_PIN_SENSE: u16 = 0xF09;
+    /// Start a measurement, on pins that need one before GET_PIN_SENSE.
+    pub const EXECUTE_PIN_SENSE: u16 = 0x709;
     pub const GET_CONFIG_DEFAULT: u16 = 0xF1C;
     pub const FUNCTION_RESET: u16 = 0x7FF;
     /// 4-bit identifiers with a 16-bit payload.
@@ -544,6 +549,91 @@ impl Codec {
     }
 }
 
+// ── Outputs: which pin plays, and jacks (#501) ───────────────────────────
+
+/// What a pin is as an output the user chooses: its kind and name, from
+/// its configuration default (the device, bits 20..24) and capabilities
+/// (HDMI bit 7, DisplayPort bit 24 of the pin capabilities).
+pub fn output_kind(widget: &Widget) -> (super::outputs::Kind, &'static str) {
+    use super::outputs::Kind as Out;
+    let digital = matches!(widget.config >> 20 & 0xF, 4 | 5);
+    if digital && widget.pin_caps & 1 << 24 != 0 {
+        return (Out::DisplayPort, "DisplayPort");
+    }
+    if digital && widget.pin_caps & 1 << 7 != 0 {
+        return (Out::Hdmi, "HDMI");
+    }
+    match widget.device() {
+        Device::Speaker => (Out::Speakers, "Speakers"),
+        Device::Headphones => (Out::Headphones, "Headphones"),
+        Device::LineOut => (Out::LineOut, "Line out"),
+        _ if digital => (Out::LineOut, "Digital out"),
+        _ => (Out::LineOut, "Output"),
+    }
+}
+
+/// Whether the codec can tell if something is plugged into the pin: it
+/// senses presence (capability bit 2), the configuration does not say
+/// to ignore it (bit 8, "jack detect override"), and it is a jack rather
+/// than a fixed device (connectivity, bits 30..32: 0 jack, 2 fixed, 3
+/// both).
+pub fn senses_presence(widget: &Widget) -> bool {
+    widget.pin_caps & 1 << 2 != 0 && widget.config & 1 << 8 == 0 && widget.config >> 30 != 2
+}
+
+/// Whether a presence sense needs EXECUTE_PIN_SENSE first (capability
+/// bit 3, "trigger required").
+pub fn sense_needs_trigger(widget: &Widget) -> bool {
+    widget.pin_caps & 1 << 3 != 0
+}
+
+/// GET_PIN_SENSE's answer: something is plugged in.
+pub fn sensed(response: u32) -> bool {
+    response & 1 << 31 != 0
+}
+
+/// An output's id: the codec's address and the pin's node.
+pub fn output_id(codec: u8, pin: u8) -> String {
+    format!("hda:{codec}:{pin:02x}")
+}
+
+impl Codec {
+    /// The outputs the user can choose among: one per output pin with a
+    /// path (`output_paths`'s order), named by kind, a second of a kind
+    /// numbered ("Line out 2"), present unless its jack can say it is
+    /// empty (the driver then asks it).
+    pub fn outputs(&self, paths: &[Vec<u8>], device: &str) -> Vec<(u8, super::outputs::Output)> {
+        let mut outputs: Vec<(u8, super::outputs::Output)> = Vec::new();
+        for path in paths {
+            let Some(widget) = path.first().and_then(|&pin| self.widget(pin)) else { continue };
+            let (kind, name) = output_kind(widget);
+            let same = outputs.iter().filter(|(_, o)| o.kind == kind).count();
+            let name = if same == 0 { name.to_owned() } else { format!("{name} {}", same + 1) };
+            let output = super::outputs::Output { id: output_id(self.address, widget.node), name, device: device.to_owned(), kind, present: true };
+            outputs.push((widget.node, output));
+        }
+        outputs
+    }
+
+    /// The commands that make only `pin` of `pins` play: its output on
+    /// (headphones' amplifier too), every other's off. The DACs, mixers
+    /// and selectors stay as `play_commands` set them, so the stream goes
+    /// on without a break.
+    pub fn route_commands(&self, pins: &[u8], pin: Option<u8>) -> Vec<u32> {
+        pins.iter()
+            .filter_map(|&node| self.widget(node))
+            .map(|widget| {
+                let control = match (Some(widget.node) == pin, widget.device()) {
+                    (false, _) => 0,
+                    (true, Device::Headphones) => 0xC0,
+                    (true, _) => 0x40,
+                };
+                command(self.address, widget.node, verb::SET_PIN_CONTROL, control)
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -796,5 +886,61 @@ mod tests {
             }
         });
         assert!(codec.is_none());
+    }
+
+    #[test]
+    fn each_output_pin_is_an_output_named_by_its_kind() {
+        use crate::audio::outputs::Kind as Out;
+        let mut fake = laptop();
+        // A second jack, a line out, sensing presence and needing a
+        // trigger; an HDMI pin.
+        fake.nodes.insert(0x1A, (PIN, PIN_OUT | 1 << 2 | 1 << 3, 0x0101_4030, vec![0x0C]));
+        fake.nodes.insert(0x1C, (PIN, PIN_OUT | 1 << 2, 0x0101_4040, vec![0x0C]));
+        fake.nodes.insert(0x05, (PIN, PIN_OUT | 1 << 7 | 1 << 2, 0x1856_0010, vec![0x03]));
+        let codec = discover(0, |c| fake.answer(c)).unwrap();
+        let outputs = codec.outputs(&codec.output_paths(), "HD Audio");
+        let named: Vec<(u8, String, Out, String)> = outputs.iter().map(|(pin, o)| (*pin, o.id.clone(), o.kind, o.label())).collect();
+        assert_eq!(
+            named,
+            [
+                (0x14, "hda:0:14".into(), Out::Speakers, "Speakers (HD Audio)".into()),
+                (0x21, "hda:0:21".into(), Out::Headphones, "Headphones (HD Audio)".into()),
+                (0x1A, "hda:0:1a".into(), Out::LineOut, "Line out (HD Audio)".into()),
+                (0x1C, "hda:0:1c".into(), Out::LineOut, "Line out 2 (HD Audio)".into()),
+                (0x05, "hda:0:05".into(), Out::Hdmi, "HDMI (HD Audio)".into()),
+            ]
+        );
+        // The internal speaker cannot be unplugged; the headphone jack
+        // here senses nothing; the line out does, after a trigger.
+        assert!(!senses_presence(codec.widget(0x14).unwrap()));
+        assert!(!senses_presence(codec.widget(0x21).unwrap()));
+        assert!(senses_presence(codec.widget(0x1A).unwrap()) && sense_needs_trigger(codec.widget(0x1A).unwrap()));
+        assert!(senses_presence(codec.widget(0x1C).unwrap()) && !sense_needs_trigger(codec.widget(0x1C).unwrap()));
+        // A jack whose configuration says not to trust its sense.
+        let mut ignored = codec.widget(0x1C).unwrap().clone();
+        ignored.config |= 1 << 8;
+        assert!(!senses_presence(&ignored));
+        assert!(sensed(0x8000_0000) && sensed(0xC000_0000) && !sensed(0x4000_0000));
+        assert_eq!(command(0, 0x1A, verb::GET_PIN_SENSE, 0), 0x01AF_0900);
+        // DisplayPort beats HDMI where a pin has both.
+        let mut dp = codec.widget(0x05).unwrap().clone();
+        dp.pin_caps |= 1 << 24;
+        assert_eq!(output_kind(&dp), (Out::DisplayPort, "DisplayPort"));
+    }
+
+    #[test]
+    fn routing_turns_on_the_chosen_pin_only() {
+        let mut fake = laptop();
+        let codec = discover(0, |c| fake.answer(c)).unwrap();
+        let pins = [0x14, 0x21];
+        assert_eq!(
+            codec.route_commands(&pins, Some(0x21)),
+            [command(0, 0x14, verb::SET_PIN_CONTROL, 0), command(0, 0x21, verb::SET_PIN_CONTROL, 0xC0)]
+        );
+        assert_eq!(
+            codec.route_commands(&pins, Some(0x14)),
+            [command(0, 0x14, verb::SET_PIN_CONTROL, 0x40), command(0, 0x21, verb::SET_PIN_CONTROL, 0)]
+        );
+        assert_eq!(codec.route_commands(&pins, None), [command(0, 0x14, verb::SET_PIN_CONTROL, 0), command(0, 0x21, verb::SET_PIN_CONTROL, 0)]);
     }
 }

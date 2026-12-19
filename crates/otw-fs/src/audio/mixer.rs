@@ -22,6 +22,8 @@ use crate::platform::prelude::*;
 
 use std::collections::VecDeque;
 
+use super::outputs::{Output, Outputs};
+
 /// The rate the mixer runs at: frames per second.
 pub const RATE: u32 = 48_000;
 
@@ -80,6 +82,9 @@ pub struct Mixer {
     pub rendered: u64,
     /// Changes of the master volume, so that controls can show them.
     pub generation: u32,
+    /// Where the sound plays (#501): the master volume and mute are the
+    /// current output's own.
+    pub outputs: Outputs,
 }
 
 impl Default for Mixer {
@@ -99,6 +104,7 @@ impl Mixer {
             clock: None,
             rendered: 0,
             generation: 0,
+            outputs: Outputs::new(),
         }
     }
 
@@ -204,10 +210,68 @@ impl Mixer {
         }
     }
 
+    /// The master volume and mute: the current output's, which it keeps.
     pub fn set_master(&mut self, volume: f32, muted: bool) {
         self.volume = volume.clamp(0.0, 1.0);
         self.muted = muted;
         self.generation = self.generation.wrapping_add(1);
+        if let Some(id) = self.outputs.current_id().map(str::to_owned) {
+            self.outputs.set_level(&id, self.volume, muted);
+        }
+    }
+
+    // ── Where the sound plays (#501) ────────────────────────────────────
+
+    /// After the outputs changed: if another one plays now, the master
+    /// volume becomes its own. Every stream plays there from now on
+    /// (there is one mix, and it goes to the current output), so none
+    /// stops or is told to.
+    fn follow_output(&mut self, changed: bool) -> bool {
+        if changed {
+            if let Some(id) = self.outputs.current_id().map(str::to_owned) {
+                let (volume, muted) = self.outputs.level(&id);
+                self.volume = volume;
+                self.muted = muted;
+            }
+            self.generation = self.generation.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// A driver offers an output (with its jack's state). Whether another
+    /// output plays now.
+    pub fn add_output(&mut self, output: Output) -> bool {
+        let changed = self.outputs.add(output);
+        self.follow_output(changed)
+    }
+
+    /// A jack sensed a plug going in or out. Whether another output plays
+    /// now.
+    pub fn plug(&mut self, id: &str, present: bool) -> bool {
+        let changed = self.outputs.set_present(id, present);
+        self.follow_output(changed)
+    }
+
+    /// The user chose where sound plays. Whether it could go there.
+    pub fn choose_output(&mut self, id: &str) -> bool {
+        let before = self.outputs.current_id().map(str::to_owned);
+        if !self.outputs.choose(id) {
+            return false;
+        }
+        let changed = self.outputs.current_id() != before.as_deref();
+        self.follow_output(changed);
+        true
+    }
+
+    /// The levels and choice kept from before a restart: each output's
+    /// volume and mute, and the output the user chose.
+    pub fn restore_outputs(&mut self, levels: &[(String, f32, bool)], preferred: Option<&str>) {
+        for (id, volume, muted) in levels {
+            self.outputs.set_level(id, *volume, *muted);
+        }
+        self.outputs.set_preferred(preferred);
+        // The current output's level, whether or not it changed.
+        self.follow_output(true);
     }
 
     /// The streams, for the volume control.
@@ -506,6 +570,55 @@ mod tests {
         let mut out = [0i16; 6];
         mixer.render_i16(&mut out);
         assert_eq!(out, [16384, -32767, 32767, 0, 0, 0]);
+    }
+
+    #[test]
+    fn each_output_has_its_own_master_volume_and_streams_go_on_playing_when_it_changes() {
+        use crate::audio::outputs::{Kind, Output};
+        let mut mixer = Mixer::new();
+        mixer.add_output(Output::new("spk", "Speakers", "HD Audio", Kind::Speakers, true));
+        mixer.add_output(Output::new("hp", "Headphones", "HD Audio", Kind::Headphones, false));
+        mixer.set_master(0.9, false);
+        let id = mixer.open(1, RATE, "a");
+        mixer.write(id, &tone(8, 0.5));
+        mixer.set_running(id, true);
+        mixer.render(&mut [[0.0; 2]; 2]);
+        // Headphones in: they play, at their own (first) level, then
+        // turned down; the stream plays on, from where it was.
+        let generation = mixer.generation;
+        assert!(mixer.plug("hp", true));
+        assert_ne!(mixer.generation, generation, "the controls see it");
+        assert_eq!((mixer.volume, mixer.muted), (1.0, false));
+        mixer.set_master(0.25, false);
+        let mut out = [[0.0f32; 2]; 2];
+        mixer.render(&mut out);
+        assert_eq!(out[0], [0.125, -0.125]);
+        assert_eq!(mixer.played(id), 4);
+        // Out again: the speakers, at theirs.
+        assert!(mixer.plug("hp", false));
+        assert_eq!(mixer.volume, 0.9);
+        assert!(mixer.stream(id).unwrap().running, "nothing paused");
+        // Chosen by the user: the same.
+        mixer.plug("hp", true);
+        assert_eq!(mixer.volume, 0.25);
+        assert!(mixer.choose_output("spk"));
+        assert_eq!(mixer.volume, 0.9);
+        assert!(!mixer.choose_output("usb"));
+        assert_eq!(mixer.outputs.level("hp"), (0.25, false));
+    }
+
+    #[test]
+    fn levels_and_the_choice_kept_from_before_a_restart_come_back() {
+        use crate::audio::outputs::{Kind, Output};
+        let mut mixer = Mixer::new();
+        mixer.add_output(Output::new("spk", "Speakers", "HD Audio", Kind::Speakers, true));
+        mixer.add_output(Output::new("out", "Line out", "HD Audio", Kind::LineOut, true));
+        mixer.restore_outputs(&[("spk".into(), 0.3, true), ("out".into(), 0.6, false), ("gone".into(), 0.1, false)], Some("out"));
+        assert_eq!(mixer.outputs.current_id(), Some("out"));
+        assert_eq!((mixer.volume, mixer.muted), (0.6, false));
+        mixer.choose_output("spk");
+        assert_eq!((mixer.volume, mixer.muted), (0.3, true));
+        assert_eq!(mixer.outputs.level("gone"), (0.1, false), "kept for when it comes");
     }
 
     #[test]

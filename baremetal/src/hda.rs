@@ -12,6 +12,13 @@
 //! cyclic buffer of its own, and the same task hands what the controller
 //! has written (up to its link position) to the system's recorder
 //! (`otw_vm::audio::input`), which programs record from.
+//!
+//! Every output pin with a path is an output of its own in the mixer
+//! (`otw_vm::audio::outputs`, #501): the speakers, the headphone jack, a
+//! line out. All of them are set up to play the one stream; only the
+//! pin of the output chosen (by the user, or by a plug going in or out)
+//! has its output turned on. Jacks that sense a plug are asked four
+//! times a second (polled, as the rest: no unsolicited responses).
 
 use alloc::vec::Vec;
 
@@ -286,7 +293,17 @@ pub fn start(devices: &[pci::Device]) -> bool {
             }
         }
         let output = Output::start(regs, hda::output_stream(gcap, 0), format);
-        otw_vm::audio::mixer::with(|mixer| mixer.attach_hardware("HD Audio"));
+        // Each output pin is an output the user chooses among (#501),
+        // plugged in as its jack says.
+        let mut jacks = Jacks::new(&codec, &paths);
+        jacks.sense(&mut controller, true);
+        otw_vm::audio::mixer::with(|mixer| {
+            mixer.attach_hardware("HD Audio");
+            for output in &jacks.outputs {
+                mixer.add_output(output.clone());
+            }
+        });
+        jacks.route(&mut controller);
         // Recording, where the codec has an input and the controller an
         // input stream.
         let mut input = None;
@@ -303,20 +320,86 @@ pub fn start(devices: &[pci::Device]) -> bool {
             }
             _ => log!("OTW kernel: HD Audio: no input to record from"),
         }
-        sched::spawn(move || run(controller, output, input));
+        sched::spawn(move || run(controller, output, input, jacks));
         return true;
     }
     false
 }
 
-/// The task: keep the output buffer filled, and hand on what the input
-/// recorded.
-fn run(controller: Controller, mut output: Output, mut input: Option<Input>) {
-    let _keep = controller;
+/// The output pins (#501): which output each is, which of them sense a
+/// plug, and the one playing.
+struct Jacks {
+    codec: hda::Codec,
+    pins: Vec<u8>,
+    outputs: Vec<otw_vm::audio::outputs::Output>,
+    /// The pin whose output is on now (None: not routed yet, or none).
+    routed: Option<Option<u8>>,
+}
+
+impl Jacks {
+    fn new(codec: &hda::Codec, paths: &[Vec<u8>]) -> Self {
+        let (pins, outputs) = codec.outputs(paths, "HD Audio").into_iter().unzip();
+        Self { codec: codec.clone(), pins, outputs, routed: None }
+    }
+
+    /// Ask the jacks that can tell whether something is plugged in; tell
+    /// the mixer what changed (not at the start: the outputs are not
+    /// offered yet).
+    fn sense(&mut self, controller: &mut Controller, first: bool) {
+        let address = self.codec.address;
+        for (pin, output) in self.pins.iter().zip(self.outputs.iter_mut()) {
+            let Some(widget) = self.codec.widget(*pin).filter(|w| hda::senses_presence(w)) else { continue };
+            if hda::sense_needs_trigger(widget) {
+                controller.send(hda::command(address, *pin, hda::verb::EXECUTE_PIN_SENSE, 0));
+            }
+            let Some(answer) = controller.send(hda::command(address, *pin, hda::verb::GET_PIN_SENSE, 0)) else { continue };
+            let present = hda::sensed(answer);
+            if present != output.present || first {
+                if !first {
+                    log!("OTW kernel: HD Audio: {} {}", output.label(), if present { "plugged in" } else { "unplugged" });
+                }
+                output.present = present;
+                if !first {
+                    otw_vm::audio::mixer::with(|mixer| mixer.plug(&output.id, present));
+                }
+            }
+        }
+    }
+
+    /// Turn on the pin of the output the mixer plays through, and the
+    /// others off, when that changed.
+    fn route(&mut self, controller: &mut Controller) {
+        let outputs = &self.outputs;
+        let index = otw_vm::audio::mixer::with(|mixer| mixer.outputs.current_id().and_then(|id| outputs.iter().position(|o| o.id == id)));
+        let pin = index.map(|index| self.pins[index]);
+        if self.routed == Some(pin) {
+            return;
+        }
+        self.routed = Some(pin);
+        for command in self.codec.route_commands(&self.pins, pin) {
+            controller.send(command);
+        }
+    }
+}
+
+/// How often the jacks are asked: every this many turns of the task
+/// (each 2 ms), a quarter of a second.
+const SENSE_EVERY: u32 = 125;
+
+/// The task: keep the output buffer filled, hand on what the input
+/// recorded, follow the jacks and the output chosen.
+fn run(mut controller: Controller, mut output: Output, mut input: Option<Input>, mut jacks: Jacks) {
     let mut samples = Vec::with_capacity(AHEAD / 2);
     let mut recorded = Vec::with_capacity(RING / 2);
     let mut logged = false;
+    let mut turn = 0u32;
     loop {
+        turn = turn.wrapping_add(1);
+        if turn % SENSE_EVERY == 0 {
+            jacks.sense(&mut controller, false);
+        }
+        // The output chosen in the panel plays at once.
+        jacks.route(&mut controller);
         output.fill(&mut samples);
         if let Some(input) = input.as_mut() {
             input.drain(&mut recorded);

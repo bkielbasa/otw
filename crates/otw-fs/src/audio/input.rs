@@ -89,6 +89,9 @@ pub struct Recorder {
     /// The input's level (0..1) and mute.
     pub volume: f32,
     pub muted: bool,
+    /// Changes of the level or mute, so that controls can show (and keep)
+    /// them.
+    pub generation: u32,
 }
 
 impl Default for Recorder {
@@ -99,7 +102,7 @@ impl Default for Recorder {
 
 impl Recorder {
     pub const fn new() -> Self {
-        Self { streams: Vec::new(), next_id: 1, hardware: None, clock: None, recorded: 0, volume: 1.0, muted: false }
+        Self { streams: Vec::new(), next_id: 1, hardware: None, clock: None, recorded: 0, volume: 1.0, muted: false, generation: 0 }
     }
 
     /// A new stream of `owner`'s, stopped, at `rate` frames a second.
@@ -186,6 +189,26 @@ impl Recorder {
         self.streams.iter().any(|s| s.running)
     }
 
+    /// The input's level and mute (what the microphone's slider and mute
+    /// switch set, #501).
+    pub fn set_level(&mut self, volume: f32, muted: bool) {
+        self.volume = volume.clamp(0.0, 1.0);
+        self.muted = muted;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// The programs recording now, each once, in the order they started:
+    /// (process id, name). What the microphone's in-use indicator names.
+    pub fn recording(&self) -> Vec<(u32, String)> {
+        let mut who: Vec<(u32, String)> = Vec::new();
+        for stream in self.streams.iter().filter(|s| s.running) {
+            if !who.iter().any(|(owner, _)| *owner == stream.owner) {
+                who.push((stream.owner, stream.name.clone()));
+            }
+        }
+        who
+    }
+
     /// What the card recorded (at [`RATE`]): each running stream takes it.
     pub fn push(&mut self, frames: &[[f32; 2]]) {
         self.recorded += frames.len() as u64;
@@ -215,6 +238,12 @@ impl Recorder {
     pub fn attach_hardware(&mut self, name: &str) {
         self.hardware = Some(name.to_owned());
         self.clock = None;
+    }
+
+    /// The driver stopped recording (its device went): the clock records
+    /// again.
+    pub fn detach_hardware(&mut self) {
+        self.hardware = None;
     }
 
     pub fn hardware(&self) -> Option<&str> {
@@ -394,4 +423,28 @@ mod tests {
         assert_eq!(at_card.iter().map(|f| f[0]).collect::<Vec<_>>(), vec![0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0]);
         assert_eq!(resample(&frames, RATE), frames);
     }
+
+    #[test]
+    fn the_programs_recording_are_named_once_each_and_the_level_is_set() {
+        let mut recorder = Recorder::new();
+        let a = recorder.open(7, RATE, "firefox.exe");
+        let b = recorder.open(7, RATE, "firefox.exe");
+        let c = recorder.open(9, RATE, "SNDREC32.EXE");
+        assert!(recorder.recording().is_empty(), "open is not recording");
+        recorder.set_running(c, true);
+        recorder.set_running(b, true);
+        recorder.set_running(a, true);
+        assert_eq!(recorder.recording(), [(7, "firefox.exe".to_owned()), (9, "SNDREC32.EXE".to_owned())]);
+        recorder.set_running(a, false);
+        recorder.set_running(b, false);
+        assert_eq!(recorder.recording(), [(9, "SNDREC32.EXE".to_owned())]);
+        let generation = recorder.generation;
+        recorder.set_level(1.5, true);
+        assert_eq!((recorder.volume, recorder.muted), (1.0, true));
+        assert_ne!(recorder.generation, generation);
+        // Muted: the programs record silence, and go on recording.
+        recorder.push(&[[0.5, 0.5]; 4]);
+        assert_eq!(recorder.read(c, 4), [[0.0, 0.0]; 4]);
+    }
+
 }
