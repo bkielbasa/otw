@@ -866,6 +866,7 @@ mod tests {
     fn programs_that_cannot_be_uninstalled_have_no_button() {
         let mut page = listed();
         page.rows[1].entry.program.uninstall = None;
+        page.rows[1].entry.program.quiet = None;
         page.rows[2].entry.program.no_remove = true;
         let v = page.view();
         assert!(v.rows[1].buttons.is_empty() && v.rows[2].buttons.is_empty());
