@@ -18,7 +18,9 @@ use crate::win32::GuestWindow;
 pub(super) const ORACLE: &str = include_str!("../testdata/user940-windows.txt");
 
 pub(super) const PROC: u32 = 0x0040_1000;
-pub(super) const TOP: u32 = 0x10;
+/// (Not 0x10, which is the desktop's handle: a window of that handle
+/// has its client area at the screen's corner, #998.)
+pub(super) const TOP: u32 = 0x110;
 pub(super) const A: u32 = 0x20;
 pub(super) const B: u32 = 0x30;
 const TEXT: u32 = 0x3000;

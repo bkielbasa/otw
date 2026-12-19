@@ -174,3 +174,36 @@ fn drag_full_windows_is_a_setting() {
     super::capture_tests::call(&mut program, "SystemParametersInfoA", &[0x25, 1, 0, 0]);
     assert_eq!(get(&mut program), 1);
 }
+
+/// #998: user940.c's "998" section: the wheel typed over A, B, the
+/// window's client area and the desktop while A, the window or nobody
+/// has the mouse captured goes to the window under the pointer, and
+/// DefWindowProc hands a child's to its parent; over the desktop the
+/// program's windows get nothing.
+#[test]
+fn the_wheel_goes_under_the_pointer_whoever_has_the_capture() {
+    let lines = section("998 the wheel typed while a window has the capture");
+    let ctx = context(0x00CF_0000);
+    let mut program = program(&ctx);
+    program.all = true;
+    let mut steps = 0;
+    for (index, heading) in lines.iter().enumerate().filter(|(_, line)| line.starts_with("  GetCapture ")) {
+        let holder = match heading.trim_start().strip_prefix("GetCapture ").unwrap().split(',').next().unwrap() {
+            "A" => super::capture_tests::A,
+            "the window" => TOP,
+            _ => 0,
+        };
+        super::capture_tests::call(&mut program, "SetCapture", &[holder]);
+        ctx.shared.borrow_mut().gui.focus_hwnd = TOP;
+        let (x, y) = points(heading)[0];
+        let windows: Vec<String> = lines[index + 1..].iter().take_while(|line| line.starts_with("    ")).map(|line| line.trim().to_string()).collect();
+        program.lines.clear();
+        if route_input(&ctx, &mut program, RawInput::Wheel { x, y, delta: -120, horizontal: false }) {
+            let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
+            send(&ctx, &mut program, message.hwnd, message.message, message.wparam, message.lparam);
+        }
+        assert_eq!(program.lines, windows, "{heading}");
+        steps += 1;
+    }
+    assert_eq!(steps, 12);
+}

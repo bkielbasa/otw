@@ -30,7 +30,9 @@ const TOP_PROC: u32 = 0x40_9000;
 const LIST_SUB: u32 = 0x40_9100;
 const EDIT_SUB: u32 = 0x40_9200;
 const COMBO_SUB: u32 = 0x40_9300;
-const TOP: u32 = 0x10;
+/// (Not 0x10, the desktop's handle, whose client area is at the screen's
+/// corner: the dropped list's place on the screen depends on it, #998.)
+const TOP: u32 = 0x110;
 const TEXT: u32 = 0x2_0000;
 const BUFFER: u32 = 0x2_1000;
 
@@ -1382,6 +1384,45 @@ fn the_wheel_over_a_combo_box_is_as_on_windows() {
                 wheel(&mut program, to, delta);
             }
             assert_eq!(state(&mut program), windows(step), "{kind}: {step}");
+        }
+    }
+}
+
+/// #998: the wheel turned with a combo's list dropped (the list has the
+/// mouse captured) goes to the window under the pointer, as user940.c's
+/// "dropped, typed" lines say: over the list the list's, over the field
+/// the combo's (a CBS_DROPDOWN's edit's, which passes it on), over the
+/// dialog elsewhere the dialog's; the list stays dropped.
+#[test]
+fn the_wheel_typed_over_a_dropped_combo_goes_under_the_pointer() {
+    let lines: Vec<&str> = USER940.lines().skip_while(|line| *line != " the wheel (WM_MOUSEWHEEL -120 sent):").skip(1).take_while(|line| line.starts_with("  ")).collect();
+    for (kind, style) in [("CBS_DROPDOWNLIST", 3), ("CBS_DROPDOWN", 2)] {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, list) = combo(&mut program, style);
+        for i in 0..40 {
+            send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+        }
+        send(&ctx, &mut program, combo, 0x014F, 1, 0);
+        assert_eq!(ctx.shared.borrow().gui.capture, list, "{kind}: the dropped list has the mouse");
+        let at = lines.iter().position(|line| *line == format!("  {kind}, made 120 high, 40 items, CB_SETCURSEL 0:")).unwrap();
+        let section = &lines[at + 1..];
+        for (step, x, y) in [("over the list at 130,294", 130, 294), ("over the field at 130,260", 130, 260), ("over the window at 450,120", 450, 120)] {
+            let heading = section.iter().position(|line| *line == format!("   dropped, typed: the wheel -120 with the pointer {step}:")).unwrap_or_else(|| panic!("{kind}: {step}"));
+            // The first window Windows names is the one the wheel went to.
+            let first = section[heading + 1].trim().split(':').next().unwrap();
+            let expected = match first {
+                "the list" => list,
+                "the combo box" => combo,
+                "the edit" => edit,
+                "the window" => TOP,
+                other => panic!("{other}"),
+            };
+            ctx.shared.borrow_mut().gui.queue.clear();
+            assert!(user::route_input(&ctx, &mut program, crate::win32::RawInput::Wheel { x, y, delta: -120, horizontal: false }), "{kind}: {step}");
+            let to = ctx.shared.borrow_mut().gui.queue.pop_back().map(|m| (m.hwnd, m.message));
+            assert_eq!(to, Some((expected, 0x020A)), "{kind}: {step}: {first}");
+            assert_eq!(send(&ctx, &mut program, combo, 0x0157, 0, 0), 1, "{kind}: still dropped");
         }
     }
 }

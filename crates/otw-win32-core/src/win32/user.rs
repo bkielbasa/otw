@@ -6802,7 +6802,7 @@ pub fn key_lparam(vk: u32) -> u32 {
 
 /// Convert one raw input event into a queued message. Returns `true` when a
 /// message was produced.
-fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
+pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
     match event {
         RawInput::Move { x, y } | RawInput::Button { x, y, .. } => {
             ctx.shared.borrow_mut().gui.cursor = (x, y);
@@ -7019,18 +7019,19 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
         }
         RawInput::Wheel { x, y, delta, horizontal } => {
             // To the window under the pointer (Windows' "scroll inactive
-            // windows when I hover over them"), or the one with the mouse
-            // captured; DefWindowProc passes it up to the parents.
+            // windows when I hover over them"), whichever window has the
+            // mouse captured (#998: Windows Server 2022 and 2025,
+            // user940.c `994`, run 50504955567: SetCapture(A), the wheel
+            // over B is B's; a dropped combo list's capture, over the
+            // field the combo's, over the dialog the dialog's); over no
+            // window of the program, none. DefWindowProc passes it up to
+            // the parents.
             let mut shared = ctx.shared.borrow_mut();
             let capture = shared.gui.capture;
-            let target = if capture != 0 && shared.gui.window(capture).is_some() {
-                capture
-            } else {
-                let Some(top) = top_level_at(&shared.gui, x, y) else {
-                    return false;
-                };
-                child_at(&shared.gui, top, x, y)
+            let Some(top) = top_level_at(&shared.gui, x, y) else {
+                return false;
             };
+            let target = child_at(&shared.gui, top, x, y);
             if shared.gui.window(target).is_none_or(|w| w.disabled) {
                 return false;
             }
@@ -14898,8 +14899,11 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x1008, "the focus where it was");
     }
 
+    /// #998: the window with the mouse captured does not take the wheel
+    /// turned over another window (Windows, user940.c `994`, run
+    /// 50504955567; the whole section in `movesize_tests`).
     #[test]
-    fn the_wheel_goes_to_the_window_with_the_mouse_captured_until_it_lets_go() {
+    fn the_wheel_goes_to_the_window_under_the_pointer_whoever_has_the_mouse_captured() {
         let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x20, 600, 100, 100, 100)]);
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
         let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
@@ -14908,9 +14912,10 @@ mod tests {
             ctx.shared.borrow_mut().gui.queue.pop_back().map(|m| m.hwnd)
         };
         call(&mut memory, "SetCapture", &[0x20]);
-        assert_eq!(wheel_to(&mut memory), Some(0x20), "the captured window's, wherever the pointer is");
+        assert_eq!(wheel_to(&mut memory), Some(0x10), "the window under the pointer's, not the captured one's");
+        assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 900, y: 600, delta: -WHEEL_DELTA, horizontal: false }), "over no window: none, the capture's neither");
         call(&mut memory, "ReleaseCapture", &[]);
-        assert_eq!(wheel_to(&mut memory), Some(0x10), "then the window under the pointer's again");
+        assert_eq!(wheel_to(&mut memory), Some(0x10));
     }
 
     #[test]
