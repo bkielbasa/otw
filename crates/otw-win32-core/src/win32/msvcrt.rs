@@ -90,6 +90,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_beginthreadex" => 6,
         "__wgetmainargs" => 5,
         "vswprintf" | "vsprintf" => 3,
+        "_create_locale" => 2,
         "_vsnwprintf" | "_vsnprintf" => 4,
         _ => return None,
     })
@@ -141,6 +142,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some((fixed, _)) = variadic(name) {
         return Some(fixed + VARIADIC_SLOTS);
     }
+    if let Some(f) = ucrt::runtime::locale_printf(name) {
+        return Some(f.fixed() + if f.variadic { VARIADIC_SLOTS } else { 1 });
+    }
     own_arg_count(name)
         .or_else(|| super::msvcrt20::arg_count(name))
         .or_else(|| (!floating_point(name)).then(|| ucrt::x86::arg_count(name)).flatten())
@@ -153,6 +157,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
         ucrt::x86::call(ctx, memory, ucrt_name, args)
     } else if let Some((fixed, kind)) = variadic(text) {
         printf(ctx, memory, kind, &args[..fixed], &args[fixed..])
+    } else if let Some(f) = ucrt::runtime::locale_printf(text) {
+        locale_printf(ctx, memory, f, args)
     } else if own_arg_count(text).is_some() {
         own(ctx, memory, text, args)
     } else if super::msvcrt20::arg_count(text).is_some() {
@@ -167,9 +173,37 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     Some(ApiOutcome { arg_count: 0, ..outcome })
 }
 
+/// The printf functions that take a locale (#796): their values after
+/// it are made into a list as `printf` makes one.
+fn locale_printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: ucrt::runtime::LocalePrintf, args: &[u32]) -> Option<ApiOutcome> {
+    let count = f.fixed().min(args.len());
+    let fixed: Vec<u64> = args[..count].iter().map(|&a| u64::from(a)).collect();
+    let (list, made) = if f.variadic {
+        let rest = &args[count..];
+        let list = ctx.shared.borrow_mut().heap.alloc(rest.len() as u32 * 4)?;
+        let bytes: Vec<u8> = rest.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes(list, &bytes);
+        (list, Some(list))
+    } else {
+        (args.get(count).copied().unwrap_or(0), None)
+    };
+    let value = ucrt::runtime::locale_printf_call(ctx, memory, f, &fixed, list.into());
+    if let Some(list) = made {
+        ctx.shared.borrow_mut().heap.free(list);
+    }
+    Some(ApiOutcome::cdecl(value? as u32))
+}
+
 fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::cdecl(value));
     match name {
+        // MSVCRT knows fewer names than the UCRT (#796).
+        "_create_locale" => {
+            if args[1] != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1]))) {
+                return ok(0);
+            }
+            ucrt::x86::call(ctx, memory, name, args)
+        }
         // type_info's destructor (this in ECX): nothing to free.
         "__set_app_type" | "_lock" | "_unlock" | "_crt_debugger_hook" | "__lconv_init" | "??1type_info@@UAE@XZ" => ok(0),
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "_itow" => {

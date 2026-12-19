@@ -23,6 +23,8 @@ use crate::{
 
 mod io;
 pub mod locale;
+#[cfg(test)]
+mod locale_tests;
 mod process;
 mod stat;
 pub mod runtime;
@@ -97,6 +99,10 @@ pub struct State {
     /// setlocale's locales (`locale`): LC_CTYPE converts wide text to
     /// narrow (#782).
     pub(crate) locales: locale::Locales,
+    /// The locales `_create_locale` and `_get_current_locale` made and
+    /// `_free_locale` has not freed, by their address: how each converts
+    /// (#796).
+    created: HashMap<u32, locale::Ctype>,
 }
 
 /// The maths functions and how many arguments each takes: their
@@ -286,6 +292,12 @@ pub(crate) const EILSEQ: u32 = 42;
 /// LC_CTYPE, #782).
 pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
     state(ctx, |s| s.locales.ctype())
+}
+
+/// How a `_locale_t` given to an `_l` function converts (#796): NULL is
+/// the current locale.
+pub(crate) fn ctype_of(ctx: &ApiContext, locale: u64) -> locale::Ctype {
+    state(ctx, |s| s.created.get(&(locale as u32)).copied().unwrap_or_else(|| s.locales.ctype()))
 }
 
 pub(crate) fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
@@ -793,7 +805,24 @@ const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
 /// bytes that are no character in it end it the same way (#785). The
 /// narrow output's units are its bytes as `unicode::ansi_to_wide` gives
 /// them.
+#[cfg(test)]
 fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
+    format_noting(memory, fmt, va, wide, legacy_wide, ctype, &mut false)
+}
+
+/// `format`, telling in `lost` of a single character (`%lc`, `%hc`) the
+/// locale cannot convert: it is left out and the output goes on; errno
+/// alone (EILSEQ) says so (#796).
+#[allow(clippy::too_many_arguments)]
+fn format_noting(
+    memory: &mut dyn GuestMemory,
+    fmt: &[u16],
+    va: u32,
+    wide: bool,
+    legacy_wide: bool,
+    ctype: locale::Ctype,
+    lost: &mut bool,
+) -> Result<Vec<u16>, Vec<u16>> {
     let slot = memory.ptr_size();
     let mut args = VaList { at: va, slot };
     let mut out: Vec<u16> = Vec::new();
@@ -981,7 +1010,10 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                 let units = if !is_wide && wide {
                     match ctype.widen(&[value as u8]) {
                         Ok(units) => units,
-                        Err(_) => return Err(out),
+                        Err(_) => {
+                            *lost = true;
+                            continue;
+                        }
                     }
                 } else if !is_wide {
                     unicode::ansi_to_wide(&[value as u8])
@@ -990,7 +1022,10 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                 } else {
                     match ctype.narrow(&[value as u16]) {
                         Ok(bytes) => unicode::ansi_to_wide(&bytes),
-                        Err(_) => return Err(out),
+                        Err(_) => {
+                            *lost = true;
+                            continue;
+                        }
                     }
                 };
                 pad(&mut out, &units, width, left, None);
@@ -1001,18 +1036,29 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                     Some(w) => w,
                     None => (conversion == b'S') != (wide && legacy_wide),
                 };
+                let (mut width, mut precision) = (width, precision);
                 let mut text: Vec<u16> = if pointer == 0 {
                     ascii("(null)")
                 } else if is_wide && !wide {
-                    // (The precision counts the bytes.)
-                    match ctype.narrow(&wstr(memory, pointer)) {
-                        Ok(mut bytes) => {
-                            if let Some(p) = precision {
-                                bytes.truncate(p);
-                            }
+                    // The precision and the width count the wide
+                    // characters, not their bytes (".UTF8": `%.2ls` of
+                    // "żżż" is four bytes, `%5ls` of "ż" four spaces and
+                    // two bytes), and the padding is there before a
+                    // character that does not convert ends it (#796).
+                    let mut units = wstr(memory, pointer);
+                    if let Some(p) = precision.take() {
+                        units.truncate(p);
+                    }
+                    let fill = width.saturating_sub(units.len());
+                    match ctype.narrow(&units) {
+                        Ok(bytes) => {
+                            width = fill + bytes.len();
                             unicode::ansi_to_wide(&bytes)
                         }
                         Err(before) => {
+                            if !left {
+                                out.extend(std::iter::repeat_n(b' ' as u16, fill));
+                            }
                             out.extend(unicode::ansi_to_wide(&before));
                             return Err(out);
                         }
@@ -2859,23 +2905,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_mbsinc" => ok(arg(0) + 1),
         "_mbsdec" => ok(if arg(1) > arg(0) { arg(1) - 1 } else { 0 }),
-        "wcstombs" => {
-            // In the C locale's LC_CTYPE; a character it cannot say:
-            // -1 and EILSEQ (#782).
-            let Ok(text) = crt_ctype(ctx).narrow(&wstr(memory, arg(1))) else {
+        "wcstombs" | "_wcstombs_l" => {
+            // (destination or NULL, source, most bytes[, locale]): in the
+            // locale's LC_CTYPE (the current one's: #782; one given:
+            // #796). A character it cannot say among those it gets to:
+            // -1 and EILSEQ, with what `narrowed` wrote until then.
+            let ctype = if name == "wcstombs" { crt_ctype(ctx) } else { ctype_of(ctx, arg(3)) };
+            let most = if p(0) == 0 { usize::MAX } else { arg(2) as usize };
+            let made = ctype.narrowed(&wstr(memory, arg(1)), most);
+            if p(0) != 0 {
+                let mut bytes = made.bytes.clone();
+                if made.terminated {
+                    bytes.push(0);
+                }
+                let _ = memory.write_bytes(p(0), &bytes);
+            }
+            if made.failed {
                 set_errno(ctx, memory, EILSEQ);
                 return signed(-1);
-            };
-            if p(0) == 0 {
-                return ok(text.len() as u64);
             }
-            let n = text.len().min(arg(2) as usize);
-            let mut bytes = text[..n].to_vec();
-            if n < arg(2) as usize {
-                bytes.push(0);
-            }
-            let _ = memory.write_bytes(p(0), &bytes);
-            ok(n as u64)
+            ok(made.bytes.len() as u64)
         }
         "mbsrtowcs" => {
             // mbsrtowcs(dest, &source, count, state)
@@ -3155,15 +3204,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 None => ok(0),
             }
         }
-        "_create_locale" => {
+        // A locale of the program's own (#796): the `_l` functions
+        // convert in it, whatever setlocale's is then. NULL for a
+        // category or a name setlocale would not take, and for no name.
+        "_create_locale" | "_wcreate_locale" | "_get_current_locale" => {
+            let ctype = match name {
+                "_get_current_locale" => Some(crt_ctype(ctx)),
+                _ if p(1) == 0 => None,
+                "_wcreate_locale" => locale::create(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))),
+                _ => locale::create(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))),
+            };
+            let Some(ctype) = ctype else { return ok(0) };
             let block = alloc(ctx, 64);
             let _ = memory.write_bytes(block, &[0u8; 64]);
+            state(ctx, |s| s.created.insert(block, ctype));
             ok(block as u64)
         }
         "_free_locale" => {
+            // (NULL: nothing.)
+            state(ctx, |s| s.created.remove(&p(0)));
             release(ctx, p(0));
             ok(0)
         }
+        "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, arg(0)).max_bytes())),
         "___lc_locale_name_func" => ok(static_block(ctx, memory, "lc_names", size * 6) as u64),
         "localeconv" => {
             if let Some(va) = state(ctx, |s| s.statics.get("lconv").copied()) {
@@ -3836,10 +3899,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let fmt = read_format(memory, arg(fmt_at), wide);
             // (A wide character the locale cannot convert: -1, and the
             // buffer with what came before it, #782.)
-            let (text, failed) = match format(memory, &fmt, p(va_at), wide, options & 4 != 0, crt_ctype(ctx)) {
+            // (In the locale given, the current one for NULL: #796.)
+            let ctype = ctype_of(ctx, arg(fmt_at + 1));
+            let mut lost = false;
+            let (text, failed) = match format_noting(memory, &fmt, p(va_at), wide, options & 4 != 0, ctype, &mut lost) {
                 Ok(text) => (output_for(&text, wide), false),
                 Err(before) => (output_for(&before, wide), true),
             };
+            if lost {
+                set_errno(ctx, memory, EILSEQ);
+            }
             if failed {
                 set_errno(ctx, memory, EILSEQ);
                 if buffer != 0 && capacity > 0 {
@@ -3899,12 +3968,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // Narrow output's units are its bytes already; a wide one's
             // go to the narrow stream in the C locale (#782). A character
             // it cannot convert: what came before it, then -1.
-            let (text, mut failed) = match format(memory, &fmt, p(4), wide, arg(0) & 4 != 0, crt_ctype(ctx)) {
+            // (In the locale given, the current one for NULL: #796.)
+            let ctype = ctype_of(ctx, arg(3));
+            let mut lost = false;
+            let (text, mut failed) = match format_noting(memory, &fmt, p(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
             };
+            if lost {
+                set_errno(ctx, memory, EILSEQ);
+            }
             let bytes = if wide {
-                match crt_ctype(ctx).narrow(&text) {
+                match ctype.narrow(&text) {
                     Ok(bytes) => bytes,
                     Err(before) => {
                         failed = true;

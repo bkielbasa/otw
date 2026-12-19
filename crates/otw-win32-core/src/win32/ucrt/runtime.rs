@@ -188,11 +188,6 @@ pub fn take_signal_handler(ctx: &ApiContext, number: u32) -> Option<u64> {
     Some(handler)
 }
 
-/// Bytes as the units `write_units` writes narrow (one each).
-fn widen_bytes(bytes: Vec<u8>) -> Vec<u16> {
-    bytes.into_iter().map(u16::from).collect()
-}
-
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__fpe_flt_rounds" | "__sys_errlist" | "__sys_nerr" | "_heapmin" | "_get_thread_local_invalid_parameter_handler"
@@ -201,9 +196,30 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         "__pxcptinfoptrs" | "__fpecode" => 0,
         "signal" => 2,
         "btowc" => 1,
-        "mblen" => 2,
-        "wcsxfrm" | "strxfrm" | "mbstowcs" | "mbtowc" => 3,
-        "mbstowcs_s" | "wcstombs_s" => 5,
+        "_get_current_locale" => 0,
+        "___mb_cur_max_l_func" | "_mbstrlen" => 1,
+        "mblen" | "wctomb" | "_wcreate_locale" | "_mbstrlen_l" | "_mbstrnlen" => 2,
+        "wcsxfrm" | "strxfrm" | "mbstowcs" | "mbtowc" | "_mblen_l" | "_wctomb_l" | "_mbstrnlen_l" => 3,
+        "_mbstowcs_l" | "_wcstombs_l" | "_mbtowc_l" | "wctomb_s" => 4,
+        "mbstowcs_s" | "wcstombs_s" | "_wctomb_s_l" => 5,
+        "_mbstowcs_s_l" | "_wcstombs_s_l" => 6,
+        _ => return None,
+    })
+}
+
+/// An `_l` conversion function (#796): the function it is with the
+/// current locale, and which argument its `_locale_t` is (the last).
+fn in_a_locale(name: &str) -> Option<(&'static str, usize)> {
+    Some(match name {
+        "_mbstowcs_l" => ("mbstowcs", 3),
+        "_mbstowcs_s_l" => ("mbstowcs_s", 5),
+        "_wcstombs_s_l" => ("wcstombs_s", 5),
+        "_mbtowc_l" => ("mbtowc", 3),
+        "_mblen_l" => ("mblen", 2),
+        "_wctomb_l" => ("wctomb", 2),
+        "_wctomb_s_l" => ("wctomb_s", 4),
+        "_mbstrlen_l" => ("_mbstrlen", 1),
+        "_mbstrnlen_l" => ("_mbstrnlen", 2),
         _ => return None,
     })
 }
@@ -211,6 +227,11 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    // The locale the conversions go by: setlocale's, or the one given.
+    let (name, ctype) = match in_a_locale(name) {
+        Some((base, locale)) => (base, ctype_of(ctx, arg(locale))),
+        None => (name, crt_ctype(ctx)),
+    };
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let size = memory.ptr_size();
@@ -280,13 +301,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "mbtowc" | "mblen" => {
             // (destination or NULL, bytes, most) / (bytes, most): how many
             // bytes the first character takes, 0 for the terminator or no
-            // bytes, -1 and EILSEQ for what is no character in the C
-            // locale (#785).
+            // bytes, -1 for what is no character in the locale (EILSEQ)
+            // and for the start of one that needs more bytes than `most`
+            // (errno left alone); #785, and in a locale given, #796.
             let (destination, source, most) = if name == "mbtowc" { (p(0), p(1), arg(2)) } else { (0, p(0), arg(1)) };
             if source == 0 || most == 0 {
                 return ok(0);
             }
-            let ctype = crt_ctype(ctx);
             let bytes = memory.read_bytes(source, most.min(u64::from(ctype.max_bytes())) as usize).unwrap_or_default();
             if bytes.first() == Some(&0) {
                 if destination != 0 {
@@ -294,15 +315,89 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
                 return ok(0);
             }
-            let Some((c, length)) = ctype.character(&bytes) else {
-                set_errno(ctx, memory, EILSEQ);
-                return Some(ApiOutcome::wide(u64::MAX, count));
-            };
-            if destination != 0 {
-                let mut buffer = [0; 2];
-                let _ = memory.write_bytes(destination, &c.encode_utf16(&mut buffer)[0].to_le_bytes());
+            let mut first = ctype.first(&bytes);
+            // The UCRT's mbtowc (not its mblen) with exactly two bytes to
+            // look at refuses a UTF-8 character of more than one, whole
+            // or not: EILSEQ (measured: "\xC5\xBC" and "\xE2\x82" with
+            // 2, against 1, 3 and 4).
+            if name == "mbtowc" && most == 2 && ctype == locale::Ctype::Utf8 && bytes[0] >= 0x80 {
+                first = locale::First::Invalid;
             }
-            ok(length as u64)
+            match first {
+                locale::First::Character(c, length) => {
+                    if destination != 0 {
+                        // (One past U+FFFF does not fit: U+FFFD.)
+                        let unit = u16::try_from(u32::from(c)).unwrap_or(0xFFFD);
+                        let _ = memory.write_bytes(destination, &unit.to_le_bytes());
+                    }
+                    ok(length as u64)
+                }
+                locale::First::Incomplete => Some(ApiOutcome::wide(u64::MAX, count)),
+                locale::First::Invalid => {
+                    set_errno(ctx, memory, EILSEQ);
+                    Some(ApiOutcome::wide(u64::MAX, count))
+                }
+            }
+        }
+        "wctomb" | "wctomb_s" => {
+            // wctomb(destination, character): how many bytes it wrote, -1
+            // and EILSEQ for a character the locale cannot say (a zero
+            // left in "C", '?' in a code page). wctomb_s(&written,
+            // destination, size, character): 0, or EILSEQ with -1 written
+            // (the whole buffer zeroed in "C").
+            let secure = name == "wctomb_s";
+            let (destination, unit) = if secure { (p(1), p(3) as u16) } else { (p(0), p(1) as u16) };
+            if destination == 0 {
+                // (No shift states.)
+                if secure && p(0) != 0 {
+                    let _ = memory.write_u32(p(0), 0);
+                }
+                return ok(0);
+            }
+            match ctype.one(unit) {
+                Ok(bytes) => {
+                    if secure && bytes.len() as u64 > arg(2) {
+                        if p(0) != 0 {
+                            let _ = memory.write_u32(p(0), u32::MAX);
+                        }
+                        set_errno(ctx, memory, ERANGE);
+                        return ok(u64::from(ERANGE));
+                    }
+                    let _ = memory.write_bytes(destination, &bytes);
+                    if !secure {
+                        return ok(bytes.len() as u64);
+                    }
+                    if p(0) != 0 {
+                        let _ = memory.write_u32(p(0), bytes.len() as u32);
+                    }
+                    ok(0)
+                }
+                Err(left) => {
+                    set_errno(ctx, memory, EILSEQ);
+                    if !secure {
+                        let _ = memory.write_bytes(destination, &left);
+                        return Some(ApiOutcome::wide(u64::MAX, count));
+                    }
+                    let left = if ctype == locale::Ctype::C { vec![0; arg(2).min(64) as usize] } else { left };
+                    let _ = memory.write_bytes(destination, &left);
+                    if p(0) != 0 {
+                        let _ = memory.write_u32(p(0), u32::MAX);
+                    }
+                    ok(u64::from(EILSEQ))
+                }
+            }
+        }
+        "_mbstrlen" | "_mbstrnlen" => {
+            // (bytes[, most]): the characters of a string; -1 and EILSEQ
+            // for bytes that are none (UTF-8).
+            let most = if name == "_mbstrnlen" { arg(1) as usize } else { usize::MAX };
+            match ctype.characters(&cstr(memory, arg(0)), most) {
+                Some(characters) => ok(characters as u64),
+                None => {
+                    set_errno(ctx, memory, EILSEQ);
+                    Some(ApiOutcome::wide(u64::MAX, count))
+                }
+            }
         }
         "btowc" => {
             // A byte as a one-byte character (WEOF for EOF and for what
@@ -312,7 +407,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if !(0..256).contains(&c) {
                 return ok(WEOF);
             }
-            match crt_ctype(ctx).character(&[c as u8]) {
+            match ctype.character(&[c as u8]) {
                 Some((c, 1)) => ok(u64::from(c as u32)),
                 _ => ok(WEOF),
             }
@@ -330,12 +425,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "mbstowcs" => {
             // (destination or NULL, source, most units): units converted,
             // the terminator written only when there is room for it. In
-            // the C locale (#785): a byte sequence that is no character
-            // before `most` units is -1 and EILSEQ.
-            let units = match crt_ctype(ctx).widen(&cstr(memory, arg(1))) {
+            // the C locale (#785) or the one given (#796): a byte
+            // sequence that is no character before `most` units is -1
+            // and EILSEQ, with what came before it written.
+            let units = match ctype.widen(&cstr(memory, arg(1))) {
                 Ok(units) => units,
                 Err(before) if p(0) != 0 && before.len() as u64 >= arg(2) => before,
-                Err(_) => {
+                Err(before) => {
+                    if p(0) != 0 {
+                        // (With nothing before it, a terminator.)
+                        write_units(memory, p(0), &before, true, before.is_empty());
+                    }
                     set_errno(ctx, memory, EILSEQ);
                     return Some(ApiOutcome::wide(u64::MAX, count));
                 }
@@ -347,25 +447,22 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             write_units(memory, p(0), &units[..n], true, n < arg(2) as usize);
             ok(n as u64)
         }
-        "mbstowcs_s" | "wcstombs_s" => {
+        "mbstowcs_s" => {
             // (&converted, destination, size, source, most): converted
-            // counts the terminator; errno values back.
-            let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
-            let to_wide = name == "mbstowcs_s";
-            // In the C locale (#782, #785): a character it cannot convert
-            // before `most` units or bytes is EILSEQ, the destination
+            // counts the terminator; errno values back. In the C locale
+            // (#785) or the one given (#796): a byte sequence that is no
+            // character before `most` units is EILSEQ, the destination
             // emptied.
-            let converted = if to_wide {
-                crt_ctype(ctx).widen(&cstr(memory, arg(3)))
-            } else {
-                crt_ctype(ctx).narrow(&wstr(memory, arg(3))).map(widen_bytes).map_err(widen_bytes)
-            };
-            let mut text: Vec<u16> = match converted {
+            let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
+            let counted = !truncating(limit) && destination != 0;
+            let mut text: Vec<u16> = match ctype.widen(&cstr(memory, arg(3))) {
                 Ok(units) => units,
-                Err(before) if limit != TRUNCATE && before.len() as u64 >= limit => before,
-                Err(_) => {
+                Err(before) if counted && before.len() as u64 >= limit => before,
+                Err(before) => {
                     if destination != 0 && capacity > 0 {
-                        write_units(memory, destination, &[], to_wide, true);
+                        let kept = before.len().min(capacity as usize);
+                        write_units(memory, destination, &before[..kept], true, false);
+                        write_units(memory, destination, &[], true, true);
                     }
                     if out != 0 {
                         let _ = memory.write_ptr(out, 0);
@@ -374,20 +471,21 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     return ok(u64::from(EILSEQ));
                 }
             };
-            if limit != TRUNCATE {
-                text.truncate(limit as usize);
-            }
             if destination == 0 {
+                // (The whole of it, whatever `most` is.)
                 if out != 0 {
                     let _ = memory.write_ptr(out, text.len() as u64 + 1);
                 }
                 return ok(0);
             }
+            if counted {
+                text.truncate(limit as usize);
+            }
             let mut result = 0;
             if text.len() as u64 >= capacity {
-                if limit != TRUNCATE || capacity == 0 {
+                if counted || capacity == 0 {
                     if capacity > 0 {
-                        write_units(memory, destination, &[], to_wide, true);
+                        write_units(memory, destination, &[], true, true);
                     }
                     if out != 0 {
                         let _ = memory.write_ptr(out, 0);
@@ -397,9 +495,64 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 text.truncate(capacity as usize - 1);
                 result = STRUNCATE;
             }
-            write_units(memory, destination, &text, to_wide, true);
+            write_units(memory, destination, &text, true, true);
             if out != 0 {
                 let _ = memory.write_ptr(out, text.len() as u64 + 1);
+            }
+            ok(result as u64)
+        }
+        "wcstombs_s" => {
+            // (&converted, destination, size, source, most): as
+            // mbstowcs_s, the other way (#782, #796). With `_TRUNCATE`
+            // the whole text is converted before it is cut to the size;
+            // a character the locale cannot say is EILSEQ, the
+            // destination emptied (its first byte: what `narrowed` wrote
+            // stays behind it).
+            let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
+            let units = wstr(memory, arg(3));
+            let counted = !truncating(limit) && destination != 0;
+            let made = ctype.narrowed(&units, if counted { limit as usize } else { usize::MAX });
+            if made.failed {
+                if destination != 0 && capacity > 0 {
+                    let mut bytes = made.bytes.clone();
+                    if made.terminated {
+                        bytes.push(0);
+                    }
+                    bytes.truncate(capacity as usize);
+                    let _ = memory.write_bytes(destination, &bytes);
+                    let _ = memory.write_bytes(destination, &[0]);
+                }
+                if out != 0 {
+                    let _ = memory.write_ptr(out, 0);
+                }
+                set_errno(ctx, memory, EILSEQ);
+                return ok(u64::from(EILSEQ));
+            }
+            let mut text = made.bytes;
+            if destination == 0 {
+                if out != 0 {
+                    let _ = memory.write_ptr(out, text.len() as u64 + 1);
+                }
+                return ok(0);
+            }
+            let mut result = 0;
+            if text.len() as u64 >= capacity {
+                if counted || capacity == 0 {
+                    if capacity > 0 {
+                        let _ = memory.write_bytes(destination, &[0]);
+                    }
+                    if out != 0 {
+                        let _ = memory.write_ptr(out, 0);
+                    }
+                    return ok(ERANGE as u64);
+                }
+                text.truncate(capacity as usize - 1);
+                result = STRUNCATE;
+            }
+            text.push(0);
+            let _ = memory.write_bytes(destination, &text);
+            if out != 0 {
+                let _ = memory.write_ptr(out, text.len() as u64);
             }
             ok(result as u64)
         }
@@ -408,6 +561,120 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
 }
 
 // ── For MSVCRT (`msvcrt64`) ─────────────────────────────────────────────
+
+/// How one of MSVCRT.DLL's printf functions that take a `_locale_t`
+/// (#796) takes its arguments; the locale follows the format, then the
+/// values or a `va_list`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocaleForm {
+    /// (buffer, format, locale, ...)
+    Buffer,
+    /// (buffer, count, format, locale, ...): no terminator when full.
+    Counted,
+    /// (buffer, size, format, locale, ...): the `_s` forms.
+    Secure,
+    /// (buffer, size, most, format, locale, ...): `_snprintf_s_l`.
+    SecureMost,
+    /// (format, locale, ...): the length only.
+    Count,
+    /// (stream, format, locale, ...)
+    Stream,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LocalePrintf {
+    pub wide: bool,
+    pub form: LocaleForm,
+    /// The values follow the locale (else a `va_list` does).
+    pub variadic: bool,
+}
+
+impl LocalePrintf {
+    /// The arguments up to and including the locale.
+    pub(crate) fn fixed(self) -> usize {
+        match self.form {
+            LocaleForm::Count => 2,
+            LocaleForm::Buffer | LocaleForm::Stream => 3,
+            LocaleForm::Counted | LocaleForm::Secure => 4,
+            LocaleForm::SecureMost => 5,
+        }
+    }
+}
+
+/// MSVCRT.DLL's `_l` printf functions (the UCRT has none: its headers
+/// pass the locale to `__stdio_common_v*printf`).
+pub(crate) fn locale_printf(name: &str) -> Option<LocalePrintf> {
+    use LocaleForm::*;
+    let f = |wide, form, variadic| Some(LocalePrintf { wide, form, variadic });
+    match name {
+        "_sprintf_l" => f(false, Buffer, true),
+        "_vsprintf_l" => f(false, Buffer, false),
+        "_snprintf_l" | "_snprintf_c_l" => f(false, Counted, true),
+        "_vsnprintf_l" | "_vsnprintf_c_l" => f(false, Counted, false),
+        "_sprintf_s_l" => f(false, Secure, true),
+        "_vsprintf_s_l" => f(false, Secure, false),
+        "_snprintf_s_l" => f(false, SecureMost, true),
+        "_vsnprintf_s_l" => f(false, SecureMost, false),
+        "_scprintf_l" => f(false, Count, true),
+        "_vscprintf_l" => f(false, Count, false),
+        "_fprintf_l" => f(false, Stream, true),
+        "_vfprintf_l" => f(false, Stream, false),
+        // (MSVCRT's `_vswprintf_l` takes no count.)
+        "_vswprintf_l" => f(true, Buffer, false),
+        "_snwprintf_l" | "_swprintf_c_l" => f(true, Counted, true),
+        "_vsnwprintf_l" | "_vswprintf_c_l" => f(true, Counted, false),
+        "_swprintf_s_l" => f(true, Secure, true),
+        "_vswprintf_s_l" => f(true, Secure, false),
+        "_snwprintf_s_l" => f(true, SecureMost, true),
+        "_vsnwprintf_s_l" => f(true, SecureMost, false),
+        "_scwprintf_l" => f(true, Count, true),
+        "_vscwprintf_l" => f(true, Count, false),
+        "_fwprintf_l" => f(true, Stream, true),
+        "_vfwprintf_l" => f(true, Stream, false),
+        _ => None,
+    }
+}
+
+/// One of MSVCRT.DLL's `_l` printf functions: `fixed` its arguments up
+/// to the locale, `list` its values as a `va_list`. Narrow text in wide
+/// output (`%hs`, `%S`, `%hc`, `%C`) is read in the locale given; wide
+/// text in narrow output (`%ls`, `%S`, `%lc`, `%C`) is converted in
+/// setlocale's locale whatever the one given is (measured on Windows
+/// 10.0.26100's MSVCRT.DLL; the UCRT converts both in the one given).
+pub(crate) fn locale_printf_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: LocalePrintf, fixed: &[u64], list: u64) -> Option<u64> {
+    // _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION and
+    // _CRT_INTERNAL_PRINTF_LEGACY_WIDE_SPECIFIERS: MSVCRT's behaviour.
+    const LEGACY_TERMINATION: u64 = 1;
+    let options = if f.wide { 4 } else { 0 };
+    let arg = |i: usize| fixed.get(i).copied().unwrap_or(0);
+    let locale = |at: usize| if f.wide { arg(at) } else { 0 };
+    let w = |narrow: &'static str, wide: &'static str| if f.wide { wide } else { narrow };
+    let (function, args): (&str, Vec<u64>) = match f.form {
+        LocaleForm::Buffer => (
+            w("__stdio_common_vsprintf", "__stdio_common_vswprintf"),
+            vec![options | LEGACY_TERMINATION, arg(0), i32::MAX as u64, arg(1), locale(2), list],
+        ),
+        LocaleForm::Counted => (
+            w("__stdio_common_vsprintf", "__stdio_common_vswprintf"),
+            vec![options | LEGACY_TERMINATION, arg(0), arg(1), arg(2), locale(3), list],
+        ),
+        LocaleForm::Secure => (
+            w("__stdio_common_vsprintf_s", "__stdio_common_vswprintf_s"),
+            vec![options, arg(0), arg(1), arg(2), locale(3), list],
+        ),
+        LocaleForm::SecureMost => (
+            w("__stdio_common_vsnprintf_s", "__stdio_common_vsnwprintf_s"),
+            vec![options, arg(0), arg(1), arg(2), arg(3), locale(4), list],
+        ),
+        LocaleForm::Count => {
+            (w("__stdio_common_vsprintf", "__stdio_common_vswprintf"), vec![options, 0, 0, arg(0), locale(1), list])
+        }
+        LocaleForm::Stream => {
+            (w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), vec![options, arg(0), arg(1), locale(2), list])
+        }
+    };
+    super::call(ctx, memory, function, &args).and_then(|o| o.wide)
+}
 
 /// A block of `size` bytes from the heap, for a while.
 pub(crate) fn scratch(ctx: &ApiContext, size: u64) -> u32 {

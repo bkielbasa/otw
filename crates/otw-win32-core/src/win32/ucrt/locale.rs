@@ -15,6 +15,12 @@
 //!   one with no best fit fails (the run-time checks lpUsedDefaultChar).
 //!   A byte is MultiByteToWideChar's character (0xB3 is ł in 1250).
 //! - ".UTF8": UTF-8; a lone surrogate fails, so does a bad sequence.
+//!
+//! A program can also convert in a locale of its own, a `_locale_t` from
+//! `_create_locale` (`create`), with the `_l` functions (#796); what they
+//! write and answer, character by character, is in `Narrowed`, `first`
+//! and their callers in `runtime`, as measured on Windows
+//! (`testdata/crtlocale-*.txt`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -108,10 +114,177 @@ impl Ctype {
         }
     }
 
+    /// What wcstombs writes of `units` (no terminator among them) into
+    /// room for `most` bytes (`usize::MAX` to count only), and whether
+    /// it fails:
+    /// - "C": byte by byte until the room is used; a character past
+    ///   U+00FF before that fails, what came before it written.
+    /// - a code page: every character, '?' for one without a byte or a
+    ///   best fit, cut at the room; it fails when such a character is
+    ///   among those written.
+    /// - UTF-8: whole characters only; a lone surrogate before the room
+    ///   is used fails, what came before it written.
+    ///
+    /// The terminator follows when there is room for it.
+    pub fn narrowed(self, units: &[u16], most: usize) -> Narrowed {
+        let mut bytes = Vec::new();
+        match self {
+            Ctype::C => {
+                for &unit in units {
+                    if bytes.len() == most {
+                        return Narrowed { bytes, terminated: false, failed: false };
+                    }
+                    match u8::try_from(unit) {
+                        Ok(byte) => bytes.push(byte),
+                        Err(_) => return Narrowed { bytes, terminated: false, failed: true },
+                    }
+                }
+            }
+            Ctype::CodePage(_) => {
+                let mut failed = false;
+                for &unit in units {
+                    if bytes.len() == most {
+                        return Narrowed { bytes, terminated: false, failed };
+                    }
+                    match self.byte(unit) {
+                        Some(byte) => bytes.push(byte),
+                        None => {
+                            bytes.push(b'?');
+                            failed = true;
+                        }
+                    }
+                }
+                return Narrowed { terminated: bytes.len() < most, bytes, failed };
+            }
+            Ctype::Utf8 => {
+                for decoded in char::decode_utf16(units.iter().copied()) {
+                    if bytes.len() == most {
+                        return Narrowed { bytes, terminated: false, failed: false };
+                    }
+                    let Ok(c) = decoded else { return Narrowed { bytes, terminated: false, failed: true } };
+                    if bytes.len() + c.len_utf8() > most {
+                        return Narrowed { bytes, terminated: false, failed: false };
+                    }
+                    let mut buffer = [0; 4];
+                    bytes.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
+                }
+            }
+        }
+        Narrowed { terminated: bytes.len() < most, bytes, failed: false }
+    }
+
+    /// What mbtowc and mblen make of the bytes at hand (`bytes`: up to
+    /// the count they were given, not empty, not starting with the
+    /// terminator).
+    pub fn first(self, bytes: &[u8]) -> First {
+        if self != Ctype::Utf8 {
+            return match self.character(bytes) {
+                Some((c, length)) => First::Character(c, length),
+                None => First::Invalid,
+            };
+        }
+        let length = match bytes[0] {
+            0x00..=0x7F => 1,
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return First::Invalid,
+        };
+        if bytes.len() < length {
+            // (Continuation bytes so far: the rest may still come.)
+            return if bytes[1..].iter().all(|b| b & 0xC0 == 0x80) { First::Incomplete } else { First::Invalid };
+        }
+        match self.character(bytes) {
+            Some((c, length)) => First::Character(c, length),
+            None => First::Invalid,
+        }
+    }
+
+    /// How many characters the bytes are (_mbstrlen), looking at no more
+    /// than `most` bytes (_mbstrnlen); None: a byte among them is no
+    /// character (EILSEQ; UTF-8 only).
+    pub fn characters(self, bytes: &[u8], most: usize) -> Option<usize> {
+        if self != Ctype::Utf8 {
+            return Some(bytes.len().min(most));
+        }
+        let (mut at, mut count) = (0, 0);
+        while at < bytes.len() && at < most {
+            let (_, length) = self.character(&bytes[at..])?;
+            at += length;
+            count += 1;
+        }
+        Some(count)
+    }
+
+    /// One character as wctomb writes it: its bytes, or what is left in
+    /// the buffer when it has none (EILSEQ): a zero in "C", the code
+    /// page's '?'.
+    pub fn one(self, unit: u16) -> Result<Vec<u8>, Vec<u8>> {
+        match self {
+            Ctype::C => u8::try_from(unit).map(|b| vec![b]).map_err(|_| vec![0]),
+            Ctype::CodePage(_) => self.byte(unit).map(|b| vec![b]).ok_or_else(|| vec![b'?']),
+            Ctype::Utf8 => self.narrow(&[unit]).map_err(|_| Vec::new()),
+        }
+    }
+
     /// The most bytes a character takes (MB_CUR_MAX).
     pub fn max_bytes(self) -> u32 {
         if self == Ctype::Utf8 { 4 } else { 1 }
     }
+}
+
+/// What `Ctype::narrowed` wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Narrowed {
+    pub bytes: Vec<u8>,
+    /// A terminator follows the bytes.
+    pub terminated: bool,
+    /// A character did not convert (-1 and EILSEQ).
+    pub failed: bool,
+}
+
+/// What the bytes at hand start with (`Ctype::first`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum First {
+    /// A character and how many bytes it takes.
+    Character(char, usize),
+    /// The start of one that needs more bytes than there are: -1, errno
+    /// left alone.
+    Incomplete,
+    /// No character: -1 and EILSEQ.
+    Invalid,
+}
+
+/// _create_locale(category, name): how the locale made converts. A
+/// locale of one category has the others as in "C", so only LC_ALL and
+/// LC_CTYPE change the conversions. None: a category or a name it does
+/// not take (NULL comes back).
+pub fn create(category: u32, name: &str) -> Option<Ctype> {
+    // (".65001" is UTF-8 as ".UTF8" is.)
+    let name = match name.rsplit_once('.') {
+        Some((language, "65001")) => format!("{language}.utf8"),
+        _ => name.to_string(),
+    };
+    let mut made = Locales::default();
+    made.set(category, Some(&name))?;
+    Some(made.ctype())
+}
+
+/// Whether MSVCRT.DLL's _create_locale takes a name the UCRT's does: it
+/// knows no UTF-8, no "pl-PL" names, and a language without its country
+/// only by itself ("Polish", not "Polish.1250", "Polish.ACP" or
+/// "Polish.OCP"; "Polish_Poland.OCP" it takes).
+pub fn msvcrt_takes(name: &str) -> bool {
+    let Some((language, code_page)) = name.rsplit_once('.') else {
+        return !name.contains('-');
+    };
+    if name.contains('=') {
+        return true;
+    }
+    let code_page = code_page.to_ascii_lowercase();
+    !(language.contains('-')
+        || matches!(code_page.as_str(), "utf8" | "utf-8" | "65001")
+        || (!language.is_empty() && !language.contains('_')))
 }
 
 /// The categories, LC_COLLATE (1) to LC_TIME (5); LC_ALL is 0.

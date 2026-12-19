@@ -135,6 +135,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_filbuf" => 1,
         "_flsbuf" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
+        "_create_locale" => 2,
         _ => return None,
     })
 }
@@ -142,6 +143,9 @@ fn own_arg_count(name: &str) -> Option<usize> {
 /// How many arguments a 64-bit program's MSVCRT function takes; `None` if
 /// OTW lacks it.
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(f) = ucrt::runtime::locale_printf(name) {
+        return Some(f.fixed() + if f.variadic { VARIADIC_SLOTS } else { 1 });
+    }
     if let Some(f) = formatted(name) {
         // The wide buffer forms may have a size first: one more read.
         let sized = usize::from(f.wide && f.kind == Kind::Buffer { counted: false });
@@ -158,7 +162,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// VLC calls them tens of thousands of times a second, and each call
 /// took the process's lock (#203).
 pub fn native_x64(name: &str) -> Option<&'static [u8]> {
-    if formatted(name).is_some() || own_arg_count(name).is_some() || alias(name).is_some() {
+    if formatted(name).is_some()
+        || own_arg_count(name).is_some()
+        || alias(name).is_some()
+        || ucrt::runtime::locale_printf(name).is_some()
+    {
         return None;
     }
     ucrt::native_x64(name)
@@ -175,6 +183,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if let Some(f) = ucrt::runtime::locale_printf(name) {
+        // The printf functions that take a locale (#796): their values
+        // after it laid out as a `va_list`, as `format` does.
+        let fixed = f.fixed().min(a.len());
+        let (list, made) = if f.variadic {
+            let bytes: Vec<u8> = a[fixed..].iter().flat_map(|v| v.to_le_bytes()).collect();
+            let list = ucrt::scratch(ctx, bytes.len() as u64);
+            let _ = memory.write_bytes(list, &bytes);
+            (list as u64, Some(list))
+        } else {
+            (a.get(fixed).copied().unwrap_or(0), None)
+        };
+        let value = ucrt::runtime::locale_printf_call(ctx, memory, f, &a[..fixed], list);
+        if let Some(list) = made {
+            ucrt::release_scratch(ctx, list);
+        }
+        return Some(ApiOutcome::wide(value?, count));
+    }
     if let Some(f) = formatted(name) {
         let value = format(ctx, memory, f, a)?;
         return Some(ApiOutcome::wide(value, count));
@@ -198,6 +224,13 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
         "__set_app_type" | "_lock" | "_unlock" | "__lconv_init" | "_crt_debugger_hook" => ok(0),
+        // MSVCRT knows fewer names than the UCRT (#796).
+        "_create_locale" => {
+            if p(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(1)))) {
+                return ok(0);
+            }
+            ucrt::call(ctx, memory, name, a)
+        }
         "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory) as u64),
         "__getmainargs" | "__wgetmainargs" => {
             // (&argc, &argv, &environment, expand wildcards, &start-up info)

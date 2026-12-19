@@ -1,0 +1,2136 @@
+# dll=msvcrt pointer=64
+export name=_create_locale => yes
+export name=_wcreate_locale => no
+export name=_free_locale => yes
+export name=_get_current_locale => yes
+export name=__create_locale => no
+export name=__free_locale => no
+export name=__get_current_locale => no
+export name=_mbstowcs_l => yes
+export name=_mbstowcs_s_l => yes
+export name=_wcstombs_l => yes
+export name=_wcstombs_s_l => yes
+export name=_mbtowc_l => yes
+export name=_wctomb_l => yes
+export name=_wctomb_s_l => yes
+export name=_mblen_l => yes
+export name=_mbstrlen_l => yes
+export name=_mbstrnlen_l => yes
+export name=_mbstrlen => yes
+export name=_mbstrnlen => yes
+export name=___mb_cur_max_l_func => no
+export name=___mb_cur_max_func => yes
+export name=___lc_codepage_func => yes
+export name=_mbsrtowcs_l => no
+export name=_wcsrtombs_l => no
+export name=_btowc_l => no
+export name=_wctob_l => no
+export name=_mbrtowc_l => no
+export name=_wcrtomb_l => no
+export name=_sprintf_l => yes
+export name=_snprintf_l => yes
+export name=_vsprintf_l => yes
+export name=_vsnprintf_l => yes
+export name=_scprintf_l => yes
+export name=_vscprintf_l => yes
+export name=_sprintf_s_l => yes
+export name=_snprintf_s_l => yes
+export name=_vsprintf_s_l => yes
+export name=_vsnprintf_s_l => yes
+export name=_snprintf_c_l => yes
+export name=_vsnprintf_c_l => yes
+export name=_sprintf_p_l => yes
+export name=_vsprintf_p_l => yes
+export name=_printf_l => yes
+export name=_fprintf_l => yes
+export name=_vprintf_l => yes
+export name=_vfprintf_l => yes
+export name=_printf_s_l => yes
+export name=_fprintf_s_l => yes
+export name=_vfprintf_s_l => yes
+export name=_swprintf_l => no
+export name=__swprintf_l => no
+export name=_vswprintf_l => yes
+export name=__vswprintf_l => no
+export name=_snwprintf_l => yes
+export name=_vsnwprintf_l => yes
+export name=_swprintf_c_l => yes
+export name=_vswprintf_c_l => yes
+export name=_scwprintf_l => yes
+export name=_vscwprintf_l => yes
+export name=_swprintf_s_l => yes
+export name=_snwprintf_s_l => yes
+export name=_vswprintf_s_l => yes
+export name=_vsnwprintf_s_l => yes
+export name=_swprintf_p_l => yes
+export name=_wprintf_l => yes
+export name=_fwprintf_l => yes
+export name=_vwprintf_l => yes
+export name=_vfwprintf_l => yes
+export name=_wprintf_s_l => yes
+export name=_fwprintf_s_l => yes
+export name=__stdio_common_vsprintf => no
+export name=__stdio_common_vswprintf => no
+export name=__stdio_common_vsprintf_s => no
+export name=__stdio_common_vswprintf_s => no
+export name=__stdio_common_vsnprintf_s => no
+export name=__stdio_common_vsnwprintf_s => no
+export name=__stdio_common_vfprintf => no
+export name=__stdio_common_vfwprintf => no
+export name=__stdio_common_vsprintf_p => no
+export name=_set_invalid_parameter_handler => no
+export name=_isalpha_l => yes
+export name=_iswalpha_l => yes
+export name=_tolower_l => yes
+export name=_toupper_l => yes
+export name=_towlower_l => yes
+export name=_towupper_l => yes
+export name=_strtod_l => yes
+export name=_atof_l => yes
+export name=_strcoll_l => yes
+export name=_stricmp_l => yes
+export name=_strlwr_l => yes
+export name=_strupr_l => yes
+export name=_mbsicmp_l => yes
+export name=_setmbcp => yes
+export name=_getmbcp => yes
+export name=_configthreadlocale => no
+global name="C" => "C"
+create category=0 name="C" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=0 name=".1250" => made widen=3 units=0142,20ac,0107 errno=0
+create category=0 name=".1252" => made widen=3 units=00b3,20ac,00e6 errno=0
+create category=0 name=".1251" => made widen=3 units=0456,0402,0436 errno=0
+create category=0 name=".437" => made widen=3 units=2502,00c7,00b5 errno=0
+create category=0 name=".852" => made widen=3 units=2502,00c7,0160 errno=0
+create category=0 name=".866" => made widen=3 units=2502,0410,0446 errno=0
+create category=0 name=".850" => made widen=3 units=2502,00c7,00b5 errno=0
+create category=0 name="" => made widen=3 units=00b3,20ac,00e6 errno=0
+create category=0 name=".ACP" => made widen=3 units=00b3,20ac,00e6 errno=0
+create category=0 name=".OCP" => made widen=3 units=2502,00c7,00b5 errno=0
+create category=0 name=".UTF8" => null errno=0
+create category=0 name=".utf-8" => null errno=0
+create category=0 name=".65001" => null errno=0
+create category=0 name="Polish_Poland.1250" => made widen=3 units=0142,20ac,0107 errno=0
+create category=0 name="Polish" => made widen=3 units=0142,20ac,0107 errno=0
+create category=0 name="polish_poland" => made widen=3 units=0142,20ac,0107 errno=0
+create category=0 name="pl-PL" => null errno=0
+create category=0 name="pl-PL.UTF8" => null errno=0
+create category=0 name="Polish.OCP" => null errno=0
+create category=0 name="Polish.ACP" => null errno=0
+create category=0 name="Polish_Poland.OCP" => made widen=3 units=2502,00c7,0160 errno=0
+create category=0 name="Polish_Poland.ACP" => made widen=3 units=0142,20ac,0107 errno=0
+create category=0 name="Polish.1250" => null errno=0
+create category=0 name="Russian_Russia.1251" => made widen=3 units=0456,0402,0436 errno=0
+create category=0 name="German" => made widen=3 units=00b3,20ac,00e6 errno=0
+create category=0 name="en-US" => null errno=0
+create category=0 name="Klingon" => null errno=0
+create category=0 name=".99999" => null errno=0
+create category=0 name=".932" => made widen=-1 units=0000,0080,cccc errno=42
+create category=0 name=".1253" => made widen=3 units=00b3,20ac,03b6 errno=0
+create category=0 name="POSIX" => null errno=0
+create category=0 name="c" => null errno=0
+create category=0 name=NULL => null errno=0
+create category=2 name=".1250" => made widen=3 units=0142,20ac,0107 errno=0
+create category=1 name=".1250" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=3 name=".1250" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=4 name=".1250" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=5 name=".1250" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=2 name="C" => made widen=3 units=00b3,0080,00e6 errno=0
+create category=6 name=".1250" => null errno=0
+create category=-1 name=".1250" => null errno=0
+create category=99 name=".1250" => null errno=0
+create category=0 name="LC_COLLATE=C;LC_CTYPE=Polish_Poland.1250;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C" => made widen=3 units=0142,20ac,0107 errno=0
+global name="C" => "C"
+mbstowcs_l loc=NULL src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,0080,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,0436,007a n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,0436,007a n=2 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,0436,007a n=3 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,0436,007a n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,d800 n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=d83d,de00 n=16 dst=1 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=00cccccccccccccccccccccccccccccc errno=42
+mbtowc_l loc=NULL src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=NULL src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=NULL src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=NULL src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=NULL src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=NULL src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=NULL src=- n=1 => ret=0 errno=0
+mbtowc_l loc=NULL src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=NULL src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=NULL src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=NULL src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=NULL src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=NULL wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=NULL wc=0142 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=0142 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=NULL wc=017c => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=017c size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=NULL wc=0436 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=0436 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=NULL wc=20ac => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=20ac size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=NULL wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=NULL wc=0080 => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0080 size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=NULL wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=NULL src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=NULL src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=NULL src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=NULL src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=NULL fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_ls => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_S => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=NULL fmt=n_ls_w => ret=-1 out=0020202020cccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_ls_p => ret=-1 out=00cccccccccccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_s_l loc=NULL fmt=n_ls => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_S => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_ls_w => ret=-1 out=0020202020cccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_ls_p => ret=-1 out=00cccccccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccc00 errno=0
+_snprintf_c_l loc=NULL fmt=n_ls => ret=-1 out=5b5a61cccccccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_S => ret=-1 out=5b5a61cccccccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b61cccccccccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=NULL fmt=n_ls_w => ret=-1 out=5b20202020cccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_ls_p => ret=-1 out=5bcccccccccccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_scprintf_l loc=NULL fmt=n_ls => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_S => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_hs => ret=5 errno=0
+_scprintf_l loc=NULL fmt=n_s => ret=5 errno=0
+_scprintf_l loc=NULL fmt=n_lc => ret=2 errno=42
+_scprintf_l loc=NULL fmt=n_C => ret=2 errno=42
+_scprintf_l loc=NULL fmt=n_c => ret=3 errno=0
+_scprintf_l loc=NULL fmt=n_ls_bad => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_lc_bad => ret=2 errno=42
+_scprintf_l loc=NULL fmt=n_ls_w => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_ls_p => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_d => ret=4 errno=0
+_vsprintf_l loc=NULL fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_fprintf_l loc=NULL fmt=n_ls => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=NULL fmt=n_S => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=NULL fmt=n_hs => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_s => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_lc => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_C => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_c => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_ls_bad => ret=-1 file=5b61 errno=42
+_fprintf_l loc=NULL fmt=n_lc_bad => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_ls_w => ret=-1 file=5b20202020 errno=42
+_fprintf_l loc=NULL fmt=n_ls_p => ret=-1 file=5b errno=42
+_fprintf_l loc=NULL fmt=n_d => ret=4 file=5b34325d errno=0
+_snwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_scwprintf_l loc=NULL fmt=w_hs => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_S => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_s => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_ls => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hc => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_C => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_c => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hc_80 => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_u => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_bad => ret=4 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_p => ret=3 errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hc => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_C => ret=3 out=005b,00b3,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_fwprintf_l loc=NULL fmt=w_hs => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=NULL fmt=w_S => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=NULL fmt=w_s => ret=3 file=5b5d errno=42
+_fwprintf_l loc=NULL fmt=w_ls => ret=3 file=5b5d errno=42
+_fwprintf_l loc=NULL fmt=w_hc => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=NULL fmt=w_C => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=NULL fmt=w_c => ret=3 file=5b5d errno=42
+_fwprintf_l loc=NULL fmt=w_hc_80 => ret=3 file=5b805d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_p => ret=3 file=5bc55d errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=.1250 src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1250 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1250 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1250 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_ls => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_S => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=.1250 fmt=n_ls_w => ret=-1 out=0020202020cccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_ls_p => ret=-1 out=00cccccccccccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_s_l loc=.1250 fmt=n_ls => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_S => ret=-1 out=005a61cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_ls_w => ret=-1 out=0020202020cccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_ls_p => ret=-1 out=00cccccccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccc00 errno=0
+_snprintf_c_l loc=.1250 fmt=n_ls => ret=-1 out=5b5a61cccccccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_S => ret=-1 out=5b5a61cccccccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b61cccccccccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=.1250 fmt=n_ls_w => ret=-1 out=5b20202020cccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_ls_p => ret=-1 out=5bcccccccccccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_scprintf_l loc=.1250 fmt=n_ls => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_S => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_hs => ret=5 errno=0
+_scprintf_l loc=.1250 fmt=n_s => ret=5 errno=0
+_scprintf_l loc=.1250 fmt=n_lc => ret=2 errno=42
+_scprintf_l loc=.1250 fmt=n_C => ret=2 errno=42
+_scprintf_l loc=.1250 fmt=n_c => ret=3 errno=0
+_scprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_lc_bad => ret=2 errno=42
+_scprintf_l loc=.1250 fmt=n_ls_w => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_ls_p => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_d => ret=4 errno=0
+_vsprintf_l loc=.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_fprintf_l loc=.1250 fmt=n_ls => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=.1250 fmt=n_S => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=.1250 fmt=n_hs => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_s => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_lc => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_C => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_c => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 file=5b61 errno=42
+_fprintf_l loc=.1250 fmt=n_lc_bad => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_ls_w => ret=-1 file=5b20202020 errno=42
+_fprintf_l loc=.1250 fmt=n_ls_p => ret=-1 file=5b errno=42
+_fprintf_l loc=.1250 fmt=n_d => ret=4 file=5b34325d errno=0
+_snwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_S => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_s => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_ls => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hc => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_C => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_c => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_u => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_p => ret=3 errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_fwprintf_l loc=.1250 fmt=w_hs => ret=5 file=5b615d errno=42
+_fwprintf_l loc=.1250 fmt=w_S => ret=5 file=5b615d errno=42
+_fwprintf_l loc=.1250 fmt=w_s => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_ls => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_hc => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_C => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_c => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_hs_u => ret=5 file=5b785d errno=42
+_fwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 file=5b615d errno=42
+_fwprintf_l loc=.1250 fmt=w_hs_p => ret=3 file=5b5d errno=42
+mbstowcs_l loc=.1252 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a617af36c8000cccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a617acccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a617af3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a617af36c8000cccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a617a00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a617a00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=.1252 src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=.1252 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=.1252 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=.1252 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=.1252 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=.1252 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=.1252 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=.1252 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1252 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=.1252 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1252 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=.1252 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=.1252 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0142 => ret=1 out=6ccccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0142 size=8 => ret=0 written=1 out=6ccccccccccccccc errno=0
+wctomb_l loc=.1252 wc=017c => ret=1 out=7acccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=017c size=8 => ret=0 written=1 out=7acccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1252 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1252 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1252 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1252 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=.1252 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=.1252 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=.1252 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=.1252 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=.1252 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,0080,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,0436,007a n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,0436,007a n=2 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=3 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,d800 n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=d83d,de00 n=16 dst=1 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=C src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=00cccccccccccccccccccccccccccccc errno=42
+mbtowc_l loc=C src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=C src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=C src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=C src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=C src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=C src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=C src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=C src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=C src=- n=1 => ret=0 errno=0
+mbtowc_l loc=C src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=C src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=C src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=C src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=C src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=C wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=C wc=0142 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=0142 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=017c => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=017c size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=0436 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=0436 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=20ac => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=20ac size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=C wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=C wc=0080 => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0080 size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=C wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=C src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=C src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=C src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=C src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=C fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=C fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=C fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=C fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=C fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,0080,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=numeric.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=00cccccccccccccccccccccccccccccc errno=42
+mbtowc_l loc=numeric.1250 src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=numeric.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=numeric.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=numeric.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=numeric.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=numeric.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=numeric.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=numeric.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=numeric.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0142 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=0142 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=017c => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=017c size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=0436 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=0436 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=20ac => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=20ac size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0080 => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0080 size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=numeric.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=numeric.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=numeric.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=numeric.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=numeric.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=ctype.1250 src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=ctype.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=ctype.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=ctype.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=ctype.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=ctype.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=ctype.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=ctype.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=ctype.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=ctype.1250 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=ctype.1250 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=ctype.1250 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=ctype.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=ctype.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=ctype.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=ctype.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=ctype.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=ctype.1250 fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+global name=".1250" => "English_United States.1250"
+mbstowcs_l loc=NULL src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=NULL src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=NULL src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=NULL src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=NULL src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=NULL src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=NULL src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=NULL src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=NULL src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=NULL src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=NULL src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=NULL src=- n=1 => ret=0 errno=0
+mbtowc_l loc=NULL src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=NULL src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=NULL src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=NULL src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=NULL src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=NULL wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=NULL wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=NULL wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=NULL wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=NULL wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=NULL wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=NULL wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=NULL wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=NULL src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=NULL src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=NULL src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=NULL src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_snprintf_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_snprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_sprintf_s_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_s_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_s_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccc00 errno=0
+_snprintf_s_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccc00 errno=0
+_snprintf_c_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b61cccccccccccccccccc00 errno=42
+_snprintf_c_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_snprintf_c_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_scprintf_l loc=NULL fmt=n_ls => ret=6 errno=0
+_scprintf_l loc=NULL fmt=n_S => ret=6 errno=0
+_scprintf_l loc=NULL fmt=n_hs => ret=5 errno=0
+_scprintf_l loc=NULL fmt=n_s => ret=5 errno=0
+_scprintf_l loc=NULL fmt=n_lc => ret=3 errno=0
+_scprintf_l loc=NULL fmt=n_C => ret=3 errno=0
+_scprintf_l loc=NULL fmt=n_c => ret=3 errno=0
+_scprintf_l loc=NULL fmt=n_ls_bad => ret=-1 errno=42
+_scprintf_l loc=NULL fmt=n_lc_bad => ret=2 errno=42
+_scprintf_l loc=NULL fmt=n_ls_w => ret=7 errno=0
+_scprintf_l loc=NULL fmt=n_ls_p => ret=4 errno=0
+_scprintf_l loc=NULL fmt=n_d => ret=4 errno=0
+_vsprintf_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_vsprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=NULL fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_vsnprintf_l loc=NULL fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_fprintf_l loc=NULL fmt=n_ls => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=NULL fmt=n_S => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=NULL fmt=n_hs => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_s => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_lc => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_C => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_c => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_ls_bad => ret=-1 file=5b61 errno=42
+_fprintf_l loc=NULL fmt=n_lc_bad => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_ls_w => ret=7 file=5b20202020bf5d errno=0
+_fprintf_l loc=NULL fmt=n_ls_p => ret=4 file=5bbfbf5d errno=0
+_fprintf_l loc=NULL fmt=n_d => ret=4 file=5b34325d errno=0
+_snwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_scwprintf_l loc=NULL fmt=w_hs => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_S => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_s => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_ls => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hc => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_C => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_c => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hc_80 => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_u => ret=5 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_bad => ret=4 errno=0
+_scwprintf_l loc=NULL fmt=w_hs_p => ret=3 errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_fwprintf_l loc=NULL fmt=w_hs => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=NULL fmt=w_S => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=NULL fmt=w_s => ret=3 file=5bbf5d errno=0
+_fwprintf_l loc=NULL fmt=w_ls => ret=3 file=5bbf5d errno=0
+_fwprintf_l loc=NULL fmt=w_hc => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=NULL fmt=w_C => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=NULL fmt=w_c => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=NULL fmt=w_hc_80 => ret=3 file=5b805d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
+_fwprintf_l loc=NULL fmt=w_hs_p => ret=3 file=5bc55d errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=.1250 src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=.1250 src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1250 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1250 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=.1250 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1250 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_snprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_sprintf_s_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_s_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_s_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_snprintf_s_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_ls_bad => ret=-1 out=0061cccccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccc00 errno=42
+_snprintf_s_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccc00 errno=0
+_snprintf_s_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccc00 errno=0
+_snprintf_c_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b61cccccccccccccccccc00 errno=42
+_snprintf_c_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_snprintf_c_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_snprintf_c_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_scprintf_l loc=.1250 fmt=n_ls => ret=6 errno=0
+_scprintf_l loc=.1250 fmt=n_S => ret=6 errno=0
+_scprintf_l loc=.1250 fmt=n_hs => ret=5 errno=0
+_scprintf_l loc=.1250 fmt=n_s => ret=5 errno=0
+_scprintf_l loc=.1250 fmt=n_lc => ret=3 errno=0
+_scprintf_l loc=.1250 fmt=n_C => ret=3 errno=0
+_scprintf_l loc=.1250 fmt=n_c => ret=3 errno=0
+_scprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 errno=42
+_scprintf_l loc=.1250 fmt=n_lc_bad => ret=2 errno=42
+_scprintf_l loc=.1250 fmt=n_ls_w => ret=7 errno=0
+_scprintf_l loc=.1250 fmt=n_ls_p => ret=4 errno=0
+_scprintf_l loc=.1250 fmt=n_d => ret=4 errno=0
+_vsprintf_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsprintf_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_vsprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_vsnprintf_l loc=.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_vsnprintf_l loc=.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+_fprintf_l loc=.1250 fmt=n_ls => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=.1250 fmt=n_S => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=.1250 fmt=n_hs => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_s => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_lc => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_C => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_c => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_bad => ret=-1 file=5b61 errno=42
+_fprintf_l loc=.1250 fmt=n_lc_bad => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_ls_w => ret=7 file=5b20202020bf5d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_p => ret=4 file=5bbfbf5d errno=0
+_fprintf_l loc=.1250 fmt=n_d => ret=4 file=5b34325d errno=0
+_snwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_S => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_s => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_ls => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hc => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_C => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_c => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_u => ret=5 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 errno=0
+_scwprintf_l loc=.1250 fmt=w_hs_p => ret=3 errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_ls => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hc => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_C => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_c => ret=3 out=005b,0142,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_fwprintf_l loc=.1250 fmt=w_hs => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=.1250 fmt=w_S => ret=5 file=5b61b3805d errno=0
+_fwprintf_l loc=.1250 fmt=w_s => ret=3 file=5bbf5d errno=0
+_fwprintf_l loc=.1250 fmt=w_ls => ret=3 file=5bbf5d errno=0
+_fwprintf_l loc=.1250 fmt=w_hc => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=.1250 fmt=w_C => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=.1250 fmt=w_c => ret=3 file=5bb35d errno=0
+_fwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 file=5b805d errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_p => ret=3 file=5bc55d errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1252 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1252 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a617af36c8000cccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a617acccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a617af3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.1252 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.1252 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a617af36c8000cccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a617a00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a617a00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.1252 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=.1252 src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=.1252 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=.1252 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=.1252 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=.1252 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=.1252 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=.1252 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=.1252 src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=.1252 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=.1252 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=.1252 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=.1252 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1252 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=.1252 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=.1252 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=.1252 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=.1252 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0142 => ret=1 out=6ccccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0142 size=8 => ret=0 written=1 out=6ccccccccccccccc errno=0
+wctomb_l loc=.1252 wc=017c => ret=1 out=7acccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=017c size=8 => ret=0 written=1 out=7acccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1252 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1252 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=.1252 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.1252 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.1252 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=.1252 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=.1252 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=.1252 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=.1252 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=.1252 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=.1252 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=.1252 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=.1252 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,0080,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=C src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=C src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,0436,007a n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,0436,007a n=2 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=3 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=0061,0436,007a n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=C src=0061,d800 n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=C src=d83d,de00 n=16 dst=1 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=C src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=C src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=00cccccccccccccccccccccccccccccc errno=42
+mbtowc_l loc=C src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=C src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=C src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=C src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=C src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=C src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=C src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=C src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=C src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=C src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=C src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=C src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=C src=- n=1 => ret=0 errno=0
+mbtowc_l loc=C src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=C src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=C src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=C src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=C src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=C wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=C wc=0142 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=0142 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=017c => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=017c size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=0436 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=0436 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=20ac => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=C wc=20ac size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=C wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=C wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=C wc=0080 => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0080 size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=C wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=C wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=C src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=C src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=C src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=C src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=C fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=C fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=C fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=C fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=C fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=C fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=C fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=C fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=C fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=C fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=C fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,00b3,0080,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=c5bc78 n=8 dst=1 => ret=3 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=numeric.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,00b3,0080,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,00b3,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=00c5,00bc,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=numeric.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,00c5,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=-1 out=5a61cccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=0061,0436,007a n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=numeric.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=61cccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=numeric.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=42 converted=0 out=0061cccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=numeric.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=numeric.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=00cccccccccccccccccccccccccccccc errno=42
+mbtowc_l loc=numeric.1250 src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=numeric.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=numeric.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=1 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=2 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=4 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=c5bc78 n=3 dst=1 => ret=1 out=00c5,cccc errno=0
+mblen_l loc=numeric.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=numeric.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=f09f9880 n=4 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=numeric.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=f09f9880 n=5 dst=1 => ret=1 out=00f0,cccc errno=0
+mblen_l loc=numeric.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=numeric.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=numeric.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=numeric.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=numeric.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=numeric.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=numeric.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0142 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=0142 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=017c => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=017c size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=0436 => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=0436 size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=20ac => ret=-1 out=00cccccccccccccc errno=42
+wctomb_s_l loc=numeric.1250 wc=20ac size=8 => ret=42 written=-1 out=0000000000000000 errno=42
+wctomb_l loc=numeric.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0080 => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0080 size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=numeric.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=numeric.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=numeric.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=numeric.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=numeric.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=numeric.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=numeric.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=numeric.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=numeric.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=ctype.1250 src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=ctype.1250 src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=ctype.1250 src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=ctype.1250 src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=ctype.1250 src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=ctype.1250 src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=ctype.1250 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=ctype.1250 src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=ctype.1250 src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=ctype.1250 src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=ctype.1250 src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=ctype.1250 src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=ctype.1250 src=- n=1 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=ctype.1250 src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=ctype.1250 src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=ctype.1250 src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=ctype.1250 wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=ctype.1250 wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=ctype.1250 wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=ctype.1250 wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=ctype.1250 wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=ctype.1250 wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=ctype.1250 wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=ctype.1250 src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=ctype.1250 src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=ctype.1250 src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=ctype.1250 src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=ctype.1250 fmt=n_ls => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_S => ret=6 out=5b5a61bf805d00cccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_lc => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_C => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=ctype.1250 fmt=n_ls_w => ret=7 out=5b20202020bf5d00cccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_ls_p => ret=4 out=5bbfbf5d00cccccccccccccc errno=0
+_sprintf_l loc=ctype.1250 fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+current => made
+global name="C" => "C"
+mbstowcs_l loc=current src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61b380e9 n=4 dst=1 => ret=4 out=0061,0142,20ac,00e9,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=c5bc78 n=8 dst=1 => ret=3 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61c5 n=8 dst=1 => ret=2 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61c5 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=current src=61c5 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=61b380e9 size=8 n=-1 dst=1 => ret=0 converted=5 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=61b380e9 size=3 n=-1 dst=1 => ret=80 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=61b380e9 size=8 n=2 dst=1 => ret=0 converted=3 out=0061,0142,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=61b380e9 size=0 n=0 dst=0 => ret=0 converted=5 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=c5bc78 size=8 n=-1 dst=1 => ret=0 converted=4 out=0139,013d,0078,0000,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=current src=61c5 size=8 n=-1 dst=1 => ret=0 converted=3 out=0061,0139,0000,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=current src=005a,0061,017c,00f3,0142,20ac n=16 dst=1 => ret=6 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_l loc=current src=005a,0061,017c,00f3,0142,20ac n=0 dst=0 => ret=6 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=current src=005a,0061,017c,00f3,0142,20ac n=2 dst=1 => ret=2 out=5a61cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=current src=0061,0436,007a n=16 dst=1 => ret=-1 out=613f7a00cccccccccccccccccccccccc errno=42
+wcstombs_l loc=current src=005a,0061,017c,00f3,0142,20ac n=3 dst=1 => ret=3 out=5a61bfcccccccccccccccccccccccccc errno=0
+wcstombs_l loc=current src=005a,0061,017c,00f3,0142,20ac n=4 dst=1 => ret=4 out=5a61bff3cccccccccccccccccccccccc errno=0
+wcstombs_l loc=current src=0061,0436,007a n=1 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=current src=0061,0436,007a n=2 dst=1 => ret=-1 out=613fcccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=current src=0061,0436,007a n=3 dst=1 => ret=-1 out=613f7acccccccccccccccccccccccccc errno=42
+wcstombs_l loc=current src=0061,0436,007a n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_l loc=current src=0061,d800 n=16 dst=1 => ret=-1 out=613f00cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=current src=d83d,de00 n=16 dst=1 => ret=-1 out=3f3f00cccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=16 n=-1 dst=1 => ret=0 converted=7 out=5a61bff3b38000cccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=3 n=-1 dst=1 => ret=80 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=4 n=-1 dst=1 => ret=80 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=16 n=2 dst=1 => ret=0 converted=3 out=5a6100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=16 n=3 dst=1 => ret=0 converted=4 out=5a61bf00cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=005a,0061,017c,00f3,0142,20ac size=0 n=0 dst=0 => ret=0 converted=7 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=current src=0061,0436,007a size=16 n=-1 dst=1 => ret=42 converted=0 out=003f7a00cccccccccccccccccccccccc errno=42
+mbtowc_l loc=current src=b3 n=1 dst=1 => ret=1 out=0142,cccc errno=0
+mblen_l loc=current src=b3 n=1 => ret=1 errno=0
+mbtowc_l loc=current src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=current src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=current src=c5bc78 n=1 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=current src=c5bc78 n=1 => ret=1 errno=0
+mbtowc_l loc=current src=c5bc78 n=2 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=current src=c5bc78 n=2 => ret=1 errno=0
+mbtowc_l loc=current src=c5bc78 n=4 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=current src=c5bc78 n=4 => ret=1 errno=0
+mbtowc_l loc=current src=c5bc78 n=3 dst=1 => ret=1 out=0139,cccc errno=0
+mblen_l loc=current src=c5bc78 n=3 => ret=1 errno=0
+mbtowc_l loc=current src=e282ac n=1 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=current src=e282ac n=1 => ret=1 errno=0
+mbtowc_l loc=current src=e282ac n=2 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=current src=e282ac n=2 => ret=1 errno=0
+mbtowc_l loc=current src=e282ac n=3 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=current src=e282ac n=3 => ret=1 errno=0
+mbtowc_l loc=current src=e282ac n=4 dst=1 => ret=1 out=00e2,cccc errno=0
+mblen_l loc=current src=e282ac n=4 => ret=1 errno=0
+mbtowc_l loc=current src=f09f9880 n=4 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=current src=f09f9880 n=4 => ret=1 errno=0
+mbtowc_l loc=current src=f09f9880 n=5 dst=1 => ret=1 out=0111,cccc errno=0
+mblen_l loc=current src=f09f9880 n=5 => ret=1 errno=0
+mbtowc_l loc=current src=- n=1 dst=1 => ret=0 out=0000,cccc errno=0
+mblen_l loc=current src=- n=1 => ret=0 errno=0
+mbtowc_l loc=current src=61 n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=current src=61 n=0 => ret=0 errno=0
+mbtowc_l loc=current src=NULL n=0 dst=1 => ret=0 out=cccc,cccc errno=0
+mblen_l loc=current src=NULL n=0 => ret=0 errno=0
+mbtowc_l loc=current src=61 n=1 dst=0 => ret=1 out=cccc,cccc errno=0
+wctomb_l loc=current wc=0041 => ret=1 out=41cccccccccccccc errno=0
+wctomb_s_l loc=current wc=0041 size=8 => ret=0 written=1 out=41cccccccccccccc errno=0
+wctomb_l loc=current wc=0142 => ret=1 out=b3cccccccccccccc errno=0
+wctomb_s_l loc=current wc=0142 size=8 => ret=0 written=1 out=b3cccccccccccccc errno=0
+wctomb_l loc=current wc=017c => ret=1 out=bfcccccccccccccc errno=0
+wctomb_s_l loc=current wc=017c size=8 => ret=0 written=1 out=bfcccccccccccccc errno=0
+wctomb_l loc=current wc=0436 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=current wc=0436 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=current wc=20ac => ret=1 out=80cccccccccccccc errno=0
+wctomb_s_l loc=current wc=20ac size=8 => ret=0 written=1 out=80cccccccccccccc errno=0
+wctomb_l loc=current wc=00e9 => ret=1 out=e9cccccccccccccc errno=0
+wctomb_s_l loc=current wc=00e9 size=8 => ret=0 written=1 out=e9cccccccccccccc errno=0
+wctomb_l loc=current wc=0080 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=current wc=0080 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=current wc=0000 => ret=1 out=00cccccccccccccc errno=0
+wctomb_s_l loc=current wc=0000 size=8 => ret=0 written=1 out=00cccccccccccccc errno=0
+mbstrlen_l loc=current src=61b3c5bc => ret=4 errno=0
+mbstrnlen_l loc=current src=61b3c5bc n=2 => ret=2 errno=0
+mbstrlen_l loc=current src=61c5 => ret=2 errno=0
+mbstrnlen_l loc=current src=61c5 n=1 => ret=1 errno=0
+_sprintf_l loc=current fmt=n_ls => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_S => ret=-1 out=5b5a6100cccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_hs => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=current fmt=n_s => ret=5 out=5b61b3805d00cccccccccccc errno=0
+_sprintf_l loc=current fmt=n_lc => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_C => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_c => ret=3 out=5bb35d00cccccccccccccccc errno=0
+_sprintf_l loc=current fmt=n_ls_bad => ret=-1 out=5b6100cccccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_lc_bad => ret=2 out=5b5d00cccccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_ls_w => ret=-1 out=5b2020202000cccccccccccc errno=42
+_sprintf_l loc=current fmt=n_ls_p => ret=-1 out=5b00cccccccccccccccccccc errno=42
+_sprintf_l loc=current fmt=n_d => ret=4 out=5b34325d00cccccccccccccc errno=0
+global name="C" => "C"
+free loc=NULL => back
+create category=0 name=".1250" => made widen=3 units=0142,20ac,0107 errno=0
+shape name=_vswprintf_l counted=0 => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc
+shape name=_vswprintf_l counted=1 => CRASH
+done

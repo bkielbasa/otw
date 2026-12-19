@@ -34,6 +34,7 @@ compare with it.
 | `blt863.c` | which source pixels BitBlt, StretchBlt and StretchDIBits put on each destination pixel: shrinking and growing every size from 1-12 to 1-16 in each SetStretchBltMode (the sources' pixels have one bit clear or set each, so a destination pixel names the pixels ANDed or ORed into it), extents of either sign, both axes, a source rectangle partly outside its bitmap, on mirrored and orientation-preserving DCs too; BitBlt with negative extents between mirrored and unmirrored DCs; a few HALFTONE colours (#863) | `crates/otw-win32-core/src/win32/testdata/blt863-windows.txt` (every fourth line or so), replayed line by line in `gdi/mirror/tests.rs` (`blt863`) |
 | `frame883.c` | the frame's system metrics, AdjustWindowRectEx and the real client area of each kind of frame, the caption buttons' places and WM_NCHITTEST along the caption, a menu bar's item rectangles (#883); a list view's and a tree view's own scroll bars: the style bits, the client area, GetScrollInfo and GetScrollBarInfo as rows, columns and the size change (#881); the messages of a destroyed window's children, of a child shown or moved in a hidden window, and of an activation by SetActiveWindow, SetForegroundWindow, SetFocus, BringWindowToTop, SetWindowPos and a click (SendInput; #882) | `crates/otw-win32-core/src/win32/testdata/frame883-windows.txt` |
 | `fontadv.c` | the widths GDI gives the fonts OTW ships, loaded from `fonts/` (AddFontResourceEx): for 17 faces and 46 LOGFONT heights (an em and a cell, 8 to 48), TEXTMETRIC and GetCharWidth32W of ASCII (U+00A0..U+017F too for three faces), two strings' GetTextExtentPoint32W, and whether GetCharWidthI, GetCharABCWidthsW, GetGlyphOutlineW, GetCharWidthFloatW and each lfQuality say the same (#888) | `crates/otw-win32-core/src/win32/ttfont/testdata/fontadv-windows.txt` (compared by `ttfont/advance_tests.rs`) |
+| `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
 
 ## Running it
 
@@ -537,3 +538,32 @@ to U+A67D but U+A673, U+A69E, U+A69F, U+FE2F) are Latin characters;
 Arabic marks join a letter of another script as U+0301 does, Hebrew
 points never. ScriptItemizeOpenType makes no item of script 73 for a
 letter and its mark (`tags5` lines of the first run, not kept).
+
+Runs 50468585178, 50468735445 and 50469138429 (2026-12-19, Windows Server
+2025 10.0.26100.34034, `cl /nologo /W3 crtlocale.c`, run as `crtlocale.exe
+ucrtbase` and `crtlocale.exe msvcrt` for x64 and x86, from a workflow of
+its own on branch `ci-796`): #796. The third's 64-bit output is kept; the
+32-bit one is the same but for its first line. The first run ended in
+ucrtbase itself (c0000005): `%.1hs` in wide output with a ".UTF8" locale,
+the precision ending inside a UTF-8 character; the program no longer asks
+that. What it settled: a `_locale_t` converts as its LC_CTYPE says
+whatever setlocale's locale is then or later (`_get_current_locale`'s is
+a copy too), NULL is setlocale's, a locale of another category converts
+as "C", `_free_locale(NULL)` does nothing. `_create_locale` gives NULL
+for a category outside 0-5, no name and a name it does not know;
+MSVCRT.DLL knows no UTF-8, no "pl-PL" names and no language without its
+country before a code page ("Polish.1250", "Polish.OCP"). Both DLLs
+convert alike but for two things. MSVCRT's wcstombs in "C" with no
+destination counts without looking at the characters. And MSVCRT's
+narrow printf functions with a locale (`_sprintf_l`, `_snprintf_l`...)
+convert `%ls` and `%lc` in setlocale's locale, not in the one given;
+its wide ones (`_snwprintf_l`...) read `%hs` and `%hc` in the one given,
+as the UCRT does both ways. `_vswprintf_l` takes no count in MSVCRT.
+Details that are the same in every locale: wcstombs with a destination
+fails only for a character among those it writes, in a code page after
+writing all of them with '?'; mbtowc and mblen give -1 without touching
+errno for the start of a UTF-8 character cut short, the UCRT's mbtowc
+(not its mblen) fails with EILSEQ for any UTF-8 character of more than
+one byte when given exactly 2 bytes, and gives U+FFFD for one past
+U+FFFF; a wide character narrow output cannot say ends `%ls` (-1) but
+is left out of `%lc` (errno alone tells).
