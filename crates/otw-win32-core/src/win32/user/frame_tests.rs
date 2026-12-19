@@ -502,6 +502,10 @@ fn a_menu_bars_items_are_a_row_high_and_their_labels_and_fourteen_wide() {
     assert_eq!(rects[0].height(), system_metric(55, 1024, 768), "SM_CYMENUSIZE");
 }
 
+fn window(style: u32, ex_style: u32) -> GuestWindow {
+    GuestWindow { hwnd: HWND, title: String::new(), x: 300, y: 200, width: 200, height: 100, style: style | WS_VISIBLE, ex_style, visible: true, ..Default::default() }
+}
+
 /// #1018: what WM_NCCALCSIZE leaves of a window narrower or lower than
 /// its frame, replayed from Windows Server 2025 (`scripts/windows-oracle/
 /// nc1018.c`, runs 50516106991 and 50516485587, kept as
