@@ -3858,6 +3858,39 @@ pub fn full_style(window: &GuestWindow) -> u32 {
         | if window.minimized { WS_MINIMIZE } else { 0 }
 }
 
+/// A drop-down combo box's list (ComboLBox), which Windows makes a
+/// WS_CHILD of the desktop and OTW keeps as a popup owned by the combo's
+/// window (so that it shows above it). What a program asks of it is
+/// Windows' (#995: Windows Server 2022 and 2025, user940.c `994` and
+/// `995`, run 50504955567): GetParent and GA_PARENT the desktop, GA_ROOT
+/// the list, GA_ROOTOWNER the desktop, no owner (GW_OWNER,
+/// GWLP_HWNDPARENT), style 44808041 (WS_CHILD | WS_CLIPSIBLINGS |
+/// WS_BORDER | the list's), ex style WS_EX_TOOLWINDOW, and while it is
+/// dropped WS_VISIBLE and WS_EX_TOPMOST.
+pub fn desktop_child(window: &GuestWindow) -> bool {
+    window.style & WS_POPUP != 0 && window.style & WS_CHILD == 0 && window.control.combo_of != 0 && window.class.eq_ignore_ascii_case("ComboLBox")
+}
+
+/// GetWindowLong(GWL_STYLE): [`full_style`], a drop-down combo's list's
+/// WS_CHILD where OTW keeps WS_POPUP ([`desktop_child`]).
+pub fn reported_style(window: &GuestWindow) -> u32 {
+    if desktop_child(window) {
+        (full_style(window) & !WS_POPUP) | WS_CHILD
+    } else {
+        full_style(window)
+    }
+}
+
+/// GetWindowLong(GWL_EXSTYLE): a dropped combo's list is topmost
+/// ([`desktop_child`]).
+pub fn reported_ex_style(window: &GuestWindow) -> u32 {
+    if desktop_child(window) && window.visible {
+        window.ex_style | WS_EX_TOPMOST
+    } else {
+        window.ex_style
+    }
+}
+
 /// WS_EX_WINDOWEDGE as CreateWindowEx and SetWindowLong(GWL_EXSTYLE)
 /// put it (#953, scripts/windows-oracle/user940.c, run 50496517569):
 /// there exactly when the style has WS_DLGFRAME or WS_THICKFRAME or the
@@ -3900,14 +3933,11 @@ pub const WM_STYLECHANGED: u32 = 0x007D;
 /// then WM_STYLECHANGED with the old and the new. The old style, or None
 /// for no such window.
 pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, value: u32) -> Option<u32> {
-    let old = {
+    let (old, desktop_child) = {
         let shared = ctx.shared.borrow();
         let window = shared.gui.window(hwnd)?;
-        if index == -16 {
-            full_style(window)
-        } else {
-            window.ex_style
-        }
+        let old = if index == -16 { reported_style(window) } else { reported_ex_style(window) };
+        (old, desktop_child(window))
     };
     // STYLESTRUCT: two DWORDs in both layouts.
     let block = scratch(ctx, 8);
@@ -3933,7 +3963,9 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
             if new & WS_CHILD == 0 || new & WS_POPUP != 0 {
                 new |= WS_CLIPSIBLINGS;
             }
-            window.style = new & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
+            // (A combo's list kept a popup, as it said WS_CHILD, #995.)
+            let kept = if desktop_child && new & (WS_CHILD | WS_POPUP) == WS_CHILD { (new & !WS_CHILD) | WS_POPUP } else { new };
+            window.style = kept & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
             window.visible = new & WS_VISIBLE != 0;
             window.disabled = new & WS_DISABLED != 0;
         } else {
@@ -10245,7 +10277,9 @@ fn dispatch_call(
                 .gui
                 .window(args[0])
                 .map(|w| {
-                    if w.style & WS_CHILD != 0 {
+                    if desktop_child(w) {
+                        DESKTOP_HWND
+                    } else if w.style & WS_CHILD != 0 {
                         w.parent
                     } else {
                         w.owner
@@ -10317,6 +10351,7 @@ fn dispatch_call(
                     .and_then(|p| siblings.get(p + 1))
                     .copied()
                     .unwrap_or(0),
+                4 if desktop_child(window) => 0,
                 4 => window.owner,
                 5 => children(gui, args[0]).last().copied().unwrap_or(0),
                 _ => 0,
@@ -10333,6 +10368,7 @@ fn dispatch_call(
                     w.owner == args[0]
                         && w.visible
                         && w.style & WS_CHILD == 0
+                        && !desktop_child(w)
                         && w.class != "#32768"
                 })
                 .map(|w| w.hwnd)
@@ -10434,15 +10470,17 @@ fn dispatch_call(
                 -4 => window.wndproc,
                 -6 => window.instance,
                 -8 => {
-                    if window.style & WS_CHILD != 0 {
+                    if desktop_child(window) {
+                        0
+                    } else if window.style & WS_CHILD != 0 {
                         window.parent
                     } else {
                         window.owner
                     }
                 }
                 -12 => window.id,
-                -16 => full_style(window),
-                -20 => window.ex_style,
+                -16 => reported_style(window),
+                -20 => reported_ex_style(window),
                 -21 => window.user_data as u32,
                 i if i >= 0 => {
                     let i = i as usize;

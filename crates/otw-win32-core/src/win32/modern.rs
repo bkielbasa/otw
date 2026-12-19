@@ -602,8 +602,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let shared = ctx.shared.borrow();
             let parent_of = |hwnd: u32| shared.gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
             let owner_of = |hwnd: u32| shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
-            if shared.gui.window(args[0]).is_none() {
+            let Some(window) = shared.gui.window(args[0]) else {
                 return ok(0);
+            };
+            // (A drop-down combo's list, a child of the desktop, #995.)
+            if crate::win32::user::desktop_child(window) {
+                return ok(match args[1] {
+                    1 | 3 => crate::win32::user::DESKTOP_HWND,
+                    2 => args[0],
+                    _ => 0,
+                });
             }
             let mut root = args[0];
             while parent_of(root) != 0 {

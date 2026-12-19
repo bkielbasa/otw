@@ -1426,3 +1426,65 @@ fn the_wheel_typed_over_a_dropped_combo_goes_under_the_pointer() {
         }
     }
 }
+
+/// user940.c's `994` run (Windows Server 2025, run 50504955567), and its
+/// `995` run in a program with comctl32 6 (the same lines).
+const USER994: &str = include_str!("../testdata/user940-994-windows.txt");
+const USER995_V6: &str = include_str!("../testdata/user940-995-v6-windows.txt");
+
+/// #995: what a program asks of a combo box's list, as user940.c's "995
+/// the list window" lines say: a drop-down's is a WS_CHILD of the
+/// desktop, owned by nothing, its own root, topmost while dropped; a
+/// CBS_SIMPLE one's a child of the combo box. (The lines' WindowFromPoint
+/// and the window above it are the desktop's.)
+#[test]
+fn a_combo_boxs_list_is_a_child_of_the_desktop() {
+    for oracle in [USER994, USER995_V6] {
+        let lines: Vec<&str> = oracle.lines().skip_while(|line| !line.starts_with("995 the list window")).skip(1).take_while(|line| line.starts_with("  ")).collect();
+        assert!(!lines.is_empty());
+        for (kind, style) in [("CBS_DROPDOWNLIST", 3), ("CBS_DROPDOWN", 2), ("CBS_SIMPLE", 1)] {
+            let ctx = context();
+            let mut program = program(&ctx);
+            let (combo, _, list) = combo(&mut program, style);
+            let at = lines.iter().position(|line| *line == format!("  {kind}:")).unwrap();
+            for line in lines[at + 1..].iter().take_while(|line| line.starts_with("   ")) {
+                let state = line.trim().split(':').next().unwrap();
+                if state == "dropped" {
+                    send(&ctx, &mut program, combo, 0x014F, 1, 0);
+                }
+                let mut call = |name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap().value;
+                let named = |hwnd: u32| match hwnd {
+                    0 => "none".to_string(),
+                    user::DESKTOP_HWND => "the desktop".into(),
+                    TOP => "the window".into(),
+                    h if h == combo => "the combo box".into(),
+                    h if h == list => "the list".into(),
+                    h => format!("{h:#x}"),
+                };
+                let parent = named(call("GetParent", &[list]));
+                let (ga_parent, ga_root, ga_rootowner) = (named(call("GetAncestor", &[list, 1])), named(call("GetAncestor", &[list, 2])), named(call("GetAncestor", &[list, 3])));
+                let owner = named(call("GetWindow", &[list, 4]));
+                let hwnd_parent = named(call("GetWindowLongA", &[list, (-8i32) as u32]));
+                let (in_top, in_combo) = (call("IsChild", &[TOP, list]), call("IsChild", &[combo, list]));
+                let (style, ex) = (call("GetWindowLongA", &[list, (-16i32) as u32]), call("GetWindowLongA", &[list, (-20i32) as u32]));
+                let visible = call("IsWindowVisible", &[list]);
+                let ours = format!("{state}: GetParent {parent}, GetAncestor GA_PARENT {ga_parent}, GA_ROOT {ga_root}, GA_ROOTOWNER {ga_rootowner}, GW_OWNER {owner}, GWLP_HWNDPARENT {hwnd_parent}, IsChild(the window) {in_top}, IsChild(the combo box) {in_combo}, style {style:08x} ex {ex:08x}, visible {visible}");
+                assert_eq!(ours, line.trim().split(';').next().unwrap(), "{kind}");
+                // EnumWindows finds a drop-down's, EnumChildWindows(the
+                // window) a CBS_SIMPLE one's; GetLastActivePopup(the
+                // window) is not the dropped list.
+                let (top_level, child) = {
+                    let gui = &ctx.shared.borrow().gui;
+                    let top_level = gui.window(list).is_some_and(|w| w.style & WS_CHILD == 0);
+                    (top_level, user::is_descendant(gui, list, TOP))
+                };
+                if line.contains("EnumWindows finds it") {
+                    assert!(top_level && !child, "{kind}: {state}");
+                } else {
+                    assert!(line.contains("EnumChildWindows(the window) finds it") && child, "{kind}: {state}");
+                }
+                assert_eq!(call("GetLastActivePopup", &[TOP]), TOP, "{kind}: {state}");
+            }
+        }
+    }
+}

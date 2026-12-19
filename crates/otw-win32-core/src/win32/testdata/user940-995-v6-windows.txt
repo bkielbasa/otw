@@ -1,0 +1,34 @@
+user940: pointer size 8, screen 1024 x 768
+995 the list window with comctl32 6: a combo box 150 wide, made 120 high at 10,150 of a WS_POPUP window at 100,100, 400 x 300
+  CBS_DROPDOWNLIST:
+   closed: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 44808041 ex 00000080, visible 0; EnumWindows finds it; WindowFromPoint inside it a SysListView32 window, ChildWindowFromPoint(the window) none, the window above it a Shell_TrayWnd window
+   dropped: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 54808041 ex 00000088, visible 1; EnumWindows finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the window, the window above it a ForegroundStaging window
+  CBS_DROPDOWN:
+   closed: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 44808041 ex 00000080, visible 0; EnumWindows finds it; WindowFromPoint inside it a SysListView32 window, ChildWindowFromPoint(the window) none, the window above it a Shell_TrayWnd window
+   dropped: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 54808041 ex 00000088, visible 1; EnumWindows finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the window, the window above it a ForegroundStaging window
+  CBS_SIMPLE:
+   closed: GetParent the combo box, GetAncestor GA_PARENT the combo box, GA_ROOT the window, GA_ROOTOWNER the window, GW_OWNER none, GWLP_HWNDPARENT the combo box, IsChild(the window) 1, IsChild(the combo box) 1, style 54008041 ex 00000200, visible 1; EnumChildWindows(the window) finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the combo box, the window above it none
+997 CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS, made 120 high; the parent answers each item 10 + 6 x its number high (the field 20):
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18, answered 20
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16, answered 10
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16, answered 16
+  the window: WM_MEASUREITEM type 3 id 40 item 2, height 16, answered 22
+  the window: WM_MEASUREITEM type 3 id 40 item 3, height 16, answered 28
+  CB_INSERTSTRING 1:
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16, answered 16
+   CB_GETITEMHEIGHT -1 20, 0 10, 1 16, 2 16, 3 22, 4 28, 5 -1
+   LB_GETITEMHEIGHT of the list, 0 10, 1 16, 2 16, 3 22, 4 28, 5 -1
+   dropped: the list at 0 26 150 78 of the combo box, client 148 x 50, LB_GETTOPINDEX 0; LB_GETITEMRECT 0: 0 0 148 10 1: 0 10 148 26 2: 0 26 148 42 3: 0 42 148 64 4: 0 64 148 92 5: (LB_ERR) 0 0 0 0
+   LB_ITEMFROMPOINT y 5: 00000000 y 15: 00000001 y 25: 00000001 y 40: 00000002 y 60: 00010003 y 75: 00010003 y 90: 00010003
+   LB_SETTOPINDEX 3: LB_GETTOPINDEX 3, LB_GETITEMRECT 3 0 0 148 22, 1 0 -32 148 -16
+  CB_SETITEMHEIGHT 2 to 30 returned 0, then CB_GETITEMHEIGHT 2 16, 3 22
+   dropped: the list at 0 26 150 78 of the combo box, client 148 x 50, LB_GETTOPINDEX 0; LB_GETITEMRECT 0: 0 0 148 10 1: 0 10 148 26 2: 0 26 148 56 3: 0 56 148 78 4: 0 78 148 106 5: (LB_ERR) 0 0 0 0
+   LB_ITEMFROMPOINT y 5: 00000000 y 15: 00000001 y 25: 00000001 y 40: 00000002 y 60: 00010002 y 75: 00010002 y 90: 00010002
+   LB_SETTOPINDEX 3: LB_GETTOPINDEX 3, LB_GETITEMRECT 3 0 0 148 22, 1 0 -46 148 -30
+  a LISTBOX, LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 150 x 100, four items:
+  the window: WM_MEASUREITEM type 2 id 41 item 0, height 16, answered 10
+  the window: WM_MEASUREITEM type 2 id 41 item 1, height 16, answered 16
+  the window: WM_MEASUREITEM type 2 id 41 item 2, height 16, answered 22
+  the window: WM_MEASUREITEM type 2 id 41 item 3, height 16, answered 28
+   LB_GETITEMHEIGHT 0 10 1 16 2 22 3 28; LB_GETITEMRECT 0: 0 0 150 10 1: 0 10 150 26 2: 0 26 150 48 3: 0 48 150 76
+done

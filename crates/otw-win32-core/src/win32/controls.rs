@@ -4985,7 +4985,9 @@ fn place_combo_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// for CBS_SORT; a CBS_SIMPLE combo's a visible child with a client edge
 /// (style 54008041, ex style 200), a drop-down's a hidden window of the
 /// desktop's with a border (4x808041, ex style WS_EX_TOOLWINDOW), which
-/// here is a popup (WS_POPUP for Windows' WS_CHILD of the desktop).
+/// here is a popup owned by the combo's window (WS_POPUP for Windows'
+/// WS_CHILD of the desktop), reported as Windows' (user::desktop_child,
+/// #995).
 fn ensure_combo_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32) {
     if matches!(msg, user::WM_DESTROY | user::WM_NCDESTROY) {
         return;
