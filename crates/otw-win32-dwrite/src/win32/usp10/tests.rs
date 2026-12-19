@@ -1322,7 +1322,9 @@ type MarkRow = (Vec<u16>, Option<u16>, Vec<(usize, u16, u8)>);
 
 /// The rows of `testdata/marks-windows.txt` (uspprobe's `items3 marks5`
 /// lines of run 50468559694, its `marks6` and `markclass` lines of run
-/// 50469329291; Windows Server 2025 10.0.26100.34034).
+/// 50469329291; Windows Server 2025 10.0.26100.34034) and of
+/// `testdata/joiners912-windows.txt` (its `marks9` lines of run
+/// 50482272516: joiners before marks).
 fn mark_rows() -> Vec<(String, MarkRow)> {
     let hex = |s: &str| s.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect::<Vec<u16>>();
     // "[0 73 2] [2 5 2]": position, script, level.
@@ -1344,7 +1346,7 @@ fn mark_rows() -> Vec<(String, MarkRow)> {
         }
     };
     let mut out = Vec::new();
-    for line in include_str!("testdata/marks-windows.txt").lines() {
+    for line in include_str!("testdata/marks-windows.txt").lines().chain(include_str!("testdata/joiners912-windows.txt").lines()) {
         if let Some(rest) = line.strip_prefix("items3 marks5 ") {
             // "NAME (HEX) control level 1 substitute 0 numericoverride 0: hr=00000000 [0 script 73 level 2 rtl 0 ...] ..."
             let (name, rest) = rest.split_once(" (").unwrap();
@@ -1360,7 +1362,7 @@ fn mark_rows() -> Vec<(String, MarkRow)> {
                 })
                 .collect();
             out.push((name.to_string(), (hex(text), level, items)));
-        } else if let Some(rest) = line.strip_prefix("marks6 ") {
+        } else if let Some(rest) = line.strip_prefix("marks6 ").or(line.strip_prefix("marks9 ")) {
             let (name, rest) = rest.split_once(" (").unwrap();
             let (text, rest) = rest.split_once("):").unwrap();
             modes(name, &hex(text), rest, &mut out);
@@ -1396,29 +1398,16 @@ fn the_marks_items_scripts_and_levels_are_windows() {
         73 => Some(DIACRITICAL),
         _ => None,
     };
-    // Not OTW's, and no part of #889 (#912 says what Windows
-    // does): the Arabic signs that are no marks (the end of ayah, the
-    // rub el hizb, the place of sajdah, the footnote marker), U+A673
+    // (Among them #912's: the Arabic signs that are no marks, U+A673
     // and U+FE2E, code points Windows has no script for, a mark of
     // Devanagari, Thai, Han or kana alone in a right-to-left paragraph,
-    // a variation selector with nothing before it, and a joiner before
-    // a mark.
-    let unrelated = |name: &str, text: &[u16], level: Option<u16>| {
-        let selector = |u: u16| (0xFE00..=0xFE0F).contains(&u);
-        text.iter().any(|&u| matches!(u, 0x06DD | 0x06DE | 0x06E9 | 0x08E2 | 0x1ACF..=0x1AFF | 0xA673 | 0xFE2E))
-            || (level == Some(1) && text.len() == 1 && matches!(text[0], 0x093C | 0x0E31 | 0x0E47 | 0x302A | 0x3099))
-            || selector(text[0])
-            || (text[0] == 0x20 && selector(text[1]))
-            || name.contains("zwj")
-    };
+    // a variation selector with nothing before it, and joiners before
+    // marks.)
     let rows = mark_rows();
-    assert_eq!(rows.len(), 9129);
+    assert_eq!(rows.len(), 9129 + 28 * 3);
     let mut wrong = Vec::new();
     let mut checked = 0;
     for (name, (text, level, expected)) in &rows {
-        if unrelated(name, text, *level) {
-            continue;
-        }
         checked += 1;
         let controls = level.map_or(NONE, state);
         let got = itemize_with(text, &controls);
@@ -1478,9 +1467,6 @@ fn script_itemize_open_types_marks_are_windows() {
                 (w[0].parse().unwrap(), w[2].parse().unwrap(), w[4].parse().unwrap(), w[6] == "1", w[8].replace('-', "\0"))
             })
             .collect();
-        if open_type_unrelated(name, &text) {
-            continue;
-        }
         checked += 1;
         let got = itemize_open_type(&text, &state(level));
         let same = got.len() == expected.len()
@@ -1494,14 +1480,7 @@ fn script_itemize_open_types_marks_are_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(checked, 662);
-}
-
-/// Rows of `tags911-windows.txt` that are #912's: a mark of
-/// Devanagari, Thai, Han or kana and a variation selector alone, and
-/// the joiners.
-fn open_type_unrelated(_name: &str, text: &[u16]) -> bool {
-    (text.len() == 1 && matches!(text[0], 0x093C | 0x0E31 | 0x0E47 | 0x302A | 0x3099 | 0xFE00..=0xFE0F)) || text.iter().any(|u| matches!(u, 0x200B..=0x200D))
+    assert_eq!(checked, 734);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those
