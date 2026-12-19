@@ -37,6 +37,7 @@ units, the leaves, and with --crates the edges between the proposed crates
 import argparse
 import json
 import os
+import bisect
 import re
 import sys
 import unittest
@@ -47,14 +48,28 @@ from collections import defaultdict
 # that a path in a doc comment or a string is not a reference.
 
 
+CLEAN_START = re.compile(r"//|/\*|[\"']|(?<!\w)(?:br|r)#*\"|(?<!\w)b\"")
+NOT_NEWLINE = re.compile(r"[^\n]")
+
+
 def clean(text):
     out = []
     i, n = 0, len(text)
 
     def blank(s):
-        return re.sub(r"[^\n]", " ", s)
+        return NOT_NEWLINE.sub(" ", s)
 
     while i < n:
+        # Straight to the next character that can start a comment or a
+        # literal: looking at every character was most of the script's
+        # time (#937).
+        m = CLEAN_START.search(text, i)
+        j = m.start() if m else n
+        if j > i:
+            out.append(text[i:j])
+            i = j
+            if i >= n:
+                break
         c = text[i]
         if text.startswith("//", i):
             j = text.find("\n", i)
@@ -345,13 +360,16 @@ class Crate:
         return mp, is_test
 
 
+BRACE = re.compile(r"[{}]")
+
+
 def match_braces(text):
     stack, pairs = [], {}
-    for i, c in enumerate(text):
-        if c == "{":
-            stack.append(i)
-        elif c == "}" and stack:
-            pairs[stack.pop()] = i
+    for m in BRACE.finditer(text):
+        if m.group() == "{":
+            stack.append(m.start())
+        elif stack:
+            pairs[stack.pop()] = m.start()
     return pairs
 
 
@@ -561,12 +579,21 @@ def scan(crate):
         k = longest_module(crate, target)
         item = target[k] if k < len(target) else "::".join(target[:k]) or "crate"
         # The unit's own module path when the target is a module.
-        refs.append(Ref(src, dst, item, rel, text.count("\n", 0, pos) + 1, is_test, kind))
+        refs.append(Ref(src, dst, item, rel, bisect.bisect_right(lines, pos), is_test, kind))
 
+    newline_re = re.compile(r"\n")
     path_start = re.compile(r"(?<![A-Za-z0-9_$.:])(\$crate|" + IDENT + r")\s*::")
     ident_re = re.compile(r"(?<![A-Za-z0-9_$.:])(" + IDENT + r")\b(?!\s*::)(?!\s*!)")
+    # The names an import can have brought in anywhere: every other bare
+    # name is nothing, whatever its scope (most are; asking each one's
+    # scope was a third of the script's time, #937).
+    imported = set(crate.root_items)
+    for names in aliases.values():
+        imported.update(names)
     for rel, (mp, text, _) in crate.files.items():
         spans = use_spans[rel]
+        # Where each line starts, for a reference's line number.
+        lines = [0] + [m.end() for m in newline_re.finditer(text)]
         # Paths (use declarations included: each imported item counts once there).
         pos = 0
         while True:
@@ -592,7 +619,7 @@ def scan(crate):
         # Bare names an import or a glob brought in (`DcState`, `foo(..)`).
         for m in ident_re.finditer(text):
             name = m.group(1)
-            if name in KEYWORDS:
+            if name not in imported or name in KEYWORDS:
                 continue
             scope, is_test = crate.scope_at(rel, m.start())
             target = aliases.get(scope, {}).get(name)

@@ -71,6 +71,9 @@ pub struct Quad {
     temps: Vec<Lanes>,
     indexable: Vec<Vec<Lanes>>,
     frames: Vec<Frame>,
+    /// Instructions one run may take before it is taken for a runaway
+    /// loop and fails ([`STEP_LIMIT`] unless the caller asks for fewer).
+    pub step_limit: u32,
 }
 
 impl Quad {
@@ -86,6 +89,7 @@ impl Quad {
             temps: Vec::new(),
             indexable: Vec::new(),
             frames: Vec::with_capacity(8),
+            step_limit: STEP_LIMIT,
         };
         quad.reset(shader);
         quad
@@ -476,6 +480,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
     if pixels == 0 {
         return Ok(());
     }
+    let step_limit = quad.step_limit;
     let mut m = Machine { program, q: quad, bindings, mask: start, derivatives: lanes.derivatives, pixels };
     let mut pc = 0usize;
     let mut steps = 0u32;
@@ -493,7 +498,7 @@ pub fn execute_quad(shader: &Shader, quad: &mut Quad, bindings: &dyn Bindings, l
     }
     while pc < program.instructions.len() {
         steps += 1;
-        if steps > STEP_LIMIT {
+        if steps > step_limit {
             return Err("DXBC: the program runs too long".into());
         }
         let ins = program.instructions[pc];

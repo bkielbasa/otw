@@ -908,6 +908,54 @@ fn a_quad_takes_the_derivatives_the_neighbours_runs_gave() {
     // Shaders from HLSL: in otw-vm (win32::d3d11::compiled_shader_tests).
 }
 
+/// #937: the two tests above took 137 s and 105 s, nearly all of it in
+/// `ps_flow`'s loop, which never ends for half the random inputs and ran
+/// to the interpreter's limit of 4 million steps each time. The checks
+/// give their runs a limit of their own.
+#[test]
+fn a_run_is_a_runaway_loop_after_the_steps_its_caller_allows() {
+    use super::{testing::{runs_end_far_below_the_checks_limit, CHECK_STEP_LIMIT}, STEP_LIMIT};
+    let shader = Shader::parse(PS_FLOW).unwrap();
+    // The interpreter's own limit, unless the caller asks for fewer.
+    assert_eq!(STEP_LIMIT, 4_000_000);
+    assert_eq!((Invocation::new(&shader).step_limit, Quad::new(&shader).step_limit), (STEP_LIMIT, STEP_LIMIT));
+    assert_eq!(Invocation::new(&shader).inputs.len(), 2, "SV_Position and uv");
+    // uv = (1, 0): not discarded, and the sum of uv.y never passes 10.
+    let endless = vec![[0; 4], fb([1.0, 0.0, 0.0, 0.0])];
+    // uv = (1, 1): out of the loop after eleven turns.
+    let ends = vec![[0; 4], fb([1.0, 1.0, 0.0, 0.0])];
+    for (inputs, ok) in [(&endless, false), (&ends, true)] {
+        let mut inv = Invocation::new(&shader);
+        inv.step_limit = 1000;
+        inv.inputs.clone_from(inputs);
+        inv.no_derivatives();
+        let run = execute(&shader, &mut inv, &LaneBindings);
+        assert_eq!(run.is_ok(), ok, "{run:?}");
+        if !ok {
+            assert_eq!(run.unwrap_err(), "DXBC: the program runs too long");
+        }
+        // A quad: one endless lane fails the draw.
+        let mut quad = Quad::new(&shader);
+        quad.step_limit = 1000;
+        quad.inputs = [ends.clone(), inputs.clone(), ends.clone(), ends.clone()];
+        let run = execute_quad(&shader, &mut quad, &LaneBindings, Lanes4 { pixels: ALL, derivatives: false });
+        assert_eq!(run.is_ok(), ok, "{run:?}");
+    }
+    // With a limit too low for a run that ends, that run fails too.
+    let mut inv = Invocation::new(&shader);
+    inv.step_limit = 10;
+    inv.inputs.clone_from(&ends);
+    inv.no_derivatives();
+    assert!(execute(&shader, &mut inv, &LaneBindings).is_err());
+    // The checks' limit is far above every run that ends, of each sample
+    // shader; only ps_flow has runs that do not.
+    assert!(CHECK_STEP_LIMIT < STEP_LIMIT);
+    for (name, bytes) in [("ps_flow", PS_FLOW), ("ps_math", PS_MATH), ("ps_int", PS_INT), ("ps_texture", PS_TEXTURE), ("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP)] {
+        let runaway = runs_end_far_below_the_checks_limit(&Shader::parse(bytes).unwrap(), name);
+        assert_eq!(runaway > 0, name == "ps_flow", "{name}: {runaway} runaway rounds");
+    }
+}
+
 /// `deriv op o0.<component>, v1.x` for each of `ops` in turn, then ret.
 fn derivative_program(ops: &[(u32, u32)]) -> Shader {
     let mut program = vec![];

@@ -11,7 +11,7 @@ use super::{
 };
 
 /// Instructions one run may take before it is taken for a runaway loop.
-pub(super) const STEP_LIMIT: u32 = 4_000_000;
+pub const STEP_LIMIT: u32 = 4_000_000;
 
 pub(super) const TRUE: u32 = 0xFFFF_FFFF;
 
@@ -588,12 +588,13 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
         }
     }
     let limit = if shader.stage == super::Stage::Geometry { shader.max_output_vertices().clamp(1, 1024) as usize } else { 0 };
+    let step_limit = invocation.step_limit;
     let mut m = Machine { program, stage: shader.stage, inv: invocation, bindings, shared };
     let mut pc = from;
     let mut steps = 0u32;
     while pc < program.instructions.len() {
         steps += 1;
-        if steps > STEP_LIMIT {
+        if steps > step_limit {
             return Err("DXBC: the program runs too long".into());
         }
         let ins = program.instructions[pc];

@@ -83,12 +83,39 @@ pub fn noise(seed: &mut u32) -> u32 {
     }
 }
 
+/// The steps a run of these checks may take before it is a runaway loop.
+/// The random inputs send loops both ways: `ps_flow`'s (a count from a
+/// constant buffer, left by a `break` once a sum of an input passes 10)
+/// never ends for an input of 0 or less, in 241 of 400 and 103 of 300
+/// rounds of the two quad checks. At the interpreter's own limit
+/// ([`super::STEP_LIMIT`], 4 million) those runs were all of the time the
+/// checks took: 137 s and 105 s for the two quad tests in a test build,
+/// against a second or two with this one (#937). What the checks pin is
+/// that a quad and its pixels fail alike, which a smaller limit shows as
+/// well, as long as it is well above the longest run that ends: the same
+/// rounds fail at a quarter of it (12,500) as at 4 million, bit for bit
+/// the same comparisons, and [`runs_end_far_below_the_checks_limit`] says
+/// so for a shader.
+pub const CHECK_STEP_LIMIT: u32 = 50_000;
+
+fn invocation(shader: &Shader) -> Invocation {
+    let mut inv = Invocation::new(shader);
+    inv.step_limit = CHECK_STEP_LIMIT;
+    inv
+}
+
+fn quad_of(shader: &Shader) -> Quad {
+    let mut quad = Quad::new(shader);
+    quad.step_limit = CHECK_STEP_LIMIT;
+    quad
+}
+
 /// The derivative points a neighbour's run records, through the whole
 /// program and through its helper: the same, bit for bit, input for
 /// input; and the pixel's own run after them gives the same outputs.
 pub fn helper_records_the_same(shader: &Shader, name: &str) {
     let mut seed = 0x1234_5678u32;
-    let (mut whole, mut helper) = (Invocation::new(shader), Invocation::new(shader));
+    let (mut whole, mut helper) = (invocation(shader), invocation(shader));
     let bits = |v: &[[f32; 4]]| v.iter().map(|v| v.map(f32::to_bits)).collect::<Vec<_>>();
     for round in 0..300 {
         let inputs: Vec<[u32; 4]> = (0..whole.inputs.len()).map(|_| core::array::from_fn(|_| noise(&mut seed))).collect();
@@ -173,11 +200,11 @@ pub fn quad_runs_as_pixels_do(shader: &Shader, name: &str) -> (usize, usize) {
     assert!(shader.runs_quads(), "{name} runs a quad at a time");
     let mut seed = 0x9E37_79B9u32;
     let (mut compared, mut divergent) = (0, 0);
-    let count = Invocation::new(shader).inputs.len();
+    let count = invocation(shader).inputs.len();
     let sign = |odd: bool| if odd { -1.0 } else { 1.0 };
     for round in 0..300 {
         let lanes = quad_inputs(&mut seed, count, true);
-        let mut quad = Quad::new(shader);
+        let mut quad = quad_of(shader);
         quad.inputs = lanes.clone();
         let result = execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels: ALL, derivatives: true });
         if quad.divergent {
@@ -186,7 +213,7 @@ pub fn quad_runs_as_pixels_do(shader: &Shader, name: &str) -> (usize, usize) {
         }
         compared += 1;
         for l in 0..4 {
-            let mut inv = Invocation::new(shader);
+            let mut inv = invocation(shader);
             let record = |inputs: &Vec<[u32; 4]>, inv: &mut Invocation| {
                 inv.inputs.clone_from(inputs);
                 inv.record_derivatives();
@@ -218,17 +245,17 @@ pub fn quad_runs_as_pixels_do(shader: &Shader, name: &str) -> (usize, usize) {
 pub fn quad_lanes_run_as_alone(shader: &Shader, name: &str) {
     assert!(shader.runs_quads(), "{name} runs a quad at a time");
     let mut seed = 0x0BAD_5EEDu32;
-    let count = Invocation::new(shader).inputs.len();
+    let count = invocation(shader).inputs.len();
     for round in 0..400 {
         let lanes = quad_inputs(&mut seed, count, false);
         let pixels = if round % 3 == 0 { ALL } else { (noise(&mut seed) % 15 + 1) as u8 };
-        let mut quad = Quad::new(shader);
+        let mut quad = quad_of(shader);
         quad.inputs = lanes.clone();
         let result = execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels, derivatives: false });
         let alone: Vec<(usize, Invocation, bool)> = (0..4)
             .filter(|l| pixels & (1 << l) != 0)
             .map(|l| {
-                let mut inv = Invocation::new(shader);
+                let mut inv = invocation(shader);
                 inv.inputs.clone_from(&lanes[l]);
                 inv.no_derivatives();
                 let ok = execute(shader, &mut inv, &LaneBindings).is_ok();
@@ -249,3 +276,27 @@ pub fn quad_lanes_run_as_alone(shader: &Shader, name: &str) {
     }
 }
 
+/// No run of `shader` on the checks' inputs ends between a quarter of
+/// [`CHECK_STEP_LIMIT`] and the whole of it: the limit is not near a run
+/// that ends, where a quad (which steps while any lane runs) and a pixel
+/// alone would be cut off differently. Returns how many of the rounds ran
+/// away.
+pub fn runs_end_far_below_the_checks_limit(shader: &Shader, name: &str) -> usize {
+    let mut seed = 0x9E37_79B9u32;
+    let count = Invocation::new(shader).inputs.len();
+    let mut runaway = 0;
+    for round in 0..200 {
+        let smooth = round % 2 == 0;
+        let lanes = quad_inputs(&mut seed, count, smooth);
+        let ended = |limit: u32| {
+            let mut quad = Quad::new(shader);
+            quad.step_limit = limit;
+            quad.inputs = lanes.clone();
+            execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels: ALL, derivatives: smooth }).is_ok()
+        };
+        let whole = ended(CHECK_STEP_LIMIT);
+        assert_eq!(ended(CHECK_STEP_LIMIT / 4), whole, "{name} round {round}: a run that ends takes over {} steps", CHECK_STEP_LIMIT / 4);
+        runaway += usize::from(!whole);
+    }
+    runaway
+}

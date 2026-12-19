@@ -49,7 +49,7 @@ mod tests;
 pub mod testing;
 
 pub use decode::{Access, Phase};
-pub use exec::{execute, execute_helper, resume, Run};
+pub use exec::{execute, execute_helper, resume, Run, STEP_LIMIT};
 pub use quad::{execute_quad, Lanes4, Quad};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
@@ -452,6 +452,9 @@ pub struct Invocation {
     pub temps: Vec<[u32; 4]>,
     pub indexable: Vec<Vec<[u32; 4]>>,
     pub calls: Vec<usize>,
+    /// Instructions one run may take before it is taken for a runaway
+    /// loop and fails ([`STEP_LIMIT`] unless the caller asks for fewer).
+    pub step_limit: u32,
 }
 
 impl Invocation {
@@ -482,6 +485,7 @@ impl Invocation {
             temps: Vec::new(),
             indexable: Vec::new(),
             calls: Vec::with_capacity(8),
+            step_limit: STEP_LIMIT,
         };
         invocation.reset(shader);
         invocation
