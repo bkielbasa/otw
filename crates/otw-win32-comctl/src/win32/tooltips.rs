@@ -202,6 +202,62 @@ pub fn balloon_size(themed: bool, text: (i32, i32), font_height: i32, title_widt
     let (over_w, over_h) = if themed { (25, (25 + (room + 1) / 3).min(39)) } else { (26, (26 + (room + 2) / 3).min(40)) };
     (text.0.max(title_width.unwrap_or(0)) + beside + over_w + margin.left + margin.right, room + over_h)
 }
+/// Where a balloon `size` (its window's) draws its title and text, the
+/// rectangle NM_CUSTOMDRAW's CDDS_POSTPAINT tells (#1041; Windows Server
+/// 2025 and 2022, `scripts/windows-oracle/tip1041.c`, run 50546953512,
+/// kept as `testdata/tip1041-windows.txt` and `tip1041v6-windows.txt`):
+/// TTM_ADJUSTRECT's 12, 9, 11 and 8 in from the window's sides and the
+/// margins (version 6 has none) inside them; with the stem at the top
+/// the whole rectangle moved down so that its top is the window's
+/// height less the room `room` (the text, its title row and the
+/// margins) and 11 (version 6: 10), the margin's top below that. So it
+/// reaches past the window's bottom: "A tip" (a line of 15) in a
+/// balloon of 51 x 46 is 12 20 39 48 (version 6, 50 x 45: 12 20 39 48),
+/// two lines in 176 x 66 12 25 165 74; above its point (the stem at the
+/// bottom) 12 9 39 37.
+pub fn balloon_text_rect(themed: bool, size: (i32, i32), room: i32, below: bool, margin: Rect) -> Rect {
+    let (left, top, right, bottom) = BALLOON_ADJUST;
+    let rect = Rect::new(left + margin.left, top + margin.top, size.0 - right - margin.right, size.1 - bottom - margin.bottom);
+    if !below {
+        return rect;
+    }
+    let room = room + margin.top + margin.bottom;
+    let down = size.1 - room - if themed { 10 } else { 11 } - top;
+    rect.offset(0, down)
+}
+
+/// A balloon's rectangles (`balloon_text_rect`): the one NM_CUSTOMDRAW
+/// tells, where its title is drawn (its icon's room in from the left)
+/// and where its text is (under the title row `title_row`; version 6's
+/// in line with the title, version 5's at the left). tip1041: "Title"
+/// with TTI_INFO in version 5 at 36,28, its text at 12,50; in version
+/// 6 at 33,27 and 33,49.
+pub fn balloon_layout(themed: bool, size: (i32, i32), text_height: i32, title_row: Option<i32>, icon: u32, below: bool, margin: Rect) -> (Rect, Option<(i32, i32)>, Rect) {
+    let rect = balloon_text_rect(themed, size, text_height + title_row.unwrap_or(0), below, margin);
+    let indent = balloon_icon_indent(themed, icon, title_row.is_some());
+    let mut text = rect;
+    let title = title_row.map(|row| {
+        text.top += row;
+        (rect.left + indent, rect.top)
+    });
+    if themed {
+        text.left += indent;
+    }
+    (rect, title, text)
+}
+
+/// How far right of the text rectangle's left a balloon's title starts
+/// for its icon (tip1041: version 5's 16 and 8 for any icon, version 6's
+/// 16 and 5, 32 and 5 for TTI_*_LARGE); version 6's text under it too.
+fn balloon_icon_indent(themed: bool, icon: u32, titled: bool) -> i32 {
+    match (titled, icon, themed) {
+        (false, _, _) | (_, 0, _) => 0,
+        (_, _, false) => 16 + 8,
+        (_, 4..=6, true) => 32 + 5,
+        _ => 16 + 5,
+    }
+}
+
 /// How far left of the point TTM_TRACKPOSITION gives a tracking balloon
 /// without TTF_ABSOLUTE starts (#971, tabs917: 584 for 600).
 const BALLOON_TRACK_INDENT: i32 = 16;
@@ -1875,18 +1931,20 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // Where the title and the text go.
     let mut text = Rect::new(0, 0, width, height);
     let mut title_at = None;
-    if balloon || title.is_some() {
+    // A balloon's rectangle as NM_CUSTOMDRAW says it (`balloon_text_rect`).
+    let mut told = None;
+    if balloon {
+        let margin = if themed { Rect::default() } else { tip.margin };
+        let (_, _, text_height) = layout_text(ctx, hwnd, &tip.text);
+        let row = title.is_some().then_some(title_row);
+        let (rect, at, inner) = balloon_layout(themed, (width, height), text_height, row, tip.title_icon, tip.below, margin);
+        (told, title_at, text) = (Some(rect), at, inner);
+    } else if title.is_some() {
         let m = BALLOON_TEXT_MARGIN;
-        let (left, top, right, bottom) = if balloon { BALLOON_ADJUST } else { (m, m, m, m) };
-        let margin = if balloon && themed { Rect::default() } else { tip.margin };
-        text = Rect::new(left + margin.left, top + margin.top, width - right - margin.right, height - bottom - margin.bottom);
-        if balloon && tip.below {
-            text.top += BALLOON_STEMHEIGHT;
-        }
-        if title.is_some() {
-            title_at = Some((text.left, text.top));
-            text.top += title_row;
-        }
+        let margin = tip.margin;
+        text = Rect::new(m + margin.left, m + margin.top, width - m - margin.right, height - m - margin.bottom);
+        title_at = Some((text.left, text.top));
+        text.top += title_row;
     } else {
         text = Rect::new(text.left + plain.0 + tip.margin.left, text.top + plain.1 + tip.margin.top, text.right - plain.2 - tip.margin.right, text.bottom - plain.3 - tip.margin.bottom);
     }
@@ -1894,8 +1952,21 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // (Version 6's tip has no border on Windows, OTW's a border of 1: its
     // client area is a pixel further in, and its rectangles are said
     // from the window's corner.)
-    let after = if themed && !balloon && title.is_none() { Rect::new(text.left + 1, text.top + 1, text.right + 3, text.bottom + 3) } else { text };
-    let before = if themed { Rect::new(after.left, after.top, after.right - 1, after.bottom - 1) } else { after };
+    let (before, after) = match told {
+        // (A balloon's: the rectangle before the text is drawn a pixel
+        // shorter both ways than after; version 5's one line without a
+        // title the shorter one both times.)
+        Some(rect) => {
+            let short = Rect::new(rect.left, rect.top, rect.right - 1, rect.bottom - 1);
+            let single = draw_flags(ctx, hwnd) & DT_SINGLELINE != 0 && title.is_none();
+            (short, if !themed && single { short } else { rect })
+        }
+        None => {
+            let after = if themed && title.is_none() { Rect::new(text.left + 1, text.top + 1, text.right + 3, text.bottom + 3) } else { text };
+            let before = if themed { Rect::new(after.left, after.top, after.right - 1, after.bottom - 1) } else { after };
+            (before, after)
+        }
+    };
     let tool = tip.drawn_tool.and_then(|i| tip.tools.get(i).cloned());
     let flags = draw_flags(ctx, hwnd);
     let set = (if tip.font != 0 { tip.font } else { ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font) }, gfx::colorref_to_rgb(tip.fore));
@@ -3329,7 +3400,8 @@ mod tests {
     /// window manager and not the other's counted once). The rectangles:
     /// as it measures the text's size in the tip's font; as it draws
     /// from the window's corners (OTW's fonts are not Windows'), a
-    /// balloon's not compared (#1041). The window's size against the
+    /// balloon's top from where its text's room starts (#1041). The
+    /// window's size against the
     /// plain case's, and whether red is left in the tip.
     #[test]
     fn a_tip_tells_its_tools_window_of_its_drawing_as_windows() {
@@ -3363,7 +3435,7 @@ mod tests {
         ];
         let c_hex = |v: u32| if v == 0 { "0".to_string() } else { format!("{v:#x}") };
         // A line as compared: the text's size as "text", the rest from
-        // the window's corners ("balloon" for a balloon's).
+        // the window's corners (a balloon's top from its text's room).
         let normal = |line: &str, (w, h): (i32, i32), text: (i32, i32), balloon: bool| -> String {
             let line = line.trim();
             if !line.contains("NM_CUSTOMDRAW") {
@@ -3379,7 +3451,11 @@ mod tests {
                 assert_eq!((n(1), n(2), n(3), n(4)), (0, 0, text.0, text.1), "{line}: the text's size");
                 "text".to_string()
             } else if balloon {
-                "balloon".to_string()
+                // (A balloon's from its sides, its top from where its
+                // text's room starts and its bottom from the window's
+                // bottom moved down as far, as `balloon_text_rect`
+                // places it, #1041: OTW's line is not Windows' 15.)
+                format!("{} {} {} {}", n(1), n(2) - (h - text.1), n(3) - w, n(4) - h - (h - text.1))
             } else {
                 format!("{} {} {} {}", n(1), n(2), n(3) - w, n(4) - h)
             };
@@ -3512,6 +3588,77 @@ mod tests {
             }
         }
         assert_eq!(checked, 2 * (16 * 4 + 3 * 2));
+    }
+
+    /// #1041: where a balloon draws its title and text and what
+    /// NM_CUSTOMDRAW tells of it, replayed from Windows Server 2025
+    /// (`scripts/windows-oracle/tip1041.c`, run 50546953512, kept as
+    /// `testdata/tip1041-windows.txt` and `tip1041v6-windows.txt`; Server
+    /// 2022 the same but for version 6's text widths): tracked balloons
+    /// with the stem at the top (TTF_ABSOLUTE, a point in the middle or
+    /// at the top) and at the bottom (a point at the screen's bottom), of
+    /// one, two and four lines, with a title (no icon, TTI_INFO,
+    /// TTI_INFO_LARGE) and with TTM_SETMARGIN. Each case's window size,
+    /// stem side and text size are Windows'; the rectangle CDDS_PREPAINT
+    /// and CDDS_POSTPAINT tell, the title's DrawText rectangle's corner
+    /// and the text's are compared.
+    #[test]
+    fn a_balloon_places_its_title_and_text_as_windows() {
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        let mut checked = 0;
+        for (oracle, themed) in [(include_str!("testdata/tip1041-windows.txt"), false), (include_str!("testdata/tip1041v6-windows.txt"), true)] {
+            let lines: Vec<&str> = oracle.lines().collect();
+            let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("    ") && !lines[i].starts_with("     ")).collect();
+            assert_eq!(starts.len(), 5 * 11, "themed {themed}");
+            for (n, &start) in starts.iter().enumerate() {
+                let name = lines[start].trim().trim_end_matches(':');
+                let case = &lines[start + 1..starts.get(n + 1).copied().unwrap_or(lines.len())];
+                let repainted = case.iter().position(|l| l.trim() == "repainted:").unwrap();
+                let rc = |l: &str| -> Rect {
+                    let n = numbers(l.split(" rc ").nth(1).unwrap().split(" uDrawFlags").next().unwrap());
+                    Rect::new(n[0], n[1], n[2], n[3])
+                };
+                // The text's size: the measuring stage's rectangle.
+                let measured = rc(case.iter().find(|l| l.contains("PREPAINT rc 0 0")).unwrap());
+                let pre = rc(case[repainted..].iter().find(|l| l.contains("NM_CUSTOMDRAW PREPAINT")).unwrap());
+                let post = rc(case[repainted..].iter().find(|l| l.contains("NM_CUSTOMDRAW POSTPAINT")).unwrap());
+                // window X,Y W x H, ...; rows: 0: .. 1: A..B
+                let window = case.iter().find(|l| l.trim_start().starts_with("window ")).unwrap();
+                let w = numbers(window.split(", client").next().unwrap());
+                let size = (w[2], w[3]);
+                let first = numbers(window.split(" 1: ").nth(1).unwrap().split(' ').next().unwrap());
+                let below = first[1] - first[0] < 4;
+                let margin = if name.starts_with("TTM_SETMARGIN") { Rect::new(5, 6, 7, 8) } else { Rect::default() };
+                let margin = if themed { Rect::default() } else { margin };
+                let icon = if name.contains("TTI_INFO_LARGE") { 4 } else if name.contains("TTI_INFO") { 1 } else { 0 };
+                let titled = name.contains("title");
+                let row = titled.then_some(if themed { BALLOON_TITLE_ROW_V6 } else { 15.max(if icon != 0 { 16 } else { 0 }) + 6 });
+                let (told, title, text) = balloon_layout(themed, size, measured.height(), row, icon, below, margin);
+                let single = !name.contains("lines") && !titled;
+                let short = Rect::new(told.left, told.top, told.right - 1, told.bottom - 1);
+                let ours_post = if !themed && single { short } else { told };
+                assert_eq!((short, ours_post), (pre, post), "themed {themed}, {name}, below {below}: NM_CUSTOMDRAW");
+                // The title's and the text's DrawText (the last ones,
+                // which draw).
+                let drawn: Vec<(Rect, &str)> = case[repainted..]
+                    .iter()
+                    .filter(|l| l.contains("DrawTextW") && !l.contains("flags 0xc") && !l.contains("flags 0xe"))
+                    .map(|l| {
+                        let n = numbers(l.split(" rect ").nth(1).unwrap().split(" ->").next().unwrap());
+                        (Rect::new(n[0], n[1], n[2], n[3]), l.rsplit('"').nth(1).unwrap())
+                    })
+                    .collect();
+                if let Some((x, y)) = title {
+                    let (r, _) = drawn.iter().find(|(_, t)| *t == "Title" || t.starts_with("A much")).unwrap();
+                    assert_eq!((r.left, r.top), (x, y), "themed {themed}, {name}, below {below}: the title");
+                }
+                if let Some((r, _)) = drawn.iter().find(|(_, t)| t.starts_with("A ") && !t.starts_with("A much")) {
+                    assert_eq!((r.left, r.top), (text.left, text.top), "themed {themed}, {name}, below {below}: the text");
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 2 * 55);
     }
 
     /// A toolbar (TBSTYLE_TOOLTIPS) in the program's window, with buttons

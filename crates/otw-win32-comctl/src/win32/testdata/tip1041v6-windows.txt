@@ -1,0 +1,1549 @@
+tip1041 (comctl32 version 6): Windows 6.2.9200
+  comctl32's imports patched: 5
+balloons (#1041): the screen 1024 x 768
+  TTF_ABSOLUTE at 300,250
+    "A tip":
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 300,250 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    one wider line:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..116,15 -> 0,0..116,15 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+      window 300,250 141 x 45, client 141 x 45; region box 0 1 140 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..138 31: 0..140 42: 3..137 43: 5..135 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    two lines, TTM_SETMAXTIPWIDTH 150:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+      window 300,250 172 x 65, client 172 x 65; region box 0 1 171 64; rows: 0: -1..0 1: 1..2 2: 2..4 13: 12..24 51: 0..171 62: 3..168 63: 5..166 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    three lines, TTM_SETMAXTIPWIDTH 100:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..100,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,0..147,15 -> 0,0..123,15 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 0,0..123,15 -> 0,0..86,15 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 0,15..100,30 -> 0,15..85,30 = 15 "breaks into lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+      window 300,250 111 x 65, client 111 x 65; region box 0 1 110 64; rows: 0: -1..0 1: 1..2 2: 2..4 13: 12..24 51: 0..110 62: 3..107 63: 5..105 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    lines, TTM_SETMAXTIPWIDTH 96:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..96,0 -> 0,0..372,15 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,0..372,15 -> 0,0..337,15 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,0..337,15 -> 0,0..322,15 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,0..322,15 -> 0,0..274,15 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..274,15 -> 0,0..247,15 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,0..247,15 -> 0,0..223,15 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,0..223,15 -> 0,0..186,15 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 0,0..186,15 -> 0,0..153,15 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 0,0..153,15 -> 0,0..96,15 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 0,15..96,30 -> 0,15..273,30 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,15..273,30 -> 0,15..238,30 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,15..238,30 -> 0,15..223,30 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,15..223,30 -> 0,15..175,30 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,15..175,30 -> 0,15..148,30 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,15..148,30 -> 0,15..124,30 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,15..124,30 -> 0,15..87,30 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 0,30..96,45 -> 0,30..183,45 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,30..183,45 -> 0,30..148,45 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,30..148,45 -> 0,30..133,45 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,30..133,45 -> 0,30..85,45 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 0,45..96,60 -> 0,45..95,60 = 15 "between its words"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+      window 300,250 121 x 99, client 121 x 99; region box 0 1 120 98; rows: 0: -1..0 1: 1..2 2: 2..4 13: 10..22 85: 0..120 96: 3..117 97: 5..115 98: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..29,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 29 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+      window 300,250 54 x 74, client 54 x 74; region box 0 1 53 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..53 71: 3..50 72: 5..48 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a long title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..132,21 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 132 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+      window 300,250 157 x 74, client 157 x 74; region box 0 1 156 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..156 71: 3..153 72: 5..151 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 50 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+      window 300,250 75 x 74, client 75 x 74; region box 0 1 74 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..74 71: 3..71 72: 5..69 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO_LARGE:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 37,0..357,21 -> 37,0..66,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 66 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+      window 300,250 91 x 74, client 91 x 74; region box 0 1 90 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..90 71: 3..87 72: 5..85 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 300,250 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8, a title, TTI_INFO, two lines:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      DrawTextW flags 0xe70 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..147,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..147,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 168 52 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+      window 300,250 193 x 91, client 193 x 91; region box 0 1 192 90; rows: 0: -1..0 1: 1..2 2: 2..4 13: 10..22 77: 0..192 88: 3..189 89: 5..187 90: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+  at 300,250
+    "A tip":
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 284,250 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    one wider line:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..116,15 -> 0,0..116,15 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+      window 284,250 141 x 45, client 141 x 45; region box 0 1 140 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..138 31: 0..140 42: 3..137 43: 5..135 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    two lines, TTM_SETMAXTIPWIDTH 150:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+      window 284,250 172 x 65, client 172 x 65; region box 0 1 171 64; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 51: 0..171 62: 3..168 63: 5..166 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    three lines, TTM_SETMAXTIPWIDTH 100:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..100,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,0..147,15 -> 0,0..123,15 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 0,0..123,15 -> 0,0..86,15 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 0,15..100,30 -> 0,15..85,30 = 15 "breaks into lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+      window 284,250 111 x 65, client 111 x 65; region box 0 1 110 64; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 51: 0..110 62: 3..107 63: 5..105 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    lines, TTM_SETMAXTIPWIDTH 96:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..96,0 -> 0,0..372,15 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,0..372,15 -> 0,0..337,15 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,0..337,15 -> 0,0..322,15 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,0..322,15 -> 0,0..274,15 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..274,15 -> 0,0..247,15 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,0..247,15 -> 0,0..223,15 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,0..223,15 -> 0,0..186,15 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 0,0..186,15 -> 0,0..153,15 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 0,0..153,15 -> 0,0..96,15 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 0,15..96,30 -> 0,15..273,30 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,15..273,30 -> 0,15..238,30 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,15..238,30 -> 0,15..223,30 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,15..223,30 -> 0,15..175,30 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,15..175,30 -> 0,15..148,30 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,15..148,30 -> 0,15..124,30 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,15..124,30 -> 0,15..87,30 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 0,30..96,45 -> 0,30..183,45 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,30..183,45 -> 0,30..148,45 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,30..148,45 -> 0,30..133,45 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,30..133,45 -> 0,30..85,45 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 0,45..96,60 -> 0,45..95,60 = 15 "between its words"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+      window 284,250 121 x 99, client 121 x 99; region box 0 0 121 99; rows: 0: 16..17 1: 16..18 2: 16..19 13: 16..30 85: 0..121 96: 0..121 97: 0..121 98: 0..121
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..29,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 29 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+      window 284,250 54 x 74, client 54 x 74; region box 0 1 53 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..53 71: 3..50 72: 5..48 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a long title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..132,21 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 132 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+      window 284,250 157 x 74, client 157 x 74; region box 0 1 156 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..156 71: 3..153 72: 5..151 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 50 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+      window 284,250 75 x 74, client 75 x 74; region box 0 1 74 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..74 71: 3..71 72: 5..69 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO_LARGE:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 37,0..357,21 -> 37,0..66,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 66 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+      window 284,250 91 x 74, client 91 x 74; region box 0 1 90 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..90 71: 3..87 72: 5..85 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 284,250 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8, a title, TTI_INFO, two lines:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      DrawTextW flags 0xe70 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..147,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..147,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 168 52 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+      window 284,250 193 x 91, client 193 x 91; region box 0 0 193 91; rows: 0: 16..17 1: 16..18 2: 16..19 13: 16..30 77: 0..193 88: 0..193 89: 0..193 90: 0..193
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+  at 300,10
+    "A tip":
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 284,10 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    one wider line:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..116,15 -> 0,0..116,15 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+      window 284,10 141 x 45, client 141 x 45; region box 0 1 140 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..138 31: 0..140 42: 3..137 43: 5..135 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    two lines, TTM_SETMAXTIPWIDTH 150:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+      window 284,10 172 x 65, client 172 x 65; region box 0 1 171 64; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 51: 0..171 62: 3..168 63: 5..166 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    three lines, TTM_SETMAXTIPWIDTH 100:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..100,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,0..147,15 -> 0,0..123,15 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 0,0..123,15 -> 0,0..86,15 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 0,15..100,30 -> 0,15..85,30 = 15 "breaks into lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+      window 284,10 111 x 65, client 111 x 65; region box 0 1 110 64; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 51: 0..110 62: 3..107 63: 5..105 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    lines, TTM_SETMAXTIPWIDTH 96:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..96,0 -> 0,0..372,15 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,0..372,15 -> 0,0..337,15 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,0..337,15 -> 0,0..322,15 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,0..322,15 -> 0,0..274,15 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..274,15 -> 0,0..247,15 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,0..247,15 -> 0,0..223,15 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,0..223,15 -> 0,0..186,15 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 0,0..186,15 -> 0,0..153,15 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 0,0..153,15 -> 0,0..96,15 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 0,15..96,30 -> 0,15..273,30 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,15..273,30 -> 0,15..238,30 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,15..238,30 -> 0,15..223,30 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,15..223,30 -> 0,15..175,30 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,15..175,30 -> 0,15..148,30 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,15..148,30 -> 0,15..124,30 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,15..124,30 -> 0,15..87,30 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 0,30..96,45 -> 0,30..183,45 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,30..183,45 -> 0,30..148,45 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,30..148,45 -> 0,30..133,45 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,30..133,45 -> 0,30..85,45 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 0,45..96,60 -> 0,45..95,60 = 15 "between its words"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+      window 284,10 121 x 99, client 121 x 99; region box 0 0 121 99; rows: 0: 16..17 1: 16..18 2: 16..19 13: 16..30 85: 0..121 96: 0..121 97: 0..121 98: 0..121
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..29,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 29 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+      window 284,10 54 x 74, client 54 x 74; region box 0 1 53 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..53 71: 3..50 72: 5..48 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a long title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..132,21 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 132 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+      window 284,10 157 x 74, client 157 x 74; region box 0 1 156 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..156 71: 3..153 72: 5..151 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 50 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+      window 284,10 75 x 74, client 75 x 74; region box 0 1 74 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..74 71: 3..71 72: 5..69 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO_LARGE:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 37,0..357,21 -> 37,0..66,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 66 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+      window 284,10 91 x 74, client 91 x 74; region box 0 1 90 73; rows: 0: -1..0 1: 16..17 2: 16..18 13: 16..29 60: 0..90 71: 3..87 72: 5..85 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 284,10 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 16..17 2: 16..18 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8, a title, TTI_INFO, two lines:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      DrawTextW flags 0xe70 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..147,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..147,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 168 52 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+      window 284,10 193 x 91, client 193 x 91; region box 0 0 193 91; rows: 0: 16..17 1: 16..18 2: 16..19 13: 16..30 77: 0..193 88: 0..193 89: 0..193 90: 0..193
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+  at 300, the bottom
+    "A tip":
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 38 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..39,37 -> 12,9..37,24 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,9..37,24 -> 12,9..37,24 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 39 37 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 38 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..39,37 -> 12,9..37,24 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,9..37,24 -> 12,9..37,24 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 39 37 uDrawFlags 0x820
+      window 284,713 50 x 45, client 50 x 45; region box 0 0 49 45; rows: 0: 5..44 1: 3..46 2: 2..47 13: 0..49 31: 3..46 42: 16..19 43: 16..18 44: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    one wider line:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..116,15 -> 0,0..116,15 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 129 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..130,37 -> 12,9..128,24 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,9..128,24 -> 12,9..128,24 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 130 37 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 129 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..130,37 -> 12,9..128,24 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,9..128,24 -> 12,9..128,24 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 130 37 uDrawFlags 0x820
+      window 284,713 141 x 45, client 141 x 45; region box 0 0 140 45; rows: 0: 5..135 1: 3..137 2: 2..138 13: 0..140 31: 3..137 42: 16..19 43: 16..18 44: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    two lines, TTM_SETMAXTIPWIDTH 150:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 9 160 56 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..161,57 -> 12,9..186,24 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..186,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,24..161,39 -> 12,24..36,39 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,9..159,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,24..36,39 -> 12,24..36,39 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 161 57 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 160 56 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..161,57 -> 12,9..186,24 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..186,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,24..161,39 -> 12,24..36,39 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,9..159,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,24..36,39 -> 12,24..36,39 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 161 57 uDrawFlags 0xa50
+      window 284,693 172 x 65, client 172 x 65; region box 0 0 171 65; rows: 0: 5..166 1: 3..168 2: 2..169 13: 0..171 51: 16..30 62: 16..19 63: 16..18 64: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    three lines, TTM_SETMAXTIPWIDTH 100:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..100,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,0..147,15 -> 0,0..123,15 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 0,0..123,15 -> 0,0..86,15 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 0,15..100,30 -> 0,15..85,30 = 15 "breaks into lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 9 99 56 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..100,57 -> 12,9..186,24 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..186,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,9..159,24 -> 12,9..135,24 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,9..135,24 -> 12,9..98,24 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,24..100,39 -> 12,24..97,39 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,9..98,24 -> 12,9..98,24 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,24..97,39 -> 12,24..97,39 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 100 57 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 99 56 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..100,57 -> 12,9..186,24 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..186,24 -> 12,9..159,24 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,9..159,24 -> 12,9..135,24 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,9..135,24 -> 12,9..98,24 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,24..100,39 -> 12,24..97,39 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,9..98,24 -> 12,9..98,24 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,24..97,39 -> 12,24..97,39 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 100 57 uDrawFlags 0xa50
+      window 284,693 111 x 65, client 111 x 65; region box 0 0 110 65; rows: 0: 5..105 1: 3..107 2: 2..108 13: 0..110 51: 16..30 62: 16..19 63: 16..18 64: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    lines, TTM_SETMAXTIPWIDTH 96:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..96,0 -> 0,0..372,15 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,0..372,15 -> 0,0..337,15 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,0..337,15 -> 0,0..322,15 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,0..322,15 -> 0,0..274,15 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..274,15 -> 0,0..247,15 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,0..247,15 -> 0,0..223,15 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,0..223,15 -> 0,0..186,15 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 0,0..186,15 -> 0,0..153,15 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 0,0..153,15 -> 0,0..96,15 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 0,15..96,30 -> 0,15..273,30 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,15..273,30 -> 0,15..238,30 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,15..238,30 -> 0,15..223,30 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,15..223,30 -> 0,15..175,30 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,15..175,30 -> 0,15..148,30 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,15..148,30 -> 0,15..124,30 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,15..124,30 -> 0,15..87,30 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 0,30..96,45 -> 0,30..183,45 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,30..183,45 -> 0,30..148,45 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,30..148,45 -> 0,30..133,45 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,30..133,45 -> 0,30..85,45 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 0,45..96,60 -> 0,45..95,60 = 15 "between its words"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 9 109 90 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..110,91 -> 12,9..384,24 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,9..384,24 -> 12,9..349,24 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,9..349,24 -> 12,9..334,24 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,9..334,24 -> 12,9..286,24 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..286,24 -> 12,9..259,24 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,9..259,24 -> 12,9..235,24 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,9..235,24 -> 12,9..198,24 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,9..198,24 -> 12,9..165,24 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,9..165,24 -> 12,9..108,24 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,24..110,39 -> 12,24..285,39 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,24..285,39 -> 12,24..250,39 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,24..250,39 -> 12,24..235,39 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,24..235,39 -> 12,24..187,39 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,24..187,39 -> 12,24..160,39 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,24..160,39 -> 12,24..136,39 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,24..136,39 -> 12,24..99,39 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,39..110,54 -> 12,39..195,54 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,39..195,54 -> 12,39..160,54 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,39..160,54 -> 12,39..145,54 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,39..145,54 -> 12,39..97,54 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,54..110,69 -> 12,54..107,69 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,9..108,24 -> 12,9..108,24 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,24..99,39 -> 12,24..99,39 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,39..97,54 -> 12,39..97,54 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,54..107,69 -> 12,54..107,69 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 110 91 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 109 90 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,9..110,91 -> 12,9..384,24 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,9..384,24 -> 12,9..349,24 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,9..349,24 -> 12,9..334,24 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,9..334,24 -> 12,9..286,24 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,9..286,24 -> 12,9..259,24 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,9..259,24 -> 12,9..235,24 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,9..235,24 -> 12,9..198,24 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,9..198,24 -> 12,9..165,24 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,9..165,24 -> 12,9..108,24 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,24..110,39 -> 12,24..285,39 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,24..285,39 -> 12,24..250,39 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,24..250,39 -> 12,24..235,39 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,24..235,39 -> 12,24..187,39 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,24..187,39 -> 12,24..160,39 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,24..160,39 -> 12,24..136,39 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,24..136,39 -> 12,24..99,39 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,39..110,54 -> 12,39..195,54 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,39..195,54 -> 12,39..160,54 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,39..160,54 -> 12,39..145,54 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,39..145,54 -> 12,39..97,54 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,54..110,69 -> 12,54..107,69 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,9..108,24 -> 12,9..108,24 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,24..99,39 -> 12,24..99,39 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,39..97,54 -> 12,39..97,54 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,54..107,69 -> 12,54..107,69 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 110 91 uDrawFlags 0xa50
+      window 284,659 121 x 99, client 121 x 99; region box 0 0 121 99; rows: 0: 0..121 1: 0..121 2: 0..121 13: 0..121 85: 16..30 96: 16..19 97: 16..18 98: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..29,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 29 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 42 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,9..43,30 -> 12,9..43,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 43 66 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 42 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,9..43,30 -> 12,9..43,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 43 66 uDrawFlags 0x820
+      window 284,684 54 x 74, client 54 x 74; region box 0 0 53 74; rows: 0: 5..48 1: 3..50 2: 2..51 13: 0..53 60: 16..30 71: 16..19 72: 16..18 73: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a long title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..132,21 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 132 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 145 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,9..146,30 -> 12,9..146,30 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 146 66 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 145 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,9..146,30 -> 12,9..146,30 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,31..37,46 -> 12,31..37,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 146 66 uDrawFlags 0x820
+      window 284,684 157 x 74, client 157 x 74; region box 0 0 156 74; rows: 0: 5..151 1: 3..153 2: 2..154 13: 0..156 60: 16..30 71: 16..19 72: 16..18 73: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 50 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 63 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,9..64,30 -> 33,9..64,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,31..58,46 -> 33,31..58,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,31..58,46 -> 33,31..58,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 64 66 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 63 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,9..64,30 -> 33,9..64,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,31..58,46 -> 33,31..58,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,31..58,46 -> 33,31..58,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 64 66 uDrawFlags 0x820
+      window 284,684 75 x 74, client 75 x 74; region box 0 0 74 74; rows: 0: 5..69 1: 3..71 2: 2..72 13: 0..74 60: 16..30 71: 16..19 72: 16..18 73: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO_LARGE:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 37,0..357,21 -> 37,0..66,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 66 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 79 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,9..80,30 -> 49,9..80,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,31..74,46 -> 49,31..74,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,31..74,46 -> 49,31..74,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 80 66 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 79 65 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,9..80,30 -> 49,9..80,30 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,31..74,46 -> 49,31..74,46 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,31..74,46 -> 49,31..74,46 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 80 66 uDrawFlags 0x820
+      window 284,684 91 x 74, client 91 x 74; region box 0 0 90 74; rows: 0: 5..85 1: 3..87 2: 2..88 13: 0..90 60: 16..30 71: 16..19 72: 16..18 73: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 9 38 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..39,37 -> 12,9..37,24 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,9..37,24 -> 12,9..37,24 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 39 37 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 38 36 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,9..39,37 -> 12,9..37,24 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,9..37,24 -> 12,9..37,24 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 39 37 uDrawFlags 0x820
+      window 284,713 50 x 45, client 50 x 45; region box 0 0 49 45; rows: 0: 5..44 1: 3..46 2: 2..47 13: 0..49 31: 3..46 42: 16..19 43: 16..18 44: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8, a title, TTI_INFO, two lines:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      DrawTextW flags 0xe70 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..147,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..147,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 168 52 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 9 181 82 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,9..182,30 -> 33,9..182,30 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,31..180,61 -> 33,31..207,46 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,31..207,46 -> 33,31..180,46 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,46..180,61 -> 33,46..57,61 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,31..180,46 -> 33,31..180,46 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,46..57,61 -> 33,46..57,61 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 182 83 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 9 181 82 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,9..182,30 -> 33,9..182,30 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,31..180,61 -> 33,31..207,46 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,31..207,46 -> 33,31..180,46 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,46..180,61 -> 33,46..57,61 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,31..180,46 -> 33,31..180,46 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,46..57,61 -> 33,46..57,61 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 9 182 83 uDrawFlags 0xa50
+      window 284,667 193 x 91, client 193 x 91; region box 0 0 193 91; rows: 0: 0..193 1: 0..193 2: 0..193 13: 0..193 77: 16..30 88: 16..19 89: 16..18 90: 16..17
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+  TTF_ABSOLUTE at 300,10
+    "A tip":
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 300,10 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    one wider line:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..116,15 -> 0,0..116,15 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 116 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 129 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..130,48 -> 12,20..128,35 = 15 "A wider tip of one line"
+      DrawTextW flags 0x820 rect 12,20..128,35 -> 12,20..128,35 = 15 "A wider tip of one line"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 130 48 uDrawFlags 0x820
+      window 300,10 141 x 45, client 141 x 45; region box 0 1 140 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..138 31: 0..140 42: 3..137 43: 5..135 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    two lines, TTM_SETMAXTIPWIDTH 150:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 160 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..161,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,40..161,55 -> 12,40..36,55 = 15 "lines"
+      DrawTextW flags 0xa70 rect 12,25..159,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 12,40..36,55 -> 12,40..36,55 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 161 73 uDrawFlags 0xa50
+      window 300,10 172 x 65, client 172 x 65; region box 0 1 171 64; rows: 0: -1..0 1: 1..2 2: 2..4 13: 12..24 51: 0..171 62: 3..168 63: 5..166 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    three lines, TTM_SETMAXTIPWIDTH 100:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..100,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,0..147,15 -> 0,0..123,15 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 0,0..123,15 -> 0,0..86,15 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 0,15..100,30 -> 0,15..85,30 = 15 "breaks into lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 86 30 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 25 99 72 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,25..100,73 -> 12,25..186,40 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 12,25..186,40 -> 12,25..159,40 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 12,25..159,40 -> 12,25..135,40 = 15 "A longer tip that breaks"
+      DrawTextW flags 0xe70 rect 12,25..135,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xe70 rect 12,40..100,55 -> 12,40..97,55 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,25..98,40 -> 12,25..98,40 = 15 "A longer tip that"
+      DrawTextW flags 0xa70 rect 12,40..97,55 -> 12,40..97,55 = 15 "breaks into lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 25 100 73 uDrawFlags 0xa50
+      window 300,10 111 x 65, client 111 x 65; region box 0 1 110 64; rows: 0: -1..0 1: 1..2 2: 2..4 13: 12..24 51: 0..110 62: 3..107 63: 5..105 64: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    lines, TTM_SETMAXTIPWIDTH 96:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..96,0 -> 0,0..372,15 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,0..372,15 -> 0,0..337,15 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,0..337,15 -> 0,0..322,15 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,0..322,15 -> 0,0..274,15 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..274,15 -> 0,0..247,15 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,0..247,15 -> 0,0..223,15 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,0..223,15 -> 0,0..186,15 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 0,0..186,15 -> 0,0..153,15 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 0,0..153,15 -> 0,0..96,15 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 0,15..96,30 -> 0,15..273,30 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,15..273,30 -> 0,15..238,30 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,15..238,30 -> 0,15..223,30 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,15..223,30 -> 0,15..175,30 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 0,15..175,30 -> 0,15..148,30 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 0,15..148,30 -> 0,15..124,30 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 0,15..124,30 -> 0,15..87,30 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 0,30..96,45 -> 0,30..183,45 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 0,30..183,45 -> 0,30..148,45 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 0,30..148,45 -> 0,30..133,45 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 0,30..133,45 -> 0,30..85,45 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 0,45..96,60 -> 0,45..95,60 = 15 "between its words"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 96 60 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 109 110 uDrawFlags 0xa50
+      DrawTextW flags 0xe70 rect 12,29..110,111 -> 12,29..384,44 = 15 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,29..384,44 -> 12,29..349,44 = 15 "A long tip that the maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,29..349,44 -> 12,29..334,44 = 15 "A long tip that the maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,29..334,44 -> 12,29..286,44 = 15 "A long tip that the maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,29..286,44 -> 12,29..259,44 = 15 "A long tip that the maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,29..259,44 -> 12,29..235,44 = 15 "A long tip that the maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,29..235,44 -> 12,29..198,44 = 15 "A long tip that the maximum width"
+      DrawTextW flags 0xe70 rect 12,29..198,44 -> 12,29..165,44 = 15 "A long tip that the maximum"
+      DrawTextW flags 0xe70 rect 12,29..165,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xe70 rect 12,44..110,59 -> 12,44..285,59 = 15 "maximum width breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,44..285,59 -> 12,44..250,59 = 15 "maximum width breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,44..250,59 -> 12,44..235,59 = 15 "maximum width breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,44..235,59 -> 12,44..187,59 = 15 "maximum width breaks into lines"
+      DrawTextW flags 0xe70 rect 12,44..187,59 -> 12,44..160,59 = 15 "maximum width breaks into"
+      DrawTextW flags 0xe70 rect 12,44..160,59 -> 12,44..136,59 = 15 "maximum width breaks"
+      DrawTextW flags 0xe70 rect 12,44..136,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xe70 rect 12,59..110,74 -> 12,59..195,74 = 15 "breaks into lines between its words"
+      DrawTextW flags 0xe70 rect 12,59..195,74 -> 12,59..160,74 = 15 "breaks into lines between its"
+      DrawTextW flags 0xe70 rect 12,59..160,74 -> 12,59..145,74 = 15 "breaks into lines between"
+      DrawTextW flags 0xe70 rect 12,59..145,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xe70 rect 12,74..110,89 -> 12,74..107,89 = 15 "between its words"
+      DrawTextW flags 0xa70 rect 12,29..108,44 -> 12,29..108,44 = 15 "A long tip that the"
+      DrawTextW flags 0xa70 rect 12,44..99,59 -> 12,44..99,59 = 15 "maximum width"
+      DrawTextW flags 0xa70 rect 12,59..97,74 -> 12,59..97,74 = 15 "breaks into lines"
+      DrawTextW flags 0xa70 rect 12,74..107,89 -> 12,74..107,89 = 15 "between its words"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 110 111 uDrawFlags 0xa50
+      window 300,10 121 x 99, client 121 x 99; region box 0 1 120 98; rows: 0: -1..0 1: 1..2 2: 2..4 13: 10..22 85: 0..120 96: 3..117 97: 5..115 98: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..29,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 29 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 42 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..43,48 -> 12,27..43,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 43 84 uDrawFlags 0x820
+      window 300,10 54 x 74, client 54 x 74; region box 0 1 53 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..53 71: 3..50 72: 5..48 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a long title, no icon:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 0,0..320,21 -> 0,0..132,21 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 132 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 145 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 12,27..146,48 -> 12,27..146,48 = 21 "A much longer title"
+      DrawTextW flags 0xc20 rect 0,0..134,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,49..37,64 -> 12,49..37,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 146 84 uDrawFlags 0x820
+      window 300,10 157 x 74, client 157 x 74; region box 0 1 156 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..156 71: 3..153 72: 5..151 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 50 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 63 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 33,27..64,48 -> 33,27..64,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 33,49..58,64 -> 33,49..58,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 64 84 uDrawFlags 0x820
+      window 300,10 75 x 74, client 75 x 74; region box 0 1 74 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..74 71: 3..71 72: 5..69 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    a title, TTI_INFO_LARGE:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      DrawTextW flags 0xc20 rect 37,0..357,21 -> 37,0..66,21 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..25,0 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 66 37 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 27 79 83 uDrawFlags 0x820
+      DrawTextW flags 0x820 rect 49,27..80,48 -> 49,27..80,48 = 21 "Title"
+      DrawTextW flags 0xc20 rect 0,0..31,0 -> 0,0..25,15 = 15 "A tip"
+      DrawTextW flags 0xc20 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      DrawTextW flags 0x820 rect 49,49..74,64 -> 49,49..74,64 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 27 80 84 uDrawFlags 0x820
+      window 300,10 91 x 74, client 91 x 74; region box 0 1 90 73; rows: 0: -1..0 1: 1..2 2: 2..4 13: 11..23 60: 0..90 71: 3..87 72: 5..85 73: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8:
+     shown:
+      DrawTextW flags 0xc20 rect 0,0..25,15 -> 0,0..25,15 = 15 "A tip"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 25 15 uDrawFlags 0xc20
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 20 38 47 uDrawFlags 0x820
+      DrawTextW flags 0xc20 rect 12,20..39,48 -> 12,20..37,35 = 15 "A tip"
+      DrawTextW flags 0x820 rect 12,20..37,35 -> 12,20..37,35 = 15 "A tip"
+      NM_CUSTOMDRAW POSTPAINT rc 12 20 39 48 uDrawFlags 0x820
+      window 300,10 50 x 45, client 50 x 45; region box 0 1 49 44; rows: 0: -1..0 1: 2..3 2: 3..5 13: 2..47 31: 0..49 42: 3..46 43: 5..44 44: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+    TTM_SETMARGIN 5 6 7 8, a title, TTI_INFO, two lines:
+     shown:
+      DrawTextW flags 0xe70 rect 0,0..150,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..150,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW PREPAINT rc 0 0 147 30 uDrawFlags 0xe50
+      DrawTextW flags 0xe70 rect 21,0..341,21 -> 21,0..50,21 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..147,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..147,30 -> 0,15..24,30 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 168 52 uDrawFlags 0xe50
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+     repainted:
+      NM_CUSTOMDRAW PREPAINT rc 12 29 181 102 uDrawFlags 0xa50
+      DrawTextW flags 0xa70 rect 33,29..182,50 -> 33,29..182,50 = 21 "Title"
+      DrawTextW flags 0xe70 rect 0,0..149,0 -> 0,0..174,15 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 0,0..174,15 -> 0,0..147,15 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 0,15..149,30 -> 0,15..24,30 = 15 "lines"
+      DrawTextW flags 0xe70 rect 33,51..180,81 -> 33,51..207,66 = 15 "A longer tip that breaks into lines"
+      DrawTextW flags 0xe70 rect 33,51..207,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xe70 rect 33,66..180,81 -> 33,66..57,81 = 15 "lines"
+      DrawTextW flags 0xa70 rect 33,51..180,66 -> 33,51..180,66 = 15 "A longer tip that breaks into"
+      DrawTextW flags 0xa70 rect 33,66..57,81 -> 33,66..57,81 = 15 "lines"
+      NM_CUSTOMDRAW POSTPAINT rc 12 29 182 103 uDrawFlags 0xa50
+      window 300,10 193 x 91, client 193 x 91; region box 0 1 192 90; rows: 0: -1..0 1: 1..2 2: 2..4 13: 10..22 77: 0..192 88: 3..189 89: 5..187 90: -1..0
+      TTM_ADJUSTRECT TRUE 0 0 100 20 -> -12 -9 111 28
+done
