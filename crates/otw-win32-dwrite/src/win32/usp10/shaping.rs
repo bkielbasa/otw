@@ -24,7 +24,7 @@ pub const USP_E_SCRIPT_NOT_IN_FONT: u32 = 0x8004_0200;
 pub fn script_tag(s: u16) -> Tag {
     use script::*;
     *match s {
-        LATIN | NUMERIC | PUNCTUATION | PUNCTUATION2 | SYMBOL | NUMERIC2 | DIACRITICAL | VIETNAMESE_CURRENCY => b"latn",
+        LATIN | NUMERIC | PUNCTUATION | PUNCTUATION2 | SYMBOL | EMOJI | NUMERIC2 | DIACRITICAL | VIETNAMESE_CURRENCY => b"latn",
         ARABIC | ARABIC_NUMERIC | PERSIAN => b"arab",
         HEBREW | HEBREW_CURRENCY => b"hebr",
         SYRIAC => b"syrc",

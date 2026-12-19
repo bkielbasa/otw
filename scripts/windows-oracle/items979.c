@@ -14,6 +14,17 @@
  *       ScriptItemize with a SCRIPT_CONTROL and a SCRIPT_STATE of
  *       uBidiLevel L: each item's first character, eScript, uBidiLevel,
  *       fRTL and fOverrideDirection
+ *   m1002 XXXX XXXX XXXX plain P:S ... merge P:S ... state P:S:L ...
+ *       (`items979.exe m1002`, #1002) every three of 16 characters
+ *       (letters, digits, punctuation, a space, symbols, Hebrew and
+ *       Arabic) with no SCRIPT_CONTROL, with fMergeNeutralItems and no
+ *       state, and with fMergeNeutralItems and a SCRIPT_STATE of level 0
+ *       (then each item's uBidiLevel too)
+ *   e1002 ... (`items979.exe e1002`, #1002) the SCRIPT_PROPERTIES of
+ *       scripts 0, 23, 88 and 195, and ScriptItemizeOpenType's items and
+ *       tags of "a" X "b" for an emoji, an unassigned code point, an
+ *       invisible operator, a deprecated format character and a Latin-1
+ *       symbol
  */
 #include <windows.h>
 #include <usp10.h>
@@ -73,7 +84,82 @@ static const struct {
     {"pdf", 0x202C}, {"lro", 0x202D}, {"rlo", 0x202E},
 };
 
-int main(void) {
+static void items1002(const char *name, const WCHAR *text, int n, int merge, int with_state) {
+    SCRIPT_ITEM list[8];
+    SCRIPT_CONTROL control;
+    SCRIPT_STATE state;
+    int count = 0;
+    memset(&control, 0, sizeof control);
+    memset(&state, 0, sizeof state);
+    control.fMergeNeutralItems = merge;
+    printf(" %s", name);
+    if (FAILED(ScriptItemize(text, n, 7, merge ? &control : NULL, with_state ? &state : NULL, list, &count))) {
+        printf(" failed");
+        return;
+    }
+    for (int i = 0; i < count; i++)
+        if (with_state)
+            printf(" %d:%u:%u", list[i].iCharPos, list[i].a.eScript, list[i].a.s.uBidiLevel);
+        else
+            printf(" %d:%u", list[i].iCharPos, list[i].a.eScript);
+}
+
+static void m1002(void) {
+    static const WCHAR set[] = {L'a', L'b', L'1', L'.', L',', L' ', L'(', L'-', L'+', L'$', 0x00A9, 0x2019, 0x05D0, 0x0628, 0x0661, 0x0301};
+    int k = sizeof set / sizeof *set;
+    for (int x = 0; x < k; x++)
+        for (int y = 0; y < k; y++)
+            for (int z = 0; z < k; z++) {
+                WCHAR text[3] = {set[x], set[y], set[z]};
+                printf("m1002 %04x %04x %04x", text[0], text[1], text[2]);
+                items1002("plain", text, 3, 0, 0);
+                items1002("merge", text, 3, 1, 0);
+                items1002("state", text, 3, 1, 1);
+                printf("\n");
+            }
+}
+
+static void e1002(void) {
+    const SCRIPT_PROPERTIES **props = 0;
+    int count = 0;
+    HRESULT hr = ScriptGetProperties(&props, &count);
+    static const int scripts[] = {0, 5, 23, 88, 93, 195};
+    printf("e1002 ScriptGetProperties hr=%08lx count %d\n", (unsigned long)hr, count);
+    for (int k = 0; k < (int)(sizeof scripts / sizeof *scripts) && SUCCEEDED(hr); k++) {
+        DWORD words[2];
+        if (scripts[k] >= count)
+            continue;
+        memcpy(words, props[scripts[k]], sizeof words);
+        printf("e1002 props %d: %08lx %08lx\n", scripts[k], (unsigned long)words[0], (unsigned long)words[1]);
+    }
+    static const WCHAR codes[] = {0x2139, 0x231A, 0x2600, 0x2B1B, 0x2065, 0x0378, 0x2061, 0x206A, 0x1CE1, 0x00A9, 0x02C2, 0x202F, 0x2019};
+    for (int k = 0; k < (int)(sizeof codes / sizeof *codes); k++)
+        for (int level = -1; level < 2; level++) {
+            WCHAR text[4] = {L'a', codes[k], L'b', 0};
+            SCRIPT_ITEM list[8];
+            OPENTYPE_TAG tags[8];
+            SCRIPT_CONTROL control;
+            SCRIPT_STATE state;
+            memset(&control, 0, sizeof control);
+            memset(&state, 0, sizeof state);
+            state.uBidiLevel = level < 0 ? 0 : level;
+            hr = ScriptItemizeOpenType(text, 3, 7, level < 0 ? NULL : &control, level < 0 ? NULL : &state, list, tags, &count);
+            printf("e1002 %04x level %d hr=%08lx", codes[k], level, (unsigned long)hr);
+            for (int i = 0; i < count && SUCCEEDED(hr); i++)
+                printf(" [%d script %u level %u rtl %u tag %.4s]", list[i].iCharPos, list[i].a.eScript, list[i].a.s.uBidiLevel, list[i].a.fRTL, tags[i] ? (char *)&tags[i] : "----");
+            printf("\n");
+        }
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "e1002")) {
+        e1002();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "m1002")) {
+        m1002();
+        return 0;
+    }
     for (int c = 0; c < 0x10000; c++)
         if (c < 0xD800 || c > 0xDFFF)
             plain((WCHAR)c);

@@ -559,7 +559,7 @@ fn complex_script(text: &[u16]) -> Option<u16> {
     let mut i = 0;
     while i < text.len() {
         let (s, units) = usp10::char_script(text, i);
-        if usp10::is_complex_script(s) && !matches!(s, script::DIACRITICAL | script::SYMBOL | script::CONTROL | script::HANGUL | script::SURROGATES) {
+        if usp10::is_complex_script(s) && !matches!(s, script::DIACRITICAL | script::SYMBOL | script::EMOJI | script::CONTROL | script::HANGUL | script::SURROGATES) {
             return Some(s);
         }
         i += units;

@@ -29,7 +29,9 @@ fn characters_have_wines_scripts() {
     assert_eq!(one("²"), (NUMERIC2, 1));
     assert_eq!(one(","), (PUNCTUATION2, 1));
     assert_eq!(one("."), (PUNCTUATION, 1));
-    assert_eq!(one("«"), (PUNCTUATION, 1));
+    // (Windows puts the Latin-1 symbols in the Latin letters' item,
+    // #1002.)
+    assert_eq!(one("«"), (LATIN, 1));
     assert_eq!(one(" "), (CR, 1));
     assert_eq!(one("\t"), (CONTROL, 1));
     assert_eq!(one("Ж"), (CYRILLIC, 1));
@@ -384,7 +386,7 @@ fn script_properties_are_windows_bit_fields() {
     assert_eq!(u32::from_le_bytes(properties(HEBREW)[..4].try_into().unwrap()), 0x0d | 1 << 17 | 1 << 19 | 177 << 20);
     // Control: complex, fControl.
     assert_eq!(u32::from_le_bytes(properties(CONTROL)[..4].try_into().unwrap()), 0x09 | 1 << 17 | 1 << 28);
-    assert_eq!(SCRIPTS.len(), 84);
+    assert_eq!(SCRIPTS.len(), 85);
 }
 
 #[test]
@@ -692,7 +694,7 @@ fn a_selection_is_drawn_in_the_highlight_colours() {
 fn properties_layout_and_digits_through_the_calls() {
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
     assert_eq!(usp(&ctx, &mut memory, "ScriptGetProperties", &[0x900, 0x904]), S_OK);
-    assert_eq!(memory.read_u32(0x904), Some(84));
+    assert_eq!(memory.read_u32(0x904), Some(85));
     let table = memory.read_u32(0x900).unwrap();
     let latin = memory.read_u32(table + 4).unwrap();
     assert_eq!(memory.read_bytes(latin, 8).unwrap(), properties(LATIN));
@@ -1608,6 +1610,101 @@ fn symbols_are_items_of_their_own_with_neutrals_merged_too() {
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     assert_eq!(checked, 2 * 2222);
+}
+
+/// #1002: ScriptItemize of "a", each character of U+0020 to U+02FF and
+/// U+2000 to U+2BFF (and each other BMP character of scripts 0, 23 and
+/// 195), "b", with no SCRIPT_CONTROL and with
+/// fMergeNeutralItems and no SCRIPT_STATE, as Windows Server 2025 makes
+/// it (run 50509428693, items979.c's `q979` lines): the same items, and
+/// each of Windows' script numbers always one of OTW's (the Latin
+/// letters' 5 LATIN, the symbols' 88 SYMBOL, the control script's 23
+/// CONTROL, the unassigned code points' 0 UNDEFINED, the emoji's 195
+/// EMOJI).
+#[test]
+fn items_between_letters_are_windows_plain_and_merged() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    let mut map: std::collections::BTreeMap<u32, u16> = [(5, LATIN), (88, SYMBOL), (23, CONTROL), (0, UNDEFINED), (195, EMOJI)].into_iter().collect();
+    for line in include_str!("testdata/items1002-windows.txt").lines() {
+        // "q979 2139 plain 0:5 1:195 2:5 merge 0:5 1:195 2:5"
+        let Some(rest) = line.strip_prefix("q979 ") else { continue };
+        let (code, rest) = rest.split_once(" plain ").unwrap();
+        let (plain, merge) = rest.split_once(" merge ").unwrap();
+        let code = u16::from_str_radix(code, 16).unwrap();
+        let text = [0x61, code, 0x62];
+        for (name, windows, controls) in [("plain", plain, Controls::default()), ("merge", merge, Controls { control: Some(1 << 24), state: None })] {
+            let items: Vec<(usize, u32)> = windows.split(' ').map(|item| item.split_once(':').unwrap()).map(|(p, s)| (p.parse().unwrap(), s.parse().unwrap())).collect();
+            let got = itemize_with(&text, &controls);
+            checked += 1;
+            let same = got.len() == items.len()
+                && got.iter().zip(&items).all(|(it, &(pos, s))| it.pos == pos && *map.entry(s).or_insert(it.analysis.script()) == it.analysis.script());
+            if !same {
+                let got: Vec<(usize, u16)> = got.iter().map(|it| (it.pos, it.analysis.script())).collect();
+                wrong.push(format!("U+{code:04X} {name}: {got:?}, Windows {windows}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 2 * 5186);
+    // ScriptItemizeOpenType's tags: `latn` for the symbols and the
+    // emoji, none for the unassigned and the control script; script
+    // 195's SCRIPT_PROPERTIES those of script 88 (run 50510770440,
+    // items979.c's `e1002` lines).
+    assert_eq!(item_tag(SYMBOL), *b"latn");
+    assert_eq!(item_tag(EMOJI), *b"latn");
+    assert_eq!(item_tag(UNDEFINED), [0; 4]);
+    assert_eq!(item_tag(CONTROL), [0; 4]);
+    assert_eq!(properties(EMOJI), [0, 0, 0x1A, 0, 0, 0, 0, 0]);
+    assert_eq!(properties(SYMBOL), properties(EMOJI));
+    // No two of Windows' scripts are one of OTW's.
+    let mut ours: Vec<u16> = map.values().copied().collect();
+    ours.sort_unstable();
+    ours.dedup();
+    assert_eq!(ours.len(), map.len(), "{map:?}");
+}
+
+/// #1002: fMergeNeutralItems with no SCRIPT_STATE merges punctuation and
+/// digits into the letters' item where Windows does (run 50509428693,
+/// items979.c's `m1002` lines: every three of 16 characters, with no
+/// SCRIPT_CONTROL and with the flag and no state; those without U+0301).
+#[test]
+fn neutral_items_merge_without_a_state_as_on_windows() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    let mut map: std::collections::BTreeMap<u32, u16> = [(5, LATIN), (2, PUNCTUATION), (3, PUNCTUATION2), (4, NUMERIC), (88, SYMBOL), (24, HEBREW), (26, ARABIC)].into_iter().collect();
+    for line in include_str!("testdata/merge1002-windows.txt").lines() {
+        // "m1002 0061 002e 05d0 plain 0:5 1:2 2:24 merge 0:5 2:24 state 0:5:0 2:24:1"
+        let Some(rest) = line.strip_prefix("m1002 ") else { continue };
+        let (codes, rest) = rest.split_once(" plain ").unwrap();
+        let (plain, rest) = rest.split_once(" merge ").unwrap();
+        let (merge, _with_state) = rest.split_once(" state ").unwrap();
+        // (The lines with U+0301 and the state column differ in other
+        // ways, #1012.)
+        if codes.contains("0301") {
+            continue;
+        }
+        let text: Vec<u16> = codes.split(' ').map(|c| u16::from_str_radix(c, 16).unwrap()).collect();
+        let runs = [
+            ("plain", plain, Controls::default()),
+            ("merge", merge, Controls { control: Some(1 << 24), state: None }),
+        ];
+        for (name, windows, controls) in runs {
+            let items: Vec<Vec<u32>> = windows.split(' ').map(|item| item.split(':').map(|v| v.parse().unwrap()).collect()).collect();
+            let got = itemize_with(&text, &controls);
+            checked += 1;
+            let same = got.len() == items.len()
+                && got.iter().zip(&items).all(|(it, w)| {
+                    it.pos == w[0] as usize && *map.entry(w[1]).or_insert(it.analysis.script()) == it.analysis.script() && w.get(2).is_none_or(|&l| l == u32::from(it.analysis.level()))
+                });
+            if !same {
+                let got: Vec<(usize, u16, u8)> = got.iter().map(|it| (it.pos, it.analysis.script(), it.analysis.level())).collect();
+                wrong.push(format!("{codes} {name}: {got:?}, Windows {windows}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 2 * 3375);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those
