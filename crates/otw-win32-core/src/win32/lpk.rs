@@ -1291,4 +1291,40 @@ mod tests {
         assert_eq!(kashida_fill(40, 7), [5, 7, 7, 7, 7, 7]);
         assert_eq!(kashida_fill(40, 0), [] as [i32; 0]);
     }
+
+    /// GCP_KASHIDA and SSA_FIT as Windows 10.0.26100 widened eight lines
+    /// in DejaVu Sans and Tahoma by 1 to 120 (#833, #849; the file's
+    /// head names the runs): the kashida glyphs before the takers, the
+    /// carets with lpOrder as it was; under a kashida's width and with
+    /// no kashida point, GCP_JUSTIFY's blanks; SSA_FIT's widths
+    /// ScriptJustify's with the kashida's width.
+    #[test]
+    fn gcp_kashida_and_ssa_fit_are_windows_on_the_kept_lines() {
+        let (mut with, mut without) = (0, 0);
+        for line in include_str!("testdata/kashida833-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let kashida = field("; kashida ");
+            let (classes, glyphs, dx, order, carets) = (field("; classes "), field("; glyphs "), field("; dx "), field("; order "), field("; carets "));
+            let more = field("; +")[0];
+            let kinds: Vec<u8> = classes.iter().map(|&c| c as u8).collect();
+            let shaped = Line { glyphs: glyphs.iter().map(|&g| LinkedGlyph { font: 0, glyph: g as u16, visible: true }).collect(), advances: dx.clone(), kinds: kinds.clone(), ..Line::default() };
+            let mut placement = Placement { order: order.iter().map(|&o| o as u32).collect(), dx: dx.clone(), carets, glyphs: glyphs.iter().map(|&g| g as u16).collect(), width: shaped.width(), ..Placement::default() };
+            match shaped.kashida_stretch(&[], shaped.width() + more, kashida[1]) {
+                Some(stretch) => {
+                    insert_kashidas(&mut placement, &stretch, (kashida[0] as u16, kashida[1]));
+                    assert_eq!(placement.glyphs.iter().map(|&g| i32::from(g)).collect::<Vec<_>>(), field("; gcp glyphs "), "{line}");
+                    assert_eq!(placement.dx, field("; gcp dx "), "{line}");
+                    assert_eq!(placement.carets, field("; gcp carets "), "{line}");
+                    assert_eq!(placement.width, placement.dx.iter().sum::<i32>());
+                    with += 1;
+                }
+                None => {
+                    assert_eq!(justified(&kinds, &[], &dx, more), field("; gcp dx "), "{line}");
+                    without += 1;
+                }
+            }
+            assert_eq!(justified_kashida(&kinds, &[], &[], &dx, more, kashida[1]), field("; fit "), "{line}");
+        }
+        assert!(with > 200 && without > 100, "{with} {without}");
+    }
 }

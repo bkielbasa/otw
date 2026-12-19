@@ -2025,6 +2025,113 @@ static void issue865(HDC dc) {
     }
 }
 
+/* #849, #833: Arabic justified by kashidas. ScriptJustify's kashida
+ * points (made-up classes: the shares are no font's), then DejaVu
+ * Sans' salam: ScriptShape's classes, GetCharacterPlacementW's
+ * GCP_KASHIDA glyphs and SSA_FIT's widths, all relative to the font's
+ * own advances and kashida glyph. */
+static void issue849(HDC dc) {
+    static const struct {
+        int n, cls[7], adv[7], dx, min, gain[7];
+        HRESULT hr;
+        const char *what;
+    } rows[] = {
+        {7, {9, 12, 0, 1, 9, 12, 0}, {24, 7, 7, 8, 24, 7, 7}, 13, 7, {0, 13, 0, 0, 0, 0, 0}, S_OK, "one kashida fits: the first word's point"},
+        {7, {9, 12, 0, 1, 9, 12, 0}, {24, 7, 7, 8, 24, 7, 7}, 15, 7, {0, 8, 0, 0, 0, 7, 0}, S_OK, "two fit: a point a word"},
+        {7, {9, 12, 0, 1, 9, 12, 0}, {24, 7, 7, 8, 24, 7, 7}, 6, 7, {0, 0, 0, 6, 0, 0, 0}, S_OK, "under a kashida: the blank"},
+        {3, {9, 12, 0}, {24, 7, 7}, 5, 7, {1, 2, 2}, S_OK, "under a kashida and no blank: every glyph"},
+        {3, {9, 12, 0}, {24, 7, 7}, 5, 0, {0, 0, 0}, S_OK, "iMinKashida 0: no kashida"},
+        {3, {0, 7, 14}, {15, 14, 20}, 13, 7, {0, 0, 13}, S_OK, "a SEEN takes its kashida itself"},
+        {3, {13, 12, 0}, {10, 7, 7}, 13, 7, {0, 0, 13}, S_OK, "BARA before BA: two glyphs on"},
+        {4, {13, 0, 13, 0}, {9, 9, 9, 9}, 8, 4, {0, 0, 0, 8}, S_OK, "the last of equal BARAs"},
+        {3, {7, 1, 8}, {10, 5, 7}, 13, 6, {0, 0, 7}, S_OK, "a point whose taker is a blank loses its share"},
+        {3, {0, 0, 7}, {7, 7, 7}, 5, 1, {0, 0, 0}, S_FALSE, "the last glyph is no point"},
+        {2, {0, 14}, {9, 9}, 8, 4, {0, 8}, S_OK, "but a SEEN that ends the line is"},
+        {3, {9, 0x200, 14}, {10, 0, 20}, 13, 7, {0, 13, 0}, S_OK, "a SEEN's kashida goes left of its marks"},
+    };
+    for (int r = 0; r < (int)(sizeof rows / sizeof rows[0]); r++) {
+        SCRIPT_VISATTR va[7];
+        int got[7], same = 1;
+        memset(va, 0, sizeof va);
+        for (int i = 0; i < rows[r].n; i++) {
+            va[i].uJustification = rows[r].cls[i] & 15;
+            va[i].fDiacritic = (rows[r].cls[i] & 0x200) != 0;
+            va[i].fClusterStart = !va[i].fDiacritic;
+        }
+        HRESULT hr = ScriptJustify(va, rows[r].adv, rows[r].n, rows[r].dx, rows[r].min, got);
+        printf("ScriptJustify kashida row %d: hr=%08lx", r, hr);
+        for (int i = 0; i < rows[r].n; i++) {
+            printf(" %d", got[i] - rows[r].adv[i]);
+            same &= got[i] - rows[r].adv[i] == rows[r].gain[i];
+        }
+        printf("\n");
+        check(same && hr == rows[r].hr, rows[r].what, -12);
+    }
+    HFONT font = font_of(L"DejaVu Sans", 24), old = SelectObject(dc, font);
+    static const WCHAR salam[] = L"\x0633\x0644\x0627\x0645";
+    /* From the left: meem (alone), lam-alef (the lam medial), seen
+     * (initial). */
+    SCRIPT_ITEM items[8];
+    int count = 0;
+    WORD shaped[32];
+    SCRIPT_VISATTR va[32];
+    memset(va, 0, sizeof va);
+    ScriptItemize(salam, 4, 7, 0, 0, items, &count);
+    int ng = shape_one(dc, salam, &items[0].a, shaped, va, 0);
+    printf("salam: %d glyphs, uJustification %d %d %d\n", ng, va[0].uJustification, va[1].uJustification, va[2].uJustification);
+    check(ng == 3 && va[0].uJustification == 0 && va[1].uJustification == 7 && va[2].uJustification == 14, "ScriptShape: an Arabic letter's uJustification is its form's kashida class", -12);
+    SCRIPT_CACHE sc = 0;
+    SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+    ABC abc = {0};
+    ScriptGetFontProperties(dc, &sc, &fp);
+    ScriptFreeCache(&sc);
+    GetCharABCWidthsI(dc, fp.wgKashida, 1, 0, &abc);
+    int kw = abc.abcA + (int)abc.abcB + abc.abcC;
+    printf("kashida glyph %u, %d wide\n", fp.wgKashida, kw);
+    GCP_RESULTSW gcp;
+    WCHAR out[32], glyphs[32], plain_glyphs[32];
+    UINT order[32], plain_order[32];
+    int dx[32], carets[32], plain_dx[32];
+    char classes[32];
+    DWORD flags = GCP_REORDER | GCP_GLYPHSHAPE;
+    DWORD plain = gcp_of(dc, salam, 4, 0, flags, 0, &gcp, out, plain_order, plain_dx, carets, classes, plain_glyphs, "salam placed");
+    int natural = plain & 0xFFFF, more = 2 * kw - 1;
+    check(gcp.nGlyphs == 3 && kw > 1, "salam is three glyphs and the font has a kashida", -12);
+    /* A kashida and most of another wider: two kashida glyphs before
+     * the seen, the first the narrower; lpOrder as it was. */
+    DWORD wide = gcp_of(dc, salam, 4, natural + more, flags | GCP_JUSTIFY | GCP_KASHIDA | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "salam GCP_KASHIDA");
+    check((int)(wide & 0xFFFF) == natural + more && gcp.nGlyphs == 5 && gcp.nMaxFit == 4, "GCP_KASHIDA: the line is as wide as asked, two glyphs longer", -12);
+    check(glyphs[0] == plain_glyphs[0] && glyphs[1] == plain_glyphs[1] && glyphs[2] == fp.wgKashida && glyphs[3] == fp.wgKashida && glyphs[4] == plain_glyphs[2], "GCP_KASHIDA: kashida glyphs before the seen", -12);
+    check(dx[0] == plain_dx[0] && dx[1] == plain_dx[1] && dx[2] == kw - 1 && dx[3] == kw && dx[4] == plain_dx[2], "GCP_KASHIDA: the first kashida the narrower, the letters as wide as before", -12);
+    check(!memcmp(order, plain_order, 4 * sizeof order[0]), "GCP_KASHIDA: lpOrder is the line's without the kashidas", -12);
+    check(carets[0] == dx[0] + dx[1] + dx[2] - 1, "GCP_KASHIDA: a caret is at the glyph lpOrder names", -12);
+    /* Under a kashida's width: nothing to widen, no space. */
+    DWORD under = gcp_of(dc, salam, 4, natural + kw - 1, flags | GCP_JUSTIFY | GCP_KASHIDA | GCP_MAXEXTENT, 0, &gcp, out, order, dx, carets, classes, glyphs, "salam GCP_KASHIDA under a kashida");
+    check((int)(under & 0xFFFF) == natural && gcp.nGlyphs == 3, "GCP_KASHIDA under a kashida's width leaves the line", -12);
+    /* SSA_FIT: the seen's logical width grows by all of it; under a
+     * kashida's width every glyph shares. */
+    int widths[8] = {0}, fitted[8] = {0};
+    SCRIPT_STRING_ANALYSIS ssa = analyse(dc, salam, 0, 0, 0, 0, 0, "salam");
+    if (ssa) {
+        ScriptStringGetLogicalWidths(ssa, widths);
+        ScriptStringFree(&ssa);
+    }
+    ssa = analyse(dc, salam, SSA_FIT, natural + more, 0, 0, 0, "salam SSA_FIT");
+    if (ssa) {
+        ScriptStringGetLogicalWidths(ssa, fitted);
+        ScriptStringFree(&ssa);
+    }
+    check(fitted[0] == widths[0] + more && fitted[1] == widths[1] && fitted[2] == widths[2] && fitted[3] == widths[3], "SSA_FIT: the kashida point's letter takes the width", -12);
+    ssa = analyse(dc, salam, SSA_FIT, natural + 2, 0, 0, 0, "salam SSA_FIT under a kashida");
+    if (ssa) {
+        ScriptStringGetLogicalWidths(ssa, fitted);
+        ScriptStringFree(&ssa);
+    }
+    check(fitted[0] + fitted[1] + fitted[2] + fitted[3] == natural + 2 && fitted[0] == widths[0] + 1, "SSA_FIT under a kashida's width: the glyphs share it, the last ones first", -12);
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
 /* The fonts OTW ships, beside the program (the checks that print glyph
  * numbers use them, so Windows and OTW shape the same font files). */
 static void load_fonts(void) {
@@ -2061,6 +2168,7 @@ int main(void) {
     issue816(a, b, 1735);
     issue853(a, b, 1800);
     issue865(a);
+    issue849(a);
     save("USP10.BMP", bits_a);
     printf("%d checks, %d failed\n", checks, failures);
     return failures;

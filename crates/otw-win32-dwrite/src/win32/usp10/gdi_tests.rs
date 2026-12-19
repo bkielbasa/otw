@@ -2431,6 +2431,89 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The guest's kashida checks (#849, #833), all of them, as Windows
+/// passes them: ScriptJustify's kashida points on made-up classes;
+/// then DejaVu Sans' salam, relative to the font's own advances and
+/// kashida glyph: ScriptShape's classes (0 7 14 from the left),
+/// GCP_KASHIDA's two kashida glyphs before the seen with lpOrder as it
+/// was, nothing under a kashida's width, and SSA_FIT's widths.
+#[test]
+fn usp_guest_kashidas_are_windows() {
+    let (ctx, mut m) = crate::win32::nt6::testing::x86();
+    let rows: [(&[u16], &[i32], i32, u32, &[i32], u32); 12] = [
+        (&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 13, 7, &[0, 13, 0, 0, 0, 0, 0], S_OK),
+        (&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 15, 7, &[0, 8, 0, 0, 0, 7, 0], S_OK),
+        (&[9, 12, 0, 1, 9, 12, 0], &[24, 7, 7, 8, 24, 7, 7], 6, 7, &[0, 0, 0, 6, 0, 0, 0], S_OK),
+        (&[9, 12, 0], &[24, 7, 7], 5, 7, &[1, 2, 2], S_OK),
+        (&[9, 12, 0], &[24, 7, 7], 5, 0, &[0, 0, 0], S_OK),
+        (&[0, 7, 14], &[15, 14, 20], 13, 7, &[0, 0, 13], S_OK),
+        (&[13, 12, 0], &[10, 7, 7], 13, 7, &[0, 0, 13], S_OK),
+        (&[13, 0, 13, 0], &[9, 9, 9, 9], 8, 4, &[0, 0, 0, 8], S_OK),
+        (&[7, 1, 8], &[10, 5, 7], 13, 6, &[0, 0, 7], S_OK),
+        (&[0, 0, 7], &[7, 7, 7], 5, 1, &[0, 0, 0], S_FALSE),
+        (&[0, 14], &[9, 9], 8, 4, &[0, 8], S_OK),
+        (&[9, 0x200, 14], &[10, 0, 20], 13, 7, &[0, 13, 0], S_OK),
+    ];
+    for (r, (cls, adv, dx, min, gain, want)) in rows.into_iter().enumerate() {
+        for (i, (&class, &advance)) in cls.iter().zip(adv).enumerate() {
+            // uJustification, fClusterStart (bit 4), fDiacritic (bit 5).
+            let attr = class & 15 | if class & 0x200 != 0 { 1 << 5 } else { 1 << 4 };
+            let _ = m.write_bytes(0x5400 + i as u32 * 2, &attr.to_le_bytes());
+            let _ = m.write_u32(0x5800 + i as u32 * 4, advance as u32);
+        }
+        let hr = usp(&ctx, &mut m, "ScriptJustify", &[0x5400, 0x5800, cls.len() as u32, dx as u32, min, 0x5C00]);
+        let got: Vec<i32> = i32s(&mut m, 0x5C00, cls.len()).iter().zip(adv).map(|(g, a)| g - a).collect();
+        assert_eq!((hr, &got[..]), (want, gain), "row {r}");
+    }
+    let Some(hdc) = dc_with(&ctx, &mut m, "DejaVu Sans", 24) else { return };
+    let salam = "\u{633}\u{644}\u{627}\u{645}";
+    let rtl = Analysis::new(script::ARABIC, true, 1).0;
+    let (hr, shaped, attrs) = guest_shape(&ctx, &mut m, hdc, salam, rtl);
+    assert_eq!((hr, shaped.len()), (S_OK, 3));
+    assert_eq!(attrs.iter().map(|a| a & 15).collect::<Vec<_>>(), [0, 7, 14]);
+    // ScriptGetFontProperties' wgKashida and its advance.
+    let _ = m.write_u32(0x1FE0, 0);
+    let _ = m.write_u32(0x5D00, 16);
+    assert_eq!(usp(&ctx, &mut m, "ScriptGetFontProperties", &[hdc, 0x1FE0, 0x5D00]), S_OK);
+    usp(&ctx, &mut m, "ScriptFreeCache", &[0x1FE0]);
+    let kashida = u16s(&mut m, 0x5D00 + 10, 1)[0];
+    assert_ne!(gdi(&ctx, &mut m, "GetCharABCWidthsI", &[hdc, u32::from(kashida), 1, 0, 0x5E00]), 0);
+    let kw: i32 = i32s(&mut m, 0x5E00, 3).iter().sum();
+    assert!(kw > 1 && kashida != 0xFFFF);
+    let len = put(&mut m, 0x1000, salam);
+    let flags = GCP_REORDER | 0x10;
+    let natural = (placement_with(&ctx, &mut m, hdc, len, 0, flags, &[]) & 0xFFFF) as i32;
+    let (plain_glyphs, plain_dx, plain_order) = (u16s(&mut m, 0x3600, 3), i32s(&mut m, 0x3300, 3), u32s(&mut m, 0x3200, 4));
+    assert_eq!(m.read_u32(0x3000 + 28).unwrap(), 3);
+    let more = 2 * kw - 1;
+    let kashidas = flags | GCP_JUSTIFY | 0x400 | GCP_MAXEXTENT;
+    let wide = placement_with(&ctx, &mut m, hdc, len, natural + more, kashidas, &[]);
+    assert_eq!(((wide & 0xFFFF) as i32, m.read_u32(0x3000 + 28).unwrap(), m.read_u32(0x3000 + 32).unwrap()), (natural + more, 5, 4));
+    assert_eq!(u16s(&mut m, 0x3600, 5), [plain_glyphs[0], plain_glyphs[1], kashida, kashida, plain_glyphs[2]]);
+    let dx = i32s(&mut m, 0x3300, 5);
+    assert_eq!(dx, [plain_dx[0], plain_dx[1], kw - 1, kw, plain_dx[2]]);
+    assert_eq!(u32s(&mut m, 0x3200, 4), plain_order);
+    assert_eq!(i32s(&mut m, 0x3400, 1)[0], dx[0] + dx[1] + dx[2] - 1);
+    // Without GCP_GLYPHSHAPE it is GCP_JUSTIFY alone: no space, nothing.
+    let unshaped = placement_with(&ctx, &mut m, hdc, len, natural + more, kashidas & !0x10, &[]);
+    assert_eq!((unshaped & 0xFFFF) as i32, natural);
+    let under = placement_with(&ctx, &mut m, hdc, len, natural + kw - 1, kashidas, &[]);
+    assert_eq!(((under & 0xFFFF) as i32, m.read_u32(0x3000 + 28).unwrap()), (natural, 3));
+    // SSA_FIT.
+    let widths = |m: &mut Sparse, flags: u32, width: i32| -> Vec<i32> {
+        assert_eq!(usp(&ctx, m, "ScriptStringAnalyse", &[hdc, 0x1000, len, len * 2 + 16, u32::MAX, SSA_GLYPHS | flags, width as u32, 0, 0, 0, 0, 0, 0x800]), S_OK);
+        let ssa = m.read_u32(0x800).unwrap();
+        assert_eq!(usp(&ctx, m, "ScriptStringGetLogicalWidths", &[ssa, 0xA00]), S_OK);
+        let out = i32s(m, 0xA00, len as usize);
+        usp(&ctx, m, "ScriptStringFree", &[0x800]);
+        out
+    };
+    let own = widths(&mut m, 0, 0);
+    assert_eq!(widths(&mut m, SSA_FIT, natural + more), [own[0] + more, own[1], own[2], own[3]]);
+    let fitted = widths(&mut m, SSA_FIT, natural + 2);
+    assert_eq!((fitted.iter().sum::<i32>(), fitted[0]), (natural + 2, own[0] + 1));
+}
+
 /// ScriptStringOut after SSA_FIT and ScriptTextOut with piJustify draw
 /// the kashidas (#849): salam in DejaVu Sans three kashidas wider has
 /// ink through the gap before the seen, where the line only widened

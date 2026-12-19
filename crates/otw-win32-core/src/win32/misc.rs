@@ -1097,6 +1097,9 @@ pub const GCP_LIGATE: u32 = 0x0020;
 pub const GCP_DIACRITIC: u32 = 0x0100;
 /// GCP_JUSTIFY (with GCP_MAXEXTENT): lpDx widened to nMaxExtent.
 pub const GCP_JUSTIFY: u32 = 0x0001_0000;
+/// GCP_KASHIDA (with GCP_JUSTIFY and GCP_GLYPHSHAPE): Arabic widened by
+/// kashida glyphs.
+pub const GCP_KASHIDA: u32 = 0x0400;
 /// GCP_CLASSIN: lpClass holds preset classes.
 pub const GCP_CLASSIN: u32 = 0x0008_0000;
 /// GCP_DISPLAYZWG, GCP_NUMERICOVERRIDE, GCP_NEUTRALOVERRIDE and
@@ -1224,8 +1227,12 @@ pub fn placed_text(units: &[u16], reorder: bool, shape: impl Fn(&[u16], Option<&
 /// - a character the DC's font has no glyph for is its blank glyph with
 ///   no width: no linked font's glyph ("a", U+65E5, "b" in Tahoma: glyphs
 ///   68 3 69, lpDx 13 0 13, where GetTextExtentPoint32W gives 50);
-/// - lpGlyphs[0]'s ligature limit changes nothing; GCP_KASHIDA is not
-///   implemented (#833).
+/// - lpGlyphs[0]'s ligature limit changes nothing;
+/// - GCP_KASHIDA with GCP_JUSTIFY, GCP_MAXEXTENT and GCP_GLYPHSHAPE
+///   (runs 50334625634 and 50470916569): kashida glyphs before the
+///   glyphs at the line's kashida points, lpGlyphs and lpDx longer by
+///   them and nGlyphs their count, lpOrder as without them
+///   (`Line::kashida_stretch`, `lpk::insert_kashidas`).
 #[allow(clippy::too_many_arguments)]
 fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, units: &[u16], max_extent: i32, results: u32, flags: u32, wide: bool) -> Option<u32> {
     use crate::win32::{lpk, ttfont};
@@ -1329,10 +1336,25 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
         }
     }
     let text = &units[..count];
+    // GCP_KASHIDA (with GCP_GLYPHSHAPE; without it the line is widened
+    // as without GCP_KASHIDA, measured): kashida glyphs at the line's
+    // kashida points when it is to be a kashida wider or more; else,
+    // and with a font that has no kashida glyph, GCP_JUSTIFY's spaces.
+    let mut stretch = None;
     if flags & GCP_JUSTIFY != 0 && flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
-        placed.line.justify(&placed.logical, max_extent);
+        let kashida = truetype.as_ref().filter(|_| flags & GCP_KASHIDA != 0 && flags & GCP_GLYPHSHAPE != 0).and_then(|(font, _)| {
+            let glyph = font.glyph(0x640);
+            (glyph != 0).then(|| (glyph, font.advance(glyph)))
+        });
+        stretch = kashida.and_then(|k| Some((placed.line.kashida_stretch(&placed.logical, max_extent, k.1)?, k)));
+        if stretch.is_none() {
+            placed.line.justify(&placed.logical, max_extent);
+        }
     }
     let mut placement = lpk::placement(&placed.line, &placed.logical, &placed.from, reorder);
+    if let Some((stretch, kashida)) = &stretch {
+        lpk::insert_kashidas(&mut placement, stretch, *kashida);
+    }
     if !reorder {
         // Not reordered: the string as it is.
         placement.out = text.to_vec();
