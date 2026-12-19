@@ -11051,15 +11051,15 @@ mod tests {
     }
 
     /// What the LABELS and LABELS6 guests check (scripts/guests/labels.c,
-    /// #866), as Windows answered them (windows-oracle runs 50367668728
-    /// and 50375896949: LABELS 34 checks, LABELS6 35, none failed): the
-    /// check's name in the guest, and what it is in comctl32 version 5
-    /// and in version 6: `D` DrawTextW's (the ink of its kerned line, or
-    /// DT_CALCRECT's width), `T` TextOutW's (or GetTextExtentPoint32W's
-    /// width), 0 not checked in that version. The message box's row is
-    /// held by the core's
-    /// `a_message_boxes_text_control_is_as_wide_as_its_label_measures`.
-    const LABELS_CHECKS: [(&str, u8, u8); 34] = [
+    /// #866, #885 to #887), as Windows answered them (windows-oracle
+    /// runs 50404809600 and 50410055111: LABELS 106 checks, LABELS6 151,
+    /// none failed): the check's name in the guest, and what it is in
+    /// comctl32 version 5 and in version 6: `D` DrawTextW's (the ink of
+    /// its kerned line, or DT_CALCRECT's width), `T` TextOutW's (or
+    /// GetTextExtentPoint32W's width), 0 not checked in that version.
+    /// The checks of numbers are in `LABELS_NUMBERS`, the ones other
+    /// tests hold in `LABELS_ELSEWHERE`.
+    const LABELS_CHECKS: [(&str, u8, u8); 39] = [
         ("TabbedTextOutW draws DrawTextW's line and returns its width", D, D),
         ("GetTabbedTextExtentW is DT_CALCRECT's width", D, D),
         ("DrawTextW kerns the text (DT_CALCRECT narrower than GetTextExtentPoint32W)", D, D),
@@ -11094,9 +11094,74 @@ mod tests {
         ("a tree item's text rectangle", T, T),
         ("a toolbar button's text", D, D),
         ("a toolbar button's width", D, D),
+        ("a status bar's text", T, D),
+        ("a tool tip's text", T, D),
+        ("a tool tip's width", T, D),
+        ("a push button's ideal size (BCM_GETIDEALSIZE)", 0, D),
+        ("a check box's ideal size (BCM_GETIDEALSIZE)", 0, D),
     ];
     const D: u8 = 1;
     const T: u8 = 2;
+
+    /// The guest's checks of the numbers controls work out (#885 to
+    /// #887; its `padding`, `equal` and the checks beside them): the
+    /// check's name and how often comctl32 version 5's and version 6's
+    /// run makes it.
+    const LABELS_NUMBERS: [(&str, u8, u8); 33] = [
+        ("a column fitted to its items (LVSCW_AUTOSIZE) is its text and 8 wide", 1, 1),
+        ("a list-mode item's label (LVIR_LABEL) is its text and 12 wide", 1, 1),
+        ("a small-icon item's label (LVIR_LABEL) is its text and 4 wide", 1, 1),
+        ("a list toolbar's button without an image is its text and 11 wide", 1, 1),
+        ("a tool tip is its text and 6 wide", 1, 0),
+        ("a tool tip is its text and 13 wide", 0, 1),
+        ("a tool tip's height, a line and 4 (5 in version 6)", 1, 1),
+        ("TTM_ADJUSTRECT of (100,100)-(200,120)", 1, 1),
+        ("a push button's ideal size (BCM_GETIDEALSIZE) is its text and 8 wide", 0, 1),
+        ("a check box's ideal size (BCM_GETIDEALSIZE) is its text and 20 wide", 0, 1),
+        ("a status bar's height in its font, a line and 7 (4 in version 6)", 1, 1),
+        ("BCM_GETIDEALSIZE of version 5's button", 8, 0),
+        ("version 5's button leaves BCM_GETIDEALSIZE's SIZE alone", 8, 0),
+        ("BCM_GETIDEALSIZE of version 6's button", 0, 8),
+        ("push", 0, 4),
+        ("default push", 0, 4),
+        ("check box", 0, 4),
+        ("radio", 0, 4),
+        ("3-state", 0, 4),
+        ("group", 0, 4),
+        ("push-like check", 0, 4),
+        ("a button without text: BCM_GETIDEALSIZE is the size it has", 0, 7),
+        ("a column fitted to a short text", 4, 4),
+        ("the only column fitted to its header", 4, 4),
+        ("a column fitted to its header", 4, 4),
+        ("the last column fitted to its header", 4, 4),
+        ("the last column fitted to its header after one 40 wide", 4, 4),
+        ("a column fitted to its item \"x\"", 4, 4),
+        ("a column fitted to empty subitems", 4, 4),
+        ("a list toolbar's text button", 4, 4),
+        ("a list toolbar's button \"x\"", 4, 4),
+        ("a list toolbar's button height", 4, 4),
+        ("a list toolbar's TB_GETBUTTONSIZE", 4, 4),
+    ];
+
+    /// The guest's checks that other unit tests hold: the name, how
+    /// often in each version, and the test.
+    const LABELS_ELSEWHERE: [(&str, u8, u8, &str); 15] = [
+        ("a message box's text control measures as DT_CALCRECT", 1, 1, "otw-win32-core: a_message_boxes_text_control_is_as_wide_as_its_label_measures"),
+        ("comctl32 exports TaskDialog and TaskDialogIndirect in version 6 only", 1, 1, "otw-win32-core: the_task_dialog_is_comctl32_version_6s_alone"),
+        ("TaskDialog returns the button pressed (IDNO)", 0, 1, "taskdialog: a_task_dialog_ends_with_the_button_pressed"),
+        ("a TaskDialog with no buttons named has OK", 0, 1, "taskdialog: a_task_dialogs_buttons_and_defaults"),
+        ("closing a TaskDialog with a Cancel button is IDCANCEL", 0, 1, "taskdialog: a_task_dialog_ends_with_the_button_pressed"),
+        ("TaskDialogIndirect returns the button, the radio button and the verification box", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("a callback's S_FALSE to TDN_BUTTON_CLICKED keeps the dialog open", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("the callback's notifications in Windows' order", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("the callback is told TDN_CREATED", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("the callback is told of the verification box, the radio button and the button", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("the callback's last word is TDN_DESTROYED", 0, 1, "taskdialog: a_task_dialog_tells_its_callback_and_returns_what_was_chosen"),
+        ("the default radio button and TDF_VERIFICATION_FLAG_CHECKED are what an untouched dialog returns", 0, 1, "taskdialog: a_task_dialog_ends_with_the_button_pressed"),
+        ("TaskDialogIndirect with a wrong cbSize is E_INVALIDARG, its button 0", 0, 1, "taskdialog: a_task_dialogs_configuration_is_read_packed_in_both_layouts"),
+        ("TaskDialogIndirect without a configuration is E_INVALIDARG", 0, 1, "taskdialog: a_task_dialogs_configuration_is_read_packed_in_both_layouts"),
+        ("TDM_CLICK_BUTTON of an id no button has ends the dialog with that id", 0, 1, "taskdialog: a_task_dialog_ends_with_the_button_pressed"),
+    ];
 
     /// The guest's run, on OTW's controls themselves: each control made
     /// in a window, given "AVATAR To office" in DejaVu Sans 16 and
@@ -11194,9 +11259,17 @@ mod tests {
             [calc, extent, ink[0], ink[1]]
         }
 
-        fn check(&mut self, what: &'static str, ok: bool, got: String) {
-            let row = LABELS_CHECKS.iter().find(|row| row.0 == what).unwrap_or_else(|| panic!("{what}: not one of the guest's checks"));
-            assert!(if self.v6 { row.2 } else { row.1 } != 0, "{what}: not checked in this version");
+        /// A check's row: its name and what it is in this version (a
+        /// label's or a width's kind, or how often a number is checked).
+        fn row(&self, what: &str) -> (&'static str, u8) {
+            let rows = LABELS_CHECKS.iter().chain(LABELS_NUMBERS.iter());
+            let row = rows.clone().find(|row| row.0 == what).unwrap_or_else(|| panic!("{what}: not one of the guest's checks"));
+            (row.0, if self.v6 { row.2 } else { row.1 })
+        }
+
+        fn check(&mut self, what: &str, ok: bool, got: String) {
+            let (what, times) = self.row(what);
+            assert!(times != 0, "{what}: not checked in this version");
             self.done.push(what);
             if !ok {
                 self.failed.push(format!("{what}: {got} (DT_CALCRECT {}, GetTextExtentPoint32W {}, DrawTextW's ink {}, TextOutW's {})", self.kerned[0], self.kerned[1], self.kerned[2], self.kerned[3]));
@@ -11204,12 +11277,70 @@ mod tests {
         }
 
         fn expected(&self, what: &str) -> u8 {
-            let row = LABELS_CHECKS.iter().find(|row| row.0 == what).unwrap_or_else(|| panic!("{what}: not one of the guest's checks"));
-            if self.v6 { row.2 } else { row.1 }
+            self.row(what).1
+        }
+
+        /// The guest's `equal`: a number a control works out.
+        fn equal(&mut self, what: &str, got: i32, expect: i32) {
+            self.check(what, got == expect, format!("{got}, not {expect}"));
+        }
+
+        /// The guest's `padding`: what a control adds to the plain text.
+        fn padding(&mut self, what: &str, of_plain: i32, expect: i32) {
+            let more = of_plain - self.plain[1];
+            self.check(&format!("{what} is its text and {expect} wide"), more == expect, format!("its text and {more}"));
+        }
+
+        /// GetTextExtentPoint32W of a text in a font.
+        fn extent(&mut self, font: u32, text: u32, n: u32) -> i32 {
+            let dc = self.call("GDI32.dll", "CreateCompatibleDC", &[0]);
+            self.call("GDI32.dll", "SelectObject", &[dc, font]);
+            self.call("GDI32.dll", "GetTextExtentPoint32W", &[dc, text, n, 0xA_1000]);
+            self.call("GDI32.dll", "DeleteDC", &[dc]);
+            self.memory.read_u32(0xA_1000).unwrap() as i32
+        }
+
+        /// The guest's `line_of`: a font's tmHeight.
+        fn line_of(&mut self, font: u32) -> i32 {
+            let dc = self.call("GDI32.dll", "CreateCompatibleDC", &[0]);
+            self.call("GDI32.dll", "SelectObject", &[dc, font]);
+            self.call("GDI32.dll", "GetTextMetricsW", &[dc, 0xA_1100]);
+            self.call("GDI32.dll", "DeleteDC", &[dc]);
+            self.memory.read_u32(0xA_1100).unwrap() as i32
+        }
+
+        /// The guest's `measure` of another font.
+        fn measure_in(&mut self, font: u32, text: u32) -> [i32; 4] {
+            let own = std::mem::replace(&mut self.font, font);
+            let measured = self.measure(text);
+            self.font = own;
+            measured
+        }
+
+        /// A window of the guest's that is not shown (its probes').
+        fn hidden(&mut self, class: &str, text: &str, style: u32, width: i32, height: i32) -> u32 {
+            let params = user::CreateParams { class: class.into(), title: text.as_bytes().to_vec(), style: 0x4000_0000 | style, width, height, parent: LABELS_TOP, wide: true, ..Default::default() };
+            let hwnd = user::create_window(&self.ctx, &mut self.memory, params);
+            assert_ne!(hwnd, 0, "{class}");
+            hwnd
+        }
+
+        fn window_size(&self, hwnd: u32) -> (i32, i32) {
+            self.ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap()
+        }
+
+        /// BCM_GETIDEALSIZE with the SIZE given: what it returns and
+        /// the SIZE afterwards.
+        fn ideal(&mut self, button: u32, size: (i32, i32)) -> (u32, (i32, i32)) {
+            let at = 0xA_1200;
+            self.memory.write_u32(at, size.0 as u32);
+            self.memory.write_u32(at + 4, size.1 as u32);
+            let result = self.send(button, 0x1601, 0, at);
+            (result, (self.memory.read_u32(at).unwrap() as i32, self.memory.read_u32(at + 4).unwrap() as i32))
         }
 
         /// The guest's `label`: a label's ink is DrawTextW's or TextOutW's.
-        fn label(&mut self, what: &'static str, ink: i32) {
+        fn label(&mut self, what: &str, ink: i32) {
             match self.expected(what) {
                 0 => {}
                 expect => self.check(what, ink == self.kerned[if expect == D { 2 } else { 3 }], format!("ink {ink}")),
@@ -11218,7 +11349,7 @@ mod tests {
 
         /// The guest's `width`: a width worked out from the kerned label
         /// and from the plain one.
-        fn width(&mut self, what: &'static str, of_kerned: i32, of_plain: i32) {
+        fn width(&mut self, what: &str, of_kerned: i32, of_plain: i32) {
             let text = of_kerned - (of_plain - self.plain[1]);
             let expect = self.expected(what);
             self.check(what, text == self.kerned[if expect == D { 0 } else { 1 }], format!("{of_kerned} for the kerned text, {of_plain} for the plain one: the text {text}"));
@@ -11254,7 +11385,9 @@ mod tests {
             }
             let mut shared = self.ctx.shared.borrow_mut();
             let (ox, oy) = user::with_painter(&mut shared, hwnd, true, |p| (p.ox, p.oy)).unwrap();
-            Self::ink_of(&shared.gdi.surfaces[&LABELS_TOP], ox + x0, oy + y0, ox + x1.min(w), oy + y1.min(h))
+            // (A tool tip is a window of its own.)
+            let top = user::dc_geometry(&shared.gui, hwnd, true).unwrap().0;
+            Self::ink_of(&shared.gdi.surfaces[&top], ox + x0, oy + y0, ox + x1.min(w), oy + y1.min(h))
         }
     }
 
@@ -11379,6 +11512,24 @@ mod tests {
         }
         run.send(bar, 0x444, 2, item); // TB_ADDBUTTONSW
         run.send(bar, 0x421, 0, 0); // TB_AUTOSIZE
+        let status = run.child("msctls_statusbar32", "", 0, [0, 0, 0, 0]);
+        run.send(status, 0x0005, 0, 0);
+        run.send(status, 0x040B, 0, KERNED_AT); // SB_SETTEXTW
+        // A tool tip shown where it is told to be: WS_EX_TOPMOST;
+        // WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP; TTF_TRACK | TTF_ABSOLUTE.
+        let tool = 0xA_4000;
+        let tip = {
+            let params = user::CreateParams { ex_style: 8, class: "tooltips_class32".into(), style: 0x8000_0000 | 3, parent: LABELS_TOP, wide: true, ..Default::default() };
+            user::create_window(&run.ctx, &mut run.memory, params)
+        };
+        assert_ne!(tip, 0, "the tool tip");
+        for (offset, value) in [(0, 40), (4, 0x20 | 0x80), (8, LABELS_TOP), (12, 1), (16, 0), (20, 0), (24, 0), (28, 0), (32, 0), (36, KERNED_AT)] {
+            run.memory.write_u32(tool + offset, value);
+        }
+        run.send(tip, user::WM_SETFONT, font, 1);
+        run.send(tip, 0x432, 0, tool); // TTM_ADDTOOLW
+        run.send(tip, 0x412, 0, 300 | 470 << 16); // TTM_TRACKPOSITION
+        run.send(tip, 0x411, 1, tool); // TTM_TRACKACTIVATE
 
         let ink = run.window_ink(push, 5, 4, -5, -4);
         run.label("a push button", ink);
@@ -11408,6 +11559,9 @@ mod tests {
         }
         let ink = run.window_ink(header, 2, 2, 298, -2);
         run.label("a header item", ink);
+        // (#885) In the font WM_SETFONT gave it.
+        let ink = run.window_ink(status, 2, 2, -24, -1);
+        run.label("a status bar's text", ink);
         {
             let columns = run.send(lv, 0x101F, 0, 0); // LVM_GETHEADER
             assert_ne!(columns, 0, "LVM_GETHEADER");
@@ -11438,6 +11592,9 @@ mod tests {
                 small_label[k] = run.rect_at(rect).width();
             }
             run.width("a column fitted to its items (LVSCW_AUTOSIZE)", fitted[0], fitted[1]);
+            run.padding("a column fitted to its items (LVSCW_AUTOSIZE)", fitted[1], 8);
+            run.padding("a list-mode item's label (LVIR_LABEL)", list_label[1], 12);
+            run.padding("a small-icon item's label (LVIR_LABEL)", small_label[1], 4);
             run.width("a list-mode item's label (LVIR_LABEL)", list_label[0], list_label[1]);
             run.width("a small-icon item's label (LVIR_LABEL)", small_label[0], small_label[1]);
             let ink = run.window_ink(icons[0], 0, 0, 0, 0);
@@ -11463,33 +11620,216 @@ mod tests {
             let ink = run.window_ink(bar, a.left + 2, a.top + 2, a.right - 2, a.bottom - 2);
             run.label("a toolbar button's text", ink);
             run.width("a toolbar button's width", a.width(), b.width());
+            // (#886) A TBSTYLE_LIST button without an image (I_IMAGENONE).
+            run.padding("a list toolbar's button without an image", b.width(), 11);
+        }
+        let line = run.line_of(font);
+        {
+            // (#885) In the font WM_SETFONT gave it.
+            let a = run.window_size(tip);
+            let shown = run.ctx.shared.borrow().gui.window(tip).is_some_and(|w| w.visible);
+            let ink = if shown { run.window_ink(tip, 2, 2, -2, -2) } else { 0 };
+            run.memory.write_u32(tool + 36, PLAIN_AT);
+            run.send(tip, 0x439, 0, tool); // TTM_UPDATETIPTEXTW
+            let b = run.window_size(tip);
+            run.label("a tool tip's text", ink);
+            run.width("a tool tip's width", a.0, b.0);
+            run.padding("a tool tip", b.0, if v6 { 13 } else { 6 });
+            run.equal("a tool tip's height, a line and 4 (5 in version 6)", b.1, line + if v6 { 5 } else { 4 });
+            run.set_rect(rect, [100, 100, 200, 120]);
+            run.send(tip, 0x41F, 1, rect); // TTM_ADJUSTRECT
+            let adjusted = run.rect_at(rect);
+            let wanted = if v6 { crate::win32::gfx::Rect::new(94, 98, 205, 121) } else { crate::win32::gfx::Rect::new(97, 98, 202, 121) };
+            run.check("TTM_ADJUSTRECT of (100,100)-(200,120)", adjusted == wanted, format!("{adjusted:?}"));
+            run.send(tip, 0x411, 0, tool);
+        }
+        if v6 {
+            // (#887)
+            for (what, button, more) in [("a push button's ideal size (BCM_GETIDEALSIZE)", push, 8), ("a check box's ideal size (BCM_GETIDEALSIZE)", checkbox, 20)] {
+                let a = run.ideal(button, (0, 0)).1;
+                run.call("USER32.dll", "SetWindowTextW", &[button, PLAIN_AT]);
+                let b = run.ideal(button, (0, 0)).1;
+                run.width(what, a.0, b.0);
+                run.padding(what, b.0, more);
+            }
+        }
+        // The guest's `probes`: the sizes controls work out from their
+        // font and text (#885, #886, #887).
+        let (empty, x, zero) = (0xA_0310, 0xA_0300, 0xA_0340);
+        run.memory.write_bytes(empty, &crate::win32::nt6::testing::wide(""));
+        run.memory.write_bytes(0xA_0320, &crate::win32::nt6::testing::wide("nn"));
+        run.memory.write_bytes(0xA_0330, &crate::win32::nt6::testing::wide("nnn"));
+        run.memory.write_bytes(zero, &crate::win32::nt6::testing::wide("0"));
+        let status_height = run.window_size(status).1;
+        run.equal("a status bar's height in its font, a line and 7 (4 in version 6)", status_height, line + if v6 { 4 } else { 7 });
+        {
+            // BCM_GETIDEALSIZE of each kind of button, in two fonts.
+            let lf = crate::win32::gdi::LogFont { height: -24, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+            let big = run.ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+            let big_plain = run.measure_in(big, PLAIN_AT);
+            let (zero, big_zero, big_line) = (run.extent(font, zero, 1), run.extent(big, zero, 1), run.line_of(big));
+            // BS_PUSHBUTTON, BS_DEFPUSHBUTTON, BS_AUTOCHECKBOX,
+            // BS_AUTORADIOBUTTON, BS_AUTO3STATE, BS_GROUPBOX, BS_PUSHLIKE,
+            // BS_MULTILINE.
+            let kinds = [("push", 0), ("default push", 1), ("check box", 3), ("radio", 9), ("3-state", 6), ("group", 7), ("push-like check", 3 | 0x1000), ("multiline push", 0x2000)];
+            for (k, (name, style)) in kinds.into_iter().enumerate() {
+                let button = run.hidden("Button", plain_text, style, 50, 20);
+                run.send(button, user::WM_SETFONT, font, 1);
+                let (result, s) = run.ideal(button, (-1, -1));
+                run.send(button, user::WM_SETFONT, big, 1);
+                let g = run.ideal(button, (-1, -1)).1;
+                run.call("USER32.dll", "SetWindowTextW", &[button, empty]);
+                let e = run.ideal(button, (-1, -1)).1;
+                if !v6 {
+                    run.equal("BCM_GETIDEALSIZE of version 5's button", result as i32, 0);
+                    run.check("version 5's button leaves BCM_GETIDEALSIZE's SIZE alone", s == (-1, -1), format!("{s:?}"));
+                } else {
+                    // A push button: its text and 8 each way; a check box
+                    // or a radio button: its text and 2, its mark's 13
+                    // and half a "0", a line and 2 high; a push-like one
+                    // both; a three-state box and a group box: the size
+                    // they have.
+                    let (mark, push, own) = (k == 2 || k == 3 || k == 6, k < 2 || k == 6, k == 4 || k == 5);
+                    let more = if push { 8 } else { 2 };
+                    run.equal("BCM_GETIDEALSIZE of version 6's button", result as i32, 1);
+                    if k < 7 {
+                        run.equal(name, s.0, if own { 50 } else { plain[0] + more + if mark { 13 + zero / 2 } else { 0 } });
+                        run.equal(name, s.1, if own { 20 } else { line + more });
+                        run.equal(name, g.0, if own { 50 } else { big_plain[0] + more + if mark { 13 + big_zero / 2 } else { 0 } });
+                        run.equal(name, g.1, if own { 20 } else { big_line + more });
+                        run.check("a button without text: BCM_GETIDEALSIZE is the size it has", e == (50, 20), format!("{e:?}"));
+                    }
+                }
+                run.call("USER32.dll", "DestroyWindow", &[button]);
+            }
+            run.call("GDI32.dll", "DeleteObject", &[big]);
+        }
+        // A fitted column in lists of two widths, with a border and
+        // without (LVSCW_AUTOSIZE -1, LVSCW_AUTOSIZE_USEHEADER -2).
+        for k in 0..4 {
+            let wide = if k & 1 != 0 { 300 } else { 205 };
+            let list = run.hidden("SysListView32", "", LVS_REPORT | if k & 2 != 0 { 0x0080_0000 } else { 0 }, wide, 60);
+            run.send(list, user::WM_SETFONT, font, 1);
+            column(&mut run, list, 0, PLAIN_AT, 30);
+            set_item(&mut run, list, 0, x);
+            let set_text = |run: &mut LabelsRun, text: u32| {
+                for (offset, value) in [(0, 1), (4, 0), (8, 0), (12, 0), (16, 0), (20, text)] {
+                    run.memory.write_u32(item + offset, value);
+                }
+                run.send(list, 0x1074, 0, item); // LVM_SETITEMTEXTW
+            };
+            let fitted = |run: &mut LabelsRun, column: u32, how: i32| {
+                run.send(list, 0x101E, column, how as u32); // LVM_SETCOLUMNWIDTH
+                run.send(list, 0x101D, column, 0) as i32 // LVM_GETCOLUMNWIDTH
+            };
+            if k == 0 {
+                // How narrow a fitted column gets: its text and 8; no
+                // narrower than 25 in version 6.
+                for text in [empty, x, 0xA_0320, 0xA_0330] {
+                    set_text(&mut run, text);
+                    let width = fitted(&mut run, 0, -1);
+                    let text = run.send(list, 0x1057, 0, text) as i32;
+                    run.equal("a column fitted to a short text", width, if v6 && text + 8 < 25 { 25 } else { text + 8 });
+                }
+                set_text(&mut run, x);
+            }
+            let only = fitted(&mut run, 0, -2);
+            let items = fitted(&mut run, 0, -1);
+            column(&mut run, list, 1, KERNED_AT, 30);
+            let first = fitted(&mut run, 0, -2);
+            let last = fitted(&mut run, 1, -2);
+            let last_items = fitted(&mut run, 1, -1);
+            run.send(list, 0x101E, 0, 40);
+            let narrow = fitted(&mut run, 1, -2);
+            // The only (the last) column: the rest of the list's window,
+            // its border included; another: its header's text and 12;
+            // the last no narrower than that. An empty subitem column:
+            // 12 (25 in version 6).
+            let x_wide = run.extent(font, x, 1);
+            run.equal("the only column fitted to its header", only, wide);
+            run.equal("a column fitted to its header", first, plain[1] + 12);
+            run.equal("the last column fitted to its header", last, (wide - first).max(kerned[1] + 12));
+            run.equal("the last column fitted to its header after one 40 wide", narrow, wide - 40);
+            run.equal("a column fitted to its item \"x\"", items, if v6 { 25 } else { x_wide + 8 });
+            run.equal("a column fitted to empty subitems", last_items, if v6 { 25 } else { 12 });
+            run.call("USER32.dll", "DestroyWindow", &[list]);
+        }
+        // A TBSTYLE_LIST toolbar's text buttons with and without images.
+        for k in 0..4 {
+            let bar = run.hidden("ToolbarWindow32", "", 0x1000 | 0x8 | 0x4 | 0x40, 600, 40);
+            run.send(bar, 0x41E, 20, 0); // TB_BUTTONSTRUCTSIZE
+            run.send(bar, user::WM_SETFONT, font, 1);
+            let mut images = 0;
+            if k & 1 != 0 {
+                images = run.call("COMCTL32.dll", "ImageList_Create", &[16, 16, 0x20, 1, 1]);
+                assert_ne!(images, 0, "ImageList_Create");
+                let bitmap = run.call("GDI32.dll", "CreateBitmap", &[16, 16, 1, 32, 0]);
+                run.call("COMCTL32.dll", "ImageList_Add", &[images, bitmap, 0]);
+                run.call("GDI32.dll", "DeleteObject", &[bitmap]);
+                run.send(bar, 0x430, 0, images); // TB_SETIMAGELIST
+            }
+            for n in 0..3u32 {
+                // I_IMAGENONE or image 0; TBSTATE_ENABLED, BTNS_AUTOSIZE
+                // (| BTNS_SHOWTEXT).
+                let style = 0x10 | if n < 2 { 0x40 } else { 0 };
+                for (offset, value) in [(0, if k & 2 != 0 { 0 } else { -2i32 as u32 }), (4, 200 + n), (8, 0x04 | style << 8), (12, 0), (16, if n == 1 { x } else { PLAIN_AT })] {
+                    run.memory.write_u32(item + 20 * n + offset, value);
+                }
+            }
+            run.send(bar, 0x444, 3, item); // TB_ADDBUTTONSW
+            run.send(bar, 0x421, 0, 0); // TB_AUTOSIZE
+            let x_wide = run.extent(font, x, 1);
+            run.send(bar, 0x41D, 0, rect); // TB_GETITEMRECT
+            run.send(bar, 0x41D, 1, rect2);
+            let (a, b) = (run.rect_at(rect), run.rect_at(rect2));
+            let size = run.send(bar, 0x43A, 0, 0); // TB_GETBUTTONSIZE
+            // A button whose image is I_IMAGENONE: its text and 11; one
+            // with an image (an image list or none): 31;
+            // TB_GETBUTTONSIZE: 27.
+            let more = if k & 2 != 0 { 31 } else { 11 };
+            run.equal("a list toolbar's text button", a.width(), plain[1] + more);
+            run.equal("a list toolbar's button \"x\"", b.width(), x_wide + more);
+            run.equal("a list toolbar's button height", a.height(), line + 6);
+            run.equal("a list toolbar's TB_GETBUTTONSIZE", (size & 0xFFFF) as i32, plain[1] + 27);
+            run.call("USER32.dll", "DestroyWindow", &[bar]);
+            if images != 0 {
+                run.call("COMCTL32.dll", "ImageList_Destroy", &[images]);
+            }
         }
         assert!(run.failed.is_empty(), "comctl32 version {}: {:#?}", if v6 { 6 } else { 5 }, run.failed);
-        // Every check of the guest's for this version was made.
-        let wanted: Vec<&str> = LABELS_CHECKS.iter().filter(|row| if v6 { row.2 } else { row.1 } != 0).map(|row| row.0).collect();
-        let mut done = run.done.clone();
-        done.sort_by_key(|what| LABELS_CHECKS.iter().position(|row| row.0 == *what));
-        assert_eq!(done, wanted);
+        // Every check of the guest's for this version was made, as
+        // often as the guest makes it.
+        let wanted = LABELS_CHECKS.iter().map(|row| (row.0, (row.1 != 0) as u8, (row.2 != 0) as u8)).chain(LABELS_NUMBERS.iter().copied());
+        for (what, v5s, v6s) in wanted {
+            assert_eq!(run.done.iter().filter(|done| **done == what).count(), if v6 { v6s } else { v5s } as usize, "{what}");
+        }
         // DT_CALCRECT, GetTextExtentPoint32W, DrawTextW's ink and
-        // TextOutW's: 128, 136, 127 and 135 on Windows and on OTW in the
-        // guest's own DejaVuSans.ttf (run 50367668728). The font found
-        // here may be another version (132, 140, 131, 139 in one), so
-        // only what the kerning takes off is held: 8 pixels of both.
-        assert_eq!([kerned[1] - kerned[0], kerned[3] - kerned[2], kerned[0] - kerned[2]], [8, 8, 1], "{kerned:?}");
-        Some(done.len())
+        // TextOutW's: 128, 136, 127 and 135 on Windows, and the plain
+        // text 150 by both (run 50410055111). The widths are Windows'
+        // since #888. (The ink is a pixel wider than Windows' while the
+        // glyphs are drawn from outlines that are not grid-fitted, #904.)
+        assert_eq!((kerned[0], kerned[1], plain[0], plain[1]), (128, 136, 150, 150), "{kerned:?} {plain:?}");
+        assert_eq!((kerned[2], kerned[3]), (128, 136), "{kerned:?}");
+        Some(run.done.len())
     }
 
-    /// #893: the LABELS guest's checks (LABELS.EXE: 34, with the message
-    /// box's in the core) on OTW's controls, without the guest.
+    /// The guest's checks held elsewhere, in comctl32 version 5 and 6.
+    fn labels_elsewhere() -> (usize, usize) {
+        LABELS_ELSEWHERE.iter().fold((0, 0), |(a, b), row| (a + row.1 as usize, b + row.2 as usize))
+    }
+
+    /// #893: the LABELS guest's checks (LABELS.EXE: 106, with the two
+    /// other tests hold) on OTW's controls, without the guest.
     #[test]
     fn the_labels_guests_checks_hold_in_comctl32_version_5() {
-        assert!(labels_guest(false).is_none_or(|checks| checks == 33));
+        assert!(labels_guest(false).is_none_or(|checks| checks + labels_elsewhere().0 == 106));
     }
 
-    /// #893: LABELS6.EXE's 35 (a list-mode item's ink too).
+    /// #893: LABELS6.EXE's 151 (a list-mode item's ink, the ideal sizes
+    /// and the task dialog too).
     #[test]
     fn the_labels_guests_checks_hold_in_comctl32_version_6() {
-        assert!(labels_guest(true).is_none_or(|checks| checks == 34));
+        assert!(labels_guest(true).is_none_or(|checks| checks + labels_elsewhere().1 == 151));
     }
 
     ::std::thread_local! {
