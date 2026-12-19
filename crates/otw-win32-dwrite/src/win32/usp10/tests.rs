@@ -1506,11 +1506,6 @@ fn arabic_letters_have_the_class_of_their_form_as_on_windows() {
     let mut wrong = Vec::new();
     for line in include_str!("testdata/letter849-windows.txt").lines() {
         let code = u16::from_str_radix(&line["letter6 DejaVu Sans ".len()..][..4], 16).unwrap();
-        // (Arabic Extended-A's letters join on Windows and not yet
-        // here: #928.)
-        if code >= 0x08A0 {
-            continue;
-        }
         let measured = |word: &str| -> Vec<u8> { line.split_once(word).unwrap().1.split_whitespace().map_while(|t| t.parse().ok()).collect() };
         // (The text, and the measured glyphs from the left: a
         // right-to-left item's last character first.)
@@ -1525,7 +1520,15 @@ fn arabic_letters_have_the_class_of_their_form_as_on_windows() {
         count += 1;
     }
     assert!(wrong.is_empty(), "{wrong:?}");
-    assert!(count > 200, "{count}");
+    assert_eq!(count, 254);
+    // Arabic Extended-A joins (#928): a beh after U+08A0 is final, one
+    // after U+08AA (right-joining) or U+08C9 is not, and behs around
+    // U+08C9 do not join through it.
+    use arabic::Form::*;
+    assert_eq!(arabic::forms(&[0x628, 0x8A0, 0x628]), [Init, Medi, Fina]);
+    assert_eq!(arabic::forms(&[0x628, 0x8AA, 0x628]), [Init, Fina, Isol]);
+    assert_eq!(arabic::forms(&[0x628, 0x8AD, 0x628]), [Isol, None, Isol]);
+    assert_eq!(arabic::forms(&[0x628, 0x8C9, 0x628]), [Isol, None, Isol]);
     assert_eq!(classes.into_iter().collect::<Vec<_>>(), [0, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     // A space in the item is an Arabic blank; a joiner, a mark and
     // punctuation have no class.

@@ -37,6 +37,16 @@ pub fn joining(code: u32) -> Joining {
         0x0671..=0x0673 | 0x0675..=0x0677 | 0x0688..=0x0699 | 0x06C0 | 0x06C3..=0x06CB | 0x06CD | 0x06CF | 0x06D2 | 0x06D3 | 0x06D5 | 0x06EE | 0x06EF => R,
         0x0750..=0x0758 | 0x075C..=0x076A | 0x076D..=0x0770 | 0x0772 | 0x0775..=0x0777 | 0x077A..=0x077F => D,
         0x0759..=0x075B | 0x076B | 0x076C | 0x0771 | 0x0773 | 0x0774 | 0x0778 | 0x0779 => R,
+        // Arabic Extended-A (#928). Windows' ScriptShape joins a letter
+        // after the dual-joining ones and after no other (measured: run
+        // 50470916569, `letter6`: the beh after U+08A0 has the final
+        // form's class); which of the others join the letter before
+        // them is Unicode's (the measured classes do not show it).
+        // U+08C9 is not skipped as a mark is (behs around it do not
+        // join).
+        0x08A0..=0x08A9 | 0x08AF | 0x08B0 | 0x08B3..=0x08B8 | 0x08BA..=0x08C8 => D,
+        0x08AA..=0x08AC | 0x08AE | 0x08B1 | 0x08B2 | 0x08B9 => R,
+        0x08C9 => U,
         // N'Ko's letters.
         0x07CA..=0x07EA => D,
         // Format characters (the Arabic letter mark, bidi controls) and
