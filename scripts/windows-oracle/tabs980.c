@@ -30,6 +30,9 @@
 #include <string.h>
 
 #ifdef TABS_V6
+#include <uxtheme.h>
+#include <vssym32.h>
+#pragma comment(lib, "uxtheme.lib")
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #endif
 
@@ -389,6 +392,12 @@ static void balloons(void) {
     balloon_case(L"A tip", 0, 0, L"Title", TTI_NONE, 0, "A tip, title Title");
     balloon_case(L"A tip", 0, 0, L"A much longer title", TTI_NONE, 0, "A tip, title A much longer title");
     balloon_case(L"A tip", 0, 0, L"T", TTI_NONE, 0, "A tip, title T");
+    balloon_case(L"A", 0, 0, L"W", TTI_NONE, 0, "A, title W");
+    balloon_case(L"A", 0, 0, L"Wi", TTI_NONE, 0, "A, title Wi");
+    balloon_case(L"A", 0, 0, L"Tip title here", TTI_NONE, 0, "A, title Tip title here");
+    balloon_case(L"A", 0, 0, L"Tip title here", TTI_INFO_LARGE, 0, "A, title Tip title here, TTI_INFO_LARGE");
+    balloon_case(L"ab\nab\nab", 200, 0, L"Title", TTI_INFO_LARGE, 0, "3 lines ab, title Title, TTI_INFO_LARGE");
+    balloon_case(L"A tip", 0, big, L"Title", TTI_INFO_LARGE, 0, "A tip, title Title, TTI_INFO_LARGE, Tahoma -24");
     balloon_case(L"A much longer tip than its title", 0, 0, L"Title", TTI_NONE, 0, "a long tip, title Title");
     balloon_case(L"ab\nab", 200, 0, L"Title", TTI_NONE, 0, "2 lines ab, title Title");
     balloon_case(L"ab\nab\nab", 200, 0, L"Title", TTI_NONE, 0, "3 lines ab, title Title");
@@ -416,6 +425,53 @@ static void balloons(void) {
     DeleteObject(big);
     DeleteObject(small);
 }
+
+#ifdef TABS_V6
+/* Version 6's balloon is themed: the fonts and margins of its parts. */
+static void theme_of_balloons(void) {
+    static const WCHAR *titles[] = {L"Title", L"A much longer title", L"T", L"W", L"Wi", L"Tip title here"};
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, L"", WS_POPUP | TTS_BALLOON, 0, 0, 0, 0, top, 0, inst, 0);
+    HTHEME theme = OpenThemeData(tip, L"TOOLTIP");
+    HDC dc = GetDC(tip);
+    static const struct {
+        int part;
+        const char *name;
+    } parts[] = {{TTP_STANDARD, "TTP_STANDARD"}, {TTP_STANDARDTITLE, "TTP_STANDARDTITLE"}, {TTP_BALLOON, "TTP_BALLOON"}, {TTP_BALLOONTITLE, "TTP_BALLOONTITLE"}, {TTP_BALLOONSTEM, "TTP_BALLOONSTEM"}};
+    printf("  the TOOLTIP theme: %s\n", theme ? "open" : "none");
+    for (int i = 0; theme && i < (int)(sizeof parts / sizeof parts[0]); i++) {
+        LOGFONTW lf = {0};
+        MARGINS m = {0};
+        HRESULT font = GetThemeFont(theme, dc, parts[i].part, 0, TMT_FONT, &lf);
+        HRESULT margins = GetThemeMargins(theme, dc, parts[i].part, 0, TMT_CONTENTMARGINS, 0, &m);
+        printf("    %s: font %s %ls %ld weight %ld; content margins %s %d %d %d %d\n", parts[i].name, font == S_OK ? "" : "(none)", lf.lfFaceName, lf.lfHeight, lf.lfWeight, margins == S_OK ? "" : "(none)", m.cxLeftWidth, m.cyTopHeight, m.cxRightWidth, m.cyBottomHeight);
+        if (font == S_OK && parts[i].part == TTP_BALLOONTITLE) {
+            HFONT f = CreateFontIndirectW(&lf), old = (HFONT)SelectObject(dc, f);
+            TEXTMETRICW tm;
+            GetTextMetricsW(dc, &tm);
+            printf("     its metrics: %ld high, %ld average;", tm.tmHeight, tm.tmAveCharWidth);
+            for (int t = 0; t < (int)(sizeof titles / sizeof titles[0]); t++) {
+                SIZE size = {0};
+                RECT r = {0, 0, 1000, 0};
+                GetTextExtentPoint32W(dc, titles[t], lstrlenW(titles[t]), &size);
+                DrawThemeText(theme, dc, TTP_BALLOONTITLE, 0, titles[t], -1, DT_CALCRECT | DT_SINGLELINE, 0, &r);
+                printf(" \"%ls\" %ld x %ld (DT_CALCRECT %ld x %ld)", titles[t], size.cx, size.cy, r.right, r.bottom);
+                {
+                    RECT ext = {0, 0, 0, 0};
+                    GetThemeTextExtent(theme, dc, TTP_BALLOONTITLE, 0, titles[t], -1, DT_SINGLELINE, 0, &ext);
+                    printf(" [GetThemeTextExtent %ld x %ld]", ext.right - ext.left, ext.bottom - ext.top);
+                }
+            }
+            printf("\n");
+            SelectObject(dc, old);
+            DeleteObject(f);
+        }
+    }
+    ReleaseDC(tip, dc);
+    if (theme)
+        CloseThemeData(theme);
+    DestroyWindow(tip);
+}
+#endif
 
 static LRESULT CALLBACK top_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_DRAWITEM)
@@ -450,6 +506,9 @@ int main(void) {
     padding_before();
     padding_styles();
     balloons();
+#ifdef TABS_V6
+    theme_of_balloons();
+#endif
     DestroyWindow(top);
     printf("done\n");
     return 0;

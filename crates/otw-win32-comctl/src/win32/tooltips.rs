@@ -163,14 +163,44 @@ const BALLOON_ROUNDEDNESS: i32 = 20;
 pub const BALLOON_STEMHEIGHT: i32 = 13;
 const BALLOON_STEMWIDTH: i32 = 10;
 const BALLOON_STEMINDENT: i32 = 20;
-/// A balloon's window round its text (comctl32 version 5, #971:
+/// TTM_ADJUSTRECT puts 12, 9, 11 and 8 round a balloon's text rectangle,
+/// where the text is drawn (comctl32 version 5 and 6, #971:
 /// `scripts/windows-oracle/tabs968.c`, run 50496630221, kept as
-/// `testdata/tabs968-windows.txt`): 26 wider than a line and 18 higher
-/// and its stem ("A" 8 wide: 34 x 46, "A tip" 25: 51 x 46, a line 15
-/// high); TTM_ADJUSTRECT puts 12, 9, 11 and 8 round a text rectangle,
-/// where the text is drawn.
-const BALLOON_SIZE_MARGIN: (i32, i32) = (13, 9);
+/// `testdata/tabs968-windows.txt`).
 const BALLOON_ADJUST: (i32, i32, i32, i32) = (12, 9, 11, 8);
+/// Version 6's balloon title: the theme's TTP_BALLOONTITLE font, Segoe
+/// UI -16 (21 high), on a row a pixel higher (#981, tabs980).
+const BALLOON_TITLE_FACE_V6: i32 = 21;
+const BALLOON_TITLE_ROW_V6: i32 = 22;
+
+/// A balloon's window size (#981: `scripts/windows-oracle/tabs980.c`,
+/// run 50505513634, kept as `testdata/tabs980-windows.txt` and
+/// `tabs980v6-windows.txt`) for its text `text` (DT_CALCRECT's width and
+/// height) in a font `font_height` high, a title `title_width` wide
+/// (version 5: in the bold of the tip's font; version 6: in the theme's
+/// title font), the title's icon (TTM_SETTITLE's wParam) and
+/// TTM_SETMARGIN's margins.
+///
+/// The text, its title row and the margins above and below make a room
+/// `c` high; the window is `c` and 26 + ⌈c / 3⌉ high, but no more than
+/// `c` and 40 (version 6: 25 + ⌊(c + 1) / 3⌋, no more than 39): a line
+/// of 15 makes a balloon 46 high, two 66, three 85, then 15 more a line.
+/// It is 26 wider than the text or title (version 6: 25), the title's
+/// icon and the margins either side. Version 5's title row is the font's
+/// height (16 with an icon, of any size, when that is more) and 6, its
+/// icon and 8 beside the text and title; version 6's row is 22, its icon
+/// 16 and 5 (TTI_*_LARGE: 32 and 5), and it has no margins.
+pub fn balloon_size(themed: bool, text: (i32, i32), font_height: i32, title_width: Option<i32>, icon: u32, margin: Rect) -> (i32, i32) {
+    let margin = if themed { Rect::default() } else { margin };
+    let (row, beside) = match (title_width, themed) {
+        (None, _) => (0, 0),
+        (Some(_), false) => (font_height.max(if icon != 0 { 16 } else { 0 }) + 6, if icon != 0 { 16 + 8 } else { 0 }),
+        (Some(_), true) => (BALLOON_TITLE_ROW_V6, if icon == 0 { 0 } else if (4..=6).contains(&icon) { 32 + 5 } else { 16 + 5 }),
+    };
+    let room = text.1 + row + margin.top + margin.bottom;
+    let (over_w, over_h) = if themed { (25, (25 + (room + 1) / 3).min(39)) } else { (26, (26 + (room + 2) / 3).min(40)) };
+    (text.0.max(title_width.unwrap_or(0)) + beside + over_w + margin.left + margin.right, room + over_h)
+}
 /// How far left of the point TTM_TRACKPOSITION gives a tracking balloon
 /// without TTF_ABSOLUTE starts (#971, tabs917: 584 for 600).
 const BALLOON_TRACK_INDENT: i32 = 16;
@@ -739,6 +769,22 @@ fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<Vec<u16>>, i32
     (lines, width, height)
 }
 
+/// A balloon title's width: in version 5 in bold, in version 6 in the
+/// theme's title font (`BALLOON_TITLE_FACE_V6`).
+fn title_width(ctx: &ApiContext, title: &[u16], themed: bool) -> i32 {
+    let face = if themed { gfx::pick_face(BALLOON_TITLE_FACE_V6, false) } else { faces().1 };
+    FaceLine::new(ctx, face, title).width(face)
+}
+
+/// A balloon's title row's height (`balloon_size`).
+fn balloon_title_row(ctx: &ApiContext, hwnd: u32, themed: bool) -> i32 {
+    if themed {
+        return BALLOON_TITLE_ROW_V6;
+    }
+    let icon = with_tip(ctx, hwnd, |t| t.title_icon);
+    tip_font(ctx, hwnd).height().max(if icon != 0 { 16 } else { 0 }) + 6
+}
+
 /// The tip's client size for its text (Wine's TOOLTIPS_CalcTipSize): the
 /// text and the margins; a balloon's (or a titled one's) wider margins,
 /// its title above and room for its stem.
@@ -746,10 +792,15 @@ pub fn tip_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     let (text, title, margin) = with_tip(ctx, hwnd, |t| (t.text.clone(), t.title.clone(), t.margin));
     let (_, width, height) = layout_text(ctx, hwnd, &text);
     let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
-    if balloon || !title.is_empty() {
+    if balloon {
+        let themed = ctx.shared.borrow().uxtheme.themed;
+        let icon = with_tip(ctx, hwnd, |t| t.title_icon);
+        return balloon_size(themed, (width, height), tip_font(ctx, hwnd).height(), (!title.is_empty()).then(|| title_width(ctx, &title, themed)), icon, margin);
+    }
+    if !title.is_empty() {
         let (_, bold) = faces();
         let (title_w, title_h) = if title.is_empty() { (0, 0) } else { (FaceLine::new(ctx, bold, &title).width(bold), bold.height + BALLOON_TITLE_TEXT_SPACING) };
-        let (mx, my) = if balloon { BALLOON_SIZE_MARGIN } else { (BALLOON_TEXT_MARGIN, BALLOON_TEXT_MARGIN) };
+        let (mx, my) = (BALLOON_TEXT_MARGIN, BALLOON_TEXT_MARGIN);
         (width.max(title_w) + 2 * mx + margin.left + margin.right, title_h + height + 2 * my + margin.top + margin.bottom + BALLOON_STEMHEIGHT)
     } else {
         let ((left, top, right, bottom), _) = plain_margins(ctx);
@@ -1546,6 +1597,8 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             } else {
                 plain_margins(ctx).1
             };
+            // (A version 6 balloon has no margins, #981.)
+            let margin = if balloon && ctx.shared.borrow().uxtheme.themed { Rect::default() } else { margin };
             rect.left -= sign * (left + margin.left);
             rect.top -= sign * (top + margin.top);
             rect.right += sign * (right + margin.right);
@@ -1602,7 +1655,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let laid: Vec<Option<FaceLine>> = lines.iter().map(|l| font.line(ctx, l)).collect();
     let (plain, _) = plain_margins(ctx);
     let mut on_dc: Vec<(i32, i32, &[u16])> = Vec::new();
-    let title = (!tip.title.is_empty()).then(|| FaceLine::new(ctx, bold, &tip.title));
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    let title = (!tip.title.is_empty()).then(|| FaceLine::new(ctx, if balloon && themed { gfx::pick_face(BALLOON_TITLE_FACE_V6, false) } else { bold }, &tip.title));
+    let title_row = if balloon { balloon_title_row(ctx, hwnd, themed) } else { bold.height + BALLOON_TITLE_TEXT_SPACING };
     let (width, height, region) = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map_or((0, 0, None), |w| {
@@ -1618,13 +1673,15 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         if balloon || title.is_some() {
             let m = BALLOON_TEXT_MARGIN;
             let (left, top, right, bottom) = if balloon { BALLOON_ADJUST } else { (m, m, m, m) };
-            text = Rect::new(left + tip.margin.left, top + tip.margin.top, width - right - tip.margin.right, height - bottom - tip.margin.bottom);
+            let margin = if balloon && themed { Rect::default() } else { tip.margin };
+            text = Rect::new(left + margin.left, top + margin.top, width - right - margin.right, height - bottom - margin.bottom);
             if balloon && tip.below {
                 text.top += BALLOON_STEMHEIGHT;
             }
             if let Some(title) = &title {
-                p.line_in(bold, text.left, text.top, title, fore);
-                text.top += bold.height + BALLOON_TITLE_TEXT_SPACING;
+                let title_face = if balloon && themed { gfx::pick_face(BALLOON_TITLE_FACE_V6, false) } else { bold };
+                p.line_in(title_face, text.left, text.top, title, fore);
+                text.top += title_row;
             }
         } else {
             text = Rect::new(text.left + plain.0 + tip.margin.left, text.top + plain.1 + tip.margin.top, text.right - plain.2 - tip.margin.right, text.bottom - plain.3 - tip.margin.bottom);
@@ -2618,10 +2675,10 @@ mod tests {
                 continue;
             }
             // (With TTM_SETMARGIN 5 Windows' balloon is 10 wider and 14
-            // higher, "window 300,250..361,310": the height not kept.)
-            let height_known = margin == 0;
-            assert_eq!(window.2 - window.0 - tw, 26 + 2 * margin, "{text}: Windows' width");
-            assert!(!height_known || window.3 - window.1 - th == 31, "{text}: Windows' height");
+            // higher, "window 300,250..361,310": the margins make its
+            // room higher, #981.)
+            let margins = Rect::new(margin, margin, margin, margin);
+            assert_eq!((window.2 - window.0, window.3 - window.1), balloon_size(false, (tw, th), th, None, 0, margins), "{text}: Windows' size");
             let (ctx, mut p) = program(4, false);
             let tip = create_tip(&ctx, &mut p, TTS_BALLOON);
             let t = text_at(&mut p, TEXT, text, false);
@@ -2638,7 +2695,7 @@ mod tests {
             let place = |ctx: &ApiContext| ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
             let (x, y, w, h) = place(&ctx);
             assert_eq!((x, y, w), (window.0, window.1, ours_w + 26 + 2 * margin), "{text}");
-            assert!(!height_known || h == ours_h + 31, "{text}: {h} high");
+            assert_eq!(h, balloon_size(false, (ours_w, ours_h), tip_font(&ctx, tip).height(), None, 0, margins).1, "{text}: {h} high");
             let _ = crate::win32::gdi::write_rect(&mut p, 0x3_0000, Rect::new(100, 100, 200, 120));
             send(&ctx, &mut p, tip, TTM_ADJUSTRECT, 1, 0x3_0000);
             let r = crate::win32::gdi::read_rect(&mut p, 0x3_0000).unwrap();
@@ -2649,6 +2706,99 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 5);
+    }
+
+    /// #981: a balloon's size by its text, its font, its title (and the
+    /// title's icon) and TTM_SETMARGIN, in comctl32 version 5 and 6: every
+    /// balloon tabs980 measured on Windows (Server 2025, run 50505513634),
+    /// from the text's DT_CALCRECT and the title's width there.
+    #[test]
+    fn a_balloons_size_follows_its_lines_title_and_margins_as_on_windows() {
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        for (oracle, themed) in [(include_str!("testdata/tabs980-windows.txt"), false), (include_str!("testdata/tabs980v6-windows.txt"), true)] {
+            // Version 6's titles' widths in the theme's title font.
+            let theme_widths: Vec<(String, i32)> = oracle
+                .lines()
+                .find(|l| l.trim_start().starts_with("its metrics:"))
+                .map(|l| l.split(" \"").skip(1).map(|t| (t.split('"').next().unwrap().to_string(), numbers(t.split_once("\" ").unwrap().1)[0])).collect())
+                .unwrap_or_default();
+            let mut checked = 0;
+            for line in oracle.lines().skip_while(|l| !l.starts_with("  balloons")).skip(1).take_while(|l| l.starts_with("    ")) {
+                // "A tip, title Title, TTI_INFO: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 25 x 15 (font 15 high), icon 1, margin 0 0 0 0; window 75 x 76 at ..."
+                let (note, rest) = line.trim_start().split_once(": font ").unwrap();
+                // (Version 6 breaks this text at 100 into lines 96 wide
+                // at most where DrawText's are 99: where its lines break
+                // is not this rule's.)
+                if themed && note == "wrapped at 100" {
+                    continue;
+                }
+                let font = numbers(rest)[0];
+                let text = numbers(rest.split_once("DT_CALCRECT ").unwrap().1);
+                let title = note.split_once("title ").map(|(_, t)| t.split(", ").next().unwrap().to_string());
+                let title_width = title.as_ref().map(|t| {
+                    if themed {
+                        theme_widths.iter().find(|(name, _)| name == t).unwrap_or_else(|| panic!("{t}'s width")).1
+                    } else {
+                        numbers(rest.split_once("title bold ").unwrap().1)[0]
+                    }
+                });
+                let icon = rest.split_once("icon ").map_or(0, |(_, i)| numbers(i)[0] as u32);
+                let m = numbers(rest.split_once("margin ").unwrap().1);
+                let window = numbers(rest.split_once("window ").unwrap().1);
+                let ours = balloon_size(themed, (text[0], text[1]), font, title_width, icon, Rect::new(m[0], m[1], m[2], m[3]));
+                assert_eq!(ours, (window[0], window[1]), "version {}: {note}", if themed { 6 } else { 5 });
+                checked += 1;
+            }
+            assert_eq!(checked, if themed { 67 } else { 68 }, "version 6 {themed}");
+        }
+        // tabs968's nine balloons too (lines of 15, "Two\nlines", three,
+        // titles, a margin of 5).
+        for (oracle, themed) in [(include_str!("testdata/tabs968-windows.txt"), false), (include_str!("testdata/tabs968v6-windows.txt"), true)] {
+            let mut checked = 0;
+            for line in oracle.lines().skip_while(|l| !l.starts_with("  balloon tooltips")).filter(|l| l.contains("lines of 15), window")) {
+                let n = numbers(line.split_once("the text ").unwrap().1);
+                let (text, window) = ((n[0], n[1]), (n[6] - n[4], n[7] - n[5]));
+                let margin = numbers(line.split_once("margin ").unwrap().1)[0];
+                // ("Title" is 25 wide in bold; the longer one 107; in
+                // the theme's title font 29 and 132.)
+                let title = if line.contains("A much longer title") { Some(if themed { 132 } else { 107 }) } else if line.contains("\"Title\"") { Some(if themed { 29 } else { 25 }) } else { None };
+                assert_eq!(balloon_size(themed, text, 15, title, 0, Rect::new(margin, margin, margin, margin)), window, "{line}");
+                checked += 1;
+            }
+            assert_eq!(checked, 9);
+        }
+    }
+
+    /// #981: a version 6 balloon keeps no margins (TTM_SETMARGIN changes
+    /// neither its size nor TTM_ADJUSTRECT: "A tip, TTM_SETMARGIN 5 5 5
+    /// 5 ... window 50 x 45 ... 88,91..211,128"); a version 5 one does,
+    /// and is higher by its lines as `balloon_size` has it.
+    #[test]
+    fn a_version_6_balloon_has_no_margins() {
+        for themed in [false, true] {
+            let (ctx, mut p) = program(4, false);
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let tip = create_tip(&ctx, &mut p, TTS_BALLOON);
+            with_tip(&ctx, tip, |t| t.text = "ab\nab\nab".encode_utf16().collect());
+            let (_, w, h) = layout_text(&ctx, tip, &"ab\nab\nab".encode_utf16().collect::<Vec<u16>>());
+            let font = tip_font(&ctx, tip).height();
+            assert_eq!(h, 3 * font);
+            let plain = tip_size(&ctx, tip);
+            assert_eq!(plain, balloon_size(themed, (w, h), font, None, 0, Rect::default()));
+            let _ = crate::win32::gdi::write_rect(&mut p, 0x3_0000, Rect::new(5, 5, 5, 5));
+            send(&ctx, &mut p, tip, TTM_SETMARGIN, 0, 0x3_0000);
+            let (dw, dh) = (tip_size(&ctx, tip).0 - plain.0, tip_size(&ctx, tip).1 - plain.1);
+            let _ = crate::win32::gdi::write_rect(&mut p, 0x3_0000, Rect::new(100, 100, 200, 120));
+            send(&ctx, &mut p, tip, TTM_ADJUSTRECT, 1, 0x3_0000);
+            let r = crate::win32::gdi::read_rect(&mut p, 0x3_0000).unwrap();
+            if themed {
+                assert_eq!(((dw, dh), (r.left, r.top, r.right, r.bottom)), ((0, 0), (88, 91, 211, 128)));
+            } else {
+                assert_eq!(dw, 10);
+                assert_eq!(dh, balloon_size(false, (w, h), font, None, 0, Rect::new(5, 5, 5, 5)).1 - plain.1);
+                assert_eq!((r.left, r.top, r.right, r.bottom), (83, 86, 216, 133));
+            }
+        }
     }
 
     /// #729: DrawText's lines: at line feeds always, between words where
@@ -2685,7 +2835,8 @@ mod tests {
         let balloon = create_tip(&ctx, &mut p, TTS_BALLOON);
         assert_eq!(ctx.shared.borrow().gui.window(balloon).unwrap().style & WS_BORDER, 0, "a balloon frames its region itself");
         with_tip(&ctx, balloon, |t| t.text = "one".encode_utf16().collect());
-        assert_eq!(tip_size(&ctx, balloon), (face.text_width(b"one") + 2 * BALLOON_SIZE_MARGIN.0, face.height + 2 * BALLOON_SIZE_MARGIN.1 + BALLOON_STEMHEIGHT));
+        assert_eq!(tip_size(&ctx, balloon), balloon_size(false, (face.text_width(b"one"), face.height), face.height, None, 0, Rect::default()));
+        assert_eq!(tip_size(&ctx, balloon), (face.text_width(b"one") + 26, face.height + 18 + BALLOON_STEMHEIGHT));
     }
 
     /// #729: where a tip goes: 20 pixels below the pointer, kept left of

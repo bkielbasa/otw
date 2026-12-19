@@ -320,6 +320,12 @@ tabs980 (comctl32 version 6): Windows 6.2.9200
     A tip, title Title: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 25 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 54 x 74 at 300,250, client 54 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     A tip, title A much longer title: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 107 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 157 x 74 at 300,250, client 157 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     A tip, title T: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 7 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 50 x 74 at 300,250, client 50 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    A, title W: font 15 high (leading 3 0), DT_CALCRECT 8 x 15, title bold 12 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 40 x 74 at 300,250, client 40 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    A, title Wi: font 15 high (leading 3 0), DT_CALCRECT 8 x 15, title bold 15 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 44 x 74 at 300,250, client 44 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    A, title Tip title here: font 15 high (leading 3 0), DT_CALCRECT 8 x 15, title bold 72 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 111 x 74 at 300,250, client 111 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    A, title Tip title here, TTI_INFO_LARGE: font 15 high (leading 3 0), DT_CALCRECT 8 x 15, title bold 72 x 15 (font 15 high), icon 4, margin 0 0 0 0; window 148 x 74 at 300,250, client 148 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    3 lines ab, title Title, TTI_INFO_LARGE: font 15 high (leading 3 0), DT_CALCRECT 13 x 45, title bold 25 x 15 (font 15 high), icon 4, margin 0 0 0 0; window 91 x 106 at 300,250, client 91 x 106; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+    A tip, title Title, TTI_INFO_LARGE, Tahoma -24: font 29 high (leading 5 0), DT_CALCRECT 48 x 29, title bold 53 x 29 (font 29 high), icon 4, margin 0 0 0 0; window 110 x 90 at 300,250, client 110 x 90; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     a long tip, title Title: font 15 high (leading 3 0), DT_CALCRECT 161 x 15, title bold 25 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 186 x 74 at 300,250, client 186 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     2 lines ab, title Title: font 15 high (leading 3 0), DT_CALCRECT 13 x 30, title bold 25 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 54 x 91 at 300,250, client 54 x 91; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     3 lines ab, title Title: font 15 high (leading 3 0), DT_CALCRECT 13 x 45, title bold 25 x 15 (font 15 high), icon 0, margin 0 0 0 0; window 54 x 106 at 300,250, client 54 x 106; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
@@ -356,4 +362,11 @@ tabs980 (comctl32 version 6): Windows 6.2.9200
     A tip, TTM_SETMARGIN 0 0 0 7: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, margin 0 0 0 7; window 50 x 45 at 300,250, client 50 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     3 lines ab, TTM_SETMARGIN 0 0 0 7: font 15 high (leading 3 0), DT_CALCRECT 13 x 45, margin 0 0 0 7; window 38 x 84 at 300,250, client 38 x 84; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
     A tip, title Title, TTM_SETMARGIN 5 5 5 5: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 25 x 15 (font 15 high), icon 0, margin 5 5 5 5; window 54 x 74 at 300,250, client 54 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+  the TOOLTIP theme: open
+    TTP_STANDARD: font  Segoe UI -12 weight 400; content margins  4 1 4 1
+    TTP_STANDARDTITLE: font  Segoe UI -12 weight 700; content margins (none) 0 0 0 0
+    TTP_BALLOON: font  Segoe UI -12 weight 400; content margins  0 0 0 0
+    TTP_BALLOONTITLE: font  Segoe UI -16 weight 400; content margins (none) 0 0 0 0
+     its metrics: 21 high, 9 average; "Title" 29 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 29 x 21] "A much longer title" 132 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 132 x 21] "T" 8 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 8 x 21] "W" 15 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 15 x 21] "Wi" 19 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 19 x 21] "Tip title here" 86 x 21 (DT_CALCRECT 1000 x 0) [GetThemeTextExtent 86 x 21]
+    TTP_BALLOONSTEM: font (none)  0 weight 0; content margins (none) 0 0 0 0
 done
