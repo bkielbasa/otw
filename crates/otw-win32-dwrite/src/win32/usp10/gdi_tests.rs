@@ -2410,15 +2410,9 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
         let count = memory.read_u32(0x5600).unwrap();
         let words = |memory: &mut Sparse, at: u32, n: u32| -> Vec<u16> { memory.read_bytes(at, n as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
         let got = (words(&mut memory, 0x5000, count), words(&mut memory, 0x5200, text.len() as u32), words(&mut memory, 0x5400, count).iter().map(|a| a & 0x70).collect::<Vec<u16>>());
-        // Not the flag's matter and not OTW's yet (#913, split from
-        // #812): a mark after a lam-alef is of the ligature's cluster on
-        // Windows, and a mark alone is shaped on a dotted circle.
-        let other = ["lam alef fatha ", "lam alef shadda fatha ", "fatha ", "sheva "].iter().any(|n| name.starts_with(n));
-        if !other {
-            checked += 1;
-            if got != expected {
-                wrong.push(format!("{name} ({how}): {got:?}, Windows {expected:?}"));
-            }
+        checked += 1;
+        if got != expected {
+            wrong.push(format!("{name} ({how}): {got:?}, Windows {expected:?}"));
         }
         let key = format!("{name} {text:x?} {logical}");
         match plain.iter().find(|(k, _)| *k == key) {
@@ -2429,6 +2423,85 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
     }
     assert!(checked >= 100, "{checked}");
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A mark with no letter is shaped on a dotted circle, and a mark after
+/// a ligature is of the ligature's cluster (#913): every Arabic and
+/// Hebrew item of uspprobe's `circle9` lines (Windows Server 2025
+/// 10.0.26100.34034, run 50482272516, `testdata/circle913-windows.txt`)
+/// in DejaVu Sans and Liberation Sans, in visual and in logical order:
+/// ScriptShape's result, glyphs, clusters and each glyph's
+/// fClusterStart, fDiacritic and fZeroWidth.
+#[test]
+fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let numbers = |s: &str| s.split(' ').filter(|v| !v.is_empty()).map(|v| v.parse::<u16>().unwrap()).collect::<Vec<u16>>();
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for face in ["DejaVu Sans", "Liberation Sans"] {
+        let Some(hdc) = dc_with(&ctx, &mut memory, face, 24) else { return };
+        for line in include_str!("testdata/circle913-windows.txt").lines() {
+            let Some(rest) = line.strip_prefix("circle9 ").and_then(|l| l.strip_prefix(face)) else { continue };
+            // " NAME level 0 item 0 (HEX) script 26 rtl 1 logical 0 ScriptShape hr=00000000 glyphs .. clusterstart .. diacritic .. zerowidth .. justification .. clusters .. place .."
+            let Some((name, rest)) = rest.split_once(" (") else { continue };
+            let (text, rest) = rest.split_once(") ").unwrap();
+            let (how, rest) = rest.split_once(" ScriptShape hr=").unwrap();
+            let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+            let flags = numbers(&how.replace("script", "").replace("rtl", "").replace("logical", ""));
+            let (script, rtl, logical) = (flags[0], flags[1] != 0, flags[2] != 0);
+            let script = match script {
+                24 => script::HEBREW,
+                26 => script::ARABIC,
+                _ => continue,
+            };
+            if circle_unrelated(name, &text, script, rtl) {
+                continue;
+            }
+            let (hr, rest) = rest.split_once(" glyphs").unwrap();
+            let hr = u32::from_str_radix(hr, 16).unwrap();
+            let analysis = Analysis::new(script, rtl, u8::from(rtl)).0 | u32::from(logical) << 14;
+            let _ = memory.write_bytes(0x1000, &text.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+            let _ = memory.write_u32(0x2200, 0);
+            let _ = memory.write_u32(0x2004, analysis);
+            let got_hr = usp(&ctx, &mut memory, "ScriptShape", &[hdc, 0x2200, 0x1000, text.len() as u32, 64, 0x2004, 0x5000, 0x5200, 0x5400, 0x5600]);
+            checked += 1;
+            if hr != S_OK {
+                if got_hr != hr {
+                    wrong.push(format!("{face}{name} ({how}): {got_hr:08x}, Windows {hr:08x}"));
+                }
+                continue;
+            }
+            let (glyphs, rest) = rest.split_once(" clusterstart").unwrap();
+            let (starts, rest) = rest.split_once(" diacritic").unwrap();
+            let (diacritics, rest) = rest.split_once(" zerowidth").unwrap();
+            let (zero, rest) = rest.split_once(" justification").unwrap();
+            let (_, rest) = rest.split_once(" clusters").unwrap();
+            let (clusters, _) = rest.split_once(" place").unwrap();
+            let attrs: Vec<u16> = numbers(starts).iter().zip(numbers(diacritics)).zip(numbers(zero)).map(|((&s, d), z)| s << 4 | d << 5 | z << 6).collect();
+            let expected = (numbers(glyphs), numbers(clusters), attrs);
+            let count = if got_hr == S_OK { memory.read_u32(0x5600).unwrap() } else { 0 };
+            let words = |memory: &mut Sparse, at: u32, n: u32| -> Vec<u16> { memory.read_bytes(at, n as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+            let got = (words(&mut memory, 0x5000, count), words(&mut memory, 0x5200, text.len() as u32), words(&mut memory, 0x5400, count).iter().map(|a| a & 0x70).collect::<Vec<u16>>());
+            if got_hr != S_OK || got != expected {
+                wrong.push(format!("{face}{name} ({how}): {got_hr:08x} {got:?}, Windows {expected:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(checked >= 200, "{checked}");
+}
+
+/// Rows of `circle913-windows.txt` that are no part of #913 and not
+/// OTW's yet (#947, #948): a mark of another script in the item (U+0301 after a beh
+/// or an alef, a fatha after an alef) is a cluster of its own on
+/// Windows; a joiner after a Hebrew letter is of the letter's cluster;
+/// and an Arabic item that reads left to right (the Arabic comma and a
+/// fatha in a left-to-right paragraph) has its glyphs in the
+/// right-to-left order all the same; a dagesh is put before the vowel
+/// point of its letter.
+fn circle_unrelated(name: &str, text: &[u16], script: u16, rtl: bool) -> bool {
+    let foreign = |u: u16| (script == script::HEBREW && (0x600..=0x6FF).contains(&u)) || u == 0x301;
+    text.iter().any(|&u| foreign(u)) || text == [0x5D0, 0x5B0, 0x5BC] || (script == script::HEBREW && text.len() > 2 && matches!(text[1], 0x200C | 0x200D)) || (script == script::ARABIC && !rtl && name.contains("comma"))
 }
 
 /// The guest's kashida checks (#849, #833), all of them, as Windows

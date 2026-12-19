@@ -1689,7 +1689,51 @@ pub fn shape_logical(text: &[u16], analysis: Analysis, blank: u16, glyph_of: imp
 /// `fonts`, by its index) has one: `compose(font, character)` its glyph
 /// there, 0 for none. Uniscribe's ScriptShape and string analysis do
 /// (measured); DirectWrite's shaping, not measured, keeps the two.
-pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose: Option<&dyn Fn(usize, u32) -> u16>, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
+pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose: Option<&dyn Fn(usize, u32) -> u16>, glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
+    shape_logical_how(text, analysis, blank, compose, false, glyph_of)
+}
+
+/// The dotted circle a mark with no letter is shaped on.
+const DOTTED_CIRCLE: u32 = 0x25CC;
+
+/// Whether a character of a Hebrew item is one a point stands on: the
+/// Hebrew letters, the Yiddish digraphs, the nun hafukha and the
+/// presentation forms (measured: alef, U+05F0, U+05C6 and U+FB2A carry
+/// a sheva; a space, a no-break space, a dotted circle, the maqaf, the
+/// paseq, the sof pasuq and the geresh do not).
+fn hebrew_letter(code: u32) -> bool {
+    matches!(code, 0x05C6 | 0x05D0..=0x05EA | 0x05F0..=0x05F2 | 0xFB1D | 0xFB1F..=0xFB4F)
+}
+
+/// Whether ScriptShape puts dotted circles into a run of this script
+/// (`shape_logical_how`).
+fn shapes_circles(s: u16) -> bool {
+    matches!(s, script::ARABIC | script::HEBREW)
+}
+
+/// `shape_logical_with`; `circles`: a mark of an Arabic or Hebrew item
+/// that has no letter to stand on is shaped on a dotted circle (U+25CC,
+/// `glyph_of` its glyph, none when the font has none), which starts the
+/// mark's cluster and has no justification class. Measured on Windows
+/// (#913; Windows Server 2025 10.0.26100.34034, run 50482272516,
+/// uspprobe's `circle9` lines, kept as
+/// `usp10/testdata/circle913-windows.txt`; DejaVu Sans, Tahoma and
+/// Liberation Sans):
+/// - an Arabic mark with nothing but such marks before it in its item:
+///   a fatha alone is [circle, fatha], shadda and fatha two circles and
+///   two clusters, fatha and beh [circle, fatha] [beh]. After anything
+///   else it is of that character's cluster and has no circle: a space,
+///   a no-break space, a tatweel, a joiner, the Arabic comma;
+/// - a Hebrew point not after a Hebrew letter (`hebrew_letter`; or a
+///   point that stands on one, or a joiner after either): alone, after
+///   other such points, after a space, after Hebrew punctuation, after
+///   U+0301 and after a dotted circle of the text itself. That is
+///   DejaVu Sans and Liberation Sans; in Tahoma Windows shapes Hebrew
+///   another way (no circle under a point alone, a circle in place of a
+///   space before a point), which OTW does not do;
+/// - a mark of another script in such an item (U+0301 after a beh, a
+///   fatha after an alef) has none.
+pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: Option<&dyn Fn(usize, u32) -> u16>, circles: bool, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
     let control = analysis.script() == script::CONTROL;
     // The glyphs in logical order, and the logical glyph each code unit's
     // cluster starts at.
@@ -1726,8 +1770,32 @@ pub fn shape_logical_with(text: &[u16], analysis: Analysis, blank: u16, compose:
             let options = shaping::Options::of(analysis);
             arabic::forms_linked(text, options.link_before, options.link_after)
         });
+        // Whether the character before can carry a mark.
+        let mut based = false;
         for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
+            let bare = circles
+                && !based
+                && match analysis.script() {
+                    script::ARABIC => u16::try_from(code).is_ok_and(arabic_mark),
+                    script::HEBREW => u16::try_from(code).is_ok_and(hebrew_mark),
+                    _ => false,
+                };
+            let circle = if bare { Some(glyph_of(at, DOTTED_CIRCLE)).filter(|g| g.glyph != 0) } else { None };
+            based = match analysis.script() {
+                script::HEBREW => hebrew_letter(code) || (based && (u16::try_from(code).is_ok_and(|u| hebrew_mark(u) || is_joiner(u)))),
+                _ => circle.is_none(),
+            };
+            if let Some(circle) = circle {
+                // The circle starts the mark's cluster.
+                for c in cluster_of.iter_mut().skip(at).take(units) {
+                    *c = glyphs.len();
+                }
+                unit_of.extend([at, at]);
+                glyphs.extend([circle, glyph_of(at, code)]);
+                attrs.extend([CLUSTER_START, DIACRITIC]);
+                continue;
+            }
             // (A space inside a Hebrew item is a character like its
             // letters to Windows' justification: uJustification 2, where
             // a Latin item's is 4; run 50315332375.)
@@ -2741,10 +2809,15 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         let mut codes: Vec<u32> = Vec::new();
         let composed = |font: usize, code: u32| shaper.fonts.get(font).map_or(0, |f| f.glyph(code));
         let compose: Option<&dyn Fn(usize, u32) -> u16> = if shaper.raster.is_some() { None } else { Some(&composed) };
-        let logical = shape_logical_with(piece, item.analysis, blank, compose, |at, code| {
+        let circles = shaper.raster.is_none() && !item.analysis.no_glyph_index() && shapes_circles(item.analysis.script());
+        let logical = shape_logical_how(piece, item.analysis, blank, compose, circles, |at, code| {
             if shaper.raster.is_some() {
                 codes.push(code);
                 return LinkedGlyph { font: 0, glyph: (codes.len() - 1) as u16, visible: true };
+            }
+            if code == DOTTED_CIRCLE && piece[at] != 0x25CC {
+                // The circle under a mark that has no letter.
+                return LinkedGlyph { font: 0, glyph: base.glyph(code), visible: true };
             }
             match shaper.glyph_at.get(&kept[at]) {
                 // A mirrored bracket of a right-to-left run: the font's.
@@ -3577,7 +3650,8 @@ fn code_at(text: &[u16], at: usize) -> u32 {
 fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
     let composed = |_: usize, code: u32| font.glyph(code);
     let compose: Option<&dyn Fn(usize, u32) -> u16> = if analysis.no_glyph_index() { None } else { Some(&composed) };
-    let logical = shape_logical_with(text, analysis, font.glyph(0x20), compose, |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
+    let circles = !analysis.no_glyph_index() && shapes_circles(analysis.script());
+    let logical = shape_logical_how(text, analysis, font.glyph(0x20), compose, circles, |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
         return Ok((display_zero_width(finish(logical.unclassed(), analysis), text, analysis, |c| c as u16), Vec::new()));
     }

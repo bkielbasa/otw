@@ -78,6 +78,14 @@ pub fn is_arabic(s: u16) -> bool {
     matches!(s, script::ARABIC | script::ARABIC_NUMERIC | script::PERSIAN | script::NKO)
 }
 
+/// What GSUB sees in place of the blank glyph of a joiner or a control
+/// character (the font's space glyph, drawn with no width): no glyph of
+/// the font, so that no lookup takes it for a space. Measured on
+/// Windows (#913, run 50482272516, `circle9` lines): DejaVu Sans makes
+/// a space and a fatha one glyph (5232) but keeps a zero-width joiner
+/// and a fatha two (the blank glyph and the fatha).
+const NO_GLYPH: u16 = 0xFFFF;
+
 const FORMS: [Tag; 4] = [*b"isol", *b"fina", *b"medi", *b"init"];
 
 /// The GSUB features a script takes by default, in order (the joining
@@ -298,13 +306,31 @@ pub fn substitute_with(tables: Tables, tag: Tag, lang: Tag, s: u16, text: &[u16]
             let owner = run.cluster_of.get(unit).copied().unwrap_or(g);
             let cluster = first_unit.get(owner).copied().filter(|&c| c != usize::MAX).unwrap_or(unit);
             let fallback = if run.attrs[g] & DIACRITIC != 0 { MARK } else { BASE };
-            Glyph { id: ids[g], cluster, mask: masks.get(unit).copied().unwrap_or(0), class: engine.class(ids[g], fallback), data: g as u32, ..Glyph::default() }
+            // A joiner's blank glyph is no glyph to GSUB (`NO_GLYPH`).
+            let id = if run.glyphs[g].visible { ids[g] } else { NO_GLYPH };
+            Glyph { id, cluster, mask: masks.get(unit).copied().unwrap_or(0), class: engine.class(ids[g], fallback), data: g as u32, ..Glyph::default() }
         })
         .collect();
     let script = gsub.find_script(&[tag]);
     if let Some(script) = script {
         let lookups = lookups(&gsub, script, lang, &features);
         engine.substitute(&mut buf, &lookups);
+    }
+    for g in &mut buf {
+        if g.id == NO_GLYPH {
+            g.id = ids[g.data as usize];
+        }
+    }
+    // A mark whose letter went into a ligature with the letter before
+    // it is of the ligature's cluster. Measured on Windows (#913, run
+    // 50468559694, `gcpshape` lines): lam, alef, fatha in DejaVu Sans is
+    // the lam-alef and the fatha, clusters 1 1 1, the fatha no cluster
+    // start.
+    for k in 1..buf.len() {
+        let from = buf[k].data as usize;
+        if run.attrs[from] & CLUSTER_START == 0 && buf[k].cluster != buf[k - 1].cluster && !buf[..k].iter().any(|g| g.cluster == buf[k].cluster) {
+            buf[k].cluster = buf[k - 1].cluster;
+        }
     }
     (rebuild(run, ids, font, &buf, text.len(), gdef), buf)
 }
@@ -330,7 +356,12 @@ fn rebuild(run: &Logical, ids: &[u16], font: usize, buf: &[Glyph], units: usize,
         out.attrs.push(if first {
             // (A mark that starts a cluster is a character; an Arabic
             // letter of no class stays one.)
-            (if justify == 0 && run.attrs[from] & DIACRITIC != 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero
+            // A glyph the font classes as a mark is a diacritic of no
+            // width where it starts a cluster too (Windows, #913, run
+            // 50482272516: Liberation Sans' sof pasuq, GDEF class 3, is
+            // `clusterstart 1 diacritic 1 zerowidth 1`, its advance 0).
+            let mark = if gdef.class(g.id) == MARK { DIACRITIC | ZERO_WIDTH } else { 0 };
+            (if justify == 0 && run.attrs[from] & DIACRITIC != 0 { super::JUSTIFY_CHARACTER } else { justify }) | CLUSTER_START | zero | mark
         } else if gdef.class(g.id) == MARK {
             DIACRITIC | ZERO_WIDTH
         } else if g.class == MARK || run.attrs[from] & DIACRITIC != 0 {
@@ -420,7 +451,10 @@ pub fn script_in_font(s: u16, text: &[u16], glyph: impl Fn(u32) -> u16, gsub: Op
     if !letters.is_empty() && letters.iter().all(|&c| glyph(c) == 0) {
         return false;
     }
-    if s == script::ARABIC && !letters.is_empty() {
+    // (An Arabic item with no letter in it too: Liberation Sans, which
+    // has no Arabic, gives the error for a fatha alone, a space and a
+    // fatha, the Arabic comma and a fatha; #913, the same run.)
+    if s == script::ARABIC {
         let table = Layout::gsub(gsub);
         let Some(script) = table.find_script(&[script_tag(s)]) else { return false };
         return [*b"init", *b"medi", *b"fina", *b"rlig"].iter().any(|&f| !table.lookups(script, [0; 4], f).is_empty());
