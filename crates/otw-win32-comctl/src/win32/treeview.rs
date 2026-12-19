@@ -514,6 +514,44 @@ fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32
     invalidate(ctx, hwnd);
 }
 
+/// What Left or Right does to the selected item.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sideways {
+    Expand,
+    Collapse,
+    Select(u32),
+    Nothing,
+}
+
+/// The arrow key along the row. `inward` (Right; Left in a mirrored
+/// tree, whose items start at its right) expands a collapsed item and
+/// from an expanded one goes to its first child; the other key
+/// collapses an expanded item and from a collapsed one, or a leaf, goes
+/// to its parent. Windows Server 2022 and 2025 (the MIRROR guest's run
+/// 50469810356, #845), a root with one leaf, the root selected: Right,
+/// Right, Left, Left, Left, Right give expanded, the leaf, the root,
+/// collapsed, nothing, expanded; in a WS_EX_LAYOUTRTL window Left,
+/// Left, Right give the same and Right does nothing at first.
+fn sideways(tree: &TreeView, selected: u32, inward: bool) -> Sideways {
+    let Some(item) = tree.items.get(&selected) else { return Sideways::Nothing };
+    let expanded = item.state & TVIS_EXPANDED != 0;
+    if inward {
+        if expanded {
+            item.children.first().map_or(Sideways::Nothing, |&child| Sideways::Select(child))
+        } else if item.has_children || !item.children.is_empty() {
+            Sideways::Expand
+        } else {
+            Sideways::Nothing
+        }
+    } else if expanded && !item.children.is_empty() {
+        Sideways::Collapse
+    } else if item.parent != 0 {
+        Sideways::Select(item.parent)
+    } else {
+        Sideways::Nothing
+    }
+}
+
 /// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3.
 fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32) -> u32 {
     let Some(expanded) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state & TVIS_EXPANDED != 0)) else {
@@ -1435,13 +1473,20 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 (0x26, Some(i)) if i > 0 => Some(rows[i - 1].0),
                 (0x28, Some(i)) => rows.get(i + 1).map(|r| r.0),
                 (0x26 | 0x28, None) => rows.first().map(|r| r.0),
-                (0x25, Some(_)) => {
-                    expand(ctx, memory, hwnd, selected, 1);
-                    None
-                }
-                (0x27, Some(_)) => {
-                    expand(ctx, memory, hwnd, selected, 2);
-                    None
+                (0x25 | 0x27, Some(_)) => {
+                    let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
+                    match with_tree(ctx, hwnd, |tree| sideways(tree, selected, (wparam == 0x27) != mirrored)) {
+                        Sideways::Expand => {
+                            expand(ctx, memory, hwnd, selected, 2);
+                            None
+                        }
+                        Sideways::Collapse => {
+                            expand(ctx, memory, hwnd, selected, 1);
+                            None
+                        }
+                        Sideways::Select(item) => Some(item),
+                        Sideways::Nothing => None,
+                    }
                 }
                 _ => None,
             };
@@ -1941,6 +1986,34 @@ mod tests {
             assert_eq!(program.sort_cb(0, 0), 1);
             assert_eq!(rows_now(&program), [(pear, 0), (seed, 1), (fig, 0), (apple, 0)], "{ptr_size}");
             assert_eq!(program.send(0x110A, 9, 0), fig, "{ptr_size}: the caret");
+        }
+    }
+
+    /// #845: Right expands the selected item, then goes to its first
+    /// child; Left goes back to the parent, then collapses it. A
+    /// mirrored tree (WS_EX_LAYOUTRTL), whose items start at its right,
+    /// has the two keys the other way round. The states are Windows'
+    /// (the MIRROR guest on Server 2022 and 2025, run 50469810356: "a
+    /// tree view's keys").
+    #[test]
+    fn left_and_right_walk_the_tree_and_a_mirrored_tree_swaps_them() {
+        const RIGHT: u32 = 0x27;
+        const LEFT: u32 = 0x25;
+        // (the key, the root expanded, the leaf selected) after each key.
+        let plain = [(RIGHT, true, false), (RIGHT, true, true), (LEFT, true, false), (LEFT, false, false), (LEFT, false, false), (RIGHT, true, false)];
+        let mirrored = [(RIGHT, false, false), (RIGHT, false, false), (LEFT, true, false), (LEFT, true, true), (LEFT, true, true), (RIGHT, true, false)];
+        for (ex_style, steps) in [(0, plain), (user::rtl::WS_EX_LAYOUTRTL, mirrored)] {
+            let ctx = ApiContext::default();
+            let mut program = Program::new(&ctx, 4);
+            ctx.shared.borrow_mut().gui.window_mut(program.hwnd).unwrap().ex_style = ex_style;
+            let root = program.insert(TVI_ROOT, TVI_LAST, "Root", 1);
+            let leaf = program.insert(root, TVI_LAST, "Leaf", 2);
+            assert_eq!(program.send(0x110B, 9, root), 1);
+            for (at, (key, expanded, on_leaf)) in steps.into_iter().enumerate() {
+                program.send(user::WM_KEYDOWN, key, 0);
+                assert_eq!(program.send(0x1127, root, TVIS_EXPANDED) != 0, expanded, "ex style {ex_style:#x}, key {at}: expanded");
+                assert_eq!(program.send(0x110A, 9, 0), if on_leaf { leaf } else { root }, "ex style {ex_style:#x}, key {at}: the caret");
+            }
         }
     }
 
