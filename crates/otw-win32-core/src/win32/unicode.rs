@@ -21,6 +21,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 mod bestfit;
+mod compose;
 mod oem;
 mod oem_bestfit;
 
@@ -214,19 +215,66 @@ pub const WC_NO_BEST_FIT_CHARS: u32 = 0x400;
 /// ERROR_NO_UNICODE_TRANSLATION (ERROR_INVALID_FLAGS is CompareString's, #700).
 const ERROR_NO_UNICODE_TRANSLATION: u32 = 1113;
 
-/// The precomposed character of a letter and a combining mark
-/// (WC_COMPOSITECHECK; Uniscribe's shaping of a letter with one mark,
-/// #829), if Unicode has one.
+/// The precomposed character of a letter and a combining mark, if
+/// Unicode has one: its canonical composition (Uniscribe's shaping of a
+/// letter with one mark, #829). WideCharToMultiByte composes with
+/// Windows' own pairs, `composed`.
 pub fn compose(base: u16, mark: u16) -> Option<u16> {
     bestfit::COMPOSE.binary_search_by_key(&(base, mark), |&(b, m, _)| (b, m)).ok().map(|index| bestfit::COMPOSE[index].2)
 }
 
-/// Whether WC_COMPOSITECHECK takes `unit` for a nonspacing mark: the
-/// combining diacritical marks (the acute, circumflex, breve and dot
-/// above were measured, #823; every mark `bestfit::COMPOSE` composes is
-/// one of them; other scripts' marks are not measured, #838).
+/// The character WC_COMPOSITECHECK makes of `base` and the nonspacing
+/// `mark` after it, if Windows has one for the two; 0 for one that is
+/// not known, which no code page here holds (`compose::COMPOSE`: every
+/// BMP base with every mark, as measured on Windows, #838). Windows'
+/// own pairs, not Unicode's: o and U+0338 are ø, Greek's tonos is
+/// U+030D and not U+0301, and Unicode's later compositions are missing.
+fn composed(base: u16, mark: u16) -> Option<u16> {
+    compose::COMPOSE.binary_search_by_key(&(base, mark), |&(b, m, _)| (b, m)).ok().map(|index| compose::COMPOSE[index].2)
+}
+
+/// Whether WC_COMPOSITECHECK takes `unit` for a nonspacing mark
+/// (`compose::NONSPACING`: every BMP unit as measured on Windows, #838:
+/// the combining marks of many scripts, the kana's voicing marks, the
+/// variation selectors; not the Unicode marks Windows' table is older
+/// than).
 fn nonspacing(unit: u16) -> bool {
-    (0x0300..=0x036F).contains(&unit)
+    compose::NONSPACING
+        .binary_search_by(|&(first, last)| if unit < first { core::cmp::Ordering::Greater } else if unit > last { core::cmp::Ordering::Less } else { core::cmp::Ordering::Equal })
+        .is_ok()
+}
+
+/// What MultiByteToWideChar's MB_COMPOSITE takes the character `unit`
+/// apart into, if anything: its letter and marks (é as e and U+0301, ø
+/// as o and U+0338, Ậ's â as a, U+0302 and U+0323 stay two characters'
+/// worth), as measured on Windows for every character of 38 code pages
+/// (`compose::DECOMPOSE`, #838).
+fn decomposed(unit: u16) -> Option<&'static [u16]> {
+    let index = compose::DECOMPOSE.binary_search_by_key(&unit, |&(u, _)| u).ok()?;
+    let units = &compose::DECOMPOSE[index].1;
+    Some(&units[..units.iter().position(|&u| u == 0).unwrap_or(units.len())])
+}
+
+/// MultiByteToWideChar's MB_COMPOSITE of `units` (a code page's text
+/// converted): each character Windows takes apart as its letter and
+/// marks, and how many units the last character became (1 when it is
+/// kept whole), which is what a buffer too small may cut (#838).
+pub fn to_composite(units: &[u16]) -> (Vec<u16>, usize) {
+    let mut out = Vec::with_capacity(units.len() + 8);
+    let mut last = 1;
+    for &unit in units {
+        match decomposed(unit) {
+            Some(parts) => {
+                out.extend_from_slice(parts);
+                last = parts.len();
+            }
+            None => {
+                out.push(unit);
+                last = 1;
+            }
+        }
+    }
+    (out, last)
 }
 
 /// WideCharToMultiByte's conversion of `units` to `code_page` (as the
@@ -241,15 +289,22 @@ fn nonspacing(unit: u16) -> bool {
 ///   WC_NO_BEST_FIT_CHARS, else the default character ('?' or the
 ///   program's), and only then is the default character "used": ¿ to
 ///   1250's '?' is, a '?' given is not;
-/// - WC_COMPOSITECHECK makes a letter and the nonspacing mark after it
-///   the precomposed character Unicode has for the two, which is then
-///   converted as any character (é as 1252's own, ż as its best fit 'z',
-///   й or ż without best fits as the default character), whatever
-///   WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR say. Those three are
-///   for the marks left over (after a letter with no such composition, a
-///   second mark, a mark with no letter): WC_DEFAULTCHAR makes the letter
-///   and its marks one default character, WC_DISCARDNS drops the marks,
-///   and WC_SEPCHARS (the default) converts each mark on its own;
+/// - WC_COMPOSITECHECK makes a character and the nonspacing mark after
+///   it the one character Windows has for the two (`composed`), which is
+///   then converted as any character (é as 1252's own, ż as its best fit
+///   'z', й or ż without best fits as the default character), whatever
+///   WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR say. Only the first
+///   mark, and only the mark right after the character: a second mark is
+///   left over even where the two would compose again, and a mark after
+///   one that composes with nothing is too. Those three flags are for
+///   the marks left over (after a character with no such pair, a second
+///   mark, a mark with no character before it): WC_DISCARDNS drops them,
+///   else WC_DEFAULTCHAR makes the character and its marks one default
+///   character, else (WC_SEPCHARS, the default) each mark is converted on
+///   its own. WC_DISCARDNS wins over WC_DEFAULTCHAR, and that over
+///   WC_SEPCHARS (compose-windows.txt's F lines with the flags together,
+///   #838). Each UTF-16 unit is a character here: a mark after a
+///   surrogate pair goes with the pair's second unit;
 /// - WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR without
 ///   WC_COMPOSITECHECK, WC_ERR_INVALID_CHARS in any code page but UTF-8,
 ///   and other flags: ERROR_INVALID_FLAGS;
@@ -307,32 +362,40 @@ pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Opt
     }
     let mut index = 0;
     while index < units.len() {
-        // A letter (none when a mark comes first), with the mark after
-        // it when Unicode has a character for the two. Only that one: a
-        // second mark is left over even where Unicode composes it too (a,
+        // A character (none when a mark comes first), with the mark after
+        // it when Windows has a character for the two. Only that one: a
+        // second mark is left over even where the two compose again (a,
         // a circumflex and an acute are â and an acute, not ấ).
         let mut letter = None;
+        let mut unknown = false;
         if !nonspacing(units[index]) {
-            let mut composed = units[index];
+            let mut letter_unit = units[index];
             index += 1;
-            if let Some(next) = units.get(index).filter(|&&mark| nonspacing(mark)).and_then(|&mark| compose(composed, mark)) {
-                composed = next;
+            if let Some(next) = units.get(index).filter(|&&mark| nonspacing(mark)).and_then(|&mark| composed(letter_unit, mark)) {
+                // (0: a character no code page here has.)
+                letter_unit = next;
+                unknown = next == 0;
                 index += 1;
             }
-            letter = Some(composed);
+            letter = Some(letter_unit);
         }
         // The marks left over.
         let left = index;
         while units.get(index).is_some_and(|&unit| nonspacing(unit)) {
             index += 1;
         }
-        if left != index && flags & WC_DEFAULTCHAR != 0 {
+        if left != index && flags & (WC_DEFAULTCHAR | WC_DISCARDNS) == WC_DEFAULTCHAR {
             bytes.push(default);
             used = true;
             continue;
         }
-        if let Some(letter) = letter {
-            convert(&mut bytes, &mut used, letter);
+        match letter {
+            Some(_) if unknown => {
+                bytes.push(default);
+                used = true;
+            }
+            Some(letter) => convert(&mut bytes, &mut used, letter),
+            None => {}
         }
         if flags & WC_DISCARDNS == 0 {
             for &mark in &units[left..index] {
@@ -5134,6 +5197,7 @@ mod wctomb_guest {
 
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
     use crate::win32::{nt6::testing::Sparse, ApiContext, GuestMemory};
+    use super::{compose, composed, decomposed, nonspacing, wide_to_multibyte};
 
     const CP_UTF8: u32 = 65001;
     const WC_DISCARDNS: u32 = 0x10;
@@ -5573,5 +5637,212 @@ mod wctomb_guest {
             }
             assert_eq!(guest.lines.len(), EXPECTED.len(), "x64 {x64}");
         }
+    }
+
+    /// #838: what compose.py measured on Windows Server 2025 (10.0.26100.34034,
+    /// windows-oracle runs 50469959640, 50470889578 and 50471739821; the
+    /// file's first lines say which is kept).
+    const COMPOSE_WINDOWS: &str = include_str!("unicode/testdata/compose-windows.txt");
+    /// The code pages OTW has, in the order of the file's B lines.
+    const MEASURED_PAGES: [u32; 7] = [1250, 1251, 1252, 437, 850, 852, 866];
+
+    fn hex_units(text: &str) -> Vec<u16> {
+        text.split_whitespace().map(|unit| u16::from_str_radix(unit, 16).unwrap()).collect()
+    }
+
+    fn hex_bytes(text: &str) -> Vec<u8> {
+        if text == "-" {
+            return Vec::new();
+        }
+        (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
+    }
+
+    /// #838: the tables are what Windows answered: its nonspacing marks
+    /// (the N lines: every BMP unit), the pairs it composes (the C
+    /// lines: every BMP base with every mark) and what it takes apart
+    /// (the D lines).
+    #[test]
+    fn the_composition_tables_are_what_windows_measured() {
+        let (mut marks, mut pairs, mut apart) = (0, 0, 0);
+        for line in COMPOSE_WINDOWS.lines() {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            match fields.first().copied() {
+                Some("N") => {
+                    marks += 1;
+                    assert!(nonspacing(hex_units(fields[1])[0]), "{line}");
+                }
+                Some("C") => {
+                    pairs += 1;
+                    let (base, mark) = (hex_units(fields[1])[0], hex_units(fields[2])[0]);
+                    let character = composed(base, mark).unwrap_or_else(|| panic!("{line}"));
+                    if fields[3] != "----" {
+                        assert_eq!(character, hex_units(fields[3])[0], "{line}");
+                    }
+                }
+                Some("D") => {
+                    apart += 1;
+                    let units = hex_units(&fields[3..fields.len() - 1].join(" "));
+                    assert_eq!(decomposed(hex_units(fields[1])[0]), Some(&units[..]), "{line}");
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((marks, pairs, apart), (767, 598, 236));
+        assert_eq!(compose::NONSPACING.iter().map(|&(first, last)| usize::from(last - first) + 1).sum::<usize>(), marks);
+        assert_eq!((compose::COMPOSE.len(), compose::DECOMPOSE.len()), (pairs, apart));
+        assert!(compose::NONSPACING.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        assert!(compose::COMPOSE.windows(2).all(|pair| (pair[0].0, pair[0].1) < (pair[1].0, pair[1].1)));
+        assert!(compose::DECOMPOSE.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        // Windows' own, not Unicode's: the marks of other scripts and the
+        // variation selectors are nonspacing, later Unicode marks are not.
+        for mark in [0x0300, 0x036F, 0x0483, 0x05BC, 0x0653, 0x093C, 0x0E31, 0x20D0, 0x20F0, 0x3099, 0x309A, 0xFE00, 0xFE20] {
+            assert!(nonspacing(mark), "U+{mark:04X}");
+        }
+        for other in [0x41, 0xB4, 0x02C7, 0x0370, 0x1AB0, 0x1DE7, 0x20F1, 0x309B, 0xFF9E, 0xFE27, 0xD800, 0xFFFF] {
+            assert!(!nonspacing(other), "U+{other:04X}");
+        }
+        // o and U+0338 are ø, the tonos is U+030D (not U+0301), か and
+        // U+3099 are が; Unicode's ǹ, ȧ and ά (with U+0301) are not there.
+        assert_eq!(composed(0x6F, 0x0338), Some(0xF8));
+        assert_eq!(composed(0x03B1, 0x030D), Some(0x03AC));
+        assert_eq!(composed(0x304B, 0x3099), Some(0x304C));
+        assert_eq!((composed(0x6E, 0x0300), composed(0x61, 0x0307), composed(0x03B1, 0x0301)), (None, None, None));
+        assert_eq!((compose(0x6E, 0x0300), compose(0x6F, 0x0338)), (Some(0x01F9), None), "Unicode's own pairs stay for shaping");
+        // が comes apart with the halfwidth mark, Ơ with the horn.
+        assert_eq!(decomposed(0x304C), Some(&[0x304B, 0xFF9E][..]));
+        assert_eq!(decomposed(0x01A0), Some(&[0x4F, 0x031B][..]));
+        assert_eq!((decomposed(0x41), decomposed(0xB4), decomposed(0x2554)), (None, None, None));
+    }
+
+    /// #838: WideCharToMultiByte with WC_COMPOSITECHECK answers as
+    /// Windows did: every pair Windows composes in every code page OTW
+    /// has, with best fits and without (the B lines: 598 pairs, 7 code
+    /// pages), and the texts of the F lines with each combination of
+    /// WC_SEPCHARS, WC_DISCARDNS and WC_DEFAULTCHAR (marks of other
+    /// scripts, a mark after a surrogate pair, after a control character
+    /// and a space, two marks that would compose in turn, a mark that
+    /// composes after one that does not).
+    #[test]
+    fn wide_char_to_multi_byte_composes_every_pair_as_windows_does() {
+        let mut texts: std::collections::HashMap<&str, Vec<u16>> = std::collections::HashMap::new();
+        let (mut pairs, mut calls) = (0, 0);
+        for line in COMPOSE_WINDOWS.lines() {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            match fields.first().copied() {
+                Some("T") => {
+                    texts.insert(fields[1], hex_units(&fields[3..].join(" ")));
+                }
+                Some("B") => {
+                    pairs += 1;
+                    let pair = [hex_units(fields[1])[0], hex_units(fields[2])[0]];
+                    for (code_page, got) in MEASURED_PAGES.into_iter().zip(&fields[3..]) {
+                        let (fit, exact) = got.split_once('/').unwrap();
+                        for (flags, expected) in [(WC_COMPOSITECHECK, fit), (WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS, exact)] {
+                            let bytes = hex_bytes(expected.trim_end_matches('!'));
+                            assert_eq!(wide_to_multibyte(code_page, flags, &pair, Some(b'#')), Ok((bytes, expected.ends_with('!'))), "{line}: code page {code_page}, flags {flags:#x}");
+                        }
+                    }
+                }
+                Some("F") if fields[1].starts_with("wc-") => {
+                    let code_page: u32 = fields[2].parse().unwrap();
+                    if !MEASURED_PAGES.contains(&code_page) {
+                        continue;
+                    }
+                    let name = fields[1].trim_start_matches("wc-");
+                    let name = name.strip_suffix("-nobestfit").or(name.strip_suffix("-plain")).unwrap_or(name);
+                    let text = texts.get(name).unwrap_or_else(|| panic!("{line}: no text"));
+                    let flags = u32::from_str_radix(fields[3], 16).unwrap();
+                    let expected = match fields[5].strip_prefix('!') {
+                        Some(error) => Err(error.parse().unwrap()),
+                        None => Ok((hex_bytes(fields[5]), fields[6] == "used=1")),
+                    };
+                    assert_eq!(wide_to_multibyte(code_page, flags, text, Some(b'#')), expected, "{line}");
+                    calls += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(pairs, 598);
+        assert!(calls > 600, "{calls}");
+        // What the flags do together (the F lines of q and an acute, '#'
+        // the default character): WC_DISCARDNS wins, then WC_DEFAULTCHAR.
+        let q_acute = [0x71, 0x301, 0x78];
+        let got = |flags: u32| wide_to_multibyte(1252, WC_COMPOSITECHECK | WC_NO_BEST_FIT_CHARS | flags, &q_acute, Some(b'#')).unwrap().0;
+        assert_eq!(got(WC_DISCARDNS | WC_DEFAULTCHAR), b"qx");
+        assert_eq!(got(WC_SEPCHARS | WC_DEFAULTCHAR), b"#x");
+        assert_eq!(got(WC_SEPCHARS | WC_DISCARDNS | WC_DEFAULTCHAR), b"qx");
+        assert_eq!(got(WC_SEPCHARS), b"q#x");
+    }
+
+    /// #838: MultiByteToWideChar with MB_COMPOSITE answers as Windows did
+    /// (the F lines' "mb-" calls in the code pages OTW has and UTF-8): a
+    /// character taken apart as its letter and marks, with the other
+    /// flags too, UTF-8 not at all; the size asked for; through a
+    /// terminator; and each buffer too small: ERROR_INSUFFICIENT_BUFFER
+    /// with what fits written, but for a buffer that ends among the
+    /// units of the text's last character, which is no error.
+    #[test]
+    fn multi_byte_to_wide_char_decomposes_as_windows_does() {
+        let ctx = ApiContext::default();
+        let mut guest = Guest { ctx, m: Sparse::new(4), x64: false, lines: Vec::new() };
+        let mut texts: std::collections::HashMap<&str, Vec<u8>> = std::collections::HashMap::new();
+        let mut sizes: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        let mut calls = 0;
+        for line in COMPOSE_WINDOWS.lines() {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            match fields.first().copied() {
+                Some("M") => {
+                    texts.insert(fields[1], hex_bytes(fields[4]));
+                }
+                Some("F") if fields[1].starts_with("mb-") => {
+                    let code_page: u32 = fields[2].parse().unwrap();
+                    if !MEASURED_PAGES.contains(&code_page) && code_page != CP_UTF8 {
+                        continue;
+                    }
+                    let name = fields[1].trim_start_matches("mb-");
+                    let (name, kind) = match name.rsplit_once('-') {
+                        Some((text, kind)) if kind == "size" || kind == "small" || kind == "nul" || kind.starts_with("room") => (text, kind),
+                        _ => (name, ""),
+                    };
+                    let bytes = texts.get(name).unwrap_or_else(|| panic!("{line}: no text")).clone();
+                    let flags = u32::from_str_radix(fields[3], 16).unwrap();
+                    guest.m.write_bytes(TEXT, &[&bytes[..], &[0]].concat()).unwrap();
+                    guest.clear();
+                    let rest = &fields[5..];
+                    let buffer = |guest: &mut Guest, units: usize| -> Vec<u16> { guest.out(2 * units).chunks_exact(2).map(|u| u16::from_le_bytes([u[0], u[1]])).collect() };
+                    match kind {
+                        "" => {
+                            let (got, error) = guest.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[code_page, flags, TEXT, bytes.len() as u32, OUT, 32]);
+                            match rest[0].strip_prefix('!') {
+                                Some(expected) => assert_eq!((got, error), (0, expected.parse().unwrap()), "{line}"),
+                                None => assert_eq!(buffer(&mut guest, got as usize), hex_units(&rest.join(" ")), "{line}"),
+                            }
+                        }
+                        "size" => {
+                            let (got, _) = guest.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[code_page, flags, TEXT, bytes.len() as u32, 0, 0]);
+                            assert_eq!(got, rest[0].parse::<u32>().unwrap(), "{line}");
+                            sizes.insert(name, got as usize);
+                        }
+                        "nul" => {
+                            let (got, _) = guest.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[code_page, flags, TEXT, u32::MAX, OUT, 32]);
+                            assert_eq!(got, rest[0].parse::<u32>().unwrap(), "{line}");
+                            assert_eq!(buffer(&mut guest, got as usize), hex_units(&rest[2..].join(" ")), "{line}");
+                        }
+                        _ => {
+                            // "ret R error E : the buffer", with room for
+                            // one unit less than needed or for N units.
+                            let size = sizes[name];
+                            let room = kind.strip_prefix("room").map_or(size - 1, |n| n.parse().unwrap());
+                            let (got, error) = guest.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[code_page, flags, TEXT, bytes.len() as u32, OUT, room as u32]);
+                            assert_eq!((got, error), (rest[1].parse().unwrap(), rest[3].parse().unwrap()), "{line}");
+                            assert_eq!(buffer(&mut guest, size), hex_units(&rest[5..].join(" ")), "{line}");
+                        }
+                    }
+                    calls += 1;
+                }
+                _ => {}
+            }
+        }
+        assert!(calls > 150, "{calls}");
     }
 }

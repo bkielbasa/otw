@@ -4587,15 +4587,31 @@ mod kernel32_base {
                             (crate::win32::unicode::cp_to_wide(code_page, &source), true)
                         }
                     };
-                    let needed = units.len() as u32;
+                    // MB_COMPOSITE in a code page: each character Windows
+                    // takes apart as its letter and marks (é as e and
+                    // U+0301); UTF-8 takes the flag and heeds it not, as
+                    // measured on Windows (#838). A buffer that ends
+                    // among the units of the text's last character is no
+                    // error there: what fits is written and counted.
+                    let (mut units, last) = if !utf8 && args[1] & 2 != 0 { crate::win32::unicode::to_composite(&units) } else { (units, 1) };
                     let capacity = args[5];
                     let destination = args[4];
+                    if capacity != 0 && (capacity as usize) < units.len() && capacity as usize + last > units.len() {
+                        units.truncate(capacity as usize);
+                    }
+                    let needed = units.len() as u32;
                     if !valid && args[1] & crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 {
                         ctx.shared.borrow_mut().last_error = 1113; // ERROR_NO_UNICODE_TRANSLATION
                         ApiOutcome::new(0, count)
                     } else if capacity == 0 {
                         ApiOutcome::new(needed, count)
                     } else if capacity < needed || destination == 0 {
+                        // (With MB_COMPOSITE what fits is written all the
+                        // same, as measured; without it: not measured.)
+                        if destination != 0 && !utf8 && args[1] & 2 != 0 {
+                            let wide: Vec<u8> = units[..capacity as usize].iter().flat_map(|u| u.to_le_bytes()).collect();
+                            let _ = memory.write_bytes(destination, &wide);
+                        }
                         ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
                         ApiOutcome::new(0, count)
                     } else {
