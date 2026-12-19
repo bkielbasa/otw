@@ -1006,7 +1006,7 @@ fn bidi_text(text: &[u16], scripts: &[u16], joins: &[bool], marked: &[bool], bas
             0x06DE | 0x06E9 | 0xA673 | 0x1ACF..=0x1AFF => Some(NEUTRAL),
             0xFE2E => Some(LEFT),
             _ if script_mark(u, scripts[i]) && (i == 0 || !default_analysis(scripts[i - 1]).rtl()) => Some(LEFT),
-            _ if selector(u) && (i == 0 || scripts[i - 1] == script::CONTROL) => Some(LEFT),
+            _ if selector(u) && (i == 0 || scripts[i - 1] == script::CONTROL || second_selector(text, i)) => Some(LEFT),
             _ => None,
         };
         if let Some(letter) = alone {
@@ -1033,7 +1033,7 @@ fn bidi_text(text: &[u16], scripts: &[u16], joins: &[bool], marked: &[bool], bas
     // them skipped.
     // (and so does a variation selector.)
     for i in 1..n {
-        if (joins[i] && !marked[i] && !is_joiner(text[i])) || (selector(text[i]) && !matches!(text[i - 1], 0x20 | 0xA0) && scripts[i - 1] != script::CONTROL) {
+        if (joins[i] && !marked[i] && !is_joiner(text[i])) || (selector(text[i]) && !matches!(text[i - 1], 0x20 | 0xA0) && scripts[i - 1] != script::CONTROL && !second_selector(text, i)) {
             out[i] = out[stands_on(text, i).unwrap_or(i - 1)];
         }
     }
@@ -1066,7 +1066,12 @@ fn bidi_text(text: &[u16], scripts: &[u16], joins: &[bool], marked: &[bool], bas
     // one alone left to right (#912: a zero-width joiner alone, before
     // "a" and after it is a Latin item at level 2 in a right-to-left
     // paragraph, before a sheva or a fatha of their items).
+    // (And so does a variation selector after a tab or a line end,
+    // `after_blank_control`.)
     for i in (0..n).rev() {
+        if after_blank_control(text, i) {
+            out[i] = text.get(i + 1).filter(|&&next| !selector(next)).map_or(LEFT, |_| out[i + 1]);
+        }
         if is_joiner(text[i]) {
             out[i] = match (i + 1..n).find(|&j| !is_joiner(text[j])) {
                 Some(j) => out[j],
@@ -1212,7 +1217,10 @@ fn embedding_directions(text: &[u16], base_level: u8, items: &mut Vec<Item>) {
     let mut k = 1;
     while k < items.len() {
         let pos = items[k].pos;
-        if matches!(text[pos], 0x202A..=0x202E) && text[pos - 1] == text[pos] && text[items[k - 1].pos] == text[pos] {
+        // (A code's selector between two of them keeps them one: PDF,
+        // U+FE00, PDF is one item, #988.)
+        let before = if pos >= 2 && on_control(text, pos - 1) { pos - 2 } else { pos - 1 };
+        if matches!(text[pos], 0x202A..=0x202E) && text[before] == text[pos] && text[items[k - 1].pos] == text[pos] {
             items.remove(k);
         } else {
             k += 1;
@@ -1402,6 +1410,22 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 }
                 None => {}
             }
+            continue;
+        }
+        if on_control(text, i) {
+            // In the control character's item (`on_control`).
+            scripts[i] = scripts[i - 1];
+            continue;
+        }
+        if second_selector(text, i) {
+            // A second selector is one with nothing before it.
+            scripts[i] = VARIATION_SELECTOR;
+            continue;
+        }
+        if after_blank_control(text, i) {
+            // Of the script of what follows it, as a joiner is (Latin
+            // with nothing, or a selector, after it).
+            scripts[i] = text.get(i + 1).filter(|&&next| !selector(next)).map_or(LATIN, |_| scripts[i + 1]);
             continue;
         }
         if joining_mark(u) {
@@ -1621,6 +1645,28 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 }
                 i += 1;
             }
+            // A selector or mark of a control character's item is at the
+            // character's level (`on_control`), and so are the codes
+            // after it.
+            let mut on = false;
+            for i in 1..n {
+                if on_control(text, i) {
+                    // (A C0 or C1 control character with one is at the
+                    // paragraph's level: alef, U+0001, U+FE00, bet is
+                    // `[0 level 1] [1 script 23 level 0] [3 level 1]`.)
+                    if matches!(text[i - 1], 0..=0x1F | 0x7F..=0x9F) {
+                        levels_v[i - 1] = base_level;
+                    }
+                    levels_v[i] = levels_v[i - 1];
+                    strength[i] = strength[i - 1];
+                    overridden[i] = overridden[i - 1];
+                    on = true;
+                } else if on && matches!(text[i], 0x202A..=0x202E) {
+                    levels_v[i] = levels_v[i - 1];
+                } else {
+                    on = false;
+                }
+            }
             // (The embedding codes after such a number are at its level,
             // as after any character: "a 1 RLE b PDF 1 c" is 0 2 2 2 2
             // 2 0. Windows, #920, run 50481309882.)
@@ -1789,8 +1835,8 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         // starts one too ("a LRE a PDF a" with spaces between, in a
         // right-to-left paragraph, is five items at level 2; Windows,
         // #920, run 50484299033).
-        let after_code = levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E);
-        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL || after_code || space_apart;
+        let after_code = levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E) && !on_control(text, cnt);
+        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || (new_script == CONTROL && !on_control(text, cnt) && !after_blank_control(text, cnt - 1)) || after_code || space_apart;
         // Letters with a mark are an item of their own (`marked_runs`).
         // (and two marked runs of different scripts two items).
         let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|(m, b)| m != marked[cnt] || (m && b != base[cnt]));
@@ -1854,6 +1900,49 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         }
     }
     items
+}
+
+fn selector(unit: u16) -> bool {
+    (0xFE00..=0xFE0F).contains(&unit)
+}
+
+/// Whether the character at `i` is a variation selector or a combining
+/// mark right after a control character that takes it: one of the
+/// control script but a tab, a line feed, a carriage return or the
+/// paragraph separator (a C0 or C1 control, LRM, RLM, an embedding or
+/// override code, a PDF), or the Arabic letter mark. Windows puts it in
+/// the character's item, at the character's level, and the selector
+/// after it is one with nothing before it (#988, Windows Server 2025
+/// and 2022, run 50504287109, scripts/windows-oracle/items979.c's
+/// `vs979` lines, `usp10/testdata/vs988-windows.txt`): RLE, U+FE00, PDF
+/// is `[0 script 23 level 0 rtl 1] [2 script 23 level 0 rtl 1]` at
+/// paragraph level 0; U+0001, U+FE00, U+FE01, "a" `[0 script 23] [2
+/// script 93] [3 script 5]`; LRM, U+0301, "a" `[0 script 23] [2 script
+/// 5]`; ALM, U+FE00 one Arabic item at level 1.
+fn on_control(text: &[u16], i: usize) -> bool {
+    if i == 0 || !(selector(text[i]) || joining_mark(text[i])) {
+        return false;
+    }
+    let before = text[i - 1];
+    before == 0x061C || (!matches!(before, 0x09 | 0x0A | 0x0D | 0x2029) && char_script(text, i - 1).0 == script::CONTROL)
+}
+
+/// Whether the character at `i` is a variation selector after one that
+/// `on_control` or `after_blank_control` takes: one with nothing before
+/// it to Windows (script 93), left to right.
+fn second_selector(text: &[u16], i: usize) -> bool {
+    i > 0 && selector(text[i]) && (on_control(text, i - 1) || after_blank_control(text, i - 1))
+}
+
+/// Whether the character at `i` is a variation selector after a tab, a
+/// line feed, a carriage return or the paragraph separator, which
+/// Windows itemizes as a joiner, of what follows it (`on_control`'s
+/// run): tab, U+FE00, "a" is `[0 script 23] [1 script 5]`, alef, tab,
+/// U+FE00, bet `[0 Hebrew] [1 script 23 level 0] [2 Hebrew level 1]`,
+/// tab, U+FE00 alone `[0] [1 script 5]` (level 2 in a right-to-left
+/// paragraph).
+fn after_blank_control(text: &[u16], i: usize) -> bool {
+    i > 0 && selector(text[i]) && matches!(text[i - 1], 0x09 | 0x0A | 0x0D | 0x2029)
 }
 
 /// The characters Windows itemizes apart because of a combining mark
@@ -2190,7 +2279,10 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             // beh in DejaVu Sans is glyphs 5258 1366 from the right,
             // clusters 1 1 0; #979, run 50481723269, `zero60` lines.)
             let arabic_cgj = unit == 0x034F && analysis.script() == script::ARABIC;
-            if ((0xFE00..=0xFE0F).contains(&unit) || arabic_cgj) && !glyphs.is_empty() && !selectors {
+            // (A control item's selector, after an embedding code, is a
+            // blank of its own as the code is: RLE, U+FE00 is glyphs 3 3,
+            // each a cluster, fZeroWidth; #988, `vs945`.)
+            if ((0xFE00..=0xFE0F).contains(&unit) || arabic_cgj) && !glyphs.is_empty() && !selectors && !control {
                 // A variation selector the font has no sequence for is
                 // no glyph, of the cluster before it ("a" U+FE0F "b" in
                 // DejaVu Sans: glyphs 68 69, clusters 0 0 1; `zero60`;

@@ -1500,11 +1500,6 @@ fn script_itemize_open_types_marks_are_windows() {
     for line in include_str!("testdata/tags911-windows.txt").lines().chain(selectors) {
         // "tags9 NAME (HEX) level L: hr=00000000 [0 script 5 level 2 rtl 0 tag latn] ..."
         let Some(line) = line.strip_prefix("tags9 ") else { continue };
-        // (A variation selector after an embedding code is of the code's
-        // item, at its level, on Windows; not OTW's yet, #988.)
-        if line.starts_with("RLE vs1 PDF ") {
-            continue;
-        }
         let (name, rest) = line.split_once(" (").unwrap();
         let (text, rest) = rest.split_once(") level ").unwrap();
         let (level, items) = rest.split_once(": hr=00000000").unwrap();
@@ -1531,7 +1526,49 @@ fn script_itemize_open_types_marks_are_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(checked, 756);
+    assert_eq!(checked, 758);
+}
+
+/// A variation selector (and U+0301) after a control character, as
+/// Windows' ScriptItemize itemizes it with a SCRIPT_CONTROL and a
+/// SCRIPT_STATE at paragraph levels 0 and 1 (#988, run 50504287109,
+/// `testdata/vs988-windows.txt`): each item's position, script (where
+/// OTW numbers Windows' one), level, fRTL and fOverrideDirection.
+#[test]
+fn a_selector_after_a_control_character_is_itemized_as_on_windows() {
+    let script_of = |windows: u32| match windows {
+        5 => Some(LATIN),
+        23 => Some(CONTROL),
+        24 => Some(HEBREW),
+        26 => Some(ARABIC),
+        73 => Some(DIACRITICAL),
+        93 => Some(VARIATION_SELECTOR),
+        _ => None,
+    };
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in include_str!("testdata/vs988-windows.txt").lines() {
+        // "vs979 NAME (HEX) level L: [0 script 23 level 0 rtl 0 override 0] ..."
+        let Some(line) = line.strip_prefix("vs979 ") else { continue };
+        let (name, rest) = line.split_once(" (").unwrap();
+        let (text, rest) = rest.split_once(") level ").unwrap();
+        let (level, items) = rest.split_once(':').unwrap();
+        let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+        let level: u16 = level.parse().unwrap();
+        let expected: Vec<Vec<u32>> = items.split('[').skip(1).map(|item| item.split(|c: char| !c.is_ascii_digit()).filter_map(|v| v.parse().ok()).collect()).collect();
+        let got = itemize_with(&text, &state(level));
+        checked += 1;
+        let same = got.len() == expected.len()
+            && got.iter().zip(&expected).all(|(it, w)| {
+                it.pos as u32 == w[0] && script_of(w[1]).is_none_or(|s| s == it.analysis.script()) && u32::from(it.analysis.level()) == w[2] && u32::from(it.analysis.rtl()) == w[3] && u32::from(it.analysis.override_direction()) == w[4]
+            });
+        if !same {
+            let got: Vec<(usize, u16, u8, bool, bool)> = got.iter().map(|it| (it.pos, it.analysis.script(), it.analysis.level(), it.analysis.rtl(), it.analysis.override_direction())).collect();
+            wrong.push(format!("{name} {level}: {got:?}, Windows {items}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 210);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those

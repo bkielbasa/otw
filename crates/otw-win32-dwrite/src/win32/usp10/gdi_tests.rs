@@ -2434,7 +2434,8 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
 /// run 50498365137, `testdata/hebrew948-windows.txt`: their order and
 /// which pairs take a circle) in DejaVu Sans and Liberation Sans, in
 /// visual and in logical order (and #950's variation selectors with
-/// nothing before them, `testdata/vs950-windows.txt`):
+/// nothing before them, `testdata/vs950-windows.txt`, and #988's after
+/// an embedding code):
 /// ScriptShape's result, glyphs, clusters and each glyph's
 /// fClusterStart, fDiacritic and fZeroWidth.
 #[test]
@@ -2458,6 +2459,7 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
             let flags = numbers(&how.replace("script", "").replace("rtl", "").replace("logical", ""));
             let (script, rtl, logical) = (flags[0], flags[1] != 0, flags[2] != 0);
             let script = match script {
+                23 => script::CONTROL,
                 24 => script::HEBREW,
                 26 => script::ARABIC,
                 31 => script::THAI,
