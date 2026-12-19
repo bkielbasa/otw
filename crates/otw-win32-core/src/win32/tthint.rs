@@ -1,5 +1,7 @@
 //! The TrueType instruction interpreter, for what GDI takes from it: a
-//! glyph's advance width at a size (#888).
+//! glyph's advance width at a size (#888) and the grid-fitted outline its
+//! rasteriser draws (#904), with the dropout rule the programs ask of it
+//! (SCANCTRL, SCANTYPE).
 //!
 //! A hinted font carries three programs: `fpgm` (functions), `prep` (run
 //! for each size: it scales and rounds the control values in `cvt `) and
@@ -23,7 +25,15 @@
 //! points keep what it did until then, as in FreeType.
 //!
 //! Checked against Windows for the fonts OTW ships:
-//! `ttfont/testdata/fontadv-windows.txt` (scripts/windows-oracle/fontadv.c).
+//! `ttfont/testdata/fontadv-windows.txt` (scripts/windows-oracle/fontadv.c)
+//! for the advances, `ttfont/testdata/fontoutline-windows.txt`
+//! (scripts/windows-oracle/fontink.c: GetGlyphOutline(GGO_NATIVE)) for
+//! the outlines. Three things there are Windows' and not the
+//! specification's: a glyph's points and its distances in font units are
+//! scaled with halves rounded up (`mul_fix`); what a component's program
+//! writes to the control values and the storage is there for the
+//! components after it and the composite's own program (`Carry`); and
+//! GETINFO tells a program that asks whether the glyph is smoothed.
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -60,10 +70,10 @@ fn be16(bytes: &[u8], at: usize) -> u16 {
     bytes.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]))
 }
 
-/// a × b / 65536, rounded (halves away from zero).
+/// a × b / 65536, rounded (halves up: -1.5 is -1, as Windows scales a
+/// glyph's points and its distances in font units).
 fn mul_fix(a: i32, b: i32) -> i32 {
-    let ab = a as i64 * b as i64;
-    ((ab + 0x8000 - i64::from(ab < 0)) >> 16) as i32
+    ((a as i64 * b as i64 + 0x8000) >> 16) as i32
 }
 
 /// a × b / c, rounded (halves away from zero).
@@ -109,6 +119,7 @@ fn normalize(x: i32, y: i32) -> Option<Point> {
     }
     let (fx, fy) = (x as f64, y as f64);
     let length = sqrt(fx * fx + fy * fy);
+
     // To 16.16 first, then a quarter of it, cut off: as FreeType.
     let unit = |v: f64| {
         let scaled = v / length * 65536.0;
@@ -189,6 +200,9 @@ struct Gs {
     gep0: usize,
     gep1: usize,
     gep2: usize,
+    /// SCANCTRL: the scan converter looks for dropouts; SCANTYPE: how.
+    scan_control: bool,
+    scan_type: i32,
 }
 
 const X_AXIS: Point = (0x4000, 0);
@@ -214,6 +228,8 @@ const DEFAULT_GS: Gs = Gs {
     gep0: 1,
     gep1: 1,
     gep2: 1,
+    scan_control: false,
+    scan_type: 0,
 };
 
 const FPGM: u8 = 0;
@@ -232,6 +248,8 @@ use Halt::{Skip, Stop};
 
 struct Exec<'a> {
     ppem: i32,
+    /// The outline is for standard smoothing (GETINFO says so).
+    gray: bool,
     /// Font units to 26.6 for the control values (16.16).
     font_scale: i32,
     /// The same for the glyph's points: 1 for a composite, whose
@@ -1221,9 +1239,32 @@ impl<'a> Exec<'a> {
                         }
                     }
                 }
-                // SCANCTRL, SCANTYPE: for the rasteriser, not for advances.
-                0x85 | 0x8D => {
-                    self.pop();
+                // SCANCTRL: whether the scan converter fills dropouts: at
+                // every size (255), never (0), or up to the size in the
+                // low byte (bit 8; bit 11 turns it off above it). The
+                // glyph is never rotated or stretched here.
+                0x85 => {
+                    let value = self.pop();
+                    let size = value & 0xFF;
+                    if size == 0xFF {
+                        self.gs.scan_control = true;
+                    } else if size == 0 {
+                        self.gs.scan_control = false;
+                    } else {
+                        if value & 0x100 != 0 && self.ppem <= size {
+                            self.gs.scan_control = true;
+                        }
+                        if value & 0x800 != 0 && self.ppem > size {
+                            self.gs.scan_control = false;
+                        }
+                    }
+                }
+                // SCANTYPE: the dropout rule.
+                0x8D => {
+                    let value = self.pop();
+                    if value >= 0 {
+                        self.gs.scan_type = value & 0xFFFF;
+                    }
                 }
                 // SDPVTL
                 0x86 | 0x87 => {
@@ -1249,11 +1290,17 @@ impl<'a> Exec<'a> {
                     }
                     self.compute_funcs();
                 }
-                // GETINFO: the black-and-white rasteriser, version 35;
-                // not rotated, not stretched, no ClearType.
+                // GETINFO: the rasteriser's version 35; not rotated, not
+                // stretched, no ClearType; with standard smoothing where
+                // the outline is fitted for it.
                 0x88 => {
                     let selector = self.pop();
-                    self.push(if selector & 1 != 0 { 35 } else { 0 })?;
+                    let mut info = if selector & 1 != 0 { 35 } else { 0 };
+                    // Asked whether the glyph is smoothed: bit 12.
+                    if selector & 32 != 0 && self.gray {
+                        info |= 0x1000;
+                    }
+                    self.push(info)?;
                 }
                 // ROLL
                 0x8A => {
@@ -1517,6 +1564,7 @@ fn interpolate(orgs: &[i32], orus: &[i32], curs: &mut [i32], first: usize, last:
 /// A font's programs run for one size: what `fpgm` and `prep` left.
 pub struct Size {
     ppem: i32,
+    gray: bool,
     scale: i32,
     cvt: Vec<i32>,
     storage: Vec<i32>,
@@ -1529,21 +1577,74 @@ pub struct Size {
     usable: bool,
 }
 
+/// What a glyph's programs leave to those run after them for the same
+/// glyph (a composite's components, then its own): the control values
+/// and the storage.
+struct Carry {
+    cvt: Vec<i32>,
+    storage: Vec<i32>,
+}
+
 /// A glyph loaded and hinted: its points and the four phantom points.
 struct Loaded {
     points: Vec<Point>,
     flags: Vec<u8>,
     ends: Vec<u16>,
     phantom: [Point; 4],
+    /// SCANCTRL's and SCANTYPE's state after the last program that ran
+    /// for the glyph (none ran: the size's).
+    scan: Option<(bool, i32)>,
+}
+
+/// A glyph as its program leaves it at a size: the outline Windows'
+/// rasteriser draws (#904) and the advance GDI gives it (#888).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outline {
+    /// The points in 26.6 pixels, x from the glyph's origin (its first
+    /// phantom point, wherever the program left it), y up from the
+    /// baseline.
+    pub points: Vec<(i32, i32)>,
+    /// Whether each point is on the curve.
+    pub on: Vec<bool>,
+    /// Each contour's last point.
+    pub ends: Vec<u16>,
+    /// The advance width in whole pixels.
+    pub advance: i32,
+    /// The dropout rule the font's programs ask of the black-and-white
+    /// scan converter (SCANTYPE's 0, 1, 4 or 5), where SCANCTRL turned
+    /// dropout control on.
+    pub dropout: Option<u8>,
+}
+
+impl Outline {
+    /// The contours: each point in 26.6 pixels and whether it is on the
+    /// curve.
+    pub fn contours(&self) -> Vec<Vec<(i32, i32, bool)>> {
+        let mut start = 0;
+        let mut contours = Vec::with_capacity(self.ends.len());
+        for &end in &self.ends {
+            let end = (end as usize + 1).min(self.points.len());
+            if end > start {
+                contours.push((start..end).map(|i| (self.points[i].0, self.points[i].1, self.on[i])).collect());
+            }
+            start = end.max(start);
+        }
+        contours
+    }
 }
 
 impl Size {
     /// Run the font's `fpgm` and `prep` for `ppem` pixels per em.
-    pub fn new(source: &Source, ppem: i32) -> Size {
+    /// `gray`: for standard smoothing. A font's programs may ask
+    /// (GETINFO) and fit the outline otherwise (Liberation Sans rounds
+    /// its stems to quarters of a pixel then); Windows draws smoothed
+    /// text from that outline and still measures with the other.
+    pub fn new(source: &Source, ppem: i32, gray: bool) -> Size {
         let scale = div_fix(ppem << 6, source.upem.max(1));
         let entries = source.cvt.len() / 2;
         let mut size = Size {
             ppem,
+            gray,
             scale,
             cvt: (0..entries).map(|i| mul_fix(be16(source.cvt, i * 2) as i16 as i32, scale)).collect(),
             storage: vec![0; be16(source.maxp, 18) as usize],
@@ -1557,7 +1658,7 @@ impl Size {
         if source.glyf.is_empty() || !(1..=4096).contains(&ppem) {
             return size;
         }
-        let mut exec = size.exec(source, &[], Zone::default(), scale);
+        let mut exec = size.exec(source, &[], Zone::default(), scale, &mut Carry { cvt: size.cvt.clone(), storage: size.storage.clone() });
         // A font program that stops early leaves the functions it defined.
         let _ = exec.run(FPGM);
         exec.gs = DEFAULT_GS;
@@ -1584,15 +1685,16 @@ impl Size {
         size
     }
 
-    fn exec<'a>(&self, source: &'a Source, glyph_code: &'a [u8], zone: Zone, scale: i32) -> Exec<'a> {
+    fn exec<'a>(&self, source: &'a Source, glyph_code: &'a [u8], zone: Zone, scale: i32, carry: &mut Carry) -> Exec<'a> {
         Exec {
             ppem: self.ppem,
             font_scale: self.scale,
             scale,
             stack: Vec::new(),
             stack_limit: self.stack_limit,
-            cvt: self.cvt.clone(),
-            storage: self.storage.clone(),
+            gray: self.gray,
+            cvt: core::mem::take(&mut carry.cvt),
+            storage: core::mem::take(&mut carry.storage),
             fdefs: self.fdefs.clone(),
             idefs: self.idefs.clone(),
             gs: self.gs,
@@ -1613,15 +1715,32 @@ impl Size {
     /// The glyph's advance width in pixels, as its program leaves it
     /// (None: the font's programs do not run at this size).
     pub fn advance(&self, source: &Source, glyph: u16) -> Option<i32> {
+        self.outline(source, glyph).map(|outline| outline.advance)
+    }
+
+    /// The glyph as its program leaves it: its grid-fitted outline, its
+    /// advance and the dropout rule (None: the font's programs do not
+    /// run at this size).
+    pub fn outline(&self, source: &Source, glyph: u16) -> Option<Outline> {
         if !self.usable {
             return None;
         }
-        let loaded = self.load(source, glyph, 0)?;
-        Some((loaded.phantom[1].0.wrapping_sub(loaded.phantom[0].0).wrapping_add(32)) >> 6)
+        let mut carry = Carry { cvt: self.cvt.clone(), storage: self.storage.clone() };
+        let loaded = self.load(source, glyph, 0, &mut carry)?;
+        let origin = loaded.phantom[0].0;
+        let (control, kind) = loaded.scan.unwrap_or((self.gs.scan_control, self.gs.scan_type));
+        Some(Outline {
+            points: loaded.points.iter().map(|p| (p.0.wrapping_sub(origin), p.1)).collect(),
+            on: loaded.flags.iter().map(|f| f & ON_CURVE != 0).collect(),
+            ends: loaded.ends,
+            advance: (loaded.phantom[1].0.wrapping_sub(origin).wrapping_add(32)) >> 6,
+            dropout: (control && matches!(kind, 0 | 1 | 4 | 5)).then_some(kind as u8),
+        })
     }
 
-    /// Run a glyph's program over its points (the phantom points last).
-    fn hint(&self, source: &Source, zone: &mut Zone, code: &[u8], composite: bool) {
+    /// Run a glyph's program over its points (the phantom points last);
+    /// what it left of SCANCTRL and SCANTYPE, where there is a program.
+    fn hint(&self, source: &Source, zone: &mut Zone, code: &[u8], composite: bool, carry: &mut Carry) -> Option<(bool, i32)> {
         let points = zone.cur.len();
         zone.org = zone.cur.clone();
         if composite {
@@ -1633,16 +1752,20 @@ impl Size {
         zone.cur[points - 2].1 = zone.cur[points - 2].1.wrapping_add(32) & -64;
         zone.cur[points - 1].1 = zone.cur[points - 1].1.wrapping_add(32) & -64;
         if code.is_empty() {
-            return;
+            return None;
         }
-        let mut exec = self.exec(source, code, core::mem::take(zone), if composite { 0x10000 } else { self.scale });
+        let mut exec = self.exec(source, code, core::mem::take(zone), if composite { 0x10000 } else { self.scale }, carry);
         // A program that stops on an error leaves what it did until then.
         let _ = exec.run(GLYPH);
+        carry.cvt = core::mem::take(&mut exec.cvt);
+        carry.storage = core::mem::take(&mut exec.storage);
+        let scan = (exec.gs.scan_control, exec.gs.scan_type);
         let [_, hinted] = exec.zones;
         *zone = hinted;
+        Some(scan)
     }
 
-    fn load(&self, source: &Source, glyph: u16, depth: u32) -> Option<Loaded> {
+    fn load(&self, source: &Source, glyph: u16, depth: u32, carry: &mut Carry) -> Option<Loaded> {
         let g = glyph as usize;
         let (start, end) = (*source.loca.get(g)? as usize, *source.loca.get(g + 1)? as usize);
         let advance = source.advances.get(g).copied().unwrap_or(0) as i32;
@@ -1655,7 +1778,7 @@ impl Size {
         let scaled = units.map(|(x, y)| (scale(x), scale(y)));
         let contours = if data.len() >= 10 { be16(data, 0) as i16 } else { 0 };
         if contours == 0 {
-            return Some(Loaded { points: Vec::new(), flags: Vec::new(), ends: Vec::new(), phantom: scaled });
+            return Some(Loaded { points: Vec::new(), flags: Vec::new(), ends: Vec::new(), phantom: scaled, scan: None });
         }
         if contours > 0 {
             let contours = contours as usize;
@@ -1707,11 +1830,11 @@ impl Size {
                 zone.cur[i] = (scale(zone.orus[i].0), scale(zone.orus[i].1));
             }
             zone.ends = ends;
-            self.hint(source, &mut zone, code, false);
+            let scan = self.hint(source, &mut zone, code, false, carry);
             let phantom = [zone.cur[count], zone.cur[count + 1], zone.cur[count + 2], zone.cur[count + 3]];
             zone.cur.truncate(count);
             zone.flags.truncate(count);
-            return Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom });
+            return Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom, scan });
         }
         // A composite: its components, each hinted by its own program,
         // placed, and then the composite's own program over them all.
@@ -1722,6 +1845,7 @@ impl Size {
         let mut phantom = scaled;
         let mut at = 10;
         let mut instructions = false;
+        let mut scan = None;
         loop {
             let flags = be16(data.get(at..at + 4)?, 0);
             let component = be16(data, at + 2);
@@ -1760,7 +1884,8 @@ impl Size {
                 matrix = [fixed(at), fixed(at + 2), fixed(at + 4), fixed(at + 6)];
                 at += 8;
             }
-            let loaded = self.load(source, component, depth + 1)?;
+            let loaded = self.load(source, component, depth + 1, carry)?;
+            scan = loaded.scan.or(scan);
             // USE_MY_METRICS: the composite's origin and advance are this
             // component's.
             if flags & 0x200 != 0 {
@@ -1819,12 +1944,12 @@ impl Size {
             zone.flags.extend([0; 4]);
             zone.org = Vec::new();
             zone.orus = Vec::new();
-            self.hint(source, &mut zone, code, true);
+            scan = self.hint(source, &mut zone, code, true, carry).or(scan);
             phantom = [zone.cur[count], zone.cur[count + 1], zone.cur[count + 2], zone.cur[count + 3]];
             zone.cur.truncate(count);
             zone.flags.truncate(count);
         }
-        Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom })
+        Some(Loaded { points: zone.cur, flags: zone.flags, ends: zone.ends, phantom, scan })
     }
 }
 
@@ -1872,7 +1997,7 @@ mod tests {
         let glyf = glyph(&TRIANGLE, code);
         let loca = [0, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[100], cvt: &[0, 100], fpgm, prep, maxp: &[], typo: (1500, -500) };
-        Size::new(&source, ppem).advance(&source, 0)
+        Size::new(&source, ppem, false).advance(&source, 0)
     }
 
     fn advance(code: &[u8], ppem: i32) -> i32 {
@@ -1991,15 +2116,95 @@ mod tests {
         glyf.extend(&third);
         let loca = [0, first.len() as u32, (first.len() + second.len()) as u32, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024, 2048, 2048], bearings: &[100, 100, 100], cvt: &[], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
-        let size = Size::new(&source, 16);
+        let size = Size::new(&source, 16, false);
         assert_eq!([0, 1, 2].map(|g| size.advance(&source, g)), [Some(9), Some(9), Some(16)]);
         // A glyph the font does not have.
         assert_eq!(size.advance(&source, 3), None);
     }
 
+    /// The triangle with this program at 16 pixels per em.
+    fn outline_of(code: &[u8], ppem: i32, gray: bool) -> Outline {
+        let glyf = glyph(&TRIANGLE, code);
+        let loca = [0, glyf.len() as u32];
+        let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[100], cvt: &[0, 100], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
+        Size::new(&source, ppem, gray).outline(&source, 0).unwrap()
+    }
+
     #[test]
-    fn fixed_point_rounds_halves_away_from_zero() {
-        assert_eq!((mul_fix(3, 0x8000), mul_fix(-3, 0x8000), mul_fix(1, 0x7FFF)), (2, -2, 0));
+    fn the_outline_is_the_points_as_the_program_leaves_them() {
+        // 100, 900, 500 and 1400 units at 16 pixels of 2048: 50, 450, 250
+        // and 700 64ths.
+        let plain = outline_of(&[], 16, false);
+        assert_eq!((plain.points.clone(), plain.on.clone(), plain.ends.clone(), plain.advance, plain.dropout), (vec![(50, 0), (450, 0), (250, 700)], vec![true; 3], vec![2], 8, None));
+        assert_eq!(plain.contours(), [vec![(50, 0, true), (450, 0, true), (250, 700, true)]]);
+        // Point 2 a pixel up (the freedom vector along y).
+        let moved = outline_of(&[0x00, 0xB1, 2, 64, SHPIX], 16, false);
+        assert_eq!(moved.points, [(50, 0), (450, 0), (250, 764)]);
+        // The points count from the origin, where the program left it:
+        // the origin a pixel to the left puts them a pixel to the right.
+        let shifted = outline_of(&[0xB9, 0, 3, 0xFF, 0xC0, SHPIX], 16, false);
+        assert_eq!((shifted.points, shifted.advance), (vec![(114, 0), (514, 0), (314, 700)], 9));
+    }
+
+    #[test]
+    fn scanctrl_and_scantype_say_how_dropouts_are_filled() {
+        const SCANCTRL: u8 = 0x85;
+        const SCANTYPE: u8 = 0x8D;
+        // Nothing asked: no dropout control.
+        assert_eq!(outline_of(&[0xB0, 5, SCANTYPE], 16, false).dropout, None);
+        // At every size (255), rule 5.
+        assert_eq!(outline_of(&[0xB0, 5, SCANTYPE, 0xB0, 255, SCANCTRL], 16, false).dropout, Some(5));
+        // Up to 16 pixels per em (bit 8 with 16), the rule left at 0.
+        let up_to_16 = [0xB8, 0x01, 16, SCANCTRL];
+        assert_eq!(outline_of(&up_to_16, 16, false).dropout, Some(0));
+        assert_eq!(outline_of(&up_to_16, 17, false).dropout, None);
+        // Rules 2 and 3 are no dropout control.
+        assert_eq!(outline_of(&[0xB0, 2, SCANTYPE, 0xB0, 255, SCANCTRL], 16, false).dropout, None);
+        // Turned off again (0).
+        assert_eq!(outline_of(&[0xB0, 255, SCANCTRL, 0xB0, 0, SCANCTRL], 16, false).dropout, None);
+    }
+
+    #[test]
+    fn getinfo_says_whether_the_glyph_is_smoothed() {
+        // GETINFO(32)'s answer is how far the advance point moves: bit
+        // 12, 64 pixels, with standard smoothing; nothing without.
+        let code = [0xB0, 32, 0x88, 0xB0, ADVANCE, 0x23, SHPIX];
+        assert_eq!(outline_of(&code, 16, false).advance, 8);
+        assert_eq!(outline_of(&code, 16, true).advance, 72);
+        // The version is 35 either way.
+        let version = [0xB0, 1, 0x88, 0xB0, ADVANCE, 0x23, SHPIX];
+        assert_eq!(outline_of(&version, 64, true).advance, outline_of(&version, 64, false).advance);
+    }
+
+    /// Carlito's full stop is two components: a glyph of one point whose
+    /// program changes a control value, and the dot that is fitted with
+    /// it. The value lasts until the whole glyph is done, not longer.
+    #[test]
+    fn a_components_control_values_reach_the_next_component() {
+        // Glyph 0 writes 64 to control value 0; glyph 1 moves its advance
+        // by control value 0; glyph 2 is both, with glyph 1's metrics.
+        let first = glyph(&TRIANGLE, &[0xB1, 0, 64, 0x44]);
+        let second = glyph(&TRIANGLE, &[0xB1, ADVANCE, 0, 0x45, SHPIX]);
+        let mut third = vec![0xFF, 0xFF, 0, 100, 0, 0, 0, 0, 0, 0];
+        third.extend([0x00, 0x23, 0, 0, 0, 0, 0, 0]);
+        third.extend([0x02, 0x03, 0, 1, 0, 0, 0, 0]);
+        let mut glyf = first.clone();
+        glyf.extend(&second);
+        glyf.extend(&third);
+        let loca = [0, first.len() as u32, (first.len() + second.len()) as u32, glyf.len() as u32];
+        let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024, 1024, 1024], bearings: &[100, 100, 100], cvt: &[0, 0], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
+        let size = Size::new(&source, 16, false);
+        assert_eq!(size.advance(&source, 1), Some(8), "alone, the control value is the font's 0");
+        assert_eq!(size.advance(&source, 2), Some(9), "after glyph 0's program it is a pixel");
+        assert_eq!(size.advance(&source, 1), Some(8), "and the font's again for the next glyph");
+    }
+
+    #[test]
+    fn fixed_point_rounds_halves_up_or_away_from_zero() {
+        // Scaling: halves up, so that -1.5 is -1 (DejaVu Sans' 1 at 14
+        // pixels: its flag 72 units under the top is -31.5 64ths there,
+        // which rounds to the top's own pixel, not the one below).
+        assert_eq!((mul_fix(3, 0x8000), mul_fix(-3, 0x8000), mul_fix(1, 0x7FFF), mul_fix(-72, 28672)), (2, -1, 0, -31));
         assert_eq!((mul_div(7, 1, 2), mul_div(-7, 1, 2), mul_div_floor(-7, 1, 2)), (4, -4, -3));
         assert_eq!(div_fix(1, 3), 0x5555);
         assert_eq!(normalize(3, 4), Some((0x2666, 0x3333)));

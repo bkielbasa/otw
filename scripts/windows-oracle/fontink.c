@@ -1,0 +1,494 @@
+/* Where GDI puts the ink of the fonts OTW ships (#904), and the widths
+ * CLEARTYPE_NATURAL_QUALITY gives them (#903). Run by the windows-oracle
+ * workflow:
+ *
+ *     cl /nologo /W3 fontink.c gdi32.lib user32.lib
+ *     fontink.exe REPO\fonts > fontink.txt
+ *     fontink.exe REPO\fonts outlines > fontink-outlines.txt
+ *
+ * Lines:
+ *   font "FACE" weight W italic I
+ *   h HEIGHT                            (a LOGFONT height)
+ *   b X,Y,W,H ...                       (GetGlyphOutlineW(GGO_METRICS) of
+ *                                        U+0020..U+007E, lfQuality 0:
+ *                                        gmptGlyphOrigin and gmBlackBox;
+ *                                        heights of the list BOXES)
+ *   differs abc CODE:A,B,C ...          (GetCharABCWidthsW where A is not
+ *                                        the origin's x or B not the box)
+ *   differs box Q CODE:X,Y,W,H ...      (GGO_METRICS in lfQuality Q, where
+ *                                        it is not quality 0's)
+ *   n N N N ...                         (GetCharWidth32W in lfQuality 6)
+ *   n = w                               (the same as lfQuality 0's)
+ *   na A,B,C ...                        (GetCharABCWidthsW in lfQuality 6,
+ *                                        heights of BOXES)
+ *   nf N N N ...                        (GetCharWidthFloatW in lfQuality
+ *                                        6, in 256ths, where not whole)
+ *   t Q LEFT RIGHT WIDTH "TEXT"         (TextOutW at x 10 in lfQuality Q:
+ *                                        the first and the last column
+ *                                        with ink, and
+ *                                        GetTextExtentPoint32W)
+ *   d Q LEFT RIGHT WIDTH "TEXT"         (DrawTextW, the same)
+ *   g CODE X,Y,W,H ROW/ROW/...          (GGO_BITMAP in lfQuality 3: the
+ *                                        origin, the box and each row's
+ *                                        bits in hex; faces and heights
+ *                                        of the list BITMAPS)
+ *   p Q CODE ROW/ROW/...                (TextOutW of one character at
+ *                                        (8, 8) in lfQuality Q: each row
+ *                                        of the cell, a digit 0..9 per
+ *                                        pixel for how dark; DejaVu Sans
+ *                                        -16 only)
+ *
+ * With "outlines", for every face and every height of BOXES:
+ *   o CODE X,Y l X,Y ... q X,Y ... ; X,Y ...
+ *                                       (GGO_NATIVE in lfQuality 3: each
+ *                                        contour's start, then its lines
+ *                                        and splines, in 64ths of a
+ *                                        pixel; a value that is not a
+ *                                        whole 64th is in 65536ths with
+ *                                        a ' after it)
+ *   o4 CODE ...                         (the same in lfQuality 4, where it
+ *                                        is not lfQuality 3's)
+ *   g CODE X,Y,W,H ROW/ROW/...          (GGO_BITMAP in lfQuality 3)
+ *   a CODE X,Y,W,H ROW/ROW/...          (GGO_GRAY4_BITMAP in lfQuality 4:
+ *                                        a character 0..9, a..g per pixel
+ *                                        for its level of 16)
+ *   a8 CODE X,Y,W,H ROW/ROW/...         (GGO_GRAY8_BITMAP in lfQuality 4:
+ *                                        two digits per pixel, its level
+ *                                        of 64; faces and heights of
+ *                                        BITMAPS)
+ *   x Q CODE X0 ROW/ROW/...             (TextOutW of one character at
+ *                                        (8, 8) in lfQuality Q (3, 4): two
+ *                                        hex digits per pixel for how
+ *                                        dark, from column X0 of the
+ *                                        surface; faces and heights of
+ *                                        BITMAPS)
+ */
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+#define FIRST 0x20
+#define LAST 0x7E
+#define COUNT (LAST - FIRST + 1)
+
+static const char *FILES[] = {
+    "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSerif.ttf", "DejaVuSansMono.ttf",
+    "LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf", "LiberationSerif-Regular.ttf",
+    "LiberationMono-Regular.ttf", "Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Caladea-Regular.ttf",
+    "Gelasio-Regular.ttf", "selawk.ttf", "Inconsolata-SemiExpanded.ttf",
+};
+
+typedef struct {
+    const wchar_t *face;
+    int weight;
+    int italic;
+    int bitmaps;
+} FACE;
+static const FACE FACES[] = {
+    {L"DejaVu Sans", 400, 0, 1},
+    {L"DejaVu Sans", 700, 0, 0},
+    {L"DejaVu Sans", 400, 1, 0},
+    {L"DejaVu Serif", 400, 0, 0},
+    {L"DejaVu Sans Mono", 400, 0, 0},
+    {L"Liberation Sans", 400, 0, 1},
+    {L"Liberation Sans", 700, 0, 0},
+    {L"Liberation Sans", 400, 1, 0},
+    {L"Liberation Serif", 400, 0, 0},
+    {L"Liberation Mono", 400, 0, 0},
+    {L"Carlito", 400, 0, 1},
+    {L"Carlito", 700, 0, 0},
+    {L"Carlito", 400, 1, 0},
+    {L"Caladea", 400, 0, 0},
+    {L"Gelasio", 400, 0, 0},
+    {L"Selawik", 400, 0, 0},
+    {L"Inconsolata SemiExpanded", 400, 0, 0},
+};
+
+static const int HEIGHTS[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 32, 36, 48};
+#define HEIGHT_COUNT (sizeof HEIGHTS / sizeof HEIGHTS[0])
+static const int BOXES[] = {-8, -9, -10, -11, -12, -13, -14, -15, -16, -17, -18, -20, -24, -32, 16, 20};
+static const int BITMAPS[] = {-11, -13, -16};
+static const wchar_t *TEXTS[] = {L"AVATAR To office", L"nnnnn mm nnnnnn"};
+
+#define W 400
+#define H 80
+static DWORD *bits;
+static HDC dc;
+static const MAT2 identity = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+
+static int in_list(const int *list, int count, int value) {
+    for (int i = 0; i < count; i++)
+        if (list[i] == value)
+            return 1;
+    return 0;
+}
+
+static HFONT make(const FACE *face, int height, int quality) {
+    LOGFONTW lf = {0};
+    lf.lfHeight = height;
+    lf.lfWeight = face->weight;
+    lf.lfItalic = (BYTE)face->italic;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = (BYTE)quality;
+    wcscpy(lf.lfFaceName, face->face);
+    return CreateFontIndirectW(&lf);
+}
+
+static void clear(void) {
+    for (int i = 0; i < W * H; i++)
+        bits[i] = 0x00FFFFFF;
+}
+
+/* The first and the last column that is not white. */
+static void ink(int *left, int *right) {
+    *left = -1;
+    *right = -1;
+    GdiFlush();
+    for (int x = 0; x < W; x++)
+        for (int y = 0; y < H; y++)
+            if ((bits[y * W + x] & 0xFFFFFF) != 0xFFFFFF) {
+                if (*left < 0)
+                    *left = x;
+                *right = x;
+                break;
+            }
+}
+
+static void texts(const FACE *face, int height) {
+    static const int QUALITY[] = {0, 3, 4, 5, 6};
+    for (int q = 0; q < 5; q++) {
+        HFONT font = make(face, height, QUALITY[q]);
+        HGDIOBJ old = SelectObject(dc, font);
+        for (int t = 0; t < 2; t++) {
+            int n = (int)wcslen(TEXTS[t]), left, right;
+            SIZE size = {0};
+            GetTextExtentPoint32W(dc, TEXTS[t], n, &size);
+            clear();
+            TextOutW(dc, 10, 10, TEXTS[t], n);
+            ink(&left, &right);
+            printf("t %d %d %d %ld \"%ls\"\n", QUALITY[q], left, right, size.cx, TEXTS[t]);
+            RECT rc = {0, 0, 0, 0};
+            DrawTextW(dc, TEXTS[t], n, &rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            int calc = rc.right;
+            SetRect(&rc, 10, 10, W, H);
+            clear();
+            DrawTextW(dc, TEXTS[t], n, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+            ink(&left, &right);
+            printf("d %d %d %d %d \"%ls\"\n", QUALITY[q], left, right, calc, TEXTS[t]);
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+}
+
+static void boxes(const FACE *face, int height) {
+    GLYPHMETRICS base[COUNT];
+    for (int q = 0; q <= 6; q++) {
+        if (q == 1 || q == 2)
+            continue;
+        HFONT font = make(face, height, q);
+        HGDIOBJ old = SelectObject(dc, font);
+        GLYPHMETRICS gm[COUNT];
+        memset(gm, 0, sizeof gm);
+        for (int i = 0; i < COUNT; i++)
+            GetGlyphOutlineW(dc, FIRST + i, GGO_METRICS, &gm[i], 0, NULL, &identity);
+        ABC abc[COUNT];
+        memset(abc, 0, sizeof abc);
+        GetCharABCWidthsW(dc, FIRST, LAST, abc);
+        if (q == 0) {
+            memcpy(base, gm, sizeof gm);
+            printf("b");
+            for (int i = 0; i < COUNT; i++)
+                printf(" %ld,%ld,%u,%u", gm[i].gmptGlyphOrigin.x, gm[i].gmptGlyphOrigin.y, gm[i].gmBlackBoxX, gm[i].gmBlackBoxY);
+            printf("\n");
+            int any = 0;
+            for (int i = 0; i < COUNT; i++)
+                if (abc[i].abcA != gm[i].gmptGlyphOrigin.x || abc[i].abcB != gm[i].gmBlackBoxX) {
+                    printf("%s %x:%d,%u,%d", any ? "" : "differs abc", FIRST + i, abc[i].abcA, abc[i].abcB, abc[i].abcC);
+                    any = 1;
+                }
+            if (any)
+                printf("\n");
+        } else {
+            int any = 0;
+            for (int i = 0; i < COUNT; i++)
+                if (memcmp(&gm[i].gmptGlyphOrigin, &base[i].gmptGlyphOrigin, sizeof(POINT)) || gm[i].gmBlackBoxX != base[i].gmBlackBoxX || gm[i].gmBlackBoxY != base[i].gmBlackBoxY) {
+                    if (!any)
+                        printf("differs box %d", q);
+                    any = 1;
+                    printf(" %x:%ld,%ld,%u,%u", FIRST + i, gm[i].gmptGlyphOrigin.x, gm[i].gmptGlyphOrigin.y, gm[i].gmBlackBoxX, gm[i].gmBlackBoxY);
+                }
+            if (any)
+                printf("\n");
+            if (q == 6) {
+                printf("na");
+                for (int i = 0; i < COUNT; i++)
+                    printf(" %d,%u,%d", abc[i].abcA, abc[i].abcB, abc[i].abcC);
+                printf("\n");
+            }
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+}
+
+static void natural(const FACE *face, int height) {
+    int w[COUNT] = {0}, n[COUNT] = {0};
+    HFONT font = make(face, height, 0);
+    HGDIOBJ old = SelectObject(dc, font);
+    GetCharWidth32W(dc, FIRST, LAST, w);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    font = make(face, height, 6);
+    old = SelectObject(dc, font);
+    GetCharWidth32W(dc, FIRST, LAST, n);
+    if (memcmp(w, n, sizeof w) == 0) {
+        printf("n = w\n");
+    } else {
+        printf("n");
+        for (int i = 0; i < COUNT; i++)
+            printf(" %d", n[i]);
+        printf("\n");
+    }
+    FLOAT floats[COUNT];
+    memset(floats, 0, sizeof floats);
+    GetCharWidthFloatW(dc, FIRST, LAST, floats);
+    int whole = 1;
+    for (int i = 0; i < COUNT; i++)
+        whole &= floats[i] * 16 == (float)n[i];
+    if (!whole) {
+        printf("nf");
+        for (int i = 0; i < COUNT; i++)
+            printf(" %d", (int)(floats[i] * 16 * 256 + 0.5f));
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+static void bitmaps(const FACE *face, int height) {
+    HFONT font = make(face, height, 3);
+    HGDIOBJ old = SelectObject(dc, font);
+    for (int i = 1; i < COUNT; i++) {
+        GLYPHMETRICS gm = {0};
+        static BYTE buffer[65536];
+        DWORD size = GetGlyphOutlineW(dc, FIRST + i, GGO_BITMAP, &gm, sizeof buffer, buffer, &identity);
+        if (size == GDI_ERROR || size == 0)
+            continue;
+        printf("g %x %ld,%ld,%u,%u ", FIRST + i, gm.gmptGlyphOrigin.x, gm.gmptGlyphOrigin.y, gm.gmBlackBoxX, gm.gmBlackBoxY);
+        int stride = ((gm.gmBlackBoxX + 31) / 32) * 4, bytes = (gm.gmBlackBoxX + 7) / 8;
+        for (UINT row = 0; row < gm.gmBlackBoxY && (row + 1) * stride <= size; row++) {
+            for (int k = 0; k < bytes; k++)
+                printf("%02x", buffer[row * stride + k]);
+            printf("%s", row + 1 < gm.gmBlackBoxY ? "/" : "");
+        }
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+/* One character drawn: how dark each pixel of its cell is. */
+static void pixels(const FACE *face, int height) {
+    static const int QUALITY[] = {3, 4};
+    for (int q = 0; q < 2; q++) {
+        HFONT font = make(face, height, QUALITY[q]);
+        HGDIOBJ old = SelectObject(dc, font);
+        TEXTMETRICW tm;
+        GetTextMetricsW(dc, &tm);
+        for (int i = 1; i < COUNT; i++) {
+            wchar_t ch = (wchar_t)(FIRST + i);
+            int width = 0;
+            GetCharWidth32W(dc, ch, ch, &width);
+            clear();
+            TextOutW(dc, 8, 8, &ch, 1);
+            GdiFlush();
+            printf("p %d %x ", QUALITY[q], FIRST + i);
+            for (int y = 8; y < 8 + tm.tmHeight; y++) {
+                for (int x = 6; x < 8 + width + 2; x++) {
+                    DWORD c = bits[y * W + x];
+                    int light = ((c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF)) / 3;
+                    printf("%d", (255 - light) * 9 / 255);
+                }
+                printf("%s", y + 1 < 8 + tm.tmHeight ? "/" : "");
+            }
+            printf("\n");
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+}
+
+static long fixed_of(FIXED f) {
+    return ((long)f.value << 16) | f.fract;
+}
+
+/* GGO_NATIVE's contours. Returns the text's length in `text`. */
+static int native(wchar_t ch, char *text, int room) {
+    static BYTE buffer[65536];
+    GLYPHMETRICS gm = {0};
+    DWORD size = GetGlyphOutlineW(dc, ch, GGO_NATIVE, &gm, sizeof buffer, buffer, &identity);
+    int n = 0;
+    text[0] = 0;
+    if (size == GDI_ERROR || size == 0)
+        return 0;
+    DWORD at = 0;
+    while (at + sizeof(TTPOLYGONHEADER) <= size && n < room - 64) {
+        TTPOLYGONHEADER *header = (TTPOLYGONHEADER *)(buffer + at);
+        DWORD end = at + header->cb;
+        long x = fixed_of(header->pfxStart.x), y = fixed_of(header->pfxStart.y);
+        n += snprintf(text + n, room - n, "%s", at ? " ; " : "");
+#define VALUE(v) n += (v) % 1024 == 0 ? snprintf(text + n, room - n, "%ld", (v) / 1024) : snprintf(text + n, room - n, "%ld'", (v))
+        VALUE(x);
+        n += snprintf(text + n, room - n, ",");
+        VALUE(y);
+        at += sizeof(TTPOLYGONHEADER);
+        while (at + 4 <= end && n < room - 64) {
+            TTPOLYCURVE *curve = (TTPOLYCURVE *)(buffer + at);
+            n += snprintf(text + n, room - n, " %c", curve->wType == TT_PRIM_LINE ? 'l' : curve->wType == TT_PRIM_QSPLINE ? 'q' : 'c');
+            for (int k = 0; k < curve->cpfx && n < room - 64; k++) {
+                long px = fixed_of(curve->apfx[k].x), py = fixed_of(curve->apfx[k].y);
+                n += snprintf(text + n, room - n, " ");
+                VALUE(px);
+                n += snprintf(text + n, room - n, ",");
+                VALUE(py);
+            }
+            at += 4 + curve->cpfx * sizeof(POINTFX);
+        }
+        at = end;
+    }
+    return n;
+}
+
+static void grey(const char *tag, wchar_t ch, UINT format, int digits) {
+    static BYTE buffer[65536];
+    GLYPHMETRICS gm = {0};
+    DWORD size = GetGlyphOutlineW(dc, ch, format, &gm, sizeof buffer, buffer, &identity);
+    if (size == GDI_ERROR || size == 0)
+        return;
+    printf("%s %x %ld,%ld,%u,%u ", tag, ch, gm.gmptGlyphOrigin.x, gm.gmptGlyphOrigin.y, gm.gmBlackBoxX, gm.gmBlackBoxY);
+    int stride = (gm.gmBlackBoxX + 3) & ~3;
+    for (UINT row = 0; row < gm.gmBlackBoxY && (row + 1) * stride <= size; row++) {
+        for (UINT k = 0; k < gm.gmBlackBoxX; k++) {
+            int level = buffer[row * stride + k];
+            if (digits == 1)
+                printf("%c", level < 10 ? '0' + level : 'a' + level - 10);
+            else
+                printf("%02d", level);
+        }
+        printf("%s", row + 1 < gm.gmBlackBoxY ? "/" : "");
+    }
+    printf("\n");
+}
+
+/* One character drawn: how dark each pixel is, in full. */
+static void drawn(const FACE *face, int height, int quality) {
+    HFONT font = make(face, height, quality);
+    HGDIOBJ old = SelectObject(dc, font);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    for (int i = 1; i < COUNT; i++) {
+        wchar_t ch = (wchar_t)(FIRST + i);
+        int width = 0;
+        GetCharWidth32W(dc, ch, ch, &width);
+        clear();
+        TextOutW(dc, 8, 8, &ch, 1);
+        GdiFlush();
+        printf("x %d %x 4 ", quality, FIRST + i);
+        for (int y = 8; y < 8 + tm.tmHeight; y++) {
+            for (int x = 4; x < 8 + width + 4; x++) {
+                DWORD c = bits[y * W + x];
+                printf("%02x", 255 - (int)((c >> 8) & 0xFF));
+            }
+            printf("%s", y + 1 < 8 + tm.tmHeight ? "/" : "");
+        }
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+static void outlines(const FACE *face, int height) {
+    static char plain[COUNT][16384], smooth[16384];
+    HFONT font = make(face, height, 3);
+    HGDIOBJ old = SelectObject(dc, font);
+    for (int i = 1; i < COUNT; i++) {
+        native((wchar_t)(FIRST + i), plain[i], sizeof plain[i]);
+        printf("o %x %s\n", FIRST + i, plain[i]);
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+    bitmaps(face, height);
+    font = make(face, height, 4);
+    old = SelectObject(dc, font);
+    for (int i = 1; i < COUNT; i++) {
+        native((wchar_t)(FIRST + i), smooth, sizeof smooth);
+        if (strcmp(smooth, plain[i]))
+            printf("o4 %x %s\n", FIRST + i, smooth);
+    }
+    for (int i = 1; i < COUNT; i++)
+        grey("a", (wchar_t)(FIRST + i), GGO_GRAY4_BITMAP, 1);
+    if (face->bitmaps && in_list(BITMAPS, sizeof BITMAPS / sizeof BITMAPS[0], height))
+        for (int i = 1; i < COUNT; i++)
+            grey("a8", (wchar_t)(FIRST + i), GGO_GRAY8_BITMAP, 2);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    if (face->bitmaps && in_list(BITMAPS, sizeof BITMAPS / sizeof BITMAPS[0], height)) {
+        drawn(face, height, 3);
+        drawn(face, height, 4);
+    }
+}
+
+int main(int argc, char **argv) {
+    for (int k = 0; k < (int)(sizeof FILES / sizeof FILES[0]) && argc > 1; k++) {
+        char path[MAX_PATH];
+        snprintf(path, sizeof path, "%s\\%s", argv[1], FILES[k]);
+        printf("file %s added %d\n", FILES[k], AddFontResourceExA(path, FR_PRIVATE, 0));
+    }
+    BOOL on = FALSE;
+    UINT type = 0, contrast = 0;
+    SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &on, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &type, 0);
+    SystemParametersInfoW(SPI_GETFONTSMOOTHINGCONTRAST, 0, &contrast, 0);
+    printf("smoothing %d %u %u\n", on, type, contrast);
+
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = W;
+    bi.bmiHeader.biHeight = -H;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    dc = CreateCompatibleDC(0);
+    SelectObject(dc, CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, 0);
+
+    if (argc > 2 && !strcmp(argv[2], "outlines")) {
+        for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+            printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
+            for (int h = 0; h < (int)(sizeof BOXES / sizeof BOXES[0]); h++) {
+                printf("h %d\n", BOXES[h]);
+                outlines(&FACES[f], BOXES[h]);
+            }
+        }
+        return 0;
+    }
+    for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+        printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
+        for (int sign = -1; sign <= 1; sign += 2)
+            for (int h = 0; h < (int)HEIGHT_COUNT; h++) {
+                int height = sign * HEIGHTS[h];
+                printf("h %d\n", height);
+                natural(&FACES[f], height);
+                if (in_list(BOXES, sizeof BOXES / sizeof BOXES[0], height)) {
+                    boxes(&FACES[f], height);
+                    texts(&FACES[f], height);
+                }
+                if (FACES[f].bitmaps && in_list(BITMAPS, sizeof BITMAPS / sizeof BITMAPS[0], height))
+                    bitmaps(&FACES[f], height);
+                if (f == 0 && height == -16)
+                    pixels(&FACES[f], height);
+            }
+    }
+    return 0;
+}

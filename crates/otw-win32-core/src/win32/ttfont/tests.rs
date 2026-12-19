@@ -91,12 +91,17 @@ fn glyph_metrics_are_the_scaled_outline_box_and_advance() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
     let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
-    // 'A': box 16,0 - 1384,1493, advance 1401.
+    // Windows' boxes (testdata/fontink-windows.txt, #904): of the outline
+    // the font's instructions fit to the pixels, not of the design
+    // outline scaled. 'A': box 16,0 - 1384,1493, advance 1401.
     assert_eq!(metrics(&ctx, &mut memory, hdc, A), (11, 12, 0, 12, 11, 0));
-    // 'g' reaches below the baseline: 113,-426 - 1114,1147, advance 1300.
-    assert_eq!(metrics(&ctx, &mut memory, hdc, G), (9, 13, 0, 9, 10, 0));
-    // '.': 219,0 - 430,254.
-    assert_eq!(metrics(&ctx, &mut memory, hdc, PERIOD), (3, 2, 1, 2, 5, 0));
+    // 'g' reaches below the baseline: 113,-426 - 1114,1147, advance 1300;
+    // fitted, from 1 to 9 and 3 below (the design outline touched 9 by 13
+    // pixels from 0).
+    assert_eq!(metrics(&ctx, &mut memory, hdc, G), (8, 12, 1, 9, 10, 0));
+    // '.': 219,0 - 430,254; fitted, the one column from 2 (it touched 3
+    // columns from 1).
+    assert_eq!(metrics(&ctx, &mut memory, hdc, PERIOD), (1, 2, 2, 2, 5, 0));
     // A space has no outline: a 1 × 1 box at the origin.
     assert_eq!(metrics(&ctx, &mut memory, hdc, SPACE), (1, 1, 0, 0, 5, 0));
     // By character, the same as by glyph index.
@@ -151,14 +156,15 @@ fn widths_and_abc_widths_follow_the_glyph_metrics() {
     assert_eq!(widths, vec![11, 10, 5, 5]);
     assert_eq!(gdi(&ctx, &mut memory, "GetCharABCWidthsI", &[hdc, 0, 4, 0x300, 0x500]), 1);
     let abc: Vec<i32> = memory.read_bytes(0x500, 48).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-    assert_eq!(abc, vec![0, 11, 0, 0, 9, 1, 0, 1, 4, 1, 3, 1]);
+    // (Windows': 'g' 1, 8, 1 and '.' 2, 1, 2 of the fitted outlines.)
+    assert_eq!(abc, vec![0, 11, 0, 1, 8, 1, 0, 1, 4, 2, 1, 2]);
     // From a first glyph, without a list.
     assert_eq!(gdi(&ctx, &mut memory, "GetCharWidthI", &[hdc, A, 1, 0, 0x400]), 1);
     assert_eq!(memory.read_u32(0x400), Some(11));
     // Floats, by character: ' ' to '.'.
     assert_eq!(gdi(&ctx, &mut memory, "GetCharABCWidthsFloatW", &[hdc, '.' as u32, '.' as u32, 0x600]), 1);
     let f: Vec<f32> = memory.read_bytes(0x600, 12).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-    assert_eq!(f, vec![1.0, 3.0, 1.0]);
+    assert_eq!(f, vec![2.0, 1.0, 2.0]);
     // Extents by glyph index: the advances, the cell height.
     assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPointI", &[hdc, 0x300, 4, 0x700]), 1);
     assert_eq!((memory.read_u32(0x700), memory.read_u32(0x704)), (Some(31), Some(19)));
@@ -213,15 +219,18 @@ fn native_outlines_are_polygons_of_lines_and_splines() {
     let b = memory.read_bytes(0x1000, size as usize).unwrap();
     let d = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
     // The A's first contour is a triangle of on-curve points: (700, 1294),
-    // (426, 551), (975, 551) at 1/128, placed on the 1/64 grid; the line
+    // (426, 551), (975, 551) in font units, which the font's
+    // instructions leave at (352, 663), (174, 256) and (522, 256) 64ths
+    // of a pixel: Windows' GGO_NATIVE (testdata/fontoutline-windows.txt;
+    // scaled alone they would be 350, 647, 213, 276 and 488). The line
     // back is implied.
-    let at = |units: u32| units.div_ceil(2) * 1024;
+    let at = |sixty_fourths: u32| sixty_fourths * 1024;
     assert_eq!(d(0), 16 + 4 + 2 * 8);
     assert_eq!(d(4), TT_POLYGON_TYPE);
-    assert_eq!((d(8), d(12)), (at(700), at(1294)));
+    assert_eq!((d(8), d(12)), (at(352), at(663)));
     assert_eq!(u16::from_le_bytes([b[16], b[17]]), TT_PRIM_LINE);
     assert_eq!(u16::from_le_bytes([b[18], b[19]]), 2);
-    assert_eq!((d(20), d(24), d(28), d(32)), (at(426), at(551), at(975), at(551)));
+    assert_eq!((d(20), d(24), d(28), d(32)), (at(174), at(256), at(522), at(256)));
     // The second contour follows.
     assert_eq!(d(36 + 4), TT_POLYGON_TYPE);
     // 'o' is made of splines; as Béziers, of cubic ones.
@@ -921,7 +930,10 @@ fn text_by_character_is_drawn_where_it_is_measured() {
     let (x0, y0, x1, y1, gray) = inked(&ctx, &mut memory, hdc).expect("drawn");
     // Inside the cell: 'A' and 'V' are cap height (1493 units, 12 pixels)
     // under the 15-pixel ascent.
-    assert!(x0 >= 2 && x1 < 2 + width && x1 - x0 >= width - 3, "drawn at {x0}..{x1} for {width}");
+    // From the origin to a pixel past the text's 22: smoothed, DejaVu
+    // Sans' V is 13 pixels of ink for its advance of 11, one before it
+    // and one after (Windows' box, testdata/fontink-windows.txt).
+    assert_eq!((width, x0, x1), (22, 2, 2 + 22), "drawn at {x0}..{x1} for {width}");
     assert!(y0 >= 2 + 15 - 12 - 1 && y1 < 2 + 15, "rows {y0}..{y1}");
     assert!(gray > 0, "smoothed");
     // TextOutA, ExtTextOutA and ExtTextOutW draw the same pixels.

@@ -52,6 +52,23 @@ jobs:
           cl /nologo /W3 fontadv.c gdi32.lib user32.lib
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "fontadv.exe ..\..\fonts > out\fontadv.txt 2>&1"
+      - name: Font ink, natural widths (#904, #903), DirectWrite's GDI-compatible advances (#905), edit controls (#884)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $fonts = (Resolve-Path ..\..\fonts).Path
+          cl /nologo /W3 fontink.c gdi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "fontink.exe $fonts > out\fontink.txt 2>&1"
+          cmd /c "fontink.exe $fonts outlines > out\fontink-outlines.txt 2>&1"
+          cl /nologo /EHsc dwgdi.cpp dwrite.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "dwgdi.exe $fonts > out\dwgdi.txt 2>&1"
+          cl /nologo /W3 edit884.c user32.lib gdi32.lib usp10.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "edit884.exe $fonts > out\edit884.txt 2>&1"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

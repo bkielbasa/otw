@@ -13318,10 +13318,11 @@ mod tests {
         // DT_CALCRECT, GetTextExtentPoint32W, DrawTextW's ink and
         // TextOutW's: 128, 136, 127 and 135 on Windows, and the plain
         // text 150 by both (run 50410055111). The widths are Windows'
-        // since #888. (The ink is a pixel wider than Windows' while the
-        // glyphs are drawn from outlines that are not grid-fitted, #904.)
+        // since #888 and the ink since #904: the glyphs are drawn from
+        // the outlines the font's instructions fit, which the widths
+        // come from, so the ink is inside them.
         assert_eq!((kerned[0], kerned[1], plain[0], plain[1]), (128, 136, 150, 150), "{kerned:?} {plain:?}");
-        assert_eq!((kerned[2], kerned[3]), (128, 136), "{kerned:?}");
+        assert_eq!((kerned[2], kerned[3]), (127, 135), "{kerned:?}");
         Some(run.done.len())
     }
 

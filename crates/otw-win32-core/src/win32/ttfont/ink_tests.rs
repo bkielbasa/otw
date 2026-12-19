@@ -1,0 +1,346 @@
+//! Where glyphs' ink is, against Windows (#904): what
+//! scripts/windows-oracle/fontink.c printed on Windows Server 2025 (runs
+//! 50471923468 and 50474580775) for the fonts OTW ships, loaded from the
+//! same files, without the lines of smoothing that OTW does not draw
+//! (ClearType's).
+//!
+//! `testdata/fontink-windows.txt`:
+//! - `b3`: GetGlyphOutlineW(GGO_METRICS)'s gmptGlyphOrigin and gmBlackBox
+//!   of U+0020..U+007E in a font without smoothing (lfQuality 3), as
+//!   X,Y,W,H; `b4 CODE:X,Y,W,H`: the ones standard smoothing (lfQuality
+//!   4) has otherwise;
+//! - `t Q LEFT RIGHT WIDTH "TEXT"`: the first and last column with ink
+//!   of TextOutW at x 10 in lfQuality Q, and GetTextExtentPoint32W;
+//! - `g CODE X,Y,W,H ROWS`: GGO_BITMAP's rows in hex (lfQuality 3).
+//!
+//! `testdata/fontoutline-windows.txt`, for three faces at three heights:
+//! - `o CODE X,Y l X,Y ... q X,Y ... ; ...`: GGO_NATIVE's contours in
+//!   64ths of a pixel (the same in lfQuality 3 and 4);
+//! - `a CODE X,Y,W,H ROWS`: GGO_GRAY4_BITMAP's levels in lfQuality 4, a
+//!   character 0..9, a..g per pixel.
+//!
+//! OTW's interpreter leaves about one glyph in eight a 64th of a pixel
+//! or two away from Windows' outline (#904's follow-up), and with it some
+//! pixels: each test holds how many glyphs differ, so that none is lost
+//! and a gain is seen.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+const WINDOWS: &str = include_str!("testdata/fontink-windows.txt");
+const OUTLINES: &str = include_str!("testdata/fontoutline-windows.txt");
+
+fn logfont(face: &str, height: i32, weight: i32, italic: bool, quality: u8) -> LogFont {
+    LogFont { height, width: 0, escapement: 0, weight, italic, underline: false, strike: false, charset: 1, pitch: 0, quality, face: face.as_bytes().to_vec() }
+}
+
+fn quad(text: &str) -> [i32; 4] {
+    let mut values = text.split(',').map(|n| n.parse::<i32>().unwrap());
+    [values.next().unwrap(), values.next().unwrap(), values.next().unwrap(), values.next().unwrap()]
+}
+
+#[derive(Default)]
+struct Height {
+    height: i32,
+    /// Without smoothing, and what standard smoothing has otherwise.
+    boxes: Vec<[i32; 4]>,
+    smoothed: Vec<(u32, [i32; 4])>,
+    /// lfQuality, the first and last column with ink, the text.
+    texts: Vec<(u8, i32, i32, String)>,
+    /// The character, its origin and box, its rows.
+    bitmaps: Vec<(u32, [i32; 4], Vec<String>)>,
+    /// The same of the smoothed levels.
+    levels: Vec<(u32, [i32; 4], Vec<String>)>,
+    /// The character and its contours: each point and whether it is on
+    /// the curve.
+    outlines: Vec<(u32, Vec<Vec<(i32, i32, bool)>>)>,
+}
+
+struct Measured {
+    face: String,
+    weight: i32,
+    italic: bool,
+    heights: Vec<Height>,
+}
+
+/// GGO_NATIVE's contours: a start, then lines (`l`) and splines (`q`: its
+/// last point on the curve, the others off).
+fn native(text: &str) -> Vec<Vec<(i32, i32, bool)>> {
+    let point = |text: &str| {
+        let (x, y) = text.split_once(',').unwrap();
+        (x.parse::<i32>().unwrap(), y.parse::<i32>().unwrap())
+    };
+    let mut contours = Vec::new();
+    for contour in text.split(" ; ").filter(|c| !c.is_empty()) {
+        let mut points: Vec<(i32, i32, bool)> = Vec::new();
+        let mut spline = false;
+        let mut group: Vec<(i32, i32)> = Vec::new();
+        let flush = |points: &mut Vec<(i32, i32, bool)>, group: &mut Vec<(i32, i32)>, spline: bool| {
+            let last = group.len().saturating_sub(1);
+            points.extend(group.drain(..).enumerate().map(|(i, p)| (p.0, p.1, !spline || i == last)));
+        };
+        for (i, token) in contour.split_whitespace().enumerate() {
+            match token {
+                "l" | "q" => {
+                    flush(&mut points, &mut group, spline);
+                    spline = token == "q";
+                }
+                _ if i == 0 => points.push((point(token).0, point(token).1, true)),
+                _ => group.push(point(token)),
+            }
+        }
+        flush(&mut points, &mut group, spline);
+        contours.push(points);
+    }
+    contours
+}
+
+/// Contours as a set to compare: no point twice in a row, each contour
+/// from its least point, the contours in order.
+fn canonical(contours: &[Vec<(i32, i32, bool)>]) -> Vec<Vec<(i32, i32, bool)>> {
+    let mut out: Vec<Vec<(i32, i32, bool)>> = contours
+        .iter()
+        .filter_map(|contour| {
+            let n = contour.len();
+            let kept: Vec<(i32, i32, bool)> = (0..n).filter(|&i| n == 1 || contour[i] != contour[(i + n - 1) % n]).map(|i| contour[i]).collect();
+            (kept.len() > 1).then(|| (0..kept.len()).map(|start| kept[start..].iter().chain(&kept[..start]).copied().collect::<Vec<_>>()).min().unwrap())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn measured() -> Vec<Measured> {
+    measured_in(WINDOWS)
+}
+
+fn measured_in(text: &str) -> Vec<Measured> {
+    fn last(faces: &mut [Measured]) -> &mut Height {
+        faces.last_mut().unwrap().heights.last_mut().unwrap()
+    }
+    let mut faces: Vec<Measured> = Vec::new();
+    for line in text.lines() {
+        let (tag, rest) = line.split_once(' ').unwrap();
+        match tag {
+            "font" => {
+                let (face, rest) = rest.strip_prefix('"').unwrap().split_once('"').unwrap();
+                let values: Vec<i32> = rest.replace("weight", "").replace("italic", "").split_whitespace().map(|n| n.parse().unwrap()).collect();
+                faces.push(Measured { face: face.to_string(), weight: values[0], italic: values[1] != 0, heights: Vec::new() });
+            }
+            "h" => faces.last_mut().unwrap().heights.push(Height { height: rest.parse().unwrap(), ..Height::default() }),
+            "b3" => last(&mut faces).boxes = rest.split_whitespace().map(quad).collect(),
+            "b4" => last(&mut faces).smoothed = rest.split_whitespace().map(|pair| pair.split_once(':').unwrap()).map(|(code, value)| (u32::from_str_radix(code, 16).unwrap(), quad(value))).collect(),
+            "t" => {
+                let (numbers, text) = rest.split_once(" \"").unwrap();
+                let values: Vec<i32> = numbers.split_whitespace().map(|n| n.parse().unwrap()).collect();
+                last(&mut faces).texts.push((values[0] as u8, values[1], values[2], text.trim_end_matches('"').to_string()));
+            }
+            "g" | "a" => {
+                let mut parts = rest.split_whitespace();
+                let code = u32::from_str_radix(parts.next().unwrap(), 16).unwrap();
+                let place = quad(parts.next().unwrap());
+                let rows = parts.next().unwrap_or("").split('/').map(str::to_string).collect();
+                let h = last(&mut faces);
+                if tag == "g" { &mut h.bitmaps } else { &mut h.levels }.push((code, place, rows));
+            }
+            "o" => {
+                let (code, contours) = rest.split_once(' ').unwrap_or((rest, ""));
+                last(&mut faces).outlines.push((u32::from_str_radix(code, 16).unwrap(), native(contours)));
+            }
+            _ => {}
+        }
+    }
+    faces
+}
+
+fn realized(face: &Measured, height: i32, quality: u8) -> Option<Font> {
+    let font = Font::realize(&State::default(), &logfont(&face.face, height, face.weight, face.italic, quality))?;
+    let right = font.face.win_family == face.face && (font.face.weight > 550) == (face.weight > 550) && (font.face.style != 0) == face.italic;
+    right.then_some(font)
+}
+
+/// What a test found: how many glyphs (or lines) it compared, how many
+/// differed, and the first of those.
+#[derive(Default)]
+struct Tally {
+    checked: usize,
+    wrong: usize,
+    first: Vec<String>,
+}
+
+impl Tally {
+    fn add(&mut self, same: bool, what: impl FnOnce() -> String) {
+        self.checked += 1;
+        if !same {
+            self.wrong += 1;
+            if self.first.len() < 40 {
+                self.first.push(what());
+            }
+        }
+    }
+
+    /// `known` of `checked` differ by the interpreter's last 64ths; not
+    /// one more, and where fewer do, the number here is brought down.
+    fn holds(&self, checked: usize, known: usize) {
+        hold(&[(self, checked, known)]);
+    }
+}
+
+fn hold(tallies: &[(&Tally, usize, usize)]) {
+    let wrong: Vec<String> = tallies
+        .iter()
+        .filter(|(tally, checked, known)| tally.checked != *checked || tally.wrong != *known)
+        .map(|(tally, checked, known)| format!("{} of {} differ (known: {known} of {checked}):\n{}", tally.wrong, tally.checked, tally.first.join("\n")))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_measurements_are_all_there() {
+    let faces = measured();
+    assert_eq!(faces.len(), 17);
+    for face in &faces {
+        assert_eq!(face.heights.len(), 16, "{}", face.face);
+        assert!(face.heights.iter().all(|h| h.boxes.len() == 95 && h.texts.len() == 4), "{}", face.face);
+    }
+    let bitmaps: usize = faces.iter().flat_map(|f| &f.heights).map(|h| h.bitmaps.len()).sum();
+    assert_eq!(bitmaps, 3 * 3 * 94);
+    let outlines = measured_in(OUTLINES);
+    assert_eq!(outlines.len(), 3);
+    assert!(outlines.iter().all(|f| f.heights.len() == 3 && f.heights.iter().all(|h| h.outlines.len() == 94 && h.levels.len() == 94)));
+    // A spline's last point is on the curve, a line's are all.
+    assert_eq!(native("1,2 l 3,4 q 5,6 7,8 ; 9,9 l 0,0"), [vec![(1, 2, true), (3, 4, true), (5, 6, false), (7, 8, true)], vec![(9, 9, true), (0, 0, true)]]);
+    // The same contour from another point, with a point twice.
+    assert_eq!(canonical(&[vec![(3, 4, true), (5, 6, false), (5, 6, false), (1, 2, true)]]), canonical(&[vec![(1, 2, true), (3, 4, true), (5, 6, false)]]));
+}
+
+/// GetGlyphOutline(GGO_NATIVE): the outline the font's instructions
+/// leave at the size is Windows'.
+#[test]
+fn fitted_outlines_are_windows() {
+    let mut tally = Tally::default();
+    for face in measured_in(OUTLINES) {
+        for h in &face.heights {
+            let Some(font) = realized(&face, h.height, 3) else { continue };
+            for (code, windows) in &h.outlines {
+                let ours = font.fitted_as(font.glyph(*code), false).map(|outline| outline.contours()).unwrap_or_default();
+                // (Smoothing does not change what GGO_NATIVE gives.)
+                tally.add(canonical(&ours) == canonical(windows), || format!("{} at {}: U+{code:04X}\n  {:?}\n  Windows {:?}", face.face, h.height, canonical(&ours), canonical(windows)));
+            }
+        }
+    }
+    tally.holds(3 * 3 * 94, 81);
+}
+
+/// GetGlyphOutline(GGO_METRICS) and GetCharABCWidths: the black box of
+/// each glyph, without smoothing and with standard smoothing.
+#[test]
+fn black_boxes_are_windows() {
+    let mut tallies = [Tally::default(), Tally::default()];
+    for face in measured() {
+        for h in &face.heights {
+            for (k, quality) in [3u8, 4].into_iter().enumerate() {
+                let Some(font) = realized(&face, h.height, quality) else { continue };
+                for (i, mono) in h.boxes.iter().enumerate() {
+                    let code = 0x20 + i as u32;
+                    let windows = if quality == 4 { h.smoothed.iter().find(|s| s.0 == code).map_or(*mono, |s| s.1) } else { *mono };
+                    let m = font.glyph_metrics(font.glyph(code), None, false);
+                    let ours = [m.origin.0, m.origin.1, m.black.0 as i32, m.black.1 as i32];
+                    tallies[k].add(ours == windows, || format!("{} {} {} at {} quality {quality}: U+{code:04X} {ours:?}, Windows {windows:?}", face.face, face.weight, face.italic, h.height));
+                }
+            }
+        }
+    }
+    // Without smoothing, all but ten of Selawik's (a font without
+    // instructions, at a fraction of a pixel per em).
+    hold(&[(&tallies[0], 17 * 16 * 95, 10), (&tallies[1], 17 * 16 * 95, 20)]);
+}
+
+/// GetGlyphOutline(GGO_BITMAP): the pixels of each glyph without
+/// smoothing.
+#[test]
+fn bitmaps_are_windows() {
+    let mut tally = Tally::default();
+    for face in measured() {
+        for h in face.heights.iter().filter(|h| !h.bitmaps.is_empty()) {
+            let Some(font) = realized(&face, h.height, 3) else { continue };
+            for (code, place, rows) in &h.bitmaps {
+                let m = font.glyph_metrics_as(font.glyph(*code), None, false, 1, true);
+                let (w, bytes) = (m.black.0 as usize, m.bitmap(GGO_BITMAP));
+                let pitch = w.div_ceil(32) * 4;
+                let ours: Vec<String> = bytes.chunks(pitch.max(1)).map(|row| row[..w.div_ceil(8)].iter().map(|b| format!("{b:02x}")).collect()).collect();
+                let at = [m.origin.0, m.origin.1, m.black.0 as i32, m.black.1 as i32];
+                tally.add(at == *place && ours == *rows, || format!("{} at {}: U+{code:04X} {at:?} {}, Windows {place:?} {}", face.face, h.height, ours.join("/"), rows.join("/")));
+            }
+        }
+    }
+    tally.holds(3 * 3 * 94, 28);
+}
+
+/// GetGlyphOutline(GGO_GRAY4_BITMAP) in a font with standard smoothing:
+/// each pixel's level of 16.
+#[test]
+fn smoothed_levels_are_windows() {
+    let mut tally = Tally::default();
+    for face in measured_in(OUTLINES) {
+        for h in &face.heights {
+            let Some(font) = realized(&face, h.height, 4) else { continue };
+            for (code, place, rows) in &h.levels {
+                let m = font.glyph_metrics_as(font.glyph(*code), None, false, 4, true);
+                let (w, bytes) = (m.black.0 as usize, m.bitmap(GGO_GRAY4_BITMAP));
+                let pitch = (w + 3) & !3;
+                let ours: Vec<String> = bytes.chunks(pitch.max(1)).map(|row| row[..w].iter().map(|&level| char::from_digit(level as u32, 17).unwrap()).collect()).collect();
+                let at = [m.origin.0, m.origin.1, m.black.0 as i32, m.black.1 as i32];
+                tally.add(at == *place && ours == *rows, || format!("{} at {}: U+{code:04X} {at:?} {}, Windows {place:?} {}", face.face, h.height, ours.join("/"), rows.join("/")));
+            }
+        }
+    }
+    // (Most of them by one level of a pixel or two.)
+    tally.holds(3 * 3 * 94, 106);
+}
+
+/// TextOut: the first and the last column a line's ink is in, without
+/// smoothing and with standard smoothing.
+#[test]
+fn a_lines_ink_is_where_windows_puts_it() {
+    let mut tallies = [Tally::default(), Tally::default()];
+    for face in measured() {
+        for h in &face.heights {
+            for (quality, left, right, text) in &h.texts {
+                let Some(font) = realized(&face, h.height, *quality) else { continue };
+                let glyphs: Vec<u16> = text.chars().map(|c| font.glyph(c as u32)).collect();
+                let run = layout(&font, &DcAttrs::default(), 10, 10, &glyphs, None, false);
+                let pixels = run.pixels.as_ref().expect("an upright run has its pixels");
+                assert!(pixels.iter().all(|p| p.2 != 0 && (*quality == 4 || p.2 == 255)));
+                let ours = (pixels.iter().map(|p| p.0).min().unwrap_or(-1), pixels.iter().map(|p| p.0).max().unwrap_or(-1));
+                tallies[usize::from(*quality == 4)].add(ours == (*left, *right), || format!("{} {} {} at {} quality {quality}: {text} {ours:?}, Windows {:?}", face.face, face.weight, face.italic, h.height, (left, right)));
+            }
+        }
+    }
+    hold(&[(&tallies[0], 17 * 16 * 2, 0), (&tallies[1], 17 * 16 * 2, 17)]);
+}
+
+/// #904's line: "AVATAR To office" in DejaVu Sans 16 is 136 wide and its
+/// ink 135 on Windows; OTW drew the unfitted outlines, a pixel wider
+/// than the text measured.
+#[test]
+fn the_labels_guests_line_has_its_ink_inside_its_width() {
+    let Some(font) = Font::realize(&State::default(), &logfont("DejaVu Sans", -16, 400, false, 0)).filter(|f| f.face.win_family == "DejaVu Sans") else { return };
+    let text = "AVATAR To office";
+    let glyphs: Vec<u16> = text.chars().map(|c| font.glyph(c as u32)).collect();
+    let run = layout(&font, &DcAttrs::default(), 10, 10, &glyphs, None, false);
+    let pixels = run.pixels.unwrap();
+    let (left, right) = (pixels.iter().map(|p| p.0).min().unwrap(), pixels.iter().map(|p| p.0).max().unwrap());
+    assert_eq!((left, right, right - left + 1), (10, 144, 135));
+    assert_eq!(glyphs.iter().map(|&g| font.advance(g)).sum::<i32>(), 136);
+    // Each glyph is drawn from the outline that gave its advance: the
+    // contours of the run are the fitted ones, on whole pixels where the
+    // font's instructions put a stem.
+    let a = font.fitted(glyphs[0]).unwrap();
+    assert_eq!(a.advance, font.advance(glyphs[0]));
+    assert!(a.points.iter().filter(|p| p.1 == 0).count() >= 4, "A stands on the baseline: {:?}", a.points);
+}

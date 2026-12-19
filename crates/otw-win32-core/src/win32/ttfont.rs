@@ -16,7 +16,12 @@
 //! the em, a positive one the cell (the OS/2 Windows ascent and
 //! descent); metrics are the font's design units scaled to it and
 //! rounded, and advances come from the `hdmx` table where the font has
-//! one for the size. Outlines are not hinted.
+//! one for the size, else from the font's instructions (`tthint`). An
+//! upright glyph is drawn from the outline those instructions fit to the
+//! pixel grid, as Windows' rasteriser draws it: its ink lies where
+//! Windows' does, inside the advance (#904); without smoothing
+//! (NONANTIALIASED_QUALITY, GGO_BITMAP) by Windows' black-and-white scan
+//! conversion (`ttscan`).
 //!
 //! Text by character in a font whose LOGFONT names a TrueType family
 //! (`names_truetype`: a family OTW has, or a Windows name one stands
@@ -56,11 +61,14 @@ pub const ETO_CLIPPED: u32 = 4;
 pub const ETO_GLYPH_INDEX: u32 = 0x10;
 pub const ETO_PDY: u32 = 0x2000;
 
+const GASP_DOGRAY: u16 = 2;
+
 const GGO_METRICS: u32 = 0;
 const GGO_BITMAP: u32 = 1;
 const GGO_NATIVE: u32 = 2;
 const GGO_BEZIER: u32 = 3;
 const GGO_GRAY2_BITMAP: u32 = 4;
+const GGO_GRAY4_BITMAP: u32 = 5;
 const GGO_GRAY8_BITMAP: u32 = 6;
 const GGO_GLYPH_INDEX: u32 = 0x80;
 const GGO_UNHINTED: u32 = 0x100;
@@ -394,6 +402,90 @@ impl Font {
         self.sx(self.data.horizontal(glyph).0 as f32) + bold
     }
 
+    /// The glyph as the font's instructions fit it to the pixel grid at
+    /// this size: the outline Windows draws for an upright, unstretched
+    /// font (None: the font has no instructions, turns them off at this
+    /// size, is slanted, stretched or turned here, or measures as
+    /// CLEARTYPE_NATURAL_QUALITY). The missing glyph a font leaves empty
+    /// is OTW's box (`outline_or_box`), not this. `gray`: the outline
+    /// fitted for standard smoothing, which Windows draws smoothed text
+    /// from (`tthint::Size::new`); GetGlyphOutline(GGO_NATIVE) and the
+    /// black-and-white bitmap are of the other.
+    pub fn fitted_as(&self, glyph: u16, gray: bool) -> Option<Arc<crate::win32::tthint::Outline>> {
+        if self.x_scale != 1.0 || self.oblique || self.natural || self.angle != 0.0 || self.ppem != self.ppem.round() {
+            return None;
+        }
+        // (Every size is fitted, smoothed or not, whatever the `gasp`
+        // table says of grid-fitting: DejaVu Sans at 8 pixels has
+        // Windows' boxes so, as the widths are the fitted ones, #888.)
+        self.data.hinted_outline(self.ppem as i32, glyph, gray).filter(|outline| glyph != 0 || !outline.points.is_empty())
+    }
+
+    /// `fitted_as` for how this font draws: smoothed or not.
+    pub fn fitted(&self, glyph: u16) -> Option<Arc<crate::win32::tthint::Outline>> {
+        self.fitted_as(glyph, self.parts() > 1)
+    }
+
+    /// The font's `gasp` table for this size: the behaviour of the first
+    /// range that reaches it (GASP_DOGRAY for a font without the table).
+    pub fn gasp(&self) -> u16 {
+        let Some(table) = self.data.table(b"gasp") else { return GASP_DOGRAY };
+        let ppem = self.ppem.round() as u32;
+        (0..be16(table, 2) as usize).map(|i| (be16(table, 4 + i * 4), be16(table, 6 + i * 4))).find(|range| ppem <= range.0 as u32).map_or(GASP_DOGRAY, |range| range.1)
+    }
+
+    /// The parts a pixel's side has where this font's glyphs are drawn:
+    /// 1 without smoothing, 4 with standard smoothing (17 levels). A
+    /// font is smoothed only at the sizes its `gasp` table says:
+    /// Liberation Sans from 9 to 17 pixels per em is drawn black and
+    /// white in ANTIALIASED_QUALITY too, as Arial is.
+    pub fn parts(&self) -> i32 {
+        if self.antialias && self.gasp() & GASP_DOGRAY != 0 {
+            4
+        } else {
+            1
+        }
+    }
+
+    /// The pixels of an upright glyph as Windows' rasteriser makes them
+    /// (`ttscan`), with `parts` parts to a pixel's side (1: black and
+    /// white; 2, 4, 8: smoothed, as GGO_GRAY2/4/8_BITMAP): from the
+    /// outline the font's instructions fit, else from the design outline
+    /// at the size, with the dropout rule of a font without programs; a
+    /// face made bold a pixel wider; cut off at the font's ascent and
+    /// descent (`cell`), as Windows cuts it. None: the font is turned
+    /// here, or the glyph has no outline.
+    pub fn pixels(&self, glyph: u16, parts: i32, cell: (i32, i32)) -> Option<crate::win32::ttscan::Levels> {
+        if self.angle != 0.0 {
+            return None;
+        }
+        let (contours, rule) = match self.fitted_as(glyph, parts > 1) {
+            Some(outline) => (outline.contours(), outline.dropout),
+            None => {
+                // A font without programs' dropout rule.
+                let rule = Some(0);
+                let m = self.matrix(false);
+                let unit = |v: f32| (v * 64.0).round() as i32;
+                let contours = outline_or_box(self, glyph)
+                    .into_iter()
+                    .map(|contour| {
+                        contour
+                            .into_iter()
+                            .map(|(x, y, on)| {
+                                let (u, v) = apply(m, x, y);
+                                (unit(u), unit(v), on)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                (contours, rule)
+            }
+        };
+        let levels = crate::win32::ttscan::smooth(&contours, rule, parts)?;
+        let levels = if self.bold { levels.bolder() } else { levels };
+        Some(levels.clipped(-cell.1, cell.0))
+    }
+
     /// The VDMX record (for a 1:1 device) of a LOGFONT height: for a cell
     /// (positive) the largest em whose yMax - yMin fits it, for an em
     /// (negative) that em's; as (em, yMax, yMin) in pixels.
@@ -509,26 +601,42 @@ impl Font {
 
     /// A glyph's metrics through `extra` (a matrix applied after the
     /// font's own, y up), with its outline in logical units (y up, from
-    /// the glyph's origin).
+    /// the glyph's origin): as the font draws it, smoothed or not.
     pub fn glyph_metrics(&self, glyph: u16, extra: Option<[f32; 4]>, rotate: bool) -> GlyphMetrics {
+        self.glyph_metrics_as(glyph, extra, rotate, self.parts(), true)
+    }
+
+    /// `glyph_metrics` of the glyph with `parts` parts to a pixel's side
+    /// (`pixels`: 1 is the black-and-white bitmap, whose box is the
+    /// pixels with their centres in the outline's extent; smoothed, the
+    /// pixels that have a part's centre there). `fit`: from the outline
+    /// the font's instructions fit to the grid, where it is upright;
+    /// GGO_UNHINTED asks for the design outline, whose box is the pixels
+    /// it touches, as a turned or stretched glyph's is.
+    pub fn glyph_metrics_as(&self, glyph: u16, extra: Option<[f32; 4]>, rotate: bool, parts: i32, fit: bool) -> GlyphMetrics {
         let extra = extra.filter(|e| *e != [1.0, 0.0, 0.0, 1.0]);
+        let upright = extra.is_none() && (!rotate || self.angle == 0.0);
+        let fitted = if fit && upright { self.fitted_as(glyph, parts > 1) } else { None };
         let base = self.matrix(rotate);
         let full = extra.map_or(base, |e| mul(e, base));
         // In 1/64 units, as rasterisers place points.
         let snap = |v: f32| (v * 64.0).round() / 64.0;
-        let mut contours: Vec<Vec<(f32, f32, bool)>> = self
-            .data
-            .outline(glyph)
-            .into_iter()
-            .map(|c| {
-                c.into_iter()
-                    .map(|(x, y, on)| {
-                        let (tx, ty) = apply(full, x, y);
-                        (snap(tx), snap(ty), on)
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut contours: Vec<Vec<(f32, f32, bool)>> = match &fitted {
+            Some(outline) => fitted_contours(outline),
+            None => self
+                .data
+                .outline(glyph)
+                .into_iter()
+                .map(|c| {
+                    c.into_iter()
+                        .map(|(x, y, on)| {
+                            let (tx, ty) = apply(full, x, y);
+                            (snap(tx), snap(ty), on)
+                        })
+                        .collect()
+                })
+                .collect(),
+        };
         if self.bold {
             contours = embolden(contours, (1.0, 0.0));
         }
@@ -542,19 +650,24 @@ impl Font {
         let empty = x0 > x1;
         let (left, right, bottom, top) = if empty { (0, 0, 0, 0) } else { (x0.floor() as i32, x1.ceil() as i32, y0.floor() as i32, y1.ceil() as i32) };
         let units = self.data.horizontal(glyph).0 as f32;
-        let increment = if extra.is_none() && (!rotate || self.angle == 0.0) {
+        let increment = if upright {
             (self.advance(glyph), 0)
         } else {
             let (vx, vy) = apply(full, units, 0.0);
             (vx.round() as i32, -(vy.round() as i32))
         };
-        GlyphMetrics {
-            black: ((right - left).max(1) as u32, (top - bottom).max(1) as u32),
-            origin: (left, top),
-            increment,
-            empty,
-            contours,
-        }
+        // Upright: the rasteriser's own pixels.
+        let levels = if fit && upright && !empty {
+            let tm = self.text_metrics();
+            self.pixels(glyph, parts, (tm.ascent, tm.descent))
+        } else {
+            None
+        };
+        let (black, origin) = match &levels {
+            Some(levels) => ((levels.width.max(1) as u32, levels.height.max(1) as u32), (levels.left, levels.top)),
+            None => (((right - left).max(1) as u32, (top - bottom).max(1) as u32), (left, top)),
+        };
+        GlyphMetrics { black, origin, increment, empty, contours, levels }
     }
 
     /// ABC widths of a glyph.
@@ -796,6 +909,9 @@ pub struct GlyphMetrics {
     pub empty: bool,
     /// The outline, y up, from the glyph's origin.
     pub contours: Vec<Vec<(f32, f32, bool)>>,
+    /// The glyph's pixels as the rasteriser makes them, where it is
+    /// upright (`Font::pixels`): the black box is theirs.
+    pub levels: Option<crate::win32::ttscan::Levels>,
 }
 
 impl GlyphMetrics {
@@ -838,6 +954,24 @@ impl GlyphMetrics {
             return Vec::new();
         }
         let (w, h) = (self.black.0 as usize, self.black.1 as usize);
+        // The rasteriser's pixels, where the metrics were made for this
+        // format (`Font::glyph_metrics_as`): on or off, or their levels.
+        let wanted = if format == GGO_BITMAP { 1 } else { [4u8, 16, 64][(format - GGO_GRAY2_BITMAP) as usize] };
+        if let Some(levels) = self.levels.as_ref().filter(|l| l.full == wanted && l.width == w && l.height == h) {
+            let pitch = if format == GGO_BITMAP { w.div_ceil(32) * 4 } else { (w + 3) & !3 };
+            let mut out = vec![0u8; pitch * h];
+            for y in 0..h {
+                for x in 0..w {
+                    let level = levels.levels[y * w + x];
+                    if format != GGO_BITMAP {
+                        out[y * pitch + x] = level;
+                    } else if level != 0 {
+                        out[y * pitch + x / 8] |= 0x80 >> (x % 8);
+                    }
+                }
+            }
+            return out;
+        }
         let coverage = self.coverage();
         if format == GGO_BITMAP {
             let pitch = w.div_ceil(32) * 4;
@@ -1062,6 +1196,10 @@ pub struct Run {
     /// right, bottom and the baseline.
     pub cell: Option<(i32, i32, i32, i32, i32)>,
     pub font: Font,
+    /// The pixels of an upright run (device units) and how much of each
+    /// the text covers (1 to 255): each glyph's as Windows' rasteriser
+    /// makes them (`Font::pixels`), at its place.
+    pub pixels: Option<Vec<(i32, i32, u8)>>,
 }
 
 /// A glyph of linked text: the font it comes from (an index into
@@ -1303,6 +1441,14 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
     let plain = lin == [1.0, 0.0, 0.0, 1.0] && font.angle == 0.0;
     let matrices: Vec<[f32; 4]> = fonts.iter().map(|f| f.matrix(true)).collect();
     let mut contours = Vec::new();
+    let mut pixels = plain.then(Vec::new);
+    let cells: Vec<(i32, i32)> = fonts
+        .iter()
+        .map(|f| {
+            let tm = f.text_metrics();
+            (tm.ascent, tm.descent)
+        })
+        .collect();
     let (mut pen_x, mut pen_y) = (0.0f32, 0.0f32);
     for (g, advance) in glyphs.iter().zip(&advances) {
         if !g.visible {
@@ -1318,19 +1464,32 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
             gx = gx.round();
             gy = gy.round();
         }
-        let glyph: Vec<Vec<(f32, f32, bool)>> = outline_or_box(&fonts[g.font], g.glyph)
-            .into_iter()
-            .map(|contour| {
-                contour
-                    .into_iter()
-                    .map(|(u, v, on)| {
-                        let (mx, my) = apply(m, u, v);
-                        let (dx, dy) = apply(lin, mx, -my);
-                        (gx + dx, gy + dy, on)
-                    })
-                    .collect()
-            })
-            .collect();
+        // Upright and unscaled: the outline the font's instructions fit
+        // to the grid.
+        let fitted = if plain { fonts[g.font].fitted(g.glyph) } else { None };
+        let glyph: Vec<Vec<(f32, f32, bool)>> = match &fitted {
+            Some(outline) => fitted_contours(outline).into_iter().map(|contour| contour.into_iter().map(|(u, v, on)| (gx + u, gy - v, on)).collect()).collect(),
+            None => outline_or_box(&fonts[g.font], g.glyph)
+                .into_iter()
+                .map(|contour| {
+                    contour
+                        .into_iter()
+                        .map(|(u, v, on)| {
+                            let (mx, my) = apply(m, u, v);
+                            let (dx, dy) = apply(lin, mx, -my);
+                            (gx + dx, gy + dy, on)
+                        })
+                        .collect()
+                })
+                .collect(),
+        };
+        if let Some(pixels) = pixels.as_mut() {
+            let font = &fonts[g.font];
+            if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
+                let full = levels.full as u32;
+                pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, ((level as u32 * 255 + full / 2) / full) as u8)));
+            }
+        }
         if fonts[g.font].bold {
             // A logical unit along the baseline, on the device.
             contours.extend(embolden(glyph, apply(lin, along.0, along.1)));
@@ -1346,7 +1505,7 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);
         (left, baseline - tm.ascent, left + total.round() as i32, baseline + tm.descent, baseline)
     });
-    Run { contours, end, cell, font: font.clone() }
+    Run { contours, end, cell, font: font.clone(), pixels }
 }
 
 /// ExtTextOut (or TextOut) with the DC's TrueType font: glyph indices
@@ -1441,8 +1600,12 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             };
             target.surface.put(x, y, value);
         };
-        // The outlines, from the surface's corner.
-        each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha));
+        // The glyphs, from the surface's corner: their pixels, or what
+        // their outlines cover.
+        match &run.pixels {
+            Some(pixels) => pixels.iter().for_each(|&(x, y, alpha)| blend(x + ox, y + oy, alpha)),
+            None => each_coverage(&run.contours, |x, y, alpha| blend(x + ox, y + oy, alpha)),
+        }
         // Underline and strikeout, along an upright run.
         if let Some((l, _, r, _, baseline)) = run.cell {
             let font = &run.font;
@@ -1497,6 +1660,12 @@ pub fn each_coverage(contours: &[Vec<(f32, f32, bool)>], mut pixel: impl FnMut(i
     }
 }
 
+/// A grid-fitted outline's contours in pixels (y up, from the glyph's
+/// origin).
+pub fn fitted_contours(outline: &crate::win32::tthint::Outline) -> Vec<Vec<(f32, f32, bool)>> {
+    outline.contours().into_iter().map(|contour| contour.into_iter().map(|(x, y, on)| (x as f32 / 64.0, y as f32 / 64.0, on)).collect()).collect()
+}
+
 /// A glyph's outline in font units (y up). The missing glyph (0), drawn
 /// for a character no font has, is a box where the font leaves it empty
 /// (Selawik's, Segoe UI's stand-in, is): Windows draws Segoe UI's as a
@@ -1527,18 +1696,21 @@ pub fn outline_or_box(font: &Font, glyph: u16) -> Vec<Vec<(f32, f32, bool)>> {
 /// the font asks.
 pub fn glyph_at(font: &Font, glyph: u16, x: f32, baseline: f32) -> Vec<Vec<(f32, f32, bool)>> {
     let m = font.matrix(true);
-    let contours: Vec<Vec<(f32, f32, bool)>> = outline_or_box(font, glyph)
-        .into_iter()
-        .map(|contour| {
-            contour
-                .into_iter()
-                .map(|(u, v, on)| {
-                    let (mx, my) = apply(m, u, v);
-                    (x + mx, baseline - my, on)
-                })
-                .collect()
-        })
-        .collect();
+    let contours: Vec<Vec<(f32, f32, bool)>> = match font.fitted(glyph) {
+        Some(outline) => fitted_contours(&outline).into_iter().map(|contour| contour.into_iter().map(|(u, v, on)| (x + u, baseline - v, on)).collect()).collect(),
+        None => outline_or_box(font, glyph)
+            .into_iter()
+            .map(|contour| {
+                contour
+                    .into_iter()
+                    .map(|(u, v, on)| {
+                        let (mx, my) = apply(m, u, v);
+                        (x + mx, baseline - my, on)
+                    })
+                    .collect()
+            })
+            .collect(),
+    };
     if font.bold {
         embolden(contours, (1.0, 0.0))
     } else {
@@ -1770,8 +1942,18 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font
                 None => mat2,
             };
             let glyph = if format & GGO_GLYPH_INDEX != 0 { code as u16 } else { font.glyph(code_point(code, wide)) };
-            let metrics = font.glyph_metrics(glyph, Some(extra), true);
             let kind = format & !(GGO_GLYPH_INDEX | GGO_UNHINTED);
+            // GGO_BITMAP's box is the black-and-white bitmap's and the
+            // outline (GGO_NATIVE, GGO_BEZIER) the one fitted for it; a
+            // grey bitmap's box is its own; GGO_METRICS' the font's.
+            let parts = match kind {
+                GGO_BITMAP | GGO_NATIVE | GGO_BEZIER => 1,
+                GGO_GRAY2_BITMAP => 2,
+                GGO_GRAY4_BITMAP => 4,
+                GGO_GRAY8_BITMAP => 8,
+                _ => font.parts(),
+            };
+            let metrics = font.glyph_metrics_as(glyph, Some(extra), true, parts, format & GGO_UNHINTED == 0);
             let result = match kind {
                 GGO_METRICS => 1,
                 // The size first, without drawing: the program's MAT2 and
@@ -2384,5 +2566,7 @@ pub fn tabbed_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, uni
 
 #[cfg(test)]
 mod advance_tests;
+#[cfg(test)]
+mod ink_tests;
 #[cfg(test)]
 mod tests;
