@@ -16,6 +16,10 @@
 //!   number 0) over the DER of the mechTypes list sent first;
 //! - a final accept-completed NegTokenResp from the server with no
 //!   mechListMIC, or no token at all, is taken: the request goes on;
+//!   so is one with a mechListMIC, right (NTLM's server-to-client
+//!   signature of the mechTypes) or wrong: WinHTTP gives the program the
+//!   200 either way (#1024, `auth1005.cpp` "w86", run 50516904481), and
+//!   OTW does not look at it either;
 //! - a raw NTLM CHALLENGE answering the NegTokenInit is not: the program
 //!   gets the 401.
 

@@ -79,12 +79,12 @@ fn windows_answer_is_framed_and_signed_as_otw_frames_and_signs_it() {
             now: 0,
             workstation: "runnervm8z2it".into(),
             target_name: "HTTP/runnervm8z2it".into(),
+            channel_bindings: [0; 16],
+            single_host: single_host_of(&nt),
         };
         let (ours, session) = ntlm::authenticate_keyed(&negotiate, &challenge, &id, &context).unwrap();
-        assert_eq!(ours[60..72], authenticate[60..72], "flags and version");
-        for index in [0, 2, 3, 4] {
-            assert_eq!(field(&ours, index), field(&authenticate, index), "field {index}");
-        }
+        // With MsvAvSingleHost (#1024): Windows' message byte for byte.
+        assert_eq!(ours, authenticate);
         assert_eq!(session.exported_session_key, exported);
         assert_eq!(session.client_signature(&mech_type_list(), 0).to_vec(), mic);
         // Windows' own AUTHENTICATE MIC is over the NEGOTIATE OTW sends.
@@ -94,9 +94,36 @@ fn windows_answer_is_framed_and_signed_as_otw_frames_and_signs_it() {
     }
 }
 
+/// MsvAvSingleHost's value in an NT response's blob.
+fn single_host_of(nt: &[u8]) -> Vec<u8> {
+    ntlm::Challenge { flags: 0, server_challenge: [0; 8], target_info: nt[44..].to_vec() }.pairs().into_iter().find(|(id, _)| *id == 8).unwrap().1
+}
+
 #[test]
 fn lengths_take_the_shortest_form() {
     assert_eq!(der(0x04, &[7; 3])[..2], [0x04, 3]);
     assert_eq!(der(0x04, &[7; 0x80])[..3], [0x04, 0x81, 0x80]);
     assert_eq!(der(0x04, &[7; 0x1ba])[..4], [0x04, 0x82, 0x01, 0xba]);
+}
+
+#[test]
+fn a_servers_mechlistmic_is_signed_with_the_server_to_client_keys() {
+    // The probe server's MIC (auth1021t.c's, from the password), which
+    // WinHTTP took; OTW's server-to-client signature is the same.
+    let lines: Vec<Vec<u8>> = include_str!("testdata/spnego-mic-windows.txt").lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(|l| base64_decode(l).unwrap()).collect();
+    for pair in lines.chunks(2) {
+        let client = parse_response(&pair[0]).unwrap();
+        let server = parse_response(&pair[1]).unwrap();
+        assert_eq!((server.state, server.token.as_ref()), (Some(ACCEPT_COMPLETED), None));
+        let authenticate = client.token.unwrap();
+        let id = identity();
+        let key = ntlm::ntowf_v2(&id.nt_hash, &id.user, &id.domain);
+        let nt = field(&authenticate, 1);
+        let base = ntlm::hmac_md5(&key, &[&nt[..16]]);
+        let exported: [u8; 16] = ntlm::rc4(&base, &field(&authenticate, 5)).try_into().unwrap();
+        let flags = u32::from_le_bytes(authenticate[60..64].try_into().unwrap());
+        let session = ntlm::Session { flags, exported_session_key: exported };
+        assert_eq!(session.client_signature(&mech_type_list(), 0).to_vec(), client.mic.unwrap());
+        assert_eq!(session.server_signature(&mech_type_list(), 0).to_vec(), server.mic.unwrap());
+    }
 }

@@ -81,6 +81,11 @@ pub trait Wire: Send {
     /// Bytes received; 0 at the end of the stream.
     fn receive(&mut self, buffer: &mut [u8]) -> Result<usize, u32>;
     fn set_timeout(&mut self, timeout: Option<core::time::Duration>);
+    /// The server's certificate (DER) when this is TLS to it: NTLM's
+    /// channel bindings (#1024).
+    fn server_certificate(&self) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 impl Wire for Box<dyn Wire> {
@@ -94,5 +99,9 @@ impl Wire for Box<dyn Wire> {
 
     fn set_timeout(&mut self, timeout: Option<core::time::Duration>) {
         (**self).set_timeout(timeout)
+    }
+
+    fn server_certificate(&self) -> Option<Vec<u8>> {
+        (**self).server_certificate()
     }
 }

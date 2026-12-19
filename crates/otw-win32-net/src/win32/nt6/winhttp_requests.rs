@@ -502,6 +502,7 @@ fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
     let policy = with_handles(ctx, |handles| handles.option(handle, auth::OPTION_AUTOLOGON_POLICY)).unwrap_or(auth::AUTOLOGON_MEDIUM);
     let local = crate::win32::netcfg::host_name();
     let logged_on = auth::logged_on_identity(ctx, &local);
+    let single_host = auth::single_host(ctx);
     let trace = std::env::var_os("OTW_TRACE_NET").is_some();
     if trace {
         eprintln!("[winhttp] {} {}", outgoing.verb, outgoing.url.text());
@@ -511,7 +512,9 @@ fn exchange(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
         // answer it with.
         let wanted = credentials.proxy.is_some() || logged_on.is_some();
         let proxy_host = if wanted { settings.proxy.for_url(&outgoing.url).map(|(host, _)| host) } else { None };
-        let (server, proxy) = auth::sides(&credentials, &outgoing.url.host, proxy_host, policy, &|| logged_on.clone(), &local);
+        let (mut server, mut proxy) = auth::sides(&credentials, &outgoing.url.host, proxy_host, policy, &|| logged_on.clone(), &local);
+        server.single_host = single_host.clone();
+        proxy.single_host = single_host;
         crate::win32::inet::handshake::exchange(outgoing, settings, &server, &proxy)
     });
     match exchanged {

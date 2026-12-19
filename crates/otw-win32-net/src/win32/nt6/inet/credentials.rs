@@ -145,6 +145,7 @@ pub fn side(given: Given, kept: Option<Credentials>, logged_on: Option<ntlm::Ide
         local: local.to_string(),
         spnego: !proxy,
         logon_anywhere: true,
+        single_host: Vec::new(),
     }
 }
 

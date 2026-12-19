@@ -276,6 +276,7 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     // as `credentials` says (#1005).
     let local = crate::win32::netcfg::host_name();
     let logged_on = crate::win32::nt6::winhttp_requests::auth::logged_on_identity(ctx, &local);
+    let single_host = crate::win32::nt6::winhttp_requests::auth::single_host(ctx);
     let kept = ctx.shared.borrow().ext.find::<credentials::Kept>().cloned().unwrap_or_default();
     let url = outgoing.url.clone();
     let sent_url = outgoing.url.clone();
@@ -286,13 +287,14 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
             last_challenges: challenged(401),
             host: url.host.clone(),
         };
-        let server = credentials::side(server_given, kept.server(&url.host, url.port, &url.object), logged_on.clone(), false, &local);
+        let mut server = credentials::side(server_given, kept.server(&url.host, url.port, &url.object), logged_on.clone(), false, &local);
+        server.single_host = single_host.clone();
         let proxy_at = if matches!(settings.proxy, Proxy::Direct) { None } else { settings.proxy.for_url(&url) };
         let proxy_key = proxy_at.as_ref().map(|(host, port)| format!("{host}:{port}"));
         let proxy = match &proxy_at {
             Some((host, _)) => {
                 let given = credentials::Given { credentials: proxy_given, last_challenges: challenged(407), host: host.clone() };
-                credentials::side(given, kept.proxy(proxy_key.as_deref().unwrap_or("")), logged_on, true, &local)
+                handshake::Side { single_host, ..credentials::side(given, kept.proxy(proxy_key.as_deref().unwrap_or("")), logged_on, true, &local) }
             }
             None => handshake::Side::default(),
         };

@@ -355,6 +355,9 @@ pub struct Response {
     pub head: ResponseHead,
     pub url: HttpUrl,
     pub body: Body,
+    /// The server's certificate when the request went over TLS to it
+    /// (not a proxy's 407 to a CONNECT): NTLM's channel bindings.
+    pub server_certificate: Option<Vec<u8>>,
 }
 
 /// Whether a response is a redirect to follow.
@@ -380,7 +383,7 @@ pub fn exchange_kept(mut request: Request, settings: &Settings, mut kept: Option
                 let reuse = (keeps_alive(&head) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy: true, tunnel_pending: true, target: target_of(&request.url) });
                 let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false, reuse };
                 body.decode_raw()?;
-                return Ok(Response { head, url: request.url, body });
+                return Ok(Response { head, url: request.url, body, server_certificate: None });
             }
         };
         let mut sent = request.clone();
@@ -391,11 +394,12 @@ pub fn exchange_kept(mut request: Request, settings: &Settings, mut kept: Option
         }
         wire.send(&sent.bytes(via_proxy))?;
         let (head, rest) = read_head(&mut wire)?;
+        let server_certificate = wire.server_certificate();
         if head.status == 101 {
             // Switching protocols (a WebSocket, #640): the connection is
             // the program's from here, as it is.
             let body = Body { wire: Some(wire), framing: Framing::UntilClose, raw: rest, decoded: VecDeque::new(), ended: false, reuse: None };
-            return Ok(Response { head, url: request.url, body });
+            return Ok(Response { head, url: request.url, body, server_certificate });
         }
         if settings.follow_redirects {
             if let Some(location) = redirect_target(&head) {
@@ -420,7 +424,7 @@ pub fn exchange_kept(mut request: Request, settings: &Settings, mut kept: Option
         let reuse = (challenged && keeps_alive(&head) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy, tunnel_pending: false, target: target_of(&request.url) });
         let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false, reuse };
         body.decode_raw()?;
-        return Ok(Response { head, url: request.url, body });
+        return Ok(Response { head, url: request.url, body, server_certificate });
     }
     Err(errors::REDIRECT_FAILED)
 }

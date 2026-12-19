@@ -150,6 +150,34 @@ pub fn logged_on_identity(ctx: &ApiContext, local: &str) -> Option<ntlm::Identit
     Some(ntlm::Identity { user: name, domain: local.to_lowercase(), nt_hash })
 }
 
+/// NTLM's MsvAvSingleHost for this process (#1024): its integrity level
+/// and the machine's 64 random bytes, which Windows keeps per machine:
+/// OTW's come from the random part of the computer's account SIDs (the
+/// user's SID without its RID), the same for every user and process of
+/// an installation.
+pub fn single_host(ctx: &ApiContext) -> Vec<u8> {
+    let (integrity, sid) = {
+        let shared = ctx.shared.borrow();
+        (shared.token.integrity_rid(), shared.token.user.sid.clone())
+    };
+    let machine: Vec<u8> = if sid.authority == 5 && sid.sub.len() == 5 && sid.sub[0] == 21 { sid.sub[1..4].iter().flat_map(|w| w.to_le_bytes()).collect() } else { Vec::new() };
+    ntlm::single_host_data(integrity, &machine_id(&machine))
+}
+
+/// 64 bytes that stand for the machine whose account SIDs have `machine`.
+pub fn machine_id(machine: &[u8]) -> [u8; 64] {
+    use sha2::Digest;
+    let mut id = [0u8; 64];
+    for (half, out) in id.chunks_mut(32).enumerate() {
+        let mut hash = sha2::Sha256::new();
+        hash.update(b"OTW MsvAvSingleHost");
+        hash.update([half as u8]);
+        hash.update(machine);
+        out.copy_from_slice(&hash.finalize());
+    }
+    id
+}
+
 /// The two sides of a request's exchange: what the program gave, the
 /// logged-on user's identity where the policy allows it.
 pub fn sides(auth: &Auth, server_host: &str, proxy_host: Option<String>, policy: u32, logged_on: &dyn Fn() -> Option<ntlm::Identity>, local: &str) -> (Side, Side) {
@@ -161,6 +189,7 @@ pub fn sides(auth: &Auth, server_host: &str, proxy_host: Option<String>, policy:
         local: local.to_string(),
         spnego: false,
         logon_anywhere: false,
+        single_host: Vec::new(),
     };
     let proxy_host = proxy_host.unwrap_or_default();
     // Negotiate with default credentials goes in SPNEGO to a server, as

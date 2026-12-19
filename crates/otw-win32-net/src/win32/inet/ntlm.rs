@@ -21,8 +21,13 @@
 //! and whose NTLMv2 blob is the server's target information with
 //! MsvAvFlags (MIC present; only when the server sent a timestamp),
 //! MsvAvChannelBindings (16 zeros: no TLS binding) and MsvAvTargetName
-//! (`HTTP/` and the host) added. Windows adds MsvAvSingleHost too (a
-//! machine's random identity, optional in MS-NLMP); OTW leaves it out.
+//! (`HTTP/` and the host) added, and MsvAvSingleHost before the channel
+//! bindings (`single_host_data`). Over https the channel bindings are
+//! the MD5 of RFC 5929's `tls-server-end-point` binding for the server's
+//! certificate (`channel_bindings`), measured with
+//! `scripts/windows-oracle/auth1005.cpp` "w86" (#1024, run 50516904481:
+//! WinHTTP and WinINet, NTLM and Negotiate, a name and password or the
+//! logged-on user's; a proxy's CONNECT has none, its TLS comes after).
 //! The workstation is the computer's host name in lower case.
 
 #[allow(unused_imports)]
@@ -114,6 +119,7 @@ pub const VERSION: [u8; 8] = [10, 0, 0xf4, 0x65, 0, 0, 0, 0x0f];
 const AV_EOL: u16 = 0;
 const AV_TIMESTAMP: u16 = 7;
 const AV_FLAGS: u16 = 6;
+const AV_SINGLE_HOST: u16 = 8;
 const AV_TARGET_NAME: u16 = 9;
 const AV_CHANNEL_BINDINGS: u16 = 10;
 /// MsvAvFlags: the AUTHENTICATE message has a MIC.
@@ -254,6 +260,90 @@ pub struct Context {
     pub now: u64,
     pub workstation: String,
     pub target_name: String,
+    /// MsvAvChannelBindings: zeros, or `channel_bindings` over https.
+    pub channel_bindings: [u8; 16],
+    /// MsvAvSingleHost's value (`single_host_data`); none when empty.
+    pub single_host: Vec<u8>,
+}
+
+/// MsvAvSingleHost's Single_Host_Data as Windows sends it (measured,
+/// #1024): its size (80), four zero bytes, eight bytes of custom data
+/// (four zeros, then the client's integrity level: 0x3000 for the
+/// elevated runner, 0x2000 for a Medium process) and the machine's 64
+/// random bytes (the same for every user and process of a machine,
+/// other on each runner).
+pub fn single_host_data(integrity: u32, machine: &[u8; 64]) -> Vec<u8> {
+    let mut data = 80u32.to_le_bytes().to_vec();
+    data.extend_from_slice(&[0; 8]);
+    data.extend_from_slice(&integrity.to_le_bytes());
+    data.extend_from_slice(machine);
+    data
+}
+
+/// A server certificate's channel bindings for MsvAvChannelBindings
+/// (MS-NLMP 3.1.5.1.2 with RFC 5929): the MD5 of a
+/// gss_channel_bindings_struct with no addresses whose application data
+/// is `tls-server-end-point:` and the certificate's hash: SHA-256 unless
+/// it is signed with SHA-384 or SHA-512, then that (measured: Windows'
+/// for two self-signed SHA-256 certificates).
+pub fn channel_bindings(certificate: &[u8]) -> [u8; 16] {
+    use sha2::Digest;
+    let hash = match signature_hash(certificate) {
+        Some(384) => sha2::Sha384::digest(certificate).to_vec(),
+        Some(512) => sha2::Sha512::digest(certificate).to_vec(),
+        _ => sha2::Sha256::digest(certificate).to_vec(),
+    };
+    let mut application = b"tls-server-end-point:".to_vec();
+    application.extend_from_slice(&hash);
+    let mut data = vec![0u8; 16];
+    data.extend_from_slice(&(application.len() as u32).to_le_bytes());
+    data.extend_from_slice(&application);
+    md5(&[&data])
+}
+
+/// The hash of a certificate's signature algorithm when it is SHA-384 or
+/// SHA-512, with RSA or ECDSA (RSA-PSS, whose hash is in its
+/// parameters, is taken as SHA-256).
+fn signature_hash(certificate: &[u8]) -> Option<u32> {
+    // sha384WithRSAEncryption, sha512WithRSAEncryption,
+    // ecdsa-with-SHA384, ecdsa-with-SHA512.
+    const OIDS: [(&[u8], u32); 4] = [
+        (&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c], 384),
+        (&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d], 512),
+        (&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03], 384),
+        (&[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x04], 512),
+    ];
+    // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm
+    // SEQUENCE { OID, ... }, signature }: the OID after the TBS part.
+    let (_, body, _) = der_element(certificate)?;
+    let (_, _, rest) = der_element(body)?;
+    let (_, algorithm, _) = der_element(rest)?;
+    let (tag, oid, _) = der_element(algorithm)?;
+    if tag != 0x06 {
+        return None;
+    }
+    OIDS.iter().find(|(known, _)| *known == oid).map(|&(_, bits)| bits)
+}
+
+/// One DER element: its tag, its content and what follows it.
+fn der_element(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let tag = *data.first()?;
+    let first = *data.get(1)? as usize;
+    let (length, at) = if first < 0x80 {
+        (first, 2)
+    } else {
+        let count = first & 0x7f;
+        if count == 0 || count > 3 {
+            return None;
+        }
+        let mut length = 0usize;
+        for i in 0..count {
+            length = length << 8 | *data.get(2 + i)? as usize;
+        }
+        (length, 2 + count)
+    };
+    let end = at.checked_add(length)?;
+    Some((tag, data.get(at..end)?, &data[end..]))
 }
 
 fn pair(out: &mut Vec<u8>, id: u16, value: &[u8]) {
@@ -263,10 +353,10 @@ fn pair(out: &mut Vec<u8>, id: u16, value: &[u8]) {
 }
 
 /// The NTLMv2 client blob's target information: the server's, with
-/// MsvAvFlags (a MIC) when the server sent a timestamp, and
+/// MsvAvFlags (a MIC) when the server sent a timestamp, MsvAvSingleHost,
 /// MsvAvChannelBindings and MsvAvTargetName (MS-NLMP 3.1.5.1.2), as
 /// Windows adds them (measured, with a timestamp and without).
-fn client_target_info(challenge: &Challenge, target_name: &str, mic: bool) -> Vec<u8> {
+fn client_target_info(challenge: &Challenge, context: &Context, mic: bool) -> Vec<u8> {
     let mut info = Vec::new();
     for (id, value) in challenge.pairs() {
         if id != AV_FLAGS {
@@ -277,8 +367,11 @@ fn client_target_info(challenge: &Challenge, target_name: &str, mic: bool) -> Ve
         let flags = challenge.pairs().into_iter().find(|(id, v)| *id == AV_FLAGS && v.len() == 4).map_or(0, |(_, v)| u32::from_le_bytes(v[..4].try_into().unwrap()));
         pair(&mut info, AV_FLAGS, &(flags | AV_FLAG_MIC).to_le_bytes());
     }
-    pair(&mut info, AV_CHANNEL_BINDINGS, &[0; 16]);
-    pair(&mut info, AV_TARGET_NAME, &unicode(target_name));
+    if !context.single_host.is_empty() {
+        pair(&mut info, AV_SINGLE_HOST, &context.single_host);
+    }
+    pair(&mut info, AV_CHANNEL_BINDINGS, &context.channel_bindings);
+    pair(&mut info, AV_TARGET_NAME, &unicode(&context.target_name));
     pair(&mut info, AV_EOL, &[]);
     info
 }
@@ -321,7 +414,7 @@ pub fn authenticate_keyed(negotiate_message: &[u8], challenge_message: &[u8], id
     let flags = (challenge.flags & negotiated) | (challenge.flags & NEGOTIATE_TARGET_INFO);
     let response_key = ntowf_v2(&identity.nt_hash, &identity.user, &identity.domain);
     let timestamp = challenge.timestamp();
-    let info = client_target_info(&challenge, &context.target_name, timestamp.is_some());
+    let info = client_target_info(&challenge, context, timestamp.is_some());
     let (nt, session_base_key) = ntlm_v2_response(&response_key, &challenge.server_challenge, &context.client_challenge, timestamp.unwrap_or(context.now), &info);
     // Windows sends no LM response (24 zeros) and a MIC, with the
     // server's timestamp and without (measured).
@@ -388,8 +481,21 @@ impl Session {
     /// session's, so this is right for the session's first signature,
     /// which is what SPNEGO's mechListMIC is.
     pub fn client_signature(&self, message: &[u8], sequence: u32) -> [u8; 16] {
+        self.signature("client-to-server", message, sequence)
+    }
+
+    /// The server's signature, with the server-to-client keys: what a
+    /// server's SPNEGO mechListMIC is (#1024), the first it signs. (The
+    /// tests' servers sign with it; Windows takes a final token whatever
+    /// its mechListMIC, and so does OTW.)
+    #[cfg(test)]
+    pub fn server_signature(&self, message: &[u8], sequence: u32) -> [u8; 16] {
+        self.signature("server-to-client", message, sequence)
+    }
+
+    fn signature(&self, direction: &str, message: &[u8], sequence: u32) -> [u8; 16] {
         let key = &self.exported_session_key;
-        let signing = md5(&[key, b"session key to client-to-server signing key magic constant\0"]);
+        let signing = md5(&[key, format!("session key to {direction} signing key magic constant\0").as_bytes()]);
         let sealing_key: &[u8] = if self.flags & NEGOTIATE_128 != 0 {
             key
         } else if self.flags & NEGOTIATE_56 != 0 {
@@ -397,7 +503,7 @@ impl Session {
         } else {
             &key[..5]
         };
-        let sealing = md5(&[sealing_key, b"session key to client-to-server sealing key magic constant\0"]);
+        let sealing = md5(&[sealing_key, format!("session key to {direction} sealing key magic constant\0").as_bytes()]);
         let sequence = sequence.to_le_bytes();
         let mut checksum = hmac_md5(&signing, &[&sequence, message])[..8].to_vec();
         if self.flags & NEGOTIATE_KEY_EXCH != 0 {
@@ -414,7 +520,7 @@ impl Session {
 /// A random client context for an exchange with `host`, from the
 /// computer whose host name is `local` (its workstation name, in lower
 /// case; `localhost`'s service is named after it, its canonical name, as
-/// Windows names it).
+/// Windows names it), with no channel bindings or MsvAvSingleHost.
 pub fn context_for(host: &str, local: &str) -> Context {
     let mut random = [0u8; 24];
     crate::win32::nt::fill_random(&mut random, 0x4e54);
@@ -426,6 +532,8 @@ pub fn context_for(host: &str, local: &str) -> Context {
         now: crate::win32::clock::filetime_of_us(crate::win32::clock::now_us()),
         workstation,
         target_name: format!("HTTP/{host}"),
+        channel_bindings: [0; 16],
+        single_host: Vec::new(),
     }
 }
 

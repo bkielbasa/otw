@@ -343,6 +343,10 @@ impl<W: Wire> Wire for TlsStream<W> {
     fn set_timeout(&mut self, timeout: Option<core::time::Duration>) {
         self.wire.set_timeout(timeout);
     }
+
+    fn server_certificate(&self) -> Option<Vec<u8>> {
+        self.conn.peer_certificates()?.first().map(|c| c.as_ref().to_vec())
+    }
 }
 
 /// Random bytes for the UEFI kernels' TLS (rustls's keys and nonces):

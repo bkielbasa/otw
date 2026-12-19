@@ -132,55 +132,96 @@ fn otws_authenticate_message_is_laid_out_as_windows() {
     }
 }
 
-fn otw_message_checks(round: usize) {
-    let (negotiate_message, challenge_message, windows) = windows_exchange(round);
-    let nt_windows = field_of(&windows, 1);
-    // Windows' random numbers and names, OTW's message.
-    let decrypted = {
-        let identity = Identity::new("Domain\\User", "SecREt01", "host");
-        let key = ntowf_v2(&identity.nt_hash, &identity.user, &identity.domain);
-        let base = hmac_md5(&key, &[&nt_windows[..16]]);
-        rc4(&base, &field_of(&windows, 5))
-    };
+/// The value of pair `id` in an NT response's blob.
+fn blob_pair(nt: &[u8], id: u16) -> Option<Vec<u8>> {
+    Challenge { flags: 0, server_challenge: [0; 8], target_info: nt[44..].to_vec() }.pairs().into_iter().find(|(i, _)| *i == id).map(|(_, v)| v)
+}
+
+/// OTW's AUTHENTICATE answering Windows' exchange with Windows' random
+/// numbers (decrypted from its message with `password`), its
+/// MsvAvSingleHost and `bindings`.
+fn otws_answer(negotiate_message: &[u8], challenge_message: &[u8], windows: &[u8], name: &str, password: &str, target: &str, bindings: [u8; 16]) -> Vec<u8> {
+    let nt_windows = field_of(windows, 1);
+    let identity = Identity::new(name, password, "host");
+    let key = ntowf_v2(&identity.nt_hash, &identity.user, &identity.domain);
+    let base = hmac_md5(&key, &[&nt_windows[..16]]);
     let context = Context {
         client_challenge: nt_windows[32..40].try_into().unwrap(),
-        exported_session_key: decrypted.try_into().unwrap(),
+        exported_session_key: rc4(&base, &field_of(windows, 5)).try_into().unwrap(),
         // Without the server's timestamp, the client's time.
         now: u64::from_le_bytes(nt_windows[24..32].try_into().unwrap()),
         workstation: "runnervm8z2it".into(),
-        target_name: if round == 0 { "HTTP/runnervm8z2it".into() } else { "HTTP/10.1.0.34".into() },
+        target_name: target.into(),
+        channel_bindings: bindings,
+        single_host: blob_pair(&nt_windows, AV_SINGLE_HOST).unwrap(),
     };
-    let ours = authenticate(&negotiate_message, &challenge_message, &Identity::new("Domain\\User", "SecREt01", "host"), &context).unwrap();
-    // The header: the same flags, version, and fields in the same order
-    // from offset 88.
-    assert_eq!(ours[..12], windows[..12]);
-    assert_eq!(ours[60..72], windows[60..72], "flags and version");
-    // (The session key is encrypted with a key from the proof, which
-    // differs: checked below by decrypting it.)
-    for index in [0, 2, 3, 4] {
-        assert_eq!(field_of(&ours, index), field_of(&windows, index), "field {index}");
-    }
+    authenticate(negotiate_message, challenge_message, &identity, &context).unwrap()
+}
+
+fn otw_message_checks(round: usize) {
+    let (negotiate_message, challenge_message, windows) = windows_exchange(round);
+    let target = if round == 0 { "HTTP/runnervm8z2it" } else { "HTTP/10.1.0.34" };
+    let ours = otws_answer(&negotiate_message, &challenge_message, &windows, "Domain\\User", "SecREt01", target, [0; 16]);
+    // The payload from offset 88, no LM response with a timestamp, the
+    // blob's pairs (with MsvAvSingleHost, #1024) and EOL: with the same
+    // random numbers, Windows' message byte for byte, MIC and all.
     let offset = |m: &[u8], i: usize| u32::from_le_bytes(m[12 + 8 * i + 4..12 + 8 * i + 8].try_into().unwrap());
     assert_eq!(offset(&ours, 2), 88);
-    assert_eq!(offset(&windows, 2), 88);
-    assert_eq!(field_of(&ours, 0), vec![0; 24], "no LM response with a timestamp");
-    // The NT response: Windows' blob but for MsvAvSingleHost, which OTW
-    // leaves out.
+    assert_eq!(field_of(&ours, 0), vec![0; 24]);
     let nt_ours = field_of(&ours, 1);
-    assert_eq!(nt_ours[16..44], nt_windows[16..44], "the blob's header, the server's time, the client challenge");
-    let pairs = |blob: &[u8]| Challenge { flags: 0, server_challenge: [0; 8], target_info: blob[44..].to_vec() }.pairs();
-    let windows_pairs: Vec<_> = pairs(&nt_windows).into_iter().filter(|(id, _)| *id != 8).collect();
-    assert_eq!(pairs(&nt_ours), windows_pairs);
     assert_eq!(nt_ours[nt_ours.len() - 8..], [0; 8], "EOL and the closing zeros");
-    // Its MIC is right: Windows' own check, on OTW's message.
-    let mut zeroed = ours.clone();
-    zeroed[72..88].fill(0);
-    let identity = Identity::new("Domain\\User", "SecREt01", "host");
-    let key = ntowf_v2(&identity.nt_hash, &identity.user, &identity.domain);
-    let base = hmac_md5(&key, &[&nt_ours[..16]]);
-    let exported = rc4(&base, &field_of(&ours, 5));
-    assert_eq!(exported, context.exported_session_key.to_vec());
-    assert_eq!(hmac_md5(&exported, &[&negotiate_message, &challenge_message, &zeroed]).to_vec(), ours[72..88].to_vec());
+    assert_eq!(ours, windows);
+}
+
+#[test]
+fn single_host_data_is_laid_out_as_windows() {
+    // Measured (#1024): 80 bytes, the integrity level at 12, the
+    // machine's 64 bytes after (the same for both users).
+    let lines = https_exchange();
+    let elevated = blob_pair(&field_of(&lines[2], 1), AV_SINGLE_HOST).unwrap();
+    let medium = blob_pair(&field_of(&lines[4], 1), AV_SINGLE_HOST).unwrap();
+    let machine: [u8; 64] = elevated[16..].try_into().unwrap();
+    assert_eq!(single_host_data(0x3000, &machine), elevated);
+    assert_eq!(single_host_data(0x2000, &machine), medium);
+}
+
+/// `testdata/ntlm-https-windows.txt`: NEGOTIATE, CHALLENGE, the
+/// elevated runner's AUTHENTICATE and its server's certificate, the
+/// Medium child's AUTHENTICATE and its server's certificate.
+fn https_exchange() -> Vec<Vec<u8>> {
+    include_str!("testdata/ntlm-https-windows.txt").lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(base64_decode).collect()
+}
+
+#[test]
+fn over_https_the_channel_bindings_are_the_server_certificates() {
+    let lines = https_exchange();
+    for (authenticate_message, certificate) in [(&lines[2], &lines[3]), (&lines[4], &lines[5])] {
+        let windows = blob_pair(&field_of(authenticate_message, 1), AV_CHANNEL_BINDINGS).unwrap();
+        assert_eq!(channel_bindings(certificate).to_vec(), windows);
+        // OTW's message with them: Windows' byte for byte.
+        let ours = otws_answer(&lines[0], &lines[1], authenticate_message, "Domain\\User", "SecREt01", "HTTP/runnervm8z2it", channel_bindings(certificate));
+        assert_eq!(&ours, authenticate_message);
+    }
+}
+
+#[test]
+fn a_certificate_signed_with_sha384_is_bound_with_sha384() {
+    use sha2::Digest;
+    // The probe's certificate with its signature algorithm made
+    // sha384WithRSAEncryption (both places name it; the second is the
+    // one read).
+    let mut certificate = https_exchange()[3].clone();
+    let sha256 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b];
+    let at = certificate.windows(9).rposition(|w| w == sha256).unwrap();
+    certificate[at + 8] = 0x0c;
+    assert_eq!(signature_hash(&certificate), Some(384));
+    let mut data = vec![0u8; 16];
+    let application = [b"tls-server-end-point:".as_slice(), &sha2::Sha384::digest(&certificate)].concat();
+    data.extend_from_slice(&(application.len() as u32).to_le_bytes());
+    data.extend_from_slice(&application);
+    assert_eq!(channel_bindings(&certificate), md5(&[&data]));
+    assert_eq!(signature_hash(&https_exchange()[3]), None, "SHA-256");
+    assert_eq!(signature_hash(b"\x30\x01"), None, "not a certificate");
 }
 
 #[test]

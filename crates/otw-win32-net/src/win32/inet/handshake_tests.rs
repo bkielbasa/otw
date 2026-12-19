@@ -44,7 +44,8 @@ struct Script {
     /// Close each connection after its 401.
     close: bool,
     /// Negotiate in SPNEGO: 0 not understood, 1 answered with a
-    /// NegTokenResp, 2 answered with a raw CHALLENGE.
+    /// NegTokenResp (the final one with the server's mechListMIC), 2
+    /// answered with a raw CHALLENGE, 3 as 1 with a wrong mechListMIC.
     spnego: u8,
 }
 
@@ -66,20 +67,27 @@ fn ntlm_valid(message: &[u8]) -> bool {
 
 /// Whether SPNEGO's mechListMIC signs the mechTypes with the session
 /// key of `message` (an AUTHENTICATE proving `PASSWORD`), as a server
-/// checks it.
-fn mic_valid(message: &[u8], mic: &[u8]) -> bool {
+/// checks it; and the server's own mechListMIC.
+fn mic_valid(message: &[u8], mic: &[u8]) -> Option<[u8; 16]> {
     let field = |i: usize| ntlm::field(message, 12 + 8 * i).map(<[u8]>::to_vec).unwrap_or_default();
     let text = |b: &[u8]| String::from_utf16_lossy(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
     let key = ntlm::ntowf_v2(&ntlm::nt_hash(PASSWORD), &text(&field(3)), &text(&field(2)));
     let nt = field(1);
     if nt.len() < 16 {
-        return false;
+        return None;
     }
     let base = ntlm::hmac_md5(&key, &[&nt[..16]]);
-    let Ok(exported) = <[u8; 16]>::try_from(ntlm::rc4(&base, &field(5))) else { return false };
+    let exported = <[u8; 16]>::try_from(ntlm::rc4(&base, &field(5))).ok()?;
     let flags = u32::from_le_bytes(message[60..64].try_into().unwrap());
     let session = ntlm::Session { flags, exported_session_key: exported };
-    session.client_signature(&spnego::mech_type_list(), 0)[..] == *mic
+    (session.client_signature(&spnego::mech_type_list(), 0)[..] == *mic).then(|| session.server_signature(&spnego::mech_type_list(), 0))
+}
+
+/// The server's final NegTokenResp: accept-completed and its mechListMIC.
+fn accept_completed(mic: &[u8; 16]) -> String {
+    let mut token = vec![0xa1, 0x1b, 0x30, 0x19, 0xa0, 0x03, 0x0a, 0x01, 0x00, 0xa3, 0x12, 0x04, 0x10];
+    token.extend_from_slice(mic);
+    crate::win32::hash::base64(&token)
 }
 
 /// The server's answer to one request.
@@ -105,13 +113,17 @@ fn respond(script: &Script, request: &str) -> (Vec<u8>, bool) {
             if !bytes.windows(12).any(|w| w == b"NTLMSSP\0\x01\0\0\0") {
                 return denied(script.challenge.to_string(), false);
             }
-            let reply = if script.spnego == 1 { crate::win32::hash::base64(&spnego::response_for_tests(&base64_decode(TYPE2).unwrap())) } else { TYPE2.to_string() };
+            let reply = if script.spnego == 2 { TYPE2.to_string() } else { crate::win32::hash::base64(&spnego::response_for_tests(&base64_decode(TYPE2).unwrap())) };
             return denied(format!("{challenge_name}: Negotiate {reply}\r\n"), false);
         }
         let Some(response) = spnego::parse_response(&bytes) else { return denied(script.challenge.to_string(), false) };
         let (Some(message), Some(mic)) = (response.token, response.mic) else { return denied(script.challenge.to_string(), false) };
-        if ntlm_valid(&message) && mic_valid(&message, &mic) {
-            return (b"HTTP/1.1 200 OK\r\nWWW-Authenticate: Negotiate oQcwBaADCgEA\r\nContent-Length: 7\r\n\r\nwelcome".to_vec(), false);
+        if let (true, Some(mut server_mic)) = (ntlm_valid(&message), mic_valid(&message, &mic)) {
+            if script.spnego == 3 {
+                server_mic[15] ^= 0x5a;
+            }
+            let token = accept_completed(&server_mic);
+            return (format!("HTTP/1.1 200 OK\r\nWWW-Authenticate: Negotiate {token}\r\nContent-Length: 7\r\n\r\nwelcome").into_bytes(), false);
         }
         return denied(script.challenge.to_string(), false);
     }
@@ -172,6 +184,41 @@ fn start(script: Script) -> TestServer {
                     kept.lock().unwrap().push(Seen { connection, text: inner });
                     let _ = stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
                     return;
+                }
+            });
+        }
+    });
+    TestServer { port, seen }
+}
+
+/// `start`'s server over TLS (the tests' certificate for localhost).
+fn start_tls(script: Script) -> TestServer {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    let provider = Arc::new(rustls_rustcrypto::provider());
+    let certificate = CertificateDer::from(include_bytes!("testdata/server.der").to_vec());
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(include_bytes!("testdata/server.key.der").to_vec()));
+    let config = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![certificate], key).unwrap();
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for (connection, stream) in listener.incoming().enumerate() {
+            let Ok(stream) = stream else { break };
+            let (script, kept, config) = (script.clone(), kept.clone(), config.clone());
+            std::thread::spawn(move || {
+                let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), stream);
+                loop {
+                    let request = read_request(&mut tls);
+                    if request.is_empty() {
+                        return;
+                    }
+                    kept.lock().unwrap().push(Seen { connection, text: request.clone() });
+                    let (reply, close) = respond(&script, &request);
+                    if tls.write_all(&reply).is_err() || tls.flush().is_err() || close {
+                        return;
+                    }
                 }
             });
         }
@@ -431,6 +478,58 @@ fn the_credentials_sent_are_reported() {
     let s = server("WWW-Authenticate: NTLM\r\n");
     let (response, used) = exchange_used(get(&s, "/"), Settings::default(), &logged_on(), &side(None)).unwrap();
     assert_eq!((response.head.status, used), (200, Used::default()));
+}
+
+#[test]
+fn the_servers_mechlistmic_right_or_wrong_the_request_goes_on() {
+    // Measured (#1024): WinHTTP gives the program the 200 whether the
+    // server's final NegTokenResp signs the mechTypes rightly or not.
+    for spnego in [1, 3] {
+        let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego });
+        let (response, _) = exchange_used(get(&s, "/"), Settings::default(), &logged_on(), &side(None)).unwrap();
+        assert_eq!(response.head.status, 200, "spnego {spnego}");
+        let token = base64_decode(response.head.headers.get("WWW-Authenticate").unwrap().strip_prefix("Negotiate ").unwrap()).unwrap();
+        let reply = spnego::parse_response(&token).unwrap();
+        assert_eq!((reply.state, reply.mic.map(|m| m.len())), (Some(spnego::ACCEPT_COMPLETED), Some(16)));
+    }
+}
+
+/// The value of pair `id` in an AUTHENTICATE header's NTLMv2 blob.
+fn blob_pair(header: &str, id: u16) -> Option<Vec<u8>> {
+    let token = base64_decode(header.split(' ').nth(1)?)?;
+    let message = match spnego::parse_response(&token) {
+        Some(response) => response.token?,
+        None => token,
+    };
+    let nt = ntlm::field(&message, 20)?.to_vec();
+    ntlm::Challenge { flags: 0, server_challenge: [0; 8], target_info: nt.get(44..)?.to_vec() }.pairs().into_iter().find(|(i, _)| *i == id).map(|(_, v)| v)
+}
+
+#[test]
+fn over_https_ntlm_binds_the_servers_certificate_and_names_the_host() {
+    // Measured (#1024): over https MsvAvChannelBindings is the
+    // certificate's tls-server-end-point binding, over http zeros; and
+    // MsvAvSingleHost goes in both, before them.
+    let single_host = ntlm::single_host_data(0x2000, &[7; 64]);
+    let lenient = Settings { lenience: crate::win32::inet::tls::Lenience::from_flags(0x100, 0), ..Settings::default() };
+    let bound = ntlm::channel_bindings(include_bytes!("testdata/server.der"));
+    for (secure, spnego) in [(true, 0), (true, 1), (false, 0)] {
+        let script = Script { challenge: if spnego == 1 { "WWW-Authenticate: Negotiate\r\n" } else { "WWW-Authenticate: NTLM\r\n" }, proxy: false, close: false, spnego };
+        let s = if secure { start_tls(script) } else { start(script) };
+        let scheme = if secure { "https" } else { "http" };
+        let request = client::Request { verb: "GET".into(), url: HttpUrl::parse(&format!("{scheme}://localhost:{}/", s.port)).unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
+        let me = if spnego == 1 { logged_on() } else { side(options()) };
+        let me = Side { single_host: single_host.clone(), ..me };
+        let (status, seen) = run(&s, request, lenient.clone(), &me, &side(None));
+        assert_eq!((status, seen.len()), (200, 3), "{secure} {spnego}: {seen:?}");
+        let answer = seen[2].header("Authorization").unwrap();
+        assert_eq!(blob_pair(&answer, 10).unwrap(), if secure { bound.to_vec() } else { vec![0; 16] }, "{secure} {spnego}");
+        assert_eq!(blob_pair(&answer, 8).unwrap(), single_host);
+    }
+    // No MsvAvSingleHost when there is none to send.
+    let s = server("WWW-Authenticate: NTLM\r\n");
+    let (_, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
+    assert_eq!(blob_pair(&seen[2].header("Authorization").unwrap(), 8), None);
 }
 
 #[test]

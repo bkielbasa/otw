@@ -18,7 +18,9 @@
 //! NTLM's three messages go over one connection: the client's first
 //! message, the challenge in the 401 (or 407) on the same connection, the
 //! client's answer on it again (for a proxy's tunnel, the CONNECT sent
-//! three times). Negotiate is answered with raw NTLM messages under the
+//! three times). Over https NTLM's
+//! AUTHENTICATE carries the server certificate's channel bindings
+//! (#1024). Negotiate is answered with raw NTLM messages under the
 //! `Negotiate` scheme, which is what Windows sends with a name and
 //! password on a machine with no Kerberos (measured); with default
 //! credentials the messages go in SPNEGO, as Windows sends them
@@ -106,6 +108,9 @@ pub struct Side {
     /// wherever the challenge names them (WinINet: measured with Basic
     /// named first), not only when named first (WinHTTP).
     pub logon_anywhere: bool,
+    /// NTLM's MsvAvSingleHost value (`ntlm::single_host_data`), sent as
+    /// Windows sends it (#1024); none when empty.
+    pub single_host: Vec<u8>,
 }
 
 /// Where a side's handshake is.
@@ -177,7 +182,9 @@ impl Side {
 
     /// The header answering a response's challenges, and whether the
     /// connection is to be kept for it.
-    fn answer(&self, offered: &[Challenge], target: &Target, step: &mut Step, used: &mut Option<u32>) -> Option<(String, bool)> {
+    /// `certificate` is the server's when the answer came over TLS from
+    /// it: NTLM's channel bindings.
+    fn answer(&self, offered: &[Challenge], target: &Target, step: &mut Step, used: &mut Option<u32>, certificate: Option<&[u8]>) -> Option<(String, bool)> {
         match core::mem::replace(step, Step::Done) {
             Step::Done => None,
             Step::Ntlm { scheme, negotiate, identity, spnego, logged_on } => {
@@ -189,7 +196,9 @@ impl Side {
                 // In SPNEGO the CHALLENGE comes in the server's
                 // NegTokenResp; a raw one is not taken (measured).
                 let challenge = if spnego { spnego::parse_response(&token)?.token? } else { token };
-                let context = ntlm::context_for(&self.host, &self.local);
+                let mut context = ntlm::context_for(&self.host, &self.local);
+                context.channel_bindings = certificate.map_or([0; 16], ntlm::channel_bindings);
+                context.single_host = self.single_host.clone();
                 let (message, session) = ntlm::authenticate_keyed(&negotiate, &challenge, &identity, &context)?;
                 let message = if spnego { spnego::response_token(&message, &session.client_signature(&spnego::mech_type_list(), 0)) } else { message };
                 Some((format!("{} {}", scheme_name(scheme), crate::win32::hash::base64(&message)), true))
@@ -309,7 +318,8 @@ pub fn exchange_used(mut request: client::Request, mut settings: Settings, serve
             _ => return Ok((response, used)),
         };
         let offered = challenges_of(&response.head);
-        let Some((header, keep)) = side.answer(&offered, &target, step, used_side) else {
+        let certificate = response.server_certificate.as_deref().filter(|_| response.head.status == 401);
+        let Some((header, keep)) = side.answer(&offered, &target, step, used_side, certificate) else {
             return Ok((response, used));
         };
         if std::env::var_os("OTW_TRACE_NET").is_some() {
