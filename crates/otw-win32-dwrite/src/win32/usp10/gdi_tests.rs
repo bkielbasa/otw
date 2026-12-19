@@ -415,6 +415,10 @@ fn textoutw_draws_nothing_for_a_bidi_control_but_draws_an_isolate() {
         let _ = memory.write_bytes(0x1000, b"ab");
         gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[a, 0x1000, 2, 0x900]);
         let ab = memory.read_u32(0x900).unwrap_or(0);
+        // "DejaVu Sans: a ALM LRM LRE PDF b draws as ab, width 29 (ab
+        // 29)" and "System: ... width 16 (ab 16)" on Windows (the USP
+        // guest, run 50410055111; 30 in OTW before #888).
+        assert_eq!(ab, if raster { 16 } else { 29 }, "raster: {raster}");
         gdi(&ctx, &mut memory, "TextOutA", &[a, 4, 8, 0x1000, 2]);
         let plain = pixels(&ctx, &mut memory, a);
         assert!(inked(&plain));
@@ -2280,10 +2284,13 @@ fn usp_guest_character_placement_lines() {
     assert_eq!(m.read_bytes(0x3500, 4).unwrap(), [2, 2, 2, 2]);
     assert_eq!(u16s(&mut m, 0x3600, 4), [1331, 1344, 3, 4]);
     assert_eq!(u16s(&mut m, 0x3100, 4), [0x5dc, 0x5e9, 0x20, 0x21]);
-    // "JUSTIFY shalom olam: target 135, lpDx sum 135, width 135, nMaxFit
-    // 10" and "JUSTIFY ab cd ef: target 110, lpDx sum 110, width 110,
-    // nMaxFit 9": 21 and 13 more than the lines without their last space.
-    for (text, more, flags, target) in [("\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} ", 21, GCP_REORDER, 135), ("ab cd ef ", 13, 0, 110)] {
+    // "JUSTIFY shalom olam: target 125, lpDx sum 125, width 125, nMaxFit
+    // 10" and "JUSTIFY ab cd ef: target 108, lpDx sum 108, width 108,
+    // nMaxFit 9": 21 and 13 more than the lines without their last
+    // space. Windows' own numbers (run 50410055111), and OTW's since the
+    // widths are what the font's instructions leave (#888; 135 and 110
+    // before).
+    for (text, more, flags, target) in [("\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} ", 21, GCP_REORDER, 125), ("ab cd ef ", 13, 0, 108)] {
         let len = put(&mut m, 0x1000, text);
         assert_eq!(extent(&ctx, &mut m, dc, len - 1) + more, target, "{text}");
         let placed = placement_with(&ctx, &mut m, dc, len, target, flags | GCP_JUSTIFY | GCP_MAXEXTENT, &[]);
@@ -2291,14 +2298,14 @@ fn usp_guest_character_placement_lines() {
         assert_eq!(u32s(&mut m, 0x3000 + 28, 2), [len, len], "{text}: GCP_JUSTIFY keeps the trailing space");
         assert_eq!(i32s(&mut m, 0x3300, len as usize).iter().sum::<i32>(), target, "{text}: lpDx");
     }
-    // "dagesh's lpDx 17, with GCP_DIACRITIC 17": the point is in its
-    // letter's cluster either way.
+    // "dagesh's lpDx 16, with GCP_DIACRITIC 16" (Windows, the same run;
+    // 17 before #888): the point is in its letter's cluster either way.
     let len = put(&mut m, 0x1000, "\u{5e9}\u{5bc}\u{5dc}");
     for flags in [GCP_REORDER, GCP_REORDER | GCP_DIACRITIC] {
         placement_with(&ctx, &mut m, dc, len, 0, flags, &[]);
         let order = u32s(&mut m, 0x3200, 3);
         assert_eq!(order[1], order[0]);
-        assert_eq!(i32s(&mut m, 0x3300, 3)[order[1] as usize], 17, "flags {flags:#x}");
+        assert_eq!(i32s(&mut m, 0x3300, 3)[order[1] as usize], 16, "flags {flags:#x}");
     }
 }
 
