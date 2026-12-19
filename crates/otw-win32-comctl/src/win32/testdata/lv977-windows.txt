@@ -1,0 +1,613 @@
+when items take their places, LVS_ICON 190 x 100, 12 items "item N":
+ all, then spin: [style 50300000 client 169 x 79; H 1: 0..173 page 169 pos 0; V 1: 0..110 page 79 pos 0; origin 0,0]
+  all, then spin: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  all, then spin: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  all, then spin: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+  all, then spin: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+ one at a time, LVM_GETITEMRECT of each: [style 50300000 client 169 x 79; H 1: 0..170 page 169 pos 0; V 1: 0..153 page 79 pos 0; origin 0,0]
+  one at a time, LVM_GETITEMRECT of each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, LVM_GETITEMRECT of each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, LVM_GETITEMRECT of each: item 11: position 1: 107,131; bounds 86 129 129 152 icon 99 129 115 133 label 86 135 129 152
+  one at a time, LVM_GETITEMRECT of each: item 11: position 1: 107,131; bounds 86 129 129 152 icon 99 129 115 133 label 86 135 129 152
+ one at a time, spin after each: [style 50300000 client 169 x 79; H 1: 0..170 page 169 pos 0; V 1: 0..153 page 79 pos 0; origin 0,0]
+  one at a time, spin after each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, spin after each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, spin after each: item 11: position 1: 107,131; bounds 86 129 129 152 icon 99 129 115 133 label 86 135 129 152
+  one at a time, spin after each: item 11: position 1: 107,131; bounds 86 129 129 152 icon 99 129 115 133 label 86 135 129 152
+ one at a time, LVM_GETITEMCOUNT after each: [style 50300000 client 169 x 79; H 1: 0..173 page 169 pos 0; V 1: 0..110 page 79 pos 0; origin 0,0]
+  one at a time, LVM_GETITEMCOUNT after each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, LVM_GETITEMCOUNT after each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, LVM_GETITEMCOUNT after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+  one at a time, LVM_GETITEMCOUNT after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+ one at a time, LVM_GETVIEWRECT after each: [style 50300000 client 169 x 79; H 1: 0..173 page 169 pos 0; V 1: 0..110 page 79 pos 0; origin 0,0]
+  one at a time, LVM_GETVIEWRECT after each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, LVM_GETVIEWRECT after each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, LVM_GETVIEWRECT after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+  one at a time, LVM_GETVIEWRECT after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+ one at a time, LVM_GETORIGIN after each: [style 50300000 client 169 x 79; H 1: 0..173 page 169 pos 0; V 1: 0..110 page 79 pos 0; origin 0,0]
+  one at a time, LVM_GETORIGIN after each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, LVM_GETORIGIN after each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, LVM_GETORIGIN after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+  one at a time, LVM_GETORIGIN after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+ one at a time, UpdateWindow after each: [style 50300000 client 169 x 79; H 1: 0..173 page 169 pos 0; V 1: 0..110 page 79 pos 0; origin 0,0]
+  one at a time, UpdateWindow after each: item 3: position 1: 150,2; bounds 132 0 169 23 icon 142 0 158 4 label 132 6 169 23
+  one at a time, UpdateWindow after each: item 7: position 1: 150,45; bounds 132 43 169 66 icon 142 43 158 47 label 132 49 169 66
+  one at a time, UpdateWindow after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+  one at a time, UpdateWindow after each: item 11: position 1: 150,88; bounds 129 86 172 109 icon 142 86 158 90 label 129 92 172 109
+LVM_GETITEMPOSITION, 150 x 100, 4 items "item N":
+  LVS_ICON, images 0: item 0: position 1: 21,2; bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23
+  LVS_ICON, images 0: item 1: position 1: 64,2; bounds 46 0 83 23 icon 56 0 72 4 label 46 6 83 23
+  LVS_ICON, images 0: item 3: position 1: 21,45; bounds 3 43 40 66 icon 13 43 29 47 label 3 49 40 66
+  LVS_ICON, images 16: item 0: position 1: 21,2; bounds 11 0 48 39 icon 13 0 45 20 label 11 22 48 39
+  LVS_ICON, images 16: item 1: position 1: 80,2; bounds 70 0 107 39 icon 72 0 104 20 label 70 22 107 39
+  LVS_ICON, images 16: item 3: position 1: 80,61; bounds 70 59 107 98 icon 72 59 104 79 label 70 81 107 98
+  LVS_ICON, images 32: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  LVS_ICON, images 32: item 1: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  LVS_ICON, images 32: item 3: position 1: 21,227; bounds 13 225 61 280 icon 13 225 61 261 label 19 263 56 280
+  LVS_SMALLICON, images 0: item 0: position 1: 0,0; bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  LVS_SMALLICON, images 0: item 1: position 1: 0,16; bounds 0 16 37 32 icon 0 16 0 32 label 0 16 37 32
+  LVS_SMALLICON, images 0: item 3: position 1: 0,48; bounds 0 48 37 64 icon 0 48 0 64 label 0 48 37 64
+  LVS_SMALLICON, images 16: item 0: position 1: 0,0; bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17
+  LVS_SMALLICON, images 16: item 1: position 1: 0,17; bounds 0 17 53 34 icon 0 17 16 34 label 16 17 53 34
+  LVS_SMALLICON, images 16: item 3: position 1: 0,51; bounds 0 51 53 68 icon 0 51 16 68 label 16 51 53 68
+  LVS_SMALLICON, images 32: item 0: position 1: 0,0; bounds 0 0 69 33 icon 0 0 32 33 label 32 0 69 33
+  LVS_SMALLICON, images 32: item 1: position 1: 0,33; bounds 0 33 69 66 icon 0 33 32 66 label 32 33 69 66
+  LVS_SMALLICON, images 32: item 3: position 1: 0,99; bounds 0 99 69 132 icon 0 99 32 132 label 32 99 69 132
+  LVS_LIST, images 0: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  LVS_LIST, images 0: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  LVS_LIST, images 0: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  LVS_LIST, images 16: item 0: position 1: 0,0; bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17
+  LVS_LIST, images 16: item 1: position 1: 0,17; bounds 0 17 112 34 icon 0 17 16 34 label 16 17 112 34
+  LVS_LIST, images 16: item 3: position 1: 0,51; bounds 0 51 112 68 icon 0 51 16 68 label 16 51 112 68
+  LVS_LIST, images 32: item 0: position 1: 0,0; bounds 0 0 128 33 icon 0 0 32 33 label 32 0 128 33
+  LVS_LIST, images 32: item 1: position 1: 0,33; bounds 0 33 128 66 icon 0 33 32 66 label 32 33 128 66
+  LVS_LIST, images 32: item 3: position 1: 128,33; bounds 128 33 256 66 icon 128 33 160 66 label 160 33 256 66
+  LVS_REPORT, images 0: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  LVS_REPORT, images 0: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  LVS_REPORT, images 0: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  LVS_REPORT, images 16: item 0: position 1: 2,0; bounds 0 0 80 17 icon 2 0 18 17 label 18 0 80 17
+  LVS_REPORT, images 16: item 1: position 1: 2,17; bounds 0 17 80 34 icon 2 17 18 34 label 18 17 80 34
+  LVS_REPORT, images 16: item 3: position 1: 2,51; bounds 0 51 80 68 icon 2 51 18 68 label 18 51 80 68
+  LVS_REPORT, images 32: item 0: position 1: 2,0; bounds 0 0 80 33 icon 2 0 34 33 label 34 0 80 33
+  LVS_REPORT, images 32: item 1: position 1: 2,33; bounds 0 33 80 66 icon 2 33 34 66 label 34 33 80 66
+  LVS_REPORT, images 32: item 3: position 1: 2,99; bounds 0 99 80 132 icon 2 99 34 132 label 34 99 80 132
+LVM_SETITEMPOSITION, 190 x 150, 6 items "item N", images of 32 in LVS_ICON:
+ LVS_ICON:
+  before: [style 50204000 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  before: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  before: item 1: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  before: item 2: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  before: item 3: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  before: item 4: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  before: item 5: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  LVM_SETITEMPOSITION 1, 100,50 answers 1
+  item 1 at 100,50: [style 50204000 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 1 at 100,50: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  item 1 at 100,50: item 2: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  item 1 at 100,50: item 3: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  item 1 at 100,50: item 4: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  item 1 at 100,50: item 5: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  LVM_SETITEMPOSITION32 2, 3,4 answers 1
+  item 2 at 3,4: [style 50204000 client 169 x 146; H 1: 0..146 page 147 pos 0; V 1: 0..206 page 146 pos 0; origin -5,0]
+  item 2 at 3,4: item 0: position 1: 21,2; bounds 18 0 66 55 icon 18 0 66 36 label 24 38 61 55
+  item 2 at 3,4: item 1: position 1: 100,50; bounds 97 48 145 103 icon 97 48 145 84 label 103 86 140 103
+  item 2 at 3,4: item 2: position 1: 3,4; bounds 0 2 48 57 icon 0 2 48 38 label 6 40 43 57
+  item 2 at 3,4: item 3: position 1: 96,77; bounds 93 75 141 130 icon 93 75 141 111 label 99 113 136 130
+  item 2 at 3,4: item 4: position 1: 21,152; bounds 18 150 66 205 icon 18 150 66 186 label 24 188 61 205
+  item 2 at 3,4: item 5: position 1: 96,152; bounds 93 150 141 205 icon 93 150 141 186 label 99 188 136 205
+  LVM_SETITEMPOSITION 3, -20,300 answers 1
+  item 3 at -20,300: [style 50304000 client 169 x 129; H 1: 0..169 page 169 pos 1; V 1: 0..354 page 129 pos 0; origin -27,0]
+  item 3 at -20,300: item 0: position 1: 21,2; bounds 40 0 88 55 icon 40 0 88 36 label 46 38 83 55
+  item 3 at -20,300: item 1: position 1: 100,50; bounds 119 48 167 103 icon 119 48 167 84 label 125 86 162 103
+  item 3 at -20,300: item 2: position 1: 3,4; bounds 22 2 70 57 icon 22 2 70 38 label 28 40 65 57
+  item 3 at -20,300: item 3: position 1: -20,300; bounds -1 298 47 353 icon -1 298 47 334 label 5 336 42 353
+  item 3 at -20,300: item 4: position 1: 21,152; bounds 40 150 88 205 icon 40 150 88 186 label 46 188 83 205
+  item 3 at -20,300: item 5: position 1: 96,152; bounds 115 150 163 205 icon 115 150 163 186 label 121 188 158 205
+  LVM_SETITEMPOSITION 4, -1,-1 answers 1
+  item 4 at -1,-1: [style 50304000 client 169 x 129; H 1: 0..169 page 169 pos 1; V 1: 0..357 page 129 pos 3; origin -27,0]
+  item 4 at -1,-1: item 0: position 1: 21,2; bounds 40 0 88 55 icon 40 0 88 36 label 46 38 83 55
+  item 4 at -1,-1: item 1: position 1: 100,50; bounds 119 48 167 103 icon 119 48 167 84 label 125 86 162 103
+  item 4 at -1,-1: item 2: position 1: 3,4; bounds 22 2 70 57 icon 22 2 70 38 label 28 40 65 57
+  item 4 at -1,-1: item 3: position 1: -20,300; bounds -1 298 47 353 icon -1 298 47 334 label 5 336 42 353
+  item 4 at -1,-1: item 4: position 1: -1,-1; bounds 18 -3 66 52 icon 18 -3 66 33 label 24 35 61 52
+  item 4 at -1,-1: item 5: position 1: 96,152; bounds 115 150 163 205 icon 115 150 163 186 label 121 188 158 205
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50304000 client 169 x 129; H 1: 0..169 page 169 pos 1; V 1: 0..357 page 129 pos 3; origin -27,0]
+  two items added: item 0: position 1: 21,2; bounds 40 0 88 55 icon 40 0 88 36 label 46 38 83 55
+  two items added: item 1: position 1: 100,50; bounds 119 48 167 103 icon 119 48 167 84 label 125 86 162 103
+  two items added: item 2: position 1: 3,4; bounds 22 2 70 57 icon 22 2 70 38 label 28 40 65 57
+  two items added: item 3: position 1: -20,300; bounds -1 298 47 353 icon -1 298 47 334 label 5 336 42 353
+  two items added: item 4: position 1: -1,-1; bounds 18 -3 66 52 icon 18 -3 66 33 label 24 35 61 52
+  two items added: item 5: position 1: 96,152; bounds 115 150 163 205 icon 115 150 163 186 label 121 188 158 205
+  two items added: item 6: position 1: 21,77; bounds 40 75 88 130 icon 40 75 88 111 label 46 113 83 130
+  two items added: item 7: position 1: 21,152; bounds 40 150 88 205 icon 40 150 88 186 label 46 188 83 205
+  LVM_ARRANGE answers 1
+  after LVM_ARRANGE: [style 50204000 client 169 x 146; H 1: 0..0 page 1 pos 0; V 1: 0..581 page 146 pos 0; origin -27,0]
+  after LVM_ARRANGE: item 0: position 1: 21,152; bounds 40 150 88 205 icon 40 150 88 186 label 46 188 83 205
+  after LVM_ARRANGE: item 1: position 1: 21,227; bounds 40 225 88 280 icon 40 225 88 261 label 46 263 83 280
+  after LVM_ARRANGE: item 2: position 1: 21,77; bounds 40 75 88 130 icon 40 75 88 111 label 46 113 83 130
+  after LVM_ARRANGE: item 3: position 1: 21,527; bounds 40 525 88 580 icon 40 525 88 561 label 46 563 83 580
+  after LVM_ARRANGE: item 4: position 1: 21,2; bounds 40 0 88 55 icon 40 0 88 36 label 46 38 83 55
+  after LVM_ARRANGE: item 5: position 1: 21,452; bounds 40 450 88 505 icon 40 450 88 486 label 46 488 83 505
+  after LVM_ARRANGE: item 6: position 1: 21,302; bounds 40 300 88 355 icon 40 300 88 336 label 46 338 83 355
+  after LVM_ARRANGE: item 7: position 1: 21,377; bounds 40 375 88 430 icon 40 375 88 411 label 46 413 83 430
+ LVS_ICON | LVS_AUTOARRANGE:
+  before: [style 50204100 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  before: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  before: item 1: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  before: item 2: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  before: item 3: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  before: item 4: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  before: item 5: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  LVM_SETITEMPOSITION 1, 100,50 answers 1
+  item 1 at 100,50: [style 50204100 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 1 at 100,50: item 1: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  item 1 at 100,50: item 2: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  item 1 at 100,50: item 3: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  item 1 at 100,50: item 4: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  item 1 at 100,50: item 5: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  LVM_SETITEMPOSITION32 2, 3,4 answers 1
+  item 2 at 3,4: [style 50204100 client 169 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  item 2 at 3,4: item 0: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  item 2 at 3,4: item 1: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  item 2 at 3,4: item 2: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 2 at 3,4: item 3: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  item 2 at 3,4: item 4: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  item 2 at 3,4: item 5: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  LVM_SETITEMPOSITION 3, -20,300 answers 1
+  item 3 at -20,300: [style 50204100 client 169 x 146; H 1: 0..165 page 166 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  item 3 at -20,300: item 0: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  item 3 at -20,300: item 1: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  item 3 at -20,300: item 2: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 3 at -20,300: item 3: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  item 3 at -20,300: item 4: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  item 3 at -20,300: item 5: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  LVM_SETITEMPOSITION 4, -1,-1 answers 1
+  item 4 at -1,-1: [style 50204100 client 169 x 146; H 1: 0..146 page 147 pos 0; V 1: 0..206 page 146 pos 0; origin 0,0]
+  item 4 at -1,-1: item 0: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  item 4 at -1,-1: item 1: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  item 4 at -1,-1: item 2: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  item 4 at -1,-1: item 3: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  item 4 at -1,-1: item 4: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 4 at -1,-1: item 5: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50204100 client 169 x 146; H 1: 0..146 page 147 pos 0; V 1: 0..281 page 146 pos 0; origin 0,0]
+  two items added: item 0: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  two items added: item 1: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  two items added: item 2: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  two items added: item 3: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  two items added: item 4: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  two items added: item 5: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  two items added: item 6: position 1: 21,227; bounds 13 225 61 280 icon 13 225 61 261 label 19 263 56 280
+  two items added: item 7: position 1: 96,227; bounds 88 225 136 280 icon 88 225 136 261 label 94 263 131 280
+  LVM_ARRANGE answers 1
+  after LVM_ARRANGE: [style 50204100 client 169 x 146; H 1: 0..146 page 147 pos 0; V 1: 0..281 page 146 pos 0; origin 0,0]
+  after LVM_ARRANGE: item 0: position 1: 21,77; bounds 13 75 61 130 icon 13 75 61 111 label 19 113 56 130
+  after LVM_ARRANGE: item 1: position 1: 96,77; bounds 88 75 136 130 icon 88 75 136 111 label 94 113 131 130
+  after LVM_ARRANGE: item 2: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  after LVM_ARRANGE: item 3: position 1: 96,152; bounds 88 150 136 205 icon 88 150 136 186 label 94 188 131 205
+  after LVM_ARRANGE: item 4: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  after LVM_ARRANGE: item 5: position 1: 21,152; bounds 13 150 61 205 icon 13 150 61 186 label 19 188 56 205
+  after LVM_ARRANGE: item 6: position 1: 21,227; bounds 13 225 61 280 icon 13 225 61 261 label 19 263 56 280
+  after LVM_ARRANGE: item 7: position 1: 96,227; bounds 88 225 136 280 icon 88 225 136 261 label 94 263 131 280
+ LVS_SMALLICON:
+  before: [style 50004002 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 0,0]
+  before: item 0: position 1: 0,0; bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  before: item 1: position 1: 0,16; bounds 0 16 37 32 icon 0 16 0 32 label 0 16 37 32
+  before: item 2: position 1: 0,32; bounds 0 32 37 48 icon 0 32 0 48 label 0 32 37 48
+  before: item 3: position 1: 0,48; bounds 0 48 37 64 icon 0 48 0 64 label 0 48 37 64
+  before: item 4: position 1: 0,64; bounds 0 64 37 80 icon 0 64 0 80 label 0 64 37 80
+  before: item 5: position 1: 0,80; bounds 0 80 37 96 icon 0 80 0 96 label 0 80 37 96
+  LVM_SETITEMPOSITION 1, 100,50 answers 1
+  item 1 at 100,50: [style 50004002 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 0,0; bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  item 1 at 100,50: item 1: position 1: 100,50; bounds 100 50 137 66 icon 100 50 100 66 label 100 50 137 66
+  item 1 at 100,50: item 2: position 1: 0,32; bounds 0 32 37 48 icon 0 32 0 48 label 0 32 37 48
+  item 1 at 100,50: item 3: position 1: 0,48; bounds 0 48 37 64 icon 0 48 0 64 label 0 48 37 64
+  item 1 at 100,50: item 4: position 1: 0,64; bounds 0 64 37 80 icon 0 64 0 80 label 0 64 37 80
+  item 1 at 100,50: item 5: position 1: 0,80; bounds 0 80 37 96 icon 0 80 0 96 label 0 80 37 96
+  LVM_SETITEMPOSITION32 2, 3,4 answers 1
+  item 2 at 3,4: [style 50004002 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 0,0]
+  item 2 at 3,4: item 0: position 1: 0,0; bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  item 2 at 3,4: item 1: position 1: 100,50; bounds 100 50 137 66 icon 100 50 100 66 label 100 50 137 66
+  item 2 at 3,4: item 2: position 1: 3,4; bounds 3 4 40 20 icon 3 4 3 20 label 3 4 40 20
+  item 2 at 3,4: item 3: position 1: 0,48; bounds 0 48 37 64 icon 0 48 0 64 label 0 48 37 64
+  item 2 at 3,4: item 4: position 1: 0,64; bounds 0 64 37 80 icon 0 64 0 80 label 0 64 37 80
+  item 2 at 3,4: item 5: position 1: 0,80; bounds 0 80 37 96 icon 0 80 0 96 label 0 80 37 96
+  LVM_SETITEMPOSITION 3, -20,300 answers 1
+  item 3 at -20,300: [style 50204002 client 169 x 146; H 1: 0..158 page 159 pos 0; V 1: 0..317 page 146 pos 0; origin -20,0]
+  item 3 at -20,300: item 0: position 1: 0,0; bounds 20 0 57 16 icon 20 0 20 16 label 20 0 57 16
+  item 3 at -20,300: item 1: position 1: 100,50; bounds 120 50 157 66 icon 120 50 120 66 label 120 50 157 66
+  item 3 at -20,300: item 2: position 1: 3,4; bounds 23 4 60 20 icon 23 4 23 20 label 23 4 60 20
+  item 3 at -20,300: item 3: position 1: -20,300; bounds 0 300 37 316 icon 0 300 0 316 label 0 300 37 316
+  item 3 at -20,300: item 4: position 1: 0,64; bounds 20 64 57 80 icon 20 64 20 80 label 20 64 57 80
+  item 3 at -20,300: item 5: position 1: 0,80; bounds 20 80 57 96 icon 20 80 20 96 label 20 80 57 96
+  LVM_SETITEMPOSITION 4, -1,-1 answers 1
+  item 4 at -1,-1: [style 50204002 client 169 x 146; H 1: 0..158 page 159 pos 0; V 1: 0..318 page 146 pos 1; origin -20,0]
+  item 4 at -1,-1: item 0: position 1: 0,0; bounds 20 0 57 16 icon 20 0 20 16 label 20 0 57 16
+  item 4 at -1,-1: item 1: position 1: 100,50; bounds 120 50 157 66 icon 120 50 120 66 label 120 50 157 66
+  item 4 at -1,-1: item 2: position 1: 3,4; bounds 23 4 60 20 icon 23 4 23 20 label 23 4 60 20
+  item 4 at -1,-1: item 3: position 1: -20,300; bounds 0 300 37 316 icon 0 300 0 316 label 0 300 37 316
+  item 4 at -1,-1: item 4: position 1: -1,-1; bounds 19 -1 56 15 icon 19 -1 19 15 label 19 -1 56 15
+  item 4 at -1,-1: item 5: position 1: 0,80; bounds 20 80 57 96 icon 20 80 20 96 label 20 80 57 96
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50204002 client 169 x 146; H 1: 0..158 page 159 pos 0; V 1: 0..318 page 146 pos 1; origin -20,0]
+  two items added: item 0: position 1: 0,0; bounds 20 0 57 16 icon 20 0 20 16 label 20 0 57 16
+  two items added: item 1: position 1: 100,50; bounds 120 50 157 66 icon 120 50 120 66 label 120 50 157 66
+  two items added: item 2: position 1: 3,4; bounds 23 4 60 20 icon 23 4 23 20 label 23 4 60 20
+  two items added: item 3: position 1: -20,300; bounds 0 300 37 316 icon 0 300 0 316 label 0 300 37 316
+  two items added: item 4: position 1: -1,-1; bounds 19 -1 56 15 icon 19 -1 19 15 label 19 -1 56 15
+  two items added: item 5: position 1: 0,80; bounds 20 80 57 96 icon 20 80 20 96 label 20 80 57 96
+  two items added: item 6: position 1: 0,32; bounds 20 32 57 48 icon 20 32 20 48 label 20 32 57 48
+  two items added: item 7: position 1: 0,48; bounds 20 48 57 64 icon 20 48 20 64 label 20 48 57 64
+  LVM_ARRANGE answers 1
+  after LVM_ARRANGE: [style 50004002 client 186 x 146; H 1: 0..158 page 159 pos 0; V 1: 0..0 page 1 pos 0; origin -20,0]
+  after LVM_ARRANGE: item 0: position 1: 0,16; bounds 20 16 57 32 icon 20 16 20 32 label 20 16 57 32
+  after LVM_ARRANGE: item 1: position 1: 0,80; bounds 20 80 57 96 icon 20 80 20 96 label 20 80 57 96
+  after LVM_ARRANGE: item 2: position 1: 0,32; bounds 20 32 57 48 icon 20 32 20 48 label 20 32 57 48
+  after LVM_ARRANGE: item 3: position 1: 0,112; bounds 20 112 57 128 icon 20 112 20 128 label 20 112 57 128
+  after LVM_ARRANGE: item 4: position 1: 0,0; bounds 20 0 57 16 icon 20 0 20 16 label 20 0 57 16
+  after LVM_ARRANGE: item 5: position 1: 0,96; bounds 20 96 57 112 icon 20 96 20 112 label 20 96 57 112
+  after LVM_ARRANGE: item 6: position 1: 0,48; bounds 20 48 57 64 icon 20 48 20 64 label 20 48 57 64
+  after LVM_ARRANGE: item 7: position 1: 0,64; bounds 20 64 57 80 icon 20 64 20 80 label 20 64 57 80
+ LVS_ICON | LVS_ALIGNLEFT:
+  before: [style 50104800 client 186 x 129; H 1: 0..437 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 0,0]
+  before: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  before: item 1: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  before: item 2: position 1: 171,2; bounds 163 0 211 55 icon 163 0 211 36 label 169 38 206 55
+  before: item 3: position 1: 246,2; bounds 238 0 286 55 icon 238 0 286 36 label 244 38 281 55
+  before: item 4: position 1: 321,2; bounds 313 0 361 55 icon 313 0 361 36 label 319 38 356 55
+  before: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  LVM_SETITEMPOSITION 1, 100,50 answers 1
+  item 1 at 100,50: [style 50104800 client 186 x 129; H 1: 0..437 page 186 pos 0; V 1: 0..100 page 0 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 1 at 100,50: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  item 1 at 100,50: item 2: position 1: 171,2; bounds 163 0 211 55 icon 163 0 211 36 label 169 38 206 55
+  item 1 at 100,50: item 3: position 1: 246,2; bounds 238 0 286 55 icon 238 0 286 36 label 244 38 281 55
+  item 1 at 100,50: item 4: position 1: 321,2; bounds 313 0 361 55 icon 313 0 361 36 label 319 38 356 55
+  item 1 at 100,50: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  LVM_SETITEMPOSITION32 2, 3,4 answers 1
+  item 2 at 3,4: [style 50104800 client 186 x 129; H 1: 0..442 page 186 pos 5; V 1: 0..100 page 0 pos 0; origin 0,0]
+  item 2 at 3,4: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 2 at 3,4: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  item 2 at 3,4: item 2: position 1: 3,4; bounds -5 2 43 57 icon -5 2 43 38 label 1 40 38 57
+  item 2 at 3,4: item 3: position 1: 246,2; bounds 238 0 286 55 icon 238 0 286 36 label 244 38 281 55
+  item 2 at 3,4: item 4: position 1: 321,2; bounds 313 0 361 55 icon 313 0 361 36 label 319 38 356 55
+  item 2 at 3,4: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  LVM_SETITEMPOSITION 3, -20,300 answers 1
+  item 3 at -20,300: [style 50304800 client 169 x 129; H 1: 0..465 page 169 pos 28; V 1: 0..354 page 129 pos 0; origin 0,0]
+  item 3 at -20,300: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 3 at -20,300: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  item 3 at -20,300: item 2: position 1: 3,4; bounds -5 2 43 57 icon -5 2 43 38 label 1 40 38 57
+  item 3 at -20,300: item 3: position 1: -20,300; bounds -28 298 20 353 icon -28 298 20 334 label -22 336 15 353
+  item 3 at -20,300: item 4: position 1: 321,2; bounds 313 0 361 55 icon 313 0 361 36 label 319 38 356 55
+  item 3 at -20,300: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  LVM_SETITEMPOSITION 4, -1,-1 answers 1
+  item 4 at -1,-1: [style 50304800 client 169 x 129; H 1: 0..465 page 169 pos 28; V 1: 0..357 page 129 pos 3; origin 0,0]
+  item 4 at -1,-1: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  item 4 at -1,-1: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  item 4 at -1,-1: item 2: position 1: 3,4; bounds -5 2 43 57 icon -5 2 43 38 label 1 40 38 57
+  item 4 at -1,-1: item 3: position 1: -20,300; bounds -28 298 20 353 icon -28 298 20 334 label -22 336 15 353
+  item 4 at -1,-1: item 4: position 1: -1,-1; bounds -9 -3 39 52 icon -9 -3 39 33 label -3 35 34 52
+  item 4 at -1,-1: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50304800 client 169 x 129; H 1: 0..465 page 169 pos 28; V 1: 0..357 page 129 pos 3; origin 0,0]
+  two items added: item 0: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  two items added: item 1: position 1: 100,50; bounds 92 48 140 103 icon 92 48 140 84 label 98 86 135 103
+  two items added: item 2: position 1: 3,4; bounds -5 2 43 57 icon -5 2 43 38 label 1 40 38 57
+  two items added: item 3: position 1: -20,300; bounds -28 298 20 353 icon -28 298 20 334 label -22 336 15 353
+  two items added: item 4: position 1: -1,-1; bounds -9 -3 39 52 icon -9 -3 39 33 label -3 35 34 52
+  two items added: item 5: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  two items added: item 6: position 1: 171,2; bounds 163 0 211 55 icon 163 0 211 36 label 169 38 206 55
+  two items added: item 7: position 1: 246,2; bounds 238 0 286 55 icon 238 0 286 36 label 244 38 281 55
+  LVM_ARRANGE answers 1
+  after LVM_ARRANGE: [style 50104800 client 186 x 129; H 1: 0..587 page 186 pos 0; V 1: 0..0 page 1 pos 0; origin 0,0]
+  after LVM_ARRANGE: item 0: position 1: 96,2; bounds 88 0 136 55 icon 88 0 136 36 label 94 38 131 55
+  after LVM_ARRANGE: item 1: position 1: 321,2; bounds 313 0 361 55 icon 313 0 361 36 label 319 38 356 55
+  after LVM_ARRANGE: item 2: position 1: 171,2; bounds 163 0 211 55 icon 163 0 211 36 label 169 38 206 55
+  after LVM_ARRANGE: item 3: position 1: 246,2; bounds 238 0 286 55 icon 238 0 286 36 label 244 38 281 55
+  after LVM_ARRANGE: item 4: position 1: 21,2; bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55
+  after LVM_ARRANGE: item 5: position 1: 546,2; bounds 538 0 586 55 icon 538 0 586 36 label 544 38 581 55
+  after LVM_ARRANGE: item 6: position 1: 396,2; bounds 388 0 436 55 icon 388 0 436 36 label 394 38 431 55
+  after LVM_ARRANGE: item 7: position 1: 471,2; bounds 463 0 511 55 icon 463 0 511 36 label 469 38 506 55
+ LVS_LIST:
+  before: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  before: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  before: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  before: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  before: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  before: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  before: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  LVM_SETITEMPOSITION 1, 100,50 answers 0
+  item 1 at 100,50: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  item 1 at 100,50: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  item 1 at 100,50: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  item 1 at 100,50: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  item 1 at 100,50: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  item 1 at 100,50: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  LVM_SETITEMPOSITION32 2, 3,4 answers 0
+  item 2 at 3,4: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  item 2 at 3,4: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  item 2 at 3,4: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  item 2 at 3,4: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  item 2 at 3,4: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  item 2 at 3,4: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  item 2 at 3,4: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  LVM_SETITEMPOSITION 3, -20,300 answers 0
+  item 3 at -20,300: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  item 3 at -20,300: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  item 3 at -20,300: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  item 3 at -20,300: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  item 3 at -20,300: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  item 3 at -20,300: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  item 3 at -20,300: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  LVM_SETITEMPOSITION 4, -1,-1 answers 0
+  item 4 at -1,-1: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  item 4 at -1,-1: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  item 4 at -1,-1: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  item 4 at -1,-1: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  item 4 at -1,-1: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  item 4 at -1,-1: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  item 4 at -1,-1: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  two items added: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  two items added: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  two items added: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  two items added: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  two items added: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  two items added: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  two items added: item 6: position 1: 0,96; bounds 0 96 96 112 icon 0 96 0 112 label 0 96 96 112
+  two items added: item 7: position 1: 0,112; bounds 0 112 96 128 icon 0 112 0 128 label 0 112 96 128
+  LVM_ARRANGE answers 0
+  after LVM_ARRANGE: [style 50004003 client 186 x 146; H 1: 0..100 page 0 pos 0; V 1: 0..0 page 0 pos 0; origin 0,0]
+  after LVM_ARRANGE: item 0: position 1: 0,0; bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  after LVM_ARRANGE: item 1: position 1: 0,16; bounds 0 16 96 32 icon 0 16 0 32 label 0 16 96 32
+  after LVM_ARRANGE: item 2: position 1: 0,32; bounds 0 32 96 48 icon 0 32 0 48 label 0 32 96 48
+  after LVM_ARRANGE: item 3: position 1: 0,48; bounds 0 48 96 64 icon 0 48 0 64 label 0 48 96 64
+  after LVM_ARRANGE: item 4: position 1: 0,64; bounds 0 64 96 80 icon 0 64 0 80 label 0 64 96 80
+  after LVM_ARRANGE: item 5: position 1: 0,80; bounds 0 80 96 96 icon 0 80 0 96 label 0 80 96 96
+  after LVM_ARRANGE: item 6: position 1: 0,96; bounds 0 96 96 112 icon 0 96 0 112 label 0 96 96 112
+  after LVM_ARRANGE: item 7: position 1: 0,112; bounds 0 112 96 128 icon 0 112 0 128 label 0 112 96 128
+ LVS_REPORT:
+  before: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..5 page 6 pos 0; origin 0,0]
+  before: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  before: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  before: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  before: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  before: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  before: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  LVM_SETITEMPOSITION 1, 100,50 answers 1
+  item 1 at 100,50: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..5 page 6 pos 0; origin 0,0]
+  item 1 at 100,50: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  item 1 at 100,50: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  item 1 at 100,50: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  item 1 at 100,50: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  item 1 at 100,50: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  item 1 at 100,50: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  LVM_SETITEMPOSITION32 2, 3,4 answers 1
+  item 2 at 3,4: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..5 page 6 pos 0; origin 0,0]
+  item 2 at 3,4: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  item 2 at 3,4: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  item 2 at 3,4: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  item 2 at 3,4: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  item 2 at 3,4: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  item 2 at 3,4: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  LVM_SETITEMPOSITION 3, -20,300 answers 1
+  item 3 at -20,300: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..5 page 6 pos 0; origin 0,0]
+  item 3 at -20,300: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  item 3 at -20,300: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  item 3 at -20,300: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  item 3 at -20,300: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  item 3 at -20,300: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  item 3 at -20,300: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  LVM_SETITEMPOSITION 4, -1,-1 answers 1
+  item 4 at -1,-1: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..5 page 6 pos 0; origin 0,0]
+  item 4 at -1,-1: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  item 4 at -1,-1: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  item 4 at -1,-1: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  item 4 at -1,-1: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  item 4 at -1,-1: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  item 4 at -1,-1: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  LVM_SETITEMPOSITION 9, 0,0 answers 0
+  two items added: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..7 page 8 pos 0; origin 0,0]
+  two items added: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  two items added: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  two items added: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  two items added: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  two items added: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  two items added: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  two items added: item 6: position 1: 2,96; bounds 0 96 80 112 icon 2 96 2 112 label 2 96 80 112
+  two items added: item 7: position 1: 2,112; bounds 0 112 80 128 icon 2 112 2 128 label 2 112 80 128
+  LVM_ARRANGE answers 0
+  after LVM_ARRANGE: [style 50004001 client 186 x 146; H 1: 0..79 page 80 pos 0; V 1: 0..7 page 8 pos 0; origin 0,0]
+  after LVM_ARRANGE: item 0: position 1: 2,0; bounds 0 0 80 16 icon 2 0 2 16 label 2 0 80 16
+  after LVM_ARRANGE: item 1: position 1: 2,16; bounds 0 16 80 32 icon 2 16 2 32 label 2 16 80 32
+  after LVM_ARRANGE: item 2: position 1: 2,32; bounds 0 32 80 48 icon 2 32 2 48 label 2 32 80 48
+  after LVM_ARRANGE: item 3: position 1: 2,48; bounds 0 48 80 64 icon 2 48 2 64 label 2 48 80 64
+  after LVM_ARRANGE: item 4: position 1: 2,64; bounds 0 64 80 80 icon 2 64 2 80 label 2 64 80 80
+  after LVM_ARRANGE: item 5: position 1: 2,80; bounds 0 80 80 96 icon 2 80 2 96 label 2 80 80 96
+  after LVM_ARRANGE: item 6: position 1: 2,96; bounds 0 96 80 112 icon 2 96 2 112 label 2 96 80 112
+  after LVM_ARRANGE: item 7: position 1: 2,112; bounds 0 112 80 128 icon 2 112 2 128 label 2 112 80 128
+LVM_SETITEMPOSITION before the view shows, LVS_ICON 190 x 150, 3 items:
+  LVM_SETITEMPOSITION 0, 100,50 answers 1
+  hidden: [style 40000000 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 0,0]
+  hidden: item 0: position 1: 100,50; bounds 82 48 119 71 icon 92 48 108 52 label 82 54 119 71
+  hidden: item 1: position 1: 21,2; bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23
+  hidden: item 2: position 1: 64,2; bounds 46 0 83 23 icon 56 0 72 4 label 46 6 83 23
+  shown: [style 50000000 client 186 x 146; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin 0,0]
+  shown: item 0: position 1: 100,50; bounds 82 48 119 71 icon 92 48 108 52 label 82 54 119 71
+  shown: item 1: position 1: 21,2; bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23
+  shown: item 2: position 1: 64,2; bounds 46 0 83 23 icon 56 0 72 4 label 46 6 83 23
+an item moved far away, then LVM_ARRANGE, LVS_ICON 150 x 100, 6 items:
+  0 at 90,60 and 5 at 0,0: [style 50300000 client 129 x 79; H 1: 0..145 page 129 pos 17; V 1: 0..84 page 79 pos 2; origin -1,0]
+  0 at 90,60 and 5 at 0,0: item 0: position 1: 90,60; bounds 73 58 110 81 icon 83 58 99 62 label 73 64 110 81
+  0 at 90,60 and 5 at 0,0: item 1: position 1: 64,2; bounds 47 0 84 23 icon 57 0 73 4 label 47 6 84 23
+  0 at 90,60 and 5 at 0,0: item 2: position 1: 107,2; bounds 90 0 127 23 icon 100 0 116 4 label 90 6 127 23
+  0 at 90,60 and 5 at 0,0: item 3: position 1: 21,45; bounds 4 43 41 66 icon 14 43 30 47 label 4 49 41 66
+  0 at 90,60 and 5 at 0,0: item 4: position 1: 64,45; bounds 47 43 84 66 icon 57 43 73 47 label 47 49 84 66
+  0 at 90,60 and 5 at 0,0: item 5: position 1: 0,0; bounds -17 -2 20 21 icon -7 -2 9 2 label -17 4 20 21
+  after LVM_ARRANGE: [style 50000000 client 146 x 96; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin -1,0]
+  after LVM_ARRANGE: item 0: position 1: 107,45; bounds 90 43 127 66 icon 100 43 116 47 label 90 49 127 66
+  after LVM_ARRANGE: item 1: position 1: 64,2; bounds 47 0 84 23 icon 57 0 73 4 label 47 6 84 23
+  after LVM_ARRANGE: item 2: position 1: 107,2; bounds 90 0 127 23 icon 100 0 116 4 label 90 6 127 23
+  after LVM_ARRANGE: item 3: position 1: 21,45; bounds 4 43 41 66 icon 14 43 30 47 label 4 49 41 66
+  after LVM_ARRANGE: item 4: position 1: 64,45; bounds 47 43 84 66 icon 57 43 73 47 label 47 49 84 66
+  after LVM_ARRANGE: item 5: position 1: 21,2; bounds 4 0 41 23 icon 14 0 30 4 label 4 6 41 23
+  4 at 30,5 then LVA_SNAPTOGRID: [style 50000000 client 146 x 96; H 0: 0..0 page 0 pos 0; V 0: 0..0 page 0 pos 0; origin -1,0]
+  4 at 30,5 then LVA_SNAPTOGRID: item 0: position 1: 107,45; bounds 90 43 127 66 icon 100 43 116 47 label 90 49 127 66
+  4 at 30,5 then LVA_SNAPTOGRID: item 1: position 1: 107,2; bounds 90 0 127 23 icon 100 0 116 4 label 90 6 127 23
+  4 at 30,5 then LVA_SNAPTOGRID: item 2: position 1: 150,2; bounds 133 0 170 23 icon 143 0 159 4 label 133 6 170 23
+  4 at 30,5 then LVA_SNAPTOGRID: item 3: position 1: 21,45; bounds 4 43 41 66 icon 14 43 30 47 label 4 49 41 66
+  4 at 30,5 then LVA_SNAPTOGRID: item 4: position 1: 64,2; bounds 47 0 84 23 icon 57 0 73 4 label 47 6 84 23
+  4 at 30,5 then LVA_SNAPTOGRID: item 5: position 1: 21,2; bounds 4 0 41 23 icon 14 0 30 4 label 4 6 41 23
+labels that break into lines, LVS_ICON 400 x 300 (and spacing 60 x 60 and 120 x 60):
+ spacing 43 x 43:
+  "item 10" (extent 39, DrawText in 39: 39 x 15): bounds 0 0 43 23 label 0 6 43 23
+  "wide label" (extent 53, DrawText in 39: 25 x 30): bounds 50 0 79 38 label 50 6 79 38
+  "wide label number 0" (extent 107, DrawText in 39: 42 x 60): bounds 86 0 128 38 label 86 6 128 38
+  "ab cd" (extent 29, DrawText in 39: 29 x 15): bounds 134 0 167 23 label 134 6 167 23
+  "abc defg" (extent 46, DrawText in 39: 24 x 30): bounds 179 0 207 38 label 179 6 207 38
+  "abcd efghi" (extent 56, DrawText in 39: 27 x 30): bounds 221 0 252 38 label 221 6 252 38
+  "one two three four five six seven" (extent 169, DrawText in 39: 35 x 90): bounds 260 0 299 38 label 260 6 299 38
+  "a b c d e f g h i j k l m n o p q r s t" (extent 174, DrawText in 39: 39 x 75): bounds 301 0 344 38 label 301 6 344 38
+  "averyveryverylongsinglewordlabel0" (extent 185, DrawText in 39: 185 x 15): bounds 344 0 387 23 label 344 6 387 23
+  "x" (extent 5, DrawText in 39: 5 x 15): bounds 13 43 29 66 label 17 49 26 66
+  focused "item 10": bounds 0 0 43 23 label 0 6 43 23
+  focused "wide label": bounds 50 0 79 38 label 50 6 79 38
+  focused "wide label number 0": bounds 86 0 128 68 label 86 6 128 68
+  focused "ab cd": bounds 134 0 167 23 label 134 6 167 23
+  focused "abc defg": bounds 179 0 207 38 label 179 6 207 38
+  focused "abcd efghi": bounds 221 0 252 38 label 221 6 252 38
+  focused "one two three four five six seven": bounds 260 0 299 98 label 260 6 299 98
+  focused "a b c d e f g h i j k l m n o p q r s t": bounds 301 0 344 83 label 301 6 344 83
+  focused "averyveryverylongsinglewordlabel0": bounds 344 0 387 83 label 344 6 387 83
+  focused "x": bounds 13 43 29 66 label 17 49 26 66
+ spacing 60 x 60:
+  "item 10" (extent 39, DrawText in 56: 39 x 15): bounds 9 0 52 23 label 9 6 52 23
+  "wide label" (extent 53, DrawText in 56: 53 x 15): bounds 62 0 119 23 label 62 6 119 23
+  "wide label number 0" (extent 107, DrawText in 56: 53 x 30): bounds 122 0 179 38 label 122 6 179 38
+  "ab cd" (extent 29, DrawText in 56: 29 x 15): bounds 194 0 227 23 label 194 6 227 23
+  "abc defg" (extent 46, DrawText in 56: 46 x 15): bounds 245 0 295 23 label 245 6 295 23
+  "abcd efghi" (extent 56, DrawText in 56: 56 x 15): bounds 300 0 360 23 label 300 6 360 23
+  "one two three four five six seven" (extent 169, DrawText in 56: 52 x 60): bounds 2 60 58 98 label 2 66 58 98
+  "a b c d e f g h i j k l m n o p q r s t" (extent 174, DrawText in 56: 51 x 60): bounds 63 60 118 98 label 63 66 118 98
+  "averyveryverylongsinglewordlabel0" (extent 185, DrawText in 56: 185 x 15): bounds 120 60 180 83 label 120 66 180 83
+  "x" (extent 5, DrawText in 56: 5 x 15): bounds 202 60 218 83 label 206 66 215 83
+  focused "item 10": bounds 9 0 52 23 label 9 6 52 23
+  focused "wide label": bounds 62 0 119 23 label 62 6 119 23
+  focused "wide label number 0": bounds 122 0 179 38 label 122 6 179 38
+  focused "ab cd": bounds 194 0 227 23 label 194 6 227 23
+  focused "abc defg": bounds 245 0 295 23 label 245 6 295 23
+  focused "abcd efghi": bounds 300 0 360 23 label 300 6 360 23
+  focused "one two three four five six seven": bounds 2 60 58 128 label 2 66 58 128
+  focused "a b c d e f g h i j k l m n o p q r s t": bounds 63 60 118 128 label 63 66 118 128
+  focused "averyveryverylongsinglewordlabel0": bounds 120 60 180 128 label 120 66 180 128
+  focused "x": bounds 202 60 218 83 label 206 66 215 83
+ spacing 120 x 60:
+  "item 10" (extent 39, DrawText in 116: 39 x 15): bounds 39 0 82 23 label 39 6 82 23
+  "wide label" (extent 53, DrawText in 116: 53 x 15): bounds 152 0 209 23 label 152 6 209 23
+  "wide label number 0" (extent 107, DrawText in 116: 107 x 15): bounds 245 0 356 23 label 245 6 356 23
+  "ab cd" (extent 29, DrawText in 116: 29 x 15): bounds 44 60 77 83 label 44 66 77 83
+  "abc defg" (extent 46, DrawText in 116: 46 x 15): bounds 155 60 205 83 label 155 66 205 83
+  "abcd efghi" (extent 56, DrawText in 116: 56 x 15): bounds 270 60 330 83 label 270 66 330 83
+  "one two three four five six seven" (extent 169, DrawText in 116: 98 x 30): bounds 9 120 111 158 label 9 126 111 158
+  "a b c d e f g h i j k l m n o p q r s t" (extent 174, DrawText in 116: 112 x 30): bounds 122 120 238 158 label 122 126 238 158
+  "averyveryverylongsinglewordlabel0" (extent 185, DrawText in 116: 185 x 15): bounds 243 120 358 143 label 243 126 358 143
+  "x" (extent 5, DrawText in 116: 5 x 15): bounds 52 180 68 203 label 56 186 65 203
+  focused "item 10": bounds 39 0 82 23 label 39 6 82 23
+  focused "wide label": bounds 152 0 209 23 label 152 6 209 23
+  focused "wide label number 0": bounds 245 0 356 23 label 245 6 356 23
+  focused "ab cd": bounds 44 60 77 83 label 44 66 77 83
+  focused "abc defg": bounds 155 60 205 83 label 155 66 205 83
+  focused "abcd efghi": bounds 270 60 330 83 label 270 66 330 83
+  focused "one two three four five six seven": bounds 9 120 111 158 label 9 126 111 158
+  focused "a b c d e f g h i j k l m n o p q r s t": bounds 122 120 238 158 label 122 126 238 158
+  focused "averyveryverylongsinglewordlabel0": bounds 243 120 358 158 label 243 126 358 158
+  focused "x": bounds 52 180 68 203 label 56 186 65 203
+LVM_ENSUREVISIBLE, LVS_ICON 150 x 100, 30 items "item N", the last as said:
+ the last "item 29": [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  : item 29: position 1: 107,389; bounds 86 387 129 410 icon 99 387 115 391 label 86 393 129 410
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 28: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 27: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 26: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 288; origin 0,288]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  SB_BOTTOM then LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 333; origin 0,333]
+  SB_TOP, SB_LEFT then LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+ the last "i": [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  : item 29: position 1: 107,389; bounds 99 387 115 410 icon 99 387 115 391 label 104 393 111 410
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 28: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 27: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 26: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 288; origin 0,288]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]
+  SB_BOTTOM then LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 333; origin 0,333]
+  SB_TOP, SB_LEFT then LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 0; origin 0,0]
+ the last "item number 29": [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  : item 29: position 1: 107,389; bounds 86 387 128 425 icon 99 387 115 391 label 86 393 128 425
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 346; origin 0,346]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 28: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 27: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 331; origin 0,331]
+  LVM_ENSUREVISIBLE 0: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+  LVM_ENSUREVISIBLE 26: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 288; origin 0,288]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 346; origin 0,346]
+  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 346; origin 0,346]
+  SB_BOTTOM then LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 363; origin 0,363]
+  SB_TOP, SB_LEFT then LVM_ENSUREVISIBLE 2: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..441 page 79 pos 0; origin 0,0]
+LVM_ENSUREVISIBLE, LVS_SMALLICON 150 x 100, 30 items, hidden horizontal bar:
+  30: [style 50200002 client 129 x 96; H 1: 0..100 page 0 pos 0; V 1: 0..481 page 96 pos 0; origin 0,0]
+  30: item 0: position 1: 0,0; bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  30: item 1: position 1: 0,16; bounds 0 16 37 32 icon 0 16 0 32 label 0 16 37 32
+  30: item 2: position 1: 0,32; bounds 0 32 37 48 icon 0 32 0 48 label 0 32 37 48
+  30: item 3: position 1: 0,48; bounds 0 48 37 64 icon 0 48 0 64 label 0 48 37 64
+  30: item 4: position 1: 0,64; bounds 0 64 37 80 icon 0 64 0 80 label 0 64 37 80
+  30: item 5: position 1: 0,80; bounds 0 80 37 96 icon 0 80 0 96 label 0 80 37 96
+  30: item 6: position 1: 0,96; bounds 0 96 37 112 icon 0 96 0 112 label 0 96 37 112
+  30: item 7: position 1: 0,112; bounds 0 112 37 128 icon 0 112 0 128 label 0 112 37 128
+  30: item 8: position 1: 0,128; bounds 0 128 37 144 icon 0 128 0 144 label 0 128 37 144
+  30: item 9: position 1: 0,144; bounds 0 144 37 160 icon 0 144 0 160 label 0 144 37 160
+  30: item 10: position 1: 0,160; bounds 0 160 43 176 icon 0 160 0 176 label 0 160 43 176
+  30: item 11: position 1: 0,176; bounds 0 176 43 192 icon 0 176 0 192 label 0 176 43 192
+  30: item 12: position 1: 0,192; bounds 0 192 43 208 icon 0 192 0 208 label 0 192 43 208
+  30: item 13: position 1: 0,208; bounds 0 208 43 224 icon 0 208 0 224 label 0 208 43 224
+  30: item 14: position 1: 0,224; bounds 0 224 43 240 icon 0 224 0 240 label 0 224 43 240
+  30: item 15: position 1: 0,240; bounds 0 240 43 256 icon 0 240 0 256 label 0 240 43 256
+  30: item 16: position 1: 0,256; bounds 0 256 43 272 icon 0 256 0 272 label 0 256 43 272
+  30: item 17: position 1: 0,272; bounds 0 272 43 288 icon 0 272 0 288 label 0 272 43 288
+  30: item 18: position 1: 0,288; bounds 0 288 43 304 icon 0 288 0 304 label 0 288 43 304
+  30: item 19: position 1: 0,304; bounds 0 304 43 320 icon 0 304 0 320 label 0 304 43 320
+  30: item 20: position 1: 0,320; bounds 0 320 43 336 icon 0 320 0 336 label 0 320 43 336
+  30: item 21: position 1: 0,336; bounds 0 336 43 352 icon 0 336 0 352 label 0 336 43 352
+  30: item 22: position 1: 0,352; bounds 0 352 43 368 icon 0 352 0 368 label 0 352 43 368
+  30: item 23: position 1: 0,368; bounds 0 368 43 384 icon 0 368 0 384 label 0 368 43 384
+  30: item 24: position 1: 0,384; bounds 0 384 43 400 icon 0 384 0 400 label 0 384 43 400
+  30: item 25: position 1: 0,400; bounds 0 400 43 416 icon 0 400 0 416 label 0 400 43 416
+  30: item 26: position 1: 0,416; bounds 0 416 43 432 icon 0 416 0 432 label 0 416 43 432
+  30: item 27: position 1: 0,432; bounds 0 432 43 448 icon 0 432 0 448 label 0 432 43 448
+  30: item 28: position 1: 0,448; bounds 0 448 43 464 icon 0 448 0 464 label 0 448 43 464
+  30: item 29: position 1: 0,464; bounds 0 464 43 480 icon 0 464 0 480 label 0 464 43 480
+  LVM_ENSUREVISIBLE 29: [style 50200002 client 129 x 96; H 1: 0..100 page 0 pos 0; V 1: 0..481 page 96 pos 384; origin 0,384]
+  SB_RIGHT: [style 50200002 client 129 x 96; H 1: 0..100 page 0 pos 100; V 1: 0..481 page 96 pos 384; origin 100,384]
+  LVM_ENSUREVISIBLE 0: [style 50200002 client 129 x 96; H 1: 0..100 page 0 pos 100; V 1: 0..481 page 96 pos 0; origin 0,0]
+  LVM_SCROLL 30,0: [style 50200002 client 129 x 96; H 1: 0..44 page 45 pos 0; V 1: 0..481 page 96 pos 0; origin 0,0]
+done
