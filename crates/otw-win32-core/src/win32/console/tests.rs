@@ -193,6 +193,107 @@ fn a_double_width_character_read_back_in_the_code_page() {
     assert_eq!((memory.read_u32(OUT), memory.read_bytes(read, 1).unwrap()), (Some(1), vec![0x01]));
 }
 
+/// #836: the A functions of a screen buffer in code page 65001, where a
+/// character is not a byte. As Windows Server 2025 (10.0.26100.34034)
+/// answered oemfit.py's console probes (console-wide.txt's "A 65001"
+/// lines, windows-oracle run 50471533257; all of them are replayed by
+/// screen.rs's `windows_console_measurements`):
+/// - ReadConsoleOutputCharacterA succeeds with 0 characters when any
+///   character outside ASCII is among those read, and reads ASCII alone
+///   as ever;
+/// - ReadConsoleOutputA gives a zero byte for such a character's cell;
+/// - WriteConsoleOutputCharacterA takes the bytes as UTF-8 text and says
+///   it wrote the bytes of the text's UTF-8 form, U+FFFD's three for a
+///   byte that is no UTF-8;
+/// - FillConsoleOutputCharacterA and WriteConsoleOutputA with a byte
+///   outside ASCII put U+FFFD.
+#[test]
+fn the_a_functions_of_a_screen_buffer_in_utf8() {
+    let (ctx, mut memory, _console) = process();
+    let units = |text: &[u16]| text.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>();
+    let read = BUFFER + 0x100;
+    assert_eq!(call(&ctx, &mut memory, "SetConsoleOutputCP", &[65001]), 1);
+    let dots = |ctx: &ApiContext, memory: &mut Sparse, y: i32| {
+        call(ctx, memory, "FillConsoleOutputCharacterW", &[STD_OUTPUT, u32::from(b'.'), 8, pack_coord(0, y), OUT]);
+    };
+    let row = |ctx: &ApiContext, memory: &mut Sparse, y: i32, count: u32| {
+        assert_eq!(call(ctx, memory, "ReadConsoleOutputCharacterW", &[STD_OUTPUT, read, count, pack_coord(0, y), OUT]), 1);
+        let n = memory.read_u32(OUT).unwrap() as usize;
+        memory.read_bytes(read, 2 * n).unwrap().chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<u16>>()
+    };
+    let read_a = |ctx: &ApiContext, memory: &mut Sparse, x: i32, y: i32, count: u32| {
+        let _ = memory.write_bytes(read, &[0xEE; 8]);
+        assert_eq!(call(ctx, memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, count, pack_coord(x, y), OUT]), 1);
+        let n = memory.read_u32(OUT).unwrap() as usize;
+        memory.read_bytes(read, n).unwrap()
+    };
+    // "A 65001 e-acute woca 4 | rcw 8 : 00e9 0041 0042 002e ...": four
+    // bytes, three characters, four "written".
+    let write_a = |ctx: &ApiContext, memory: &mut Sparse, y: i32, bytes: &[u8]| {
+        dots(ctx, memory, y);
+        let _ = memory.write_bytes(BUFFER, bytes);
+        assert_eq!(call(ctx, memory, "WriteConsoleOutputCharacterA", &[STD_OUTPUT, BUFFER, bytes.len() as u32, pack_coord(0, y), OUT]), 1);
+        memory.read_u32(OUT).unwrap()
+    };
+    assert_eq!(write_a(&ctx, &mut memory, 0, b"\xc3\xa9AB"), 4);
+    assert_eq!(row(&ctx, &mut memory, 0, 4), [0xE9, 0x41, 0x42, 0x2E]);
+    // "A 65001 han woca 5 | rcw 7 : 4e2d 0041 0042 ...": two cells.
+    assert_eq!(write_a(&ctx, &mut memory, 1, b"\xe4\xb8\xadAB"), 5);
+    assert_eq!(row(&ctx, &mut memory, 1, 5), [0x4E2D, 0x41, 0x42, 0x2E]);
+    // "A 65001 emoji woca 6 | rcw 7 : fffd 0041 0042 ...": one character
+    // outside the plane, in two cells.
+    assert_eq!(write_a(&ctx, &mut memory, 2, b"\xf0\x9f\x98\x80AB"), 6);
+    assert_eq!(row(&ctx, &mut memory, 2, 5), [0xFFFD, 0x41, 0x42, 0x2E]);
+    // "A 65001 lone-lead woca 5 | rcw 8 : fffd 0041 0042": three bytes
+    // given, five "written"; "cp437 woca 7 | rcw 8 : fffd fffd 0042".
+    assert_eq!(write_a(&ctx, &mut memory, 3, b"\xc3AB"), 5);
+    assert_eq!(row(&ctx, &mut memory, 3, 4), [0xFFFD, 0x41, 0x42, 0x2E]);
+    assert_eq!(write_a(&ctx, &mut memory, 3, b"\x82\xe9B"), 7);
+    assert_eq!(row(&ctx, &mut memory, 3, 4), [0xFFFD, 0xFFFD, 0x42, 0x2E]);
+    // "A 65001 read-narrow 0+2 2 : 41 42 | 0+3 0 : | 2+1 0 : | 3+2 2 :
+    // 43 44 | 0+8 0 :": A B é C D.
+    dots(&ctx, &mut memory, 4);
+    let _ = memory.write_bytes(BUFFER, &units(&[0x41, 0x42, 0xE9, 0x43, 0x44]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 5, pack_coord(0, 4), OUT]);
+    assert_eq!(read_a(&ctx, &mut memory, 0, 4, 2), b"AB");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 4, 3), b"");
+    assert_eq!(read_a(&ctx, &mut memory, 2, 4, 1), b"");
+    assert_eq!(read_a(&ctx, &mut memory, 3, 4, 2), b"CD");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 4, 8), b"");
+    assert_eq!(memory.read_bytes(read, 2).unwrap(), [0xEE, 0xEE], "nothing is written");
+    // "roa ... 41:0007 42:0007 00:0007 43:0007".
+    let _ = memory.write_bytes(INFO, &[0, 0, 4, 0, 3, 0, 4, 0]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputA", &[STD_OUTPUT, read, pack_coord(4, 1), 0, INFO]), 1);
+    assert_eq!(memory.read_bytes(read, 16).unwrap(), units(&[0x41, 7, 0x42, 7, 0, 7, 0x43, 7]));
+    // "A 65001 read-wide 0+3 3 : 41 42 20 | 2+2 0 : | 0+8 0 :": half of
+    // 中 reads as a space, the whole of it gives nothing.
+    dots(&ctx, &mut memory, 5);
+    let _ = memory.write_bytes(BUFFER, &units(&[0x41, 0x42, 0x4E2D, 0x43, 0x44]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 5, pack_coord(0, 5), OUT]);
+    assert_eq!(read_a(&ctx, &mut memory, 0, 5, 3), b"AB ");
+    assert_eq!(read_a(&ctx, &mut memory, 2, 5, 2), b"");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 5, 8), b"");
+    // "A 65001 fill-e9 3 | rcw 6 : fffd fffd fffd 002e ...", "fill-41".
+    dots(&ctx, &mut memory, 6);
+    assert_eq!(call(&ctx, &mut memory, "FillConsoleOutputCharacterA", &[STD_OUTPUT, 0xE9, 3, pack_coord(0, 6), OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(3));
+    assert_eq!(row(&ctx, &mut memory, 6, 4), [0xFFFD, 0xFFFD, 0xFFFD, 0x2E]);
+    assert_eq!(call(&ctx, &mut memory, "FillConsoleOutputCharacterA", &[STD_OUTPUT, 0x41, 2, pack_coord(0, 6), OUT]), 1);
+    assert_eq!(row(&ctx, &mut memory, 6, 4), [0x41, 0x41, 0xFFFD, 0x2E]);
+    // "A 65001 wouta-utf8 ... rcw 6 : fffd fffd 0041": each cell's byte
+    // on its own.
+    let _ = memory.write_bytes(BUFFER, &units(&[0xC3, 7, 0xA9, 7, 0x41, 7]));
+    let _ = memory.write_bytes(INFO, &[0, 0, 7, 0, 2, 0, 7, 0]);
+    assert_eq!(call(&ctx, &mut memory, "WriteConsoleOutputA", &[STD_OUTPUT, BUFFER, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(row(&ctx, &mut memory, 7, 3), [0xFFFD, 0xFFFD, 0x41]);
+    // Code page 437 is as it was: "A 437 cp437 woca 3 | rcw 8 : 00e9
+    // 0398 0042", "rca 8 : 82 e9 42 2e ...".
+    assert_eq!(call(&ctx, &mut memory, "SetConsoleOutputCP", &[437]), 1);
+    assert_eq!(write_a(&ctx, &mut memory, 8, b"\x82\xe9B"), 3);
+    assert_eq!(row(&ctx, &mut memory, 8, 4), [0xE9, 0x398, 0x42, 0x2E]);
+    assert_eq!(read_a(&ctx, &mut memory, 0, 8, 4), b"\x82\xe9B.");
+}
+
 #[test]
 fn reading_a_line_echoes_it_and_ends_at_enter() {
     let (ctx, mut memory, console) = process();

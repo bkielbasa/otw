@@ -1482,7 +1482,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(match name {
                     "FillConsoleOutputAttribute" => sc.fill_attrs(x, y, p(1) as u16, p(2) as usize),
                     "FillConsoleOutputCharacterW" => sc.fill_chars(x, y, p(1) as u16, p(2) as usize),
-                    _ => sc.fill_chars(x, y, codepage::decode_byte(cp, p(1) as u8), p(2) as usize),
+                    _ => sc.fill_chars(x, y, codepage::decode_cell(cp, p(1) as u8), p(2) as usize),
                 })
             });
             if p(4) != 0 {
@@ -1508,8 +1508,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     "WriteConsoleOutputAttribute" => sc.write_attrs_at(x, y, &units),
                     "WriteConsoleOutputCharacterW" => sc.write_chars_at(x, y, &units),
                     _ => {
-                        let text: Vec<u16> = units.iter().map(|&b| codepage::decode_byte(cp, b as u8)).collect();
-                        sc.write_chars_at(x, y, &text)
+                        let bytes: Vec<u8> = units.iter().map(|&b| b as u8).collect();
+                        sc.write_codes_at(x, y, &codepage::decode_counted(cp, &bytes))
                     }
                 })
             });
@@ -1528,14 +1528,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let units = if name == "ReadConsoleOutputAttribute" { sc.read_attrs(x, y, p(2) as usize) } else { sc.read_chars(x, y, p(2) as usize) };
                 (units, c.output_cp)
             });
-            let bytes: Vec<u8> = if name.ends_with('A') {
-                codepage::encode(cp, &units)
+            let (bytes, read): (Vec<u8>, usize) = if name.ends_with('A') {
+                let bytes = codepage::encode_cells(cp, &units);
+                let read = bytes.len();
+                (bytes, read)
             } else {
-                units.iter().flat_map(|u| u.to_le_bytes()).collect()
+                (units.iter().flat_map(|u| u.to_le_bytes()).collect(), units.len())
             };
             let _ = memory.write_bytes(p(1), &bytes);
             if p(4) != 0 {
-                let _ = memory.write_u32(p(4), units.len() as u32);
+                let _ = memory.write_u32(p(4), read as u32);
             }
             ok(1)
         }
@@ -1558,7 +1560,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         .chunks_exact(4)
                         .map(|b| {
                             let ch = u16::from_le_bytes([b[0], b[1]]);
-                            Cell::new(if narrow { codepage::decode_byte(cp, ch as u8) } else { ch }, u16::from_le_bytes([b[2], b[3]]))
+                            Cell::new(if narrow { codepage::decode_rect_cell(cp, ch as u8) } else { ch }, u16::from_le_bytes([b[2], b[3]]))
                         })
                         .collect();
                     c.screens.get_mut(&screen)?.write_rect(&cells, (w, h), (fx, fy), region)
@@ -1581,11 +1583,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         for col in 0..rw {
                             let cell = cells[(row * (rect.2 - rect.0 + 1) + col) as usize];
                             // (The A function has no byte for the second
-                            // cell of a double-width character, #827; code
-                            // page 65001's own answers: #836.)
+                            // cell of a double-width character, #827, nor,
+                            // in code page 65001, for any character outside
+                            // ASCII, #836: `encode_cell`.)
                             let ch = match narrow {
                                 true if cell.trailing() => 0,
-                                true => codepage::encode_unit(cp, cell.unit()) as u16,
+                                true => codepage::encode_cell(cp, cell.unit()) as u16,
                                 false => cell.unit(),
                             };
                             bytes.extend_from_slice(&ch.to_le_bytes());

@@ -208,4 +208,38 @@ mod tests {
         assert_eq!(decode_byte(28591, 0xE9), 0xE9);
         assert!(supported(65001) && !supported(932));
     }
+
+    /// #836: the A functions of a screen buffer, byte by byte and cell by
+    /// cell (console-wide.txt's "A" lines, windows-oracle run
+    /// 50471533257, Windows Server 2025; replayed whole by screen.rs's
+    /// `windows_console_measurements`).
+    #[test]
+    fn the_screen_buffers_a_functions_per_code_page() {
+        // WriteConsoleOutputCharacterA: UTF-8 text, each character
+        // counting for its UTF-8 bytes; "lone-lead woca 5", "cut-short
+        // woca 5", "emoji woca 6", "cp437 woca 7".
+        assert_eq!(decode_counted(UTF8, b"\xc3\xa9AB"), [(0xE9, 2), (0x41, 1), (0x42, 1)]);
+        assert_eq!(decode_counted(UTF8, b"\xc3AB"), [(0xFFFD, 3), (0x41, 1), (0x42, 1)]);
+        assert_eq!(decode_counted(UTF8, b"AB\xe4\xb8"), [(0x41, 1), (0x42, 1), (0xFFFD, 3)]);
+        assert_eq!(decode_counted(UTF8, b"\xf0\x9f\x98\x80"), [(0x1F600, 4)]);
+        assert_eq!(decode_counted(UTF8, b"\x82\xe9B"), [(0xFFFD, 3), (0xFFFD, 3), (0x42, 1)]);
+        assert_eq!(decode_counted(437, b"\x82\xe9B"), [(0xE9, 1), (0x398, 1), (0x42, 1)]);
+        // FillConsoleOutputCharacterA's byte: "fill-e9", "fill-01".
+        assert_eq!((decode_cell(UTF8, 0xE9), decode_cell(UTF8, 0x41), decode_cell(UTF8, 0x01)), (0xFFFD, 0x41, 0x01));
+        assert_eq!((decode_cell(437, 0x82), decode_cell(437, 0x01)), (0xE9, 0x01));
+        // WriteConsoleOutputA's: "wouta-oem".
+        assert_eq!((decode_rect_cell(437, 0x82), decode_rect_cell(437, 0x01), decode_rect_cell(437, 0x42)), (0xE9, 0x263A, 0x42));
+        assert_eq!((decode_rect_cell(UTF8, 0x82), decode_rect_cell(UTF8, 0x01)), (0xFFFD, 0x01));
+        assert_eq!(decode_rect_cell(1252, 0x01), 0x01);
+        // ReadConsoleOutputCharacterA: "A 65001 read-narrow 0+3 0 :",
+        // "A 65001 read-ctl 0+3 0 :" (☺ is no byte in UTF-8), "A 437
+        // read-ctl 0+3 3 : 41 42 01".
+        assert_eq!(encode_cells(UTF8, &[0x41, 0x42]), b"AB");
+        assert_eq!(encode_cells(UTF8, &[0x41, 0xE9, 0x42]), b"");
+        assert_eq!(encode_cells(UTF8, &[0x41, 0x263A]), b"");
+        assert_eq!(encode_cells(437, &[0x41, 0xE9, 0x263A, 0x4E2D]), b"A\x82\x01?");
+        // ReadConsoleOutputA: "roa ... 41:0007 42:0007 00:0007".
+        assert_eq!((encode_cell(UTF8, 0x41), encode_cell(UTF8, 0xE9), encode_cell(UTF8, 0xFFFD)), (0x41, 0, 0));
+        assert_eq!((encode_cell(437, 0xE9), encode_cell(437, 0x4E2D)), (0x82, b'?'));
+    }
 }
