@@ -213,11 +213,184 @@ fn every_dll_family_is_in_the_system() {
     }
 }
 
+/// A workspace package as `cargo metadata --no-deps` gives it: its
+/// features and what each turns on, and its dependencies.
+struct Package {
+    name: String,
+    features: Vec<(String, Vec<String>)>,
+    deps: Vec<Dep>,
+}
+
+struct Dep {
+    name: String,
+    /// Only this package's own tests are built with it.
+    dev: bool,
+    optional: bool,
+    default_features: bool,
+    features: Vec<String>,
+}
+
+fn packages(metadata: &Json) -> Vec<Package> {
+    let strings = |j: &Json| j.array().iter().map(|s| s.string().to_owned()).collect::<Vec<_>>();
+    metadata
+        .get("packages")
+        .array()
+        .iter()
+        .map(|p| Package {
+            name: p.get("name").string().to_owned(),
+            features: match p.get("features") {
+                Json::Object(fields) => fields.iter().map(|(k, v)| (k.clone(), strings(v))).collect(),
+                _ => Vec::new(),
+            },
+            deps: p
+                .get("dependencies")
+                .array()
+                .iter()
+                .map(|d| Dep {
+                    name: d.get("name").string().to_owned(),
+                    dev: d.get("kind").string() == "dev",
+                    optional: matches!(d.get("optional"), Json::Bool(true)),
+                    default_features: matches!(d.get("uses_default_features"), Json::Bool(true)),
+                    features: strings(d.get("features")),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The features each workspace package is built with when `package`'s
+/// tests are built alone (`cargo test -p package`): its own default
+/// features, its dev-dependencies, and what those turn on in the packages
+/// below. Cargo's rules for the workspace's own packages (the others'
+/// features do not matter here).
+fn features_alone(all: &[Package], package: &str) -> Vec<(String, Vec<String>)> {
+    let mut on: Vec<(String, Vec<String>)> = vec![(package.to_owned(), vec!["default".to_owned()])];
+    let mut optional_on: Vec<(String, String)> = Vec::new();
+    loop {
+        let mut add: Vec<(String, String)> = Vec::new();
+        for (name, features) in &on {
+            let Some(p) = all.iter().find(|p| &p.name == name) else { continue };
+            // What a feature turns on: features of this package, optional
+            // dependencies, features of a dependency.
+            for feature in features {
+                for item in p.features.iter().filter(|(f, _)| f == feature).flat_map(|(_, items)| items) {
+                    if let Some(dep) = item.strip_prefix("dep:") {
+                        optional_on.push((name.clone(), dep.to_owned()));
+                    } else if let Some((dep, f)) = item.split_once('/') {
+                        // `dep?/f` does not turn the dependency itself on.
+                        if !dep.ends_with('?') {
+                            optional_on.push((name.clone(), dep.to_owned()));
+                        }
+                        add.push((dep.trim_end_matches('?').to_owned(), f.to_owned()));
+                    } else {
+                        add.push((name.clone(), item.clone()));
+                    }
+                }
+            }
+            // What the dependencies it is built with ask for.
+            for dep in &p.deps {
+                let built = (!dep.dev || name == package)
+                    && (!dep.optional || optional_on.iter().any(|(n, d)| n == name && d == &dep.name));
+                if !built || !all.iter().any(|p| p.name == dep.name) {
+                    continue;
+                }
+                add.push((dep.name.clone(), String::new()));
+                if dep.default_features {
+                    add.push((dep.name.clone(), "default".to_owned()));
+                }
+                add.extend(dep.features.iter().map(|f| (dep.name.clone(), f.clone())));
+            }
+        }
+        let mut changed = false;
+        for (name, feature) in add {
+            let at = on.iter().position(|(n, _)| n == &name).unwrap_or_else(|| {
+                on.push((name.clone(), Vec::new()));
+                changed = true;
+                on.len() - 1
+            });
+            if !feature.is_empty() && !on[at].1.contains(&feature) {
+                on[at].1.push(feature);
+                changed = true;
+            }
+        }
+        if !changed {
+            return on;
+        }
+    }
+}
+
+/// The packages built for bare metal (without their `std`) beside
+/// packages built for the host, when `package`'s tests are built alone.
+fn without_std_alone(all: &[Package], package: &str) -> Vec<String> {
+    let on = features_alone(all, package);
+    let has_std = |name: &str| all.iter().any(|p| p.name == name && p.features.iter().any(|(f, _)| f == "std"));
+    let (with, without): (Vec<_>, Vec<_>) =
+        on.iter().filter(|(name, _)| has_std(name)).partition(|(_, features)| features.iter().any(|f| f == "std"));
+    if with.is_empty() {
+        return Vec::new();
+    }
+    without.into_iter().map(|(name, _)| name.clone()).collect()
+}
+
+/// `cargo test -p otw-win32-comctl` alone did not compile (#900): its tests
+/// use Uniscribe (`otw-win32-dwrite`), named without default features, so
+/// Uniscribe was built without `std` while the core under it had `std` from
+/// comctl's own. `cargo test --workspace` hid it: there some other crate
+/// turns the feature on. No crate's own test build may mix the two.
+#[test]
+fn each_crates_tests_build_alone() {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let output = std::process::Command::new(&cargo)
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap_or_else(|e| panic!("{cargo} metadata: {e}"));
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let all = packages(&Json::parse(&String::from_utf8(output.stdout).unwrap()));
+    assert!(all.len() > 10, "the workspace's packages");
+    // The rules see what is there: the core's tests build the kernel with
+    // `std`, `emulator` and its test helpers.
+    let core = features_alone(&all, "otw-win32-core");
+    let kernel = &core.iter().find(|(n, _)| n == "otw-kernel").expect("the kernel under the core").1;
+    for feature in ["std", "emulator", "testing"] {
+        assert!(kernel.iter().any(|f| f == feature), "{feature}: {kernel:?}");
+    }
+    let mut wrong = Vec::new();
+    for package in &all {
+        for name in without_std_alone(&all, &package.name) {
+            wrong.push(format!("`cargo test -p {}` builds {name} without its `std` feature", package.name));
+        }
+    }
+    assert!(wrong.is_empty(), "name the feature in the [dev-dependencies] line:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_crate_built_without_std_beside_one_with_it_is_found() {
+    let json = |text: &str| packages(&Json::parse(text));
+    let base = r#"{"name": "base", "features": {"default": ["std"], "std": []}, "dependencies": []}"#;
+    let side = r#"{"name": "side", "features": {"default": ["std"], "std": ["base/std"]},
+        "dependencies": [{"name": "base", "kind": null, "optional": false, "uses_default_features": false, "features": []}]}"#;
+    let top = |dev: &str| {
+        format!(
+            r#"{{"packages": [{base}, {side}, {{"name": "top", "features": {{"default": ["std"], "std": ["base/std"]}},
+            "dependencies": [{{"name": "base", "kind": null, "optional": false, "uses_default_features": false, "features": []}},
+            {{"name": "side", "kind": "dev", "optional": false, "uses_default_features": false, "features": [{dev}]}}]}}]}}"#
+        )
+    };
+    // As comctl had Uniscribe: for its tests only, without `std`.
+    assert_eq!(without_std_alone(&json(&top("")), "top"), ["side"]);
+    assert!(without_std_alone(&json(&top(r#""std""#)), "top").is_empty());
+    // Built alone, `side` has no such trouble, and `top`'s dev-dependency
+    // is not part of anything that merely uses `top`.
+    assert!(without_std_alone(&json(&top("")), "side").is_empty());
+    assert_eq!(features_alone(&json(&top("")), "base"), [("base".to_owned(), vec!["default".to_owned(), "std".to_owned()])]);
+}
+
 /// Just enough JSON for `cargo metadata`.
 #[derive(Debug)]
 enum Json {
     Null,
-    Bool,
+    Bool(bool),
     Number,
     String(String),
     Array(Vec<Json>),
@@ -320,8 +493,9 @@ impl Json {
                 Json::String(String::from_utf8_lossy(&s).into_owned())
             }
             b't' | b'f' => {
-                *at += if b[*at] == b't' { 4 } else { 5 };
-                Json::Bool
+                let value = b[*at] == b't';
+                *at += if value { 4 } else { 5 };
+                Json::Bool(value)
             }
             b'n' => {
                 *at += 4;
@@ -345,6 +519,7 @@ fn the_json_reader_reads_what_cargo_writes() {
     assert_eq!(package.get("name").string(), "a\"b");
     assert_eq!(package.get("dependencies").array()[0].get("name").string(), "c");
     assert!(matches!(json.get("v"), Json::Number));
+    assert!(matches!(package.get("t"), Json::Bool(true)));
 }
 
 #[test]

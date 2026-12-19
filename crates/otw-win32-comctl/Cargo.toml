@@ -15,7 +15,11 @@ otw-win32-core = { path = "../otw-win32-core", default-features = false }
 otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
 otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
 # Uniscribe, which shapes the lines DrawText draws: a label's kerning (#866).
-otw-win32-dwrite = { path = "../otw-win32-dwrite", default-features = false }
+# With `std` named here: this crate's own `std` does not reach a crate only
+# its tests use, and without it `cargo test -p otw-win32-comctl` alone built
+# Uniscribe for bare metal beside a core built for the host (#900;
+# tests/layering.rs checks every crate for this).
+otw-win32-dwrite = { path = "../otw-win32-dwrite", default-features = false, features = ["std"] }
 
 [features]
 default = ["std", "emulator"]
