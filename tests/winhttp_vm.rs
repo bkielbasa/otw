@@ -278,7 +278,9 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
             "async http order: sent headers data read data closing".to_string(),
             "async https: 200 secret over TLS".to_string(),
             "async https order: sent headers data read data closing".to_string(),
-            "server auth schemes: 401 1 1 0".to_string(),
+            // #651: the server offers Negotiate before Basic; Windows lists both
+            // and names Negotiate first.
+            "server auth schemes: 401 17 16 0".to_string(),
             "server auth: 200 welcome user".to_string(),
             "option auth: 200 welcome user".to_string(),
             "proxy auth schemes: 407 1 1 1".to_string(),
