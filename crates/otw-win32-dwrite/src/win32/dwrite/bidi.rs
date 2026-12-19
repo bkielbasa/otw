@@ -31,6 +31,32 @@
 //! brackets (N0) although it has no isolates, that LRO and RLO report
 //! the level they start as LRE and RLE do, and that LRM, RLM and ALM
 //! are strong.
+//!
+//! And what #834 measured (run 50469593390, 716 texts in both paragraph
+//! directions, kept as `testdata/analyzebidi-windows.txt` and replayed
+//! by the analyzer's tests): DirectWrite's bidi is Unicode's of before
+//! the isolates and the paired brackets, with a bracket rule of its own.
+//!
+//! - LRI, RLI, FSI and PDI are left out as the embedding codes are (rule
+//!   X9): they take the level of the character before them, at the
+//!   paragraph's end too, and the neutrals on either side meet across
+//!   them.
+//! - The deepest embedding is 61, the limit Unicode had before 6.3 (the
+//!   codes past it start nothing and report the level they are in).
+//! - Brackets pair across the embeddings between them: a pair's two
+//!   brackets are at one level, with only deeper text between them, and
+//!   that deeper text counts as a strong character of its embedding's
+//!   direction, inside the pair and beside it. However deeply they nest
+//!   (600 were tried); U+2329 and U+232A do not pair with U+3008 and
+//!   U+3009.
+//! - A pair takes the embedding's direction when strong text of it is
+//!   inside. Else, with strong text of the other direction inside, it
+//!   takes that other direction when the strong text before the pair or
+//!   after it has it too (Unicode's N0 looks before only), and with no
+//!   strong text inside only when both have. Arabic digits are strong
+//!   right-to-left text in this; European digits are nothing.
+//! - A part of a text (AnalyzeBidi with a position) is resolved alone:
+//!   the source is never asked for the text before it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -175,8 +201,9 @@ pub struct Options {
     /// SCRIPT_STATE's fArabicNumContext: the strong text before the
     /// paragraph is Arabic (rule W2).
     pub arabic_context: bool,
-    /// DirectWrite's AnalyzeBidi: LRI, RLI, FSI and PDI are neutrals (no
-    /// isolates), and rule L1 leaves the embedding codes at the end.
+    /// DirectWrite's AnalyzeBidi: LRI, RLI, FSI and PDI are left out as
+    /// the embedding codes are, the deepest embedding is 61, and the
+    /// brackets pair by its own rule (`direct_write_brackets`).
     pub direct_write: bool,
 }
 
@@ -195,6 +222,10 @@ pub struct Resolved {
 
 /// The deepest embedding level (UAX #9's max_depth).
 const MAX_DEPTH: u8 = 125;
+/// DirectWrite's: Unicode's before 6.3 (Windows, #834: the 31st of 31
+/// nested RLEs in a left-to-right paragraph reports 61 and the 32nd 61
+/// again; alternating RLE and LRE stop at 61 too).
+const DIRECT_WRITE_MAX_DEPTH: u8 = 61;
 
 fn odd(level: u8) -> bool {
     level & 1 != 0
@@ -236,16 +267,22 @@ struct Entry {
 pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     let points = analyzer::code_points(text);
     let n = points.len();
-    let base = options.base.min(MAX_DEPTH);
+    let max_depth = if options.direct_write { DIRECT_WRITE_MAX_DEPTH } else { MAX_DEPTH };
+    let base = options.base.min(max_depth);
     // The classes: the characters', or the caller's.
     let mut types: Vec<Class> = points.iter().map(|&(_, code, _)| class(code, options.legacy)).collect();
-    // Neither DirectWrite nor Uniscribe has isolates: to AnalyzeBidi they
-    // are neutrals, to ScriptItemize letters of the left-to-right run
-    // (measured, #829: "seen RLI seen" itemizes the RLI at level 0, "alef
-    // RLI a PDI bet" in a right-to-left paragraph all three at level 2).
-    let isolate_as = if options.direct_write { ON } else { L };
-    for t in types.iter_mut().filter(|t| matches!(t, LRI | RLI | FSI | PDI)) {
+    // Neither DirectWrite nor Uniscribe has isolates: AnalyzeBidi leaves
+    // them out as it does the embedding codes (measured, #834: "a LRI
+    // HEBREW PDI b" has its PDI at the Hebrew's level 1 and "a RLI" in a
+    // right-to-left paragraph its RLI at 2, the level before them); to
+    // ScriptItemize they are letters of the left-to-right run (measured,
+    // #829: "seen RLI seen" itemizes the RLI at level 0, "alef RLI a PDI
+    // bet" in a right-to-left paragraph all three at level 2).
+    let isolate_as = if options.direct_write { BN } else { L };
+    let mut left_out = vec![false; n];
+    for (i, t) in types.iter_mut().enumerate().filter(|(_, t)| matches!(t, LRI | RLI | FSI | PDI)) {
         *t = isolate_as;
+        left_out[i] = options.direct_write;
     }
     let mut sos_given = None;
     let mut eos_given = None;
@@ -319,7 +356,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 let rtl = matches!(types[i], RLE | RLO);
                 let level = if rtl { (top.level + 1) | 1 } else { (top.level + 2) & !1 };
                 levels[i] = top.level;
-                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                if level <= max_depth && overflow_isolates == 0 && overflow_embeddings == 0 {
                     // Its explicit level: the one it starts (X9 removes
                     // it; its resolved level is set at the end).
                     levels[i] = level;
@@ -346,7 +383,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                     _ => first_strong_rtl(i + 1, end, &original),
                 };
                 let level = if rtl { (top.level + 1) | 1 } else { (top.level + 2) & !1 };
-                if level <= MAX_DEPTH && overflow_isolates == 0 && overflow_embeddings == 0 {
+                if level <= max_depth && overflow_isolates == 0 && overflow_embeddings == 0 {
                     valid_isolates += 1;
                     stack.push(Entry { level, over: None, isolate: true });
                 } else {
@@ -458,12 +495,16 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
         }
     }
 
+    // Each sequence's level and the directions before and after it (by
+    // the explicit levels: an earlier sequence's resolved ones are not
+    // the embedding's), and rules W1-W7 over it.
+    let mut resolved: Vec<Sequence> = Vec::with_capacity(sequences.len());
     for seq in &sequences {
         let first = seq[0];
         let last = *seq.last().unwrap();
-        let level = levels[first];
-        let prev_level = live.iter().rev().find(|&&i| i < first).map(|&i| levels[i]);
-        let next_level = if matches!(original[last], LRI | RLI | FSI) { None } else { live.iter().find(|&&i| i > last).map(|&i| levels[i]) };
+        let level = explicit[first];
+        let prev_level = live.iter().rev().find(|&&i| i < first).map(|&i| explicit[i]);
+        let next_level = if matches!(original[last], LRI | RLI | FSI) { None } else { live.iter().find(|&&i| i > last).map(|&i| explicit[i]) };
         let at_start = prev_level.is_none();
         let at_end = next_level.is_none() && !matches!(original[last], LRI | RLI | FSI);
         let mut sos = dir_of(level.max(prev_level.unwrap_or(base)));
@@ -485,8 +526,22 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
             }
         }
         let context = if at_start && options.arabic_context { AL } else { sos };
-        let pairs = if options.brackets { bracket_pairs(seq, &types, &points) } else { Vec::new() };
-        resolve_sequence(seq, &mut types, &mut levels, &Sequence { level, sos, eos, context, pairs: &pairs, original: &original });
+        let s = Sequence { level, sos, eos, context, original: &original };
+        resolve_weak(seq, &mut types, &s);
+        resolved.push(s);
+    }
+    // N0: the paired brackets.
+    if options.brackets && options.direct_write {
+        direct_write_brackets(&sequences, &resolved, &live, &explicit, &mut types, &points);
+    } else if options.brackets {
+        for (seq, s) in sequences.iter().zip(&resolved) {
+            let pairs = bracket_pairs(seq, &types, &points);
+            resolve_brackets(seq, &mut types, s, &pairs);
+        }
+    }
+    // N1, N2, I1, I2.
+    for (seq, s) in sequences.iter().zip(&resolved) {
+        resolve_neutrals(seq, &mut types, &mut levels, s);
     }
 
     // The removed characters take the level of the character before them
@@ -508,6 +563,9 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                 levels[i] = base;
                 trailing = true;
             }
+            // (DirectWrite's isolates keep the level before them, as
+            // the embedding codes do: "a RLI" right to left is 2 2.)
+            BN if left_out[i] && trailing => {}
             WS | BN | LRI | RLI | FSI | PDI if trailing => levels[i] = base,
             // (The embedding codes keep the level of the character
             // before them, at the end too: Windows' ScriptItemize gives
@@ -520,6 +578,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     for (k, &(_, _, units)) in points.iter().enumerate() {
         let s = match options.classes.as_ref().and_then(|c| c.get(points[k].0)).and_then(|&v| gcp_class(v)) {
             Some(c) => strength(c),
+            None if left_out[k] => 0,
             None => strength(original[k]),
         };
         for _ in 0..units {
@@ -578,17 +637,14 @@ struct Sequence<'a> {
     /// The strong type rule W2 starts from: sos, or AL with
     /// fArabicNumContext at the paragraph's start.
     context: Class,
-    /// BD16's bracket pairs (positions in the sequence); none without N0.
-    pairs: &'a [(usize, usize)],
     /// The characters' classes before the weak rules (N0's marks).
     original: &'a [Class],
 }
 
-/// W1-W7, N0-N2 and I1-I2 over an isolating run sequence (indices of
-/// characters, in order), as the analyzer resolves a whole paragraph.
-fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &Sequence) {
-    let (level, sos, eos) = (s.level, s.sos, s.eos);
-    let e = dir_of(level);
+/// W1-W7 over an isolating run sequence (indices of characters, in
+/// order), as the analyzer resolves a whole paragraph.
+fn resolve_weak(seq: &[usize], types: &mut [Class], s: &Sequence) {
+    let sos = s.sos;
     // W1: a mark takes the type before it (neutral after a separator or
     // an isolate's start or end).
     let mut previous = sos;
@@ -653,17 +709,25 @@ fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &S
             _ => {}
         }
     }
-    // N1, N2: neutrals (the isolates' own characters among them).
-    let direction = |t: Class| match t {
+}
+
+/// A class's direction for the neutral rules: numbers are right to left.
+fn direction(t: Class) -> Option<Class> {
+    match t {
         L => Some(L),
         R | EN | AN => Some(R),
         _ => None,
-    };
-    // N0: a bracket pair takes the embedding's direction when strong
-    // text of it is inside; else, with strong text of the other inside,
-    // the direction of the strong text before it (sos at the start);
-    // else stays neutral. Marks after a changed bracket follow it.
-    for &(open, close) in s.pairs {
+    }
+}
+
+/// Unicode's N0 over a sequence's bracket pairs (`bracket_pairs`,
+/// positions in the sequence): a pair takes the embedding's direction
+/// when strong text of it is inside; else, with strong text of the other
+/// inside, the direction of the strong text before it (sos at the
+/// start); else stays neutral. Marks after a changed bracket follow it.
+fn resolve_brackets(seq: &[usize], types: &mut [Class], s: &Sequence, pairs: &[(usize, usize)]) {
+    let e = dir_of(s.level);
+    for &(open, close) in pairs {
         let mut opposite = false;
         let mut embedding = false;
         for &i in &seq[open + 1..close] {
@@ -679,7 +743,7 @@ fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &S
         let resolved = if embedding {
             e
         } else if opposite {
-            seq[..open].iter().rev().find_map(|&i| direction(types[i])).unwrap_or(sos)
+            seq[..open].iter().rev().find_map(|&i| direction(types[i])).unwrap_or(s.sos)
         } else {
             continue;
         };
@@ -690,6 +754,124 @@ fn resolve_sequence(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &S
             }
         }
     }
+}
+
+/// One thing in a chain of level runs (`direct_write_brackets`): a
+/// character, or the deeper text between two runs as the directions of
+/// its embeddings, in order.
+enum Link {
+    Character(usize),
+    Deeper(Vec<Class>),
+}
+
+/// DirectWrite's paired brackets (Windows, #834; the module's notes).
+/// The level runs (`sequences`, with what `resolved` says of each) of
+/// one level with only deeper text between them make a chain; brackets
+/// pair along it (BD16, without the canonical equivalents and with a
+/// stack as deep as the text), the deeper text counting as strong text
+/// of its embedding's direction. A pair takes the embedding's direction
+/// `e` when strong text of it is inside; else the other direction when
+/// strong text of it is inside and before or after the pair, or is both
+/// before and after a pair with no strong text inside; else `e`. Arabic
+/// numbers are strong right-to-left text here and European ones nothing.
+/// Marks after a bracket follow it.
+fn direct_write_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[usize], explicit: &[u8], types: &mut [Class], points: &[(usize, u32, usize)]) {
+    struct Chain {
+        level: u8,
+        sos: Class,
+        eos: Class,
+        links: Vec<Link>,
+        last: usize,
+        open: bool,
+    }
+    let mut chains: Vec<Chain> = Vec::new();
+    for (seq, s) in sequences.iter().zip(resolved) {
+        // A run ends the chains of deeper levels.
+        for chain in chains.iter_mut().filter(|c| c.level > s.level) {
+            chain.open = false;
+        }
+        match chains.iter_mut().find(|c| c.open && c.level == s.level) {
+            Some(chain) => {
+                let (from, to) = (chain.last, seq[0]);
+                chain.links.push(Link::Deeper(live.iter().filter(|&&i| from < i && i < to).map(|&i| dir_of(explicit[i])).collect()));
+                chain.links.extend(seq.iter().map(|&i| Link::Character(i)));
+                chain.eos = s.eos;
+                chain.last = *seq.last().unwrap();
+            }
+            None => chains.push(Chain { level: s.level, sos: s.sos, eos: s.eos, links: seq.iter().map(|&i| Link::Character(i)).collect(), last: *seq.last().unwrap(), open: true }),
+        }
+    }
+    let original = resolved.first().map(|s| s.original).unwrap_or(&[]);
+    for chain in &chains {
+        // BD16 along the chain.
+        let mut stack: Vec<(u32, usize)> = Vec::new();
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for (k, link) in chain.links.iter().enumerate() {
+            let &Link::Character(i) = link else { continue };
+            if types[i] != ON {
+                continue;
+            }
+            let code = points[i].1;
+            match bracket(code) {
+                Some((pair, true)) => stack.push((pair, k)),
+                Some((_, false)) => {
+                    if let Some(at) = stack.iter().rposition(|&(want, _)| want == code) {
+                        pairs.push((stack[at].1, k));
+                        stack.truncate(at);
+                    }
+                }
+                None => {}
+            }
+        }
+        pairs.sort_unstable();
+        let e = dir_of(chain.level);
+        let other = if e == L { R } else { L };
+        // A link's strong directions: all of them, its last or its first.
+        let strong = |types: &[Class], link: &Link, which: u8| -> Vec<Class> {
+            match link {
+                Link::Deeper(directions) => match which {
+                    0 => directions.clone(),
+                    1 => directions.last().copied().into_iter().collect(),
+                    _ => directions.first().copied().into_iter().collect(),
+                },
+                &Link::Character(i) => match types[i] {
+                    L => vec![L],
+                    R | AN => vec![R],
+                    _ => Vec::new(),
+                },
+            }
+        };
+        for (open, close) in pairs {
+            let inside: Vec<Class> = chain.links[open + 1..close].iter().flat_map(|link| strong(types, link, 0)).collect();
+            let before = chain.links[..open].iter().rev().find_map(|link| strong(types, link, 1).first().copied()).unwrap_or(chain.sos);
+            let after = chain.links[close + 1..].iter().find_map(|link| strong(types, link, 2).first().copied()).unwrap_or(chain.eos);
+            let direction = if inside.contains(&e) {
+                e
+            } else if inside.contains(&other) {
+                if before == other || after == other { other } else { e }
+            } else if before == other && after == other {
+                other
+            } else {
+                e
+            };
+            for at in [open, close] {
+                let Link::Character(i) = chain.links[at] else { continue };
+                types[i] = direction;
+                for link in &chain.links[at + 1..] {
+                    match link {
+                        &Link::Character(mark) if original[mark] == NSM => types[mark] = direction,
+                        _ => break,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// N1-N2 and I1-I2 over an isolating run sequence.
+fn resolve_neutrals(seq: &[usize], types: &mut [Class], levels: &mut [u8], s: &Sequence) {
+    let (level, sos, eos) = (s.level, s.sos, s.eos);
+    let e = dir_of(level);
     let mut k = 0;
     while k < seq.len() {
         if direction(types[seq[k]]).is_none() {

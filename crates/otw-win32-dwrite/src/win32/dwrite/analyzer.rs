@@ -327,11 +327,12 @@ pub(crate) fn bidi_strengths(text: &[u16], legacy: bool) -> Vec<u8> {
 /// left (`rtl`) or left to right (`super::bidi`; `legacy`: Uniscribe's
 /// fLegacyBidiClass): the directional marks LRM, RLM and ALM strong,
 /// the embeddings and overrides by rules X1-X8 (#808), paired brackets
-/// by rule N0 (#813); the isolates neutral, as Windows' DirectWrite has
-/// them. Text without those gets the levels Unicode's weak, neutral and
-/// implicit rules give the whole paragraph, as before. All of it is what
-/// Windows answered (#818: the oracle's lines in
-/// `bidi_runs_with_marks_embeddings_and_brackets_are_windows`).
+/// by DirectWrite's own rule (#813, #834); the isolates left out, as
+/// Windows' DirectWrite has them. Text without those gets the levels
+/// Unicode's weak, neutral and implicit rules give the whole paragraph,
+/// as before. All of it is what Windows answered (#818: the oracle's
+/// lines in `bidi_runs_with_marks_embeddings_and_brackets_are_windows`;
+/// #834: `testdata/analyzebidi-windows.txt`, see `super::bidi`).
 pub(crate) fn bidi_resolve(text: &[u16], rtl: bool, legacy: bool) -> super::bidi::Resolved {
     let options = super::bidi::Options { base: u8::from(rtl), legacy, brackets: true, direct_write: true, ..Default::default() };
     super::bidi::resolve(text, &options)
@@ -689,6 +690,7 @@ use super::{ApiContext, GuestMemory, E_INVALIDARG, E_NOT_SUFFICIENT_BUFFER, S_OK
 /// SetLineBreakpoints, SetBidiLevel and SetNumberSubstitution.
 const GET_TEXT_AT_POSITION: u32 = 3;
 const GET_PARAGRAPH_READING_DIRECTION: u32 = 5;
+const GET_LOCALE_NAME: u32 = 6;
 const GET_NUMBER_SUBSTITUTION: u32 = 7;
 const SET_SCRIPT_ANALYSIS: u32 = 3;
 const SET_LINE_BREAKPOINTS: u32 = 4;
@@ -882,7 +884,18 @@ fn analyze_script(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, p
 fn analyze_bidi(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32, sink: u64) -> u32 {
     // DWRITE_READING_DIRECTION_RIGHT_TO_LEFT is 1.
     let rtl = program_call(memory, source, GET_PARAGRAPH_READING_DIRECTION, &[]) == Some(1);
+    // The part alone: Windows never asks for the text before it, and a
+    // part that starts inside an embedding or after an Arabic letter is
+    // resolved as a text of its own (#834, run 50469593390). It asks the
+    // source for the direction, the text and the locale's name, in that
+    // order.
     let text = source_text(ctx, memory, source, position, length);
+    let block = scratch(ctx, 16);
+    if block != 0 {
+        let _ = memory.write_bytes(block, &[0; 16]);
+        let _ = program_call(memory, source, GET_LOCALE_NAME, &[u64::from(position), u64::from(block), u64::from(block) + 8]);
+        free(ctx, block);
+    }
     // A run per explicit and resolved level (Wine's AnalyzeBidi; its
     // tests, which pass on Windows, split "a LRE PDF b" in three).
     let resolved = bidi_resolve(&text, rtl, false);
@@ -1201,6 +1214,178 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// One text of `testdata/analyzebidi-windows.txt`: its name, code
+    /// units, the part AnalyzeBidi was given (all of it when none is
+    /// named), and the sink's calls (position, length, explicit level,
+    /// resolved level) for a left-to-right and a right-to-left paragraph.
+    struct Measured {
+        name: &'static str,
+        text: Vec<u16>,
+        part: (usize, usize),
+        whole: bool,
+        runs: [Vec<(usize, usize, u8, u8)>; 2],
+    }
+
+    /// Windows' AnalyzeBidi lines (#834, run 50469593390; the file's
+    /// header says how they are condensed).
+    fn measured_bidi() -> Vec<Measured> {
+        let mut all: Vec<Measured> = Vec::new();
+        for line in include_str!("testdata/analyzebidi-windows.txt").lines() {
+            if let Some(name) = line.strip_prefix("# ") {
+                // (The header's lines are no names: no text follows them.)
+                all.retain(|case| !case.text.is_empty());
+                all.push(Measured { name, text: Vec::new(), part: (0, 0), whole: true, runs: [Vec::new(), Vec::new()] });
+                continue;
+            }
+            let Some(case) = all.last_mut() else { continue };
+            let (key, rest) = line.trim_start().split_once(' ').unwrap_or((line.trim(), ""));
+            match key {
+                "text" => {
+                    for unit in rest.split_whitespace() {
+                        let (code, count) = unit.split_once('*').map_or((unit, 1), |(code, count)| (code, count.parse().unwrap()));
+                        case.text.extend(core::iter::repeat_n(u16::from_str_radix(code, 16).unwrap(), count));
+                    }
+                    case.part = (0, case.text.len());
+                }
+                "part" => {
+                    let mut numbers = rest.split_whitespace().map(|n| n.parse::<usize>().unwrap());
+                    case.part = (numbers.next().unwrap(), numbers.next().unwrap());
+                    case.whole = false;
+                }
+                "ltr" | "rtl" => {
+                    let runs = &mut case.runs[usize::from(key == "rtl")];
+                    for run in rest.split_whitespace() {
+                        let (place, levels) = run.split_once(':').unwrap();
+                        let (start, length) = place.split_once('+').unwrap();
+                        let (explicit, resolved) = levels.split_once('/').unwrap();
+                        runs.push((start.parse().unwrap(), length.parse().unwrap(), explicit.parse().unwrap(), resolved.parse().unwrap()));
+                    }
+                }
+                // What a part's source was asked, in Windows' order.
+                "asked" => assert_eq!(rest, format!("GetParagraphReadingDirection; GetTextAtPosition {0}; GetLocaleName {0}", case.part.0), "{}", case.name),
+                _ => {}
+            }
+        }
+        all.retain(|case| !case.text.is_empty());
+        all
+    }
+
+    /// #834: every text Windows' AnalyzeBidi was asked about gets the
+    /// explicit and resolved levels Windows gave it, in both paragraph
+    /// directions: LRO, the isolates (matched, unmatched, holding the
+    /// other direction), PDFs with nothing to close, embeddings past the
+    /// depth of 61, nested embeddings and overrides, and a bracket pair
+    /// with every kind of text before, inside and after it, across
+    /// embeddings, nested, crossing, under overrides and 600 deep.
+    #[test]
+    fn analyze_bidi_is_windows_for_every_measured_text() {
+        let cases = measured_bidi();
+        assert!(cases.len() > 700, "{} texts", cases.len());
+        let mut wrong = Vec::new();
+        for case in cases.iter().filter(|case| case.whole) {
+            let text = String::from_utf16(&case.text).unwrap();
+            for (rtl, want) in [(false, &case.runs[0]), (true, &case.runs[1])] {
+                let got = bidi_level_runs(&text, rtl);
+                if &got != want {
+                    wrong.push(format!("{} rtl {rtl}: OTW {got:?}, Windows {want:?}", case.name));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {} wrong: {:#?}", wrong.len(), cases.len() * 2, &wrong[..wrong.len().min(12)]);
+    }
+
+    /// #834: a part of a text (AnalyzeBidi with a position): resolved
+    /// alone, whatever is before it (inside an embedding or an override,
+    /// after an Arabic letter, inside a bracket pair, a second
+    /// paragraph), the sink told positions in the whole text; and the
+    /// source asked what Windows asks it, in its order: the direction,
+    /// the text at the position, the locale's name there, and never the
+    /// text before the position. In 32- and 64-bit programs.
+    #[test]
+    fn analyze_bidi_is_windows_for_a_part_of_a_text() {
+        let ctx = ApiContext::default();
+        let cases = measured_bidi();
+        let parts: Vec<&Measured> = cases.iter().filter(|case| !case.whole).collect();
+        assert_eq!(parts.len(), 15);
+        for ptr_size in [4, 8] {
+            for case in &parts {
+                for (rtl, want) in [(false, &case.runs[0]), (true, &case.runs[1])] {
+                    let mut m = Program::new(ptr_size, &String::from_utf16(&case.text).unwrap());
+                    m.rtl = rtl;
+                    let analyzer = analyzer(&ctx, &mut m);
+                    m.source_calls.clear();
+                    let (position, length) = (case.part.0 as u64, case.part.1 as u64);
+                    assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeBidi", &[analyzer, u64::from(SOURCE), position, length, u64::from(SINK)]), S_OK, "{}", case.name);
+                    let got: Vec<(usize, usize, u8, u8)> = m.heard.iter().map(|heard| match *heard {
+                        Heard::Bidi(at, length, explicit, resolved) => (at as usize, length as usize, explicit as u8, resolved as u8),
+                        ref other => panic!("{}: {other:?}", case.name),
+                    }).collect();
+                    assert_eq!(&got, want, "{ptr_size}: {} rtl {rtl}", case.name);
+                    assert_eq!(m.source_calls, [(5, m.source_calls[0].1), (3, position), (6, position)], "{ptr_size}: {} rtl {rtl}", case.name);
+                }
+            }
+        }
+    }
+
+    /// #834, by name: what the measurements settled, each on the line
+    /// that shows it (all of them are in the file the tests above replay).
+    #[test]
+    fn direct_writes_bidi_differs_from_unicodes_where_windows_does() {
+        let levels = |text: &str, rtl: bool| bidi_resolve(&units(text), rtl, false).levels;
+        let explicit = |text: &str, rtl: bool| bidi_resolve(&units(text), rtl, false).explicit;
+        let (lre, rle, pdf, lro, rlo, lri, rli, fsi, pdi) = ("\u{202a}", "\u{202b}", "\u{202c}", "\u{202d}", "\u{202e}", "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}");
+        let h = "\u{5d0}";
+        // LRO: Hebrew at the override's level, the code itself at the
+        // level before it, reporting the one it starts.
+        assert_eq!(levels(&format!("a{lro}{h}{h}{pdf}b"), false), [0, 0, 2, 2, 2, 0]);
+        assert_eq!(explicit(&format!("a{lro}{h}{h}{pdf}b"), false), [0, 2, 2, 2, 2, 0]);
+        // An isolate code takes the level before it: the PDI after
+        // Hebrew is at 1 (a neutral would be at 0), one at the end too.
+        for start in [lri, rli, fsi] {
+            assert_eq!(levels(&format!("a {start}{h}{h}{pdi} b"), false), [0, 0, 0, 1, 1, 1, 0, 0], "{start:?}");
+            assert_eq!(explicit(&format!("a {start}{h}{h}{pdi} b"), false), [0; 8]);
+        }
+        assert_eq!(levels(&format!("a{rli}"), true), [2, 2]);
+        assert_eq!(levels(&format!("a{pdi}{h}"), true), [2, 2, 1]);
+        // A PDF with nothing to close is at the level before it.
+        assert_eq!(levels(&format!("a{pdf}{h}"), true), [2, 2, 1]);
+        assert_eq!(explicit(&format!("a{pdf}{pdf}b"), false), [0; 4]);
+        // The deepest embedding is 61: 31 RLEs reach it, the 32nd starts
+        // nothing and reports the level it is in.
+        let nested = |n: usize| format!("x{}a{}y", rle.repeat(n), pdf.repeat(n));
+        assert_eq!(explicit(&nested(31), false)[30..33], [59, 61, 61]);
+        assert_eq!(explicit(&nested(32), false)[30..35], [59, 61, 61, 61, 61]);
+        assert_eq!(levels(&nested(32), false)[33], 62, "the letter");
+        // An embedding inside an override is not overridden.
+        assert_eq!(levels(&format!("{rlo}a{lre}b{pdf}c{pdf}d"), false), [0, 1, 1, 2, 2, 1, 1, 0]);
+        // The run after an embedding starts from the embedding's
+        // direction, not from the level its text was resolved to: the
+        // space after "RLE b PDF" in a right-to-left paragraph is at 1.
+        assert_eq!(levels(&format!("a {rle}b{pdf} c"), true), [2, 1, 1, 4, 4, 1, 2]);
+        // Brackets: with Hebrew inside and after the pair, the pair is
+        // right to left though Latin is before it (Unicode's N0 looks
+        // before only).
+        assert_eq!(levels(&format!("a({h}){h}"), false), [0, 1, 1, 1, 1]);
+        assert_eq!(levels(&format!("a({h})b"), false), [0, 0, 1, 0, 0]);
+        // A pair with no strong text inside is right to left only
+        // between right-to-left text; a European digit is no strong
+        // text, an Arabic one is right to left.
+        assert_eq!(levels(&format!("{h}(){h}"), false), [1, 1, 1, 1]);
+        assert_eq!(levels(&format!("{h}()1"), false), [1, 0, 0, 2]);
+        assert_eq!(levels(&format!("{h}(1)a"), false), [1, 0, 2, 0, 0]);
+        assert_eq!(levels(&format!("{h}(\u{661})a"), false), [1, 1, 2, 1, 0]);
+        // A pair round an embedding: the embedded text counts as strong
+        // text of the embedding's direction, whatever is in it.
+        assert_eq!(levels(&format!("a({rle}a{pdf}){h}"), false), [0, 1, 1, 2, 2, 1, 1]);
+        assert_eq!(levels(&format!("a({lre}{h}{pdf}){h}"), false), [0, 0, 0, 3, 3, 0, 1]);
+        // U+2329 and U+3009 are no pair (Unicode's canonical equivalents).
+        assert_eq!(levels(&format!("a \u{2329}b {h}\u{3009} {h}"), false), [0, 0, 0, 0, 0, 1, 1, 1, 1]);
+        assert_eq!(levels(&format!("a \u{2329}b {h}\u{232a} {h}"), false), [0, 0, 0, 0, 0, 1, 0, 0, 1]);
+        // 600 brackets deep still pair.
+        let deep = format!("a {}b {h}{} {h}", "(".repeat(600), ")".repeat(600));
+        assert_eq!(levels(&deep, false)[605..], [[0; 601].as_slice(), &[1]].concat());
+    }
+
     #[test]
     fn directional_marks_are_strong() {
         // #808: "HEBREW! RLM" in a left-to-right paragraph: the mark holds
@@ -1429,6 +1614,8 @@ mod tests {
         substitution: u64,
         heard: Vec<Heard>,
         asked: Vec<(u64, u64)>,
+        /// Every call of the source's own methods: (slot, first argument).
+        source_calls: Vec<(u64, u64)>,
     }
 
     const SOURCE: u32 = 0x1000;
@@ -1440,7 +1627,7 @@ mod tests {
 
     impl Program {
         fn new(ptr_size: u32, text: &str) -> Self {
-            let mut program = Program { memory: Sparse::new(ptr_size), text: units(text), piece: usize::MAX, rtl: false, substitution: 0, heard: Vec::new(), asked: Vec::new() };
+            let mut program = Program { memory: Sparse::new(ptr_size), text: units(text), piece: usize::MAX, rtl: false, substitution: 0, heard: Vec::new(), asked: Vec::new(), source_calls: Vec::new() };
             for slot in 0..8u32 {
                 let _ = program.memory.write_ptr(TABLES + slot * ptr_size, SOURCE_METHODS + u64::from(slot));
                 let _ = program.memory.write_ptr(TABLES + 0x80 + slot * ptr_size, SINK_METHODS + u64::from(slot));
@@ -1484,6 +1671,7 @@ mod tests {
                 return Some(0);
             }
             assert_eq!(arg(0), u64::from(SOURCE));
+            self.source_calls.push((func - SOURCE_METHODS, arg(1)));
             match func - SOURCE_METHODS {
                 // GetTextAtPosition(position, &text, &count)
                 3 => {
@@ -1496,6 +1684,12 @@ mod tests {
                     Some(0)
                 }
                 5 => Some(u64::from(self.rtl)),
+                // GetLocaleName(position, &length, &name)
+                6 => {
+                    let _ = self.memory.write_u32(arg(2) as u32, (self.text.len().saturating_sub(arg(1) as usize)) as u32);
+                    let _ = self.memory.write_ptr(arg(3) as u32, 0);
+                    Some(0)
+                }
                 // GetNumberSubstitution(position, &length, &substitution)
                 7 => {
                     let _ = self.memory.write_u32(arg(2) as u32, (self.text.len() - arg(1) as usize) as u32);
