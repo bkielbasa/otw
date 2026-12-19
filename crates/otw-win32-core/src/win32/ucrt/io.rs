@@ -75,23 +75,48 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 arg(1)
             };
             // In the C locale: a character it cannot convert ends it,
-            // what came before written, WEOF and EILSEQ (#782).
-            let (bytes, failed) = match crt_ctype(ctx).narrow(&text) {
-                Ok(bytes) => (bytes, false),
-                Err(before) => (before, true),
+            // what came before written, WEOF and EILSEQ (#782). To a
+            // stream in another mode than text: the units (#942).
+            let (bytes, failed) = if stream_mode(ctx, file) != textmode::Mode::Text {
+                (text.iter().flat_map(|u| u.to_le_bytes()).collect(), false)
+            } else {
+                match crt_ctype(ctx).narrow(&text) {
+                    Ok(bytes) => (bytes, false),
+                    Err(before) => (before, true),
+                }
             };
+            // (fputws's failure is -1 as an int, crtlocale.c's streams,
+            // #942.)
+            let failure = if name == "fputws" { u64::MAX } else { WEOF };
             match stream_write(ctx, file, &bytes) {
                 Some(_) if !failed => ok(0),
                 Some(_) => {
                     set_errno(ctx, memory, EILSEQ);
-                    ok(WEOF)
+                    ok(failure)
                 }
-                None => ok(WEOF),
+                None => ok(failure),
             }
         }
         "fgetws" => {
             // fgetws(buffer, units, stream): a line, its newline kept.
             let (buffer, capacity, file) = (p(0), arg(1), arg(2));
+            // A stream in another mode than text: its units (#942).
+            let mode = stream_mode(ctx, file);
+            if mode != textmode::Mode::Text {
+                let mut units = Vec::new();
+                while (units.len() as u64) + 1 < capacity {
+                    let Some(unit) = wide_unit(ctx, file, mode) else { break };
+                    units.push(unit);
+                    if unit == 0x0A {
+                        break;
+                    }
+                }
+                if units.is_empty() {
+                    return ok(0);
+                }
+                put_w(memory, buffer, &units);
+                return ok(buffer as u64);
+            }
             let line = read_line(ctx, file, capacity.saturating_sub(1) as usize);
             if line.is_empty() || capacity == 0 {
                 return ok(0);
@@ -256,8 +281,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             ok(0)
         }
         "_get_fmode" => {
+            // (The UCRT's starts as _O_TEXT, MSVCRT's as 0: `msvcrt64`.)
             let mode = static_block(ctx, memory, "fmode", 4);
-            let value = memory.read_u32(mode).unwrap_or(0);
+            let value = match memory.read_u32(mode).unwrap_or(0) {
+                0 => textmode::O_TEXT,
+                value => value,
+            };
             if p(0) != 0 {
                 let _ = memory.write_u32(p(0), value);
             }

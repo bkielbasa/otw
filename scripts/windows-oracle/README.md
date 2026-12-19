@@ -36,6 +36,7 @@ compare with it.
 | `frame883.c` | the frame's system metrics, AdjustWindowRectEx and the real client area of each kind of frame, the caption buttons' places and WM_NCHITTEST along the caption, a menu bar's item rectangles (#883); a list view's and a tree view's own scroll bars: the style bits, the client area, GetScrollInfo and GetScrollBarInfo as rows, columns and the size change (#881); the messages of a destroyed window's children, of a child shown or moved in a hidden window, and of an activation by SetActiveWindow, SetForegroundWindow, SetFocus, BringWindowToTop, SetWindowPos and a click (SendInput; #882) | `crates/otw-win32-core/src/win32/testdata/frame883-windows.txt` |
 | `fontadv.c` | the widths GDI gives the fonts OTW ships, loaded from `fonts/` (AddFontResourceEx): for 17 faces and 46 LOGFONT heights (an em and a cell, 8 to 48), TEXTMETRIC and GetCharWidth32W of ASCII (U+00A0..U+017F too for three faces), two strings' GetTextExtentPoint32W, and whether GetCharWidthI, GetCharABCWidthsW, GetGlyphOutlineW, GetCharWidthFloatW and each lfQuality say the same (#888) | `crates/otw-win32-core/src/win32/ttfont/testdata/fontadv-windows.txt` (compared by `ttfont/advance_tests.rs`) |
 | `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
+| `crtlocale.c` run as `crtlocale.exe DLL streams PART` (PART: `basic`, `reads`, `u0` to `u12`, each a process of its own) and `crtlocale.exe DLL dbcs`, DLL `ucrtbase` or `msvcrt` | streams: a stream's and a descriptor's text mode (#942): what fputs, fputc, fwrite, fputwc and fputws write in "w", "wt", "wb" and "a", what fgets, fgetc, fread, fgetwc and ftell read of CR LF, lone CRs and Ctrl+Z, _open, _write and _read in text and binary, _setmode's answers, _set_fmode and _get_fmode, _O_U16TEXT, _O_U8TEXT and _O_WTEXT, and fopen's `ccs=` (the BOM written and read); dbcs: the double-byte locales ".932", ".936", ".949" and ".950" and ".1253"'s bytes that are no character in each conversion (#963), setlocale's names for them, fgetwc and fputwc in them | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt`, `crtlocale-streams-msvcrt.txt` (replayed in `ucrt/textmode_tests.rs`), `crtlocale-dbcs-ucrtbase.txt` and `crtlocale-dbcs-msvcrt.txt` (replayed in `ucrt/locale_tests.rs`) |
 | `wrap897.c` | a menu bar too narrow for its items (#897): the items' rectangles, the client area and WM_NCHITTEST in windows of ten widths and four frames, a window too low for its rows, what AppendMenu, RemoveMenu, DrawMenuBar and SetMenu tell the window, the keys and the mouse across the rows, MF_MENUBREAK, MF_MENUBARBREAK and MF_HELP; a list view in list, icon and small-icon view (#898): the scroll bar styles, client area and GetScrollInfo item by item, every WM_HSCROLL / WM_VSCROLL code with the bar's nPos and nTrackPos before and after, a thumb dragged with SendInput, LVM_ENSUREVISIBLE, LVM_SCROLL, the wheel, a program's own SetScrollInfo, LVS_NOSCROLL; a tree view with a row wider than it (#899): the same for its horizontal bar, with TVS_NOHSCROLL, TVS_NOSCROLL, lines and full-row selection; a click into a WS_EX_NOACTIVATE window whose procedure is DefWindowProc, or answers WM_MOUSEACTIVATE with each of its four values (#895): every activation, focus, button and key message of the popup and its owner. Run as `wrap897.exe menu`, `lists`, `trees` and `activate` | `crates/otw-win32-core/src/win32/testdata/wrap897-windows.txt` (the four outputs one after the other) |
 | `combo861.c` | a combo box's dropped list (#861): a press on the combo's button and its release (who has the capture, when the list is told 0x01AE), the press held and moved into the list, a program taking the capture, the pointer over the list, a press and a release on an item, a press outside (on the desktop, the program's window, the combo's button), F4, the arrows, Enter and Escape sent and as a message loop gives them, WM_GETDLGCODE, the list dropping on the edit's text, an empty list, how high the list drops for the height the combo was made with (CBS_NOINTEGRALHEIGHT too) and where at the foot of the screen, an owner-drawn combo's list style, WM_MEASUREITEM and WM_DRAWITEM, and LB_SETCARETINDEX of a single-selection list box | `crates/otw-win32-core/src/win32/testdata/combo861-drop-windows.txt` (Server 2022; Server 2025's lines are the same), replayed step by step in `controls/combo_tests.rs` |
 | `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) and `trackbar916v6-windows.txt` (version 6) |
@@ -696,6 +697,41 @@ U+00FF), and leaves errno alone; MSVCRT converts in setlocale's locale
 whatever the one given is, takes best fits too (U+00B3 is `3` in 1250)
 and leaves out a character with none, errno EILSEQ. Both write a line
 feed as CR LF there.
+Run 50496540369 (2026-12-19, Windows Server 2025 10.0.26100.34034,
+image win25-vs2026 20261213.340.1, x64, on branch `ci-942`): #942, #963
+and #951, `crtlocale.exe DLL streams PART` and `crtlocale.exe DLL dbcs`
+for both DLLs and `oemfit.py`'s M lines; all output kept. What it
+settled beyond the kept lines:
+- the two DLLs translate alike. MSVCRT reports no invalid parameters,
+  its `_get_fmode` gives 0 until `_set_fmode` (the UCRT's `_O_TEXT`), and
+  its `_setmode` gives `_O_WTEXT` back for a descriptor in `_O_U8TEXT`;
+- `_write` in text mode returns the caller's count, not the bytes with
+  CRs; `_read` in text mode returns the bytes it kept and leaves what it
+  dropped in the buffer behind them; a stream's buffered text written
+  after `_setmode(_O_BINARY)` is still translated at fclose (not
+  replayed: OTW's streams have no buffer); Ctrl+Z ends a text stream,
+  and ftell after it is the whole file, the buffer's reach (not
+  replayed);
+- `ccs=UTF-8` writes the BOM EF BB BF, `ccs=UTF-16LE` and `ccs=UNICODE`
+  FF FE; reading, a BOM wins over the `ccs=` given; `ccs=ANSI` is no
+  mode (fopen NULL, EINVAL); `wb, ccs=UTF-8` is plain "wb";
+- in ".932" mbtowc of a byte that is no character writes
+  MultiByteToWideChar's private-use unit (0xFF: U+F8F3) before it fails,
+  as ".1253" does of 0xAA, 0xD2 and 0xFF (U+F8F9, U+F8FA, U+F8FB); mblen
+  gives -1 without EILSEQ for them and for a lead byte cut short;
+  wcstombs with room for one byte of a two-byte character writes none of
+  it, wcstombs_s with `_TRUNCATE` and room for 2 leaves the lead byte;
+  wctomb_s with a size of 0 only counts;
+- fgetwc of a lead byte and a line feed is the code page's default
+  character (".932": U+30FB, ".936": `?`) and takes the line feed with
+  it; a lead byte at the end of the file is WEOF, errno 0;
+- conhost keeps the bytes a narrow input read had no room for and gives
+  them to the next narrow read or peek first; a wide read, ReadConsoleA,
+  ReadFile and FlushConsoleInputBuffer do not see them (the first three
+  drop them, the flush leaves them), nor does
+  GetNumberOfConsoleInputEvents. ReadConsoleA and ReadFile give a line's
+  bytes up to the count asked, cutting a character, the rest at the next
+  read.
 
 Run 50468784227 (2026-12-19, Windows Server 2025 10.0.26100.34034 and
 Server 2022 10.0.20348.6019, `cl /nologo /W3 wrap897.c user32.lib

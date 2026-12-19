@@ -28,6 +28,9 @@ mod locale_tests;
 mod process;
 mod stat;
 pub mod runtime;
+mod textmode;
+#[cfg(test)]
+mod textmode_tests;
 pub mod x86;
 
 pub(crate) use io::msvcrt_iob;
@@ -60,9 +63,17 @@ struct Stream {
     eof: bool,
     error: bool,
     pushed: Vec<u8>,
-    /// Opened with "b" in its mode: wide output (`fwprintf`) goes to it
-    /// as its UTF-16 units, not converted to bytes (#915).
-    binary: bool,
+}
+
+/// What a descriptor's reads and writes do to its bytes (#942): its
+/// translation mode, and what a text-mode read left.
+#[derive(Clone, Copy, Debug, Default)]
+struct FdText {
+    mode: textmode::Mode,
+    /// A Ctrl+Z ended a read: the file ends there until it is positioned.
+    ended: bool,
+    /// The byte read after a CR that a pipe could not take back.
+    ahead: Option<u8>,
 }
 
 /// A file descriptor: a host file handle, or one of the standard three.
@@ -78,6 +89,8 @@ pub struct State {
     atexit: Vec<u64>,
     streams: HashMap<u32, Stream>,
     fds: HashMap<i32, Fd>,
+    /// The descriptors' translation modes (#942); one not here is text.
+    fd_text: HashMap<i32, FdText>,
     seed: u32,
     started: Option<std::time::Instant>,
     strings: HashMap<String, u32>,
@@ -1516,10 +1529,39 @@ fn new_fd(ctx: &ApiContext, fd: Fd) -> i32 {
     })
 }
 
+/// A descriptor's translation mode (#942): text unless set.
+fn fd_mode(ctx: &ApiContext, fd: i32) -> textmode::Mode {
+    state(ctx, |s| s.fd_text.get(&fd).map(|t| t.mode).unwrap_or_default())
+}
+
+fn set_fd_mode(ctx: &ApiContext, fd: i32, mode: textmode::Mode) {
+    state(ctx, |s| s.fd_text.entry(fd).or_default().mode = mode);
+}
+
+/// The mode a stream's descriptor is in.
+fn stream_mode(ctx: &ApiContext, file: u64) -> textmode::Mode {
+    stream(ctx, file).map(|s| fd_mode(ctx, s.fd)).unwrap_or_default()
+}
+
+/// The mode a file opened without one is in: `_fmode`'s (binary when a
+/// program set it to `_O_BINARY`, by `_set_fmode` or through
+/// `__p__fmode`).
+fn default_mode(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> textmode::Mode {
+    let at = static_block(ctx, memory, "fmode", 4);
+    match memory.read_u32(at).unwrap_or(0) {
+        textmode::O_BINARY => textmode::Mode::Binary,
+        _ => textmode::Mode::Text,
+    }
+}
+
+/// Write `bytes` to descriptor `fd` as its mode says (`textmode`):
+/// how many of `bytes` went.
 fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
+    let mode = fd_mode(ctx, fd);
+    let translated = |bytes: &[u8]| textmode::written(mode, bytes);
     match fd_of(ctx, fd)? {
         // The console, when the process has one.
-        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, bytes) => Some(bytes.len()),
+        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, which, &translated(bytes)) => Some(bytes.len()),
         // Without a console they go to the log, a line at a time: on the
         // bare-metal kernel the serial port, about 3 ms a line. VLC's
         // stderr (a character a call, MinGW's putc through _flsbuf) held
@@ -1545,7 +1587,11 @@ fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
             Some(bytes.len())
         }
         Fd::Std(_) => None,
-        Fd::File(handle) => crt::write_file(ctx, handle, bytes),
+        Fd::File(handle) => {
+            let out = translated(bytes);
+            let written = crt::write_file(ctx, handle, &out)?;
+            Some(if written == out.len() { bytes.len() } else { written.min(bytes.len()) })
+        }
     }
 }
 
@@ -1613,7 +1659,49 @@ pub(crate) fn flush_stderr() {
     let _ = STDERR_LINES.flush(|rest| std::io::stderr().write_all(rest).ok());
 }
 
+/// Read up to `length` bytes from descriptor `fd`, as its mode says: a
+/// text-mode one's CR LF a line feed, its Ctrl+Z the end (#942).
 fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
+    match fd_mode(ctx, fd) {
+        textmode::Mode::Text => fd_read_text(ctx, fd, length).map(|(text, _)| text),
+        _ => fd_read_raw(ctx, fd, length),
+    }
+}
+
+/// A text-mode read: the text and the bytes it was made of (`_read`
+/// leaves those past the text in the buffer, as Windows' does).
+fn fd_read_text(ctx: &ApiContext, fd: i32, length: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    if state(ctx, |s| s.fd_text.get(&fd).is_some_and(|t| t.ended)) {
+        return Some((Vec::new(), Vec::new()));
+    }
+    let raw = fd_read_raw(ctx, fd, length)?;
+    let next = || fd_read_raw(ctx, fd, 1).and_then(|b| b.first().copied());
+    let unread = |byte: u8| {
+        let back = match fd_of(ctx, fd) {
+            Some(Fd::File(handle)) if !is_pipe(ctx, fd) => crt::seek_file(ctx, handle, -1, 1).is_some(),
+            _ => false,
+        };
+        if !back {
+            state(ctx, |s| s.fd_text.entry(fd).or_default().ahead = Some(byte));
+        }
+    };
+    let (text, ended) = textmode::read_text(&raw, next, unread);
+    if ended {
+        state(ctx, |s| s.fd_text.entry(fd).or_default().ended = true);
+    }
+    Some((text, raw))
+}
+
+/// Read up to `length` bytes from descriptor `fd` as they are.
+fn fd_read_raw(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
+    let ahead = state(ctx, |s| s.fd_text.get_mut(&fd).and_then(|t| t.ahead.take()));
+    if let Some(byte) = ahead {
+        let mut out = vec![byte];
+        if length > 1 {
+            out.extend(fd_read_raw(ctx, fd, length - 1).unwrap_or_default());
+        }
+        return Some(out);
+    }
     match fd_of(ctx, fd)? {
         Fd::Std(0) => Some(crate::win32::console::read_std(ctx, length).unwrap_or_default()),
         Fd::Std(_) => Some(Vec::new()),
@@ -1621,9 +1709,19 @@ fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// Open a file by C library flags (`_O_*`): its descriptor, or the Win32
-/// error (for `set_dos_error`).
-fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
+/// A descriptor was positioned: what a text-mode read left is gone.
+fn fd_positioned(ctx: &ApiContext, fd: i32) {
+    state(ctx, |s| {
+        if let Some(t) = s.fd_text.get_mut(&fd) {
+            t.ended = false;
+            t.ahead = None;
+        }
+    });
+}
+
+/// Open a file by C library flags (`_O_*`) in translation mode `mode`:
+/// its descriptor, or the Win32 error (for `set_dos_error`).
+fn open_path(ctx: &ApiContext, path: &[u8], flags: u32, mode: textmode::Mode) -> Result<i32, u32> {
     let access = flags & 3;
     let (read, write) = (access != 1, access != 0);
     let create = flags & 0x100 != 0;
@@ -1636,9 +1734,83 @@ fn open_path(ctx: &ApiContext, path: &[u8], flags: u32) -> Result<i32, u32> {
             if flags & 8 != 0 {
                 crt::seek_file(ctx, handle, 0, 2);
             }
-            Ok(new_fd(ctx, Fd::File(handle)))
+            let fd = new_fd(ctx, Fd::File(handle));
+            set_fd_mode(ctx, fd, mode);
+            Ok(fd)
         }
         Err(error) => Err(error),
+    }
+}
+
+/// A stream opened with a "ccs=" mode (#942): one for writing to an
+/// empty file begins it with the byte order mark; one for reading takes
+/// its mode from the mark the file begins with (and skips it), or from
+/// the name when there is none (`textmode::Ccs::reading`).
+fn unicode_start(ctx: &ApiContext, fd: i32, flags: u32, ccs: textmode::Ccs) {
+    let Some(Fd::File(handle)) = fd_of(ctx, fd) else { return };
+    let size = crt::file_size(ctx, handle).unwrap_or(0);
+    if flags & 3 != 0 && size == 0 {
+        let _ = crt::write_file(ctx, handle, ccs.mark());
+        return;
+    }
+    if flags & 3 != 1 {
+        let start = crt::read_file(ctx, handle, 3).unwrap_or_default();
+        let (mode, skip) = ccs.reading(&start);
+        crt::seek_file(ctx, handle, skip as i64, 0);
+        set_fd_mode(ctx, fd, mode);
+    }
+}
+
+/// The next UTF-16 unit of a stream that is not in text mode (#942):
+/// binary, two bytes as they are; UTF-16, a unit with CR LF a line
+/// feed; UTF-8, a character's bytes as its unit, CR LF a line feed.
+/// None at the end (a byte short of a unit is the end too).
+fn wide_unit(ctx: &ApiContext, file: u64, mode: textmode::Mode) -> Option<u16> {
+    let unit = |ctx: &ApiContext| -> Option<u16> {
+        let bytes = stream_read(ctx, file, 2);
+        (bytes.len() == 2).then(|| u16::from_le_bytes([bytes[0], bytes[1]]))
+    };
+    let unread = |ctx: &ApiContext, bytes: &[u8]| {
+        update_stream(ctx, file, |s| {
+            s.pushed.extend(bytes.iter().rev());
+            s.eof = false;
+        })
+    };
+    match mode {
+        textmode::Mode::Text | textmode::Mode::Binary => unit(ctx),
+        textmode::Mode::Utf16 => match unit(ctx)? {
+            0x0D => match unit(ctx) {
+                Some(0x0A) => Some(0x0A),
+                Some(other) => {
+                    unread(ctx, &other.to_le_bytes());
+                    Some(0x0D)
+                }
+                None => Some(0x0D),
+            },
+            other => Some(other),
+        },
+        textmode::Mode::Utf8 => {
+            let first = *stream_read(ctx, file, 1).first()?;
+            let more = match first {
+                0xC2..=0xDF => 1,
+                0xE0..=0xEF => 2,
+                0xF0..=0xF4 => 3,
+                _ => 0,
+            };
+            let mut bytes = vec![first];
+            if more > 0 {
+                bytes.extend(stream_read(ctx, file, more));
+            }
+            if bytes == [b'\r'] {
+                match stream_read(ctx, file, 1).first() {
+                    Some(b'\n') => return Some(0x0A),
+                    Some(&other) => unread(ctx, &[other]),
+                    None => {}
+                }
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            text.encode_utf16().next()
+        }
     }
 }
 
@@ -1665,17 +1837,13 @@ fn mode_flags(mode: &[u8]) -> Option<u32> {
     Some(flags)
 }
 
+/// A stream on `fd` (its translation mode is the descriptor's).
 fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
-    new_stream_as(ctx, memory, fd, false)
-}
-
-/// A stream on `fd`, `binary` when its mode said "b".
-fn new_stream_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, binary: bool) -> u32 {
     let file = alloc(ctx, 0x60);
     let _ = memory.write_bytes(file, &[0u8; 0x60]);
     // _file at the C library's offset, for code that peeks.
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
-    state(ctx, |s| s.streams.insert(file, Stream { fd, binary, ..Stream::default() }));
+    state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
     file
 }
 
@@ -1689,11 +1857,14 @@ pub(crate) fn with_stream_on<R>(ctx: &ApiContext, file: u32, handle: u32, call: 
         return call();
     }
     let fd = new_fd(ctx, Fd::File(handle));
+    // (In text mode: the older library keeps no mode of its own, and
+    // its own functions write as they are, #942.)
     state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
     let result = call();
     state(ctx, |s| {
         s.streams.remove(&file);
         s.fds.remove(&fd);
+        s.fd_text.remove(&fd);
     });
     result
 }
@@ -1763,8 +1934,10 @@ fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
         out.extend_from_slice(&more);
         // A pipe gives what its writer has written so far: a short read of
         // it is not its end (a `_popen` stream, a standard input a parent
-        // gave a pipe); only an empty one is.
-        while more_came && out.len() < length && is_pipe(ctx, stream.fd) {
+        // gave a pipe); only an empty one is. Nor is a text-mode read
+        // made shorter by its CR LFs (#942).
+        let text = fd_mode(ctx, stream.fd) == textmode::Mode::Text && matches!(fd_of(ctx, stream.fd), Some(Fd::File(_)));
+        while more_came && out.len() < length && (text || is_pipe(ctx, stream.fd)) {
             let more = fd_read(ctx, stream.fd, length - out.len()).unwrap_or_default();
             more_came = !more.is_empty();
             out.extend_from_slice(&more);
@@ -1794,6 +1967,7 @@ fn stream_seek(ctx: &ApiContext, file: u64, offset: i64, whence: u32) -> Option<
     let adjust = if whence == 1 { -(stream.pushed.len() as i64) } else { 0 };
     let Fd::File(handle) = fd_of(ctx, stream.fd)? else { return None };
     let position = crt::seek_file(ctx, handle, offset + adjust, whence)?;
+    fd_positioned(ctx, stream.fd);
     update_stream(ctx, file, |s| {
         s.pushed.clear();
         s.eof = false;
@@ -1811,7 +1985,10 @@ fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
 fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
     forget_log_stream(ctx);
     // (The handle, and whether another descriptor still has it.)
-    let removed = state(ctx, |s| s.fds.remove(&fd).map(|gone| (gone, s.fds.values().any(|other| *other == gone))));
+    let removed = state(ctx, |s| {
+        s.fd_text.remove(&fd);
+        s.fds.remove(&fd).map(|gone| (gone, s.fds.values().any(|other| *other == gone)))
+    });
     match removed {
         // A descriptor `_dup` made shares the file with the one it was
         // made from (and its position, as the duplicated handle does on
@@ -2460,7 +2637,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     match name {
         // ── Start-up and exit ──
-        "_set_app_type" | "_set_fmode" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
+        // _O_TEXT or _O_BINARY for the files opened after (#942).
+        "_set_fmode" => {
+            if p(0) != textmode::O_TEXT && p(0) != textmode::O_BINARY {
+                set_errno(ctx, memory, EINVAL);
+                return ok(EINVAL as u64);
+            }
+            let at = static_block(ctx, memory, "fmode", 4);
+            let _ = memory.write_u32(at, p(0));
+            ok(0)
+        }
+        "_set_app_type" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
         | "_invalid_parameter_noinfo" | "_lock_locales" | "_unlock_locales" | "_tzset" | "_lock_file"
         | "_unlock_file" | "srand" | "_c_exit" | "_set_abort_behavior" | "_resetstkoflw" => {
             if name == "srand" {
@@ -3488,7 +3675,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => (arg(1), p(2), p(0)),
             };
             let path = path_arg(ctx, memory, path, name.contains('w'));
-            let result = open_path(ctx, &path, flags);
+            // _O_TEXT, _O_BINARY or a Unicode mode; else `_fmode`'s (#942).
+            let mode = textmode::Mode::of_open_flags(flags).unwrap_or_else(|| default_mode(ctx, memory));
+            let result = open_path(ctx, &path, flags, mode);
             match (result, out) {
                 (Ok(fd), 0) => ok(fd as u64),
                 (Ok(fd), out) => {
@@ -3513,13 +3702,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 signed(-1)
             }
         }
-        "_read" => match fd_read(ctx, p(0) as i32, p(2) as usize) {
-            Some(bytes) => {
-                let _ = memory.write_bytes(p(1), &bytes);
-                ok(bytes.len() as u64)
+        "_read" => {
+            let (fd, length) = (p(0) as i32, p(2) as usize);
+            // A text-mode read leaves what it read past its text in the
+            // buffer, as Windows' does (it translates in place, #942).
+            let read = match fd_mode(ctx, fd) {
+                textmode::Mode::Text => fd_read_text(ctx, fd, length),
+                _ => fd_read_raw(ctx, fd, length).map(|raw| (raw.clone(), raw)),
+            };
+            match read {
+                Some((text, raw)) => {
+                    let _ = memory.write_bytes(p(1), &raw[..raw.len().min(length)]);
+                    let _ = memory.write_bytes(p(1), &text);
+                    ok(text.len() as u64)
+                }
+                None => signed(-1),
             }
-            None => signed(-1),
-        },
+        }
         "_write" => {
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
             match fd_write(ctx, p(0) as i32, &bytes) {
@@ -3529,7 +3728,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_lseek" => match fd_of(ctx, p(0) as i32) {
             Some(Fd::File(handle)) => match crt::seek_file(ctx, handle, p(1) as i32 as i64, p(2)) {
-                Some(position) => ok(position),
+                Some(position) => {
+                    fd_positioned(ctx, p(0) as i32);
+                    ok(position)
+                }
                 None => signed(-1),
             },
             _ => signed(-1),
@@ -3537,10 +3739,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_chsize" => ok(0),
         "_isatty" => ok(u64::from((0..=2).contains(&(p(0) as i32)))),
         "_dup" => match fd_of(ctx, p(0) as i32) {
-            Some(fd) => ok(new_fd(ctx, fd) as u64),
+            Some(fd) => {
+                let copy = new_fd(ctx, fd);
+                set_fd_mode(ctx, copy, fd_mode(ctx, p(0) as i32));
+                ok(copy as u64)
+            }
             None => signed(-1),
         },
-        "_setmode" => ok(0x4000),
+        // The mode it was in (Unicode ones as _O_WTEXT but UTF-8's, which
+        // is _O_U8TEXT); -1 and EINVAL for no mode, EBADF for no
+        // descriptor (#942).
+        "_setmode" => {
+            let Some(mode) = textmode::Mode::of_flag(p(1)) else {
+                set_errno(ctx, memory, EINVAL);
+                return signed(-1);
+            };
+            if fd_of(ctx, p(0) as i32).is_none() {
+                set_errno(ctx, memory, EBADF);
+                return signed(-1);
+            }
+            let before = fd_mode(ctx, p(0) as i32);
+            set_fd_mode(ctx, p(0) as i32, mode);
+            ok(u64::from(before.flag(false)))
+        }
         "_get_osfhandle" => match fd_of(ctx, p(0) as i32) {
             Some(Fd::File(handle)) => ok(handle as u64),
             Some(Fd::Std(index)) => {
@@ -3549,7 +3770,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             None => signed(-1),
         },
-        "_open_osfhandle" => ok(new_fd(ctx, Fd::File(p(0))) as u64),
+        "_open_osfhandle" => {
+            let fd = new_fd(ctx, Fd::File(p(0)));
+            set_fd_mode(ctx, fd, textmode::Mode::of_open_flags(p(1)).unwrap_or_default());
+            ok(fd as u64)
+        }
         "_access" | "_waccess" => {
             let path = path_arg(ctx, memory, arg(0), name == "_waccess");
             if crt::host_path_in(ctx, &path).is_some_and(|host| host.exists()) {
@@ -3707,7 +3932,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wide = name.starts_with("_w");
             let path = path_arg(ctx, memory, arg(0), wide);
             let mode = path_arg(ctx, memory, arg(1), wide);
-            let Some(flags) = mode_flags(&mode) else {
+            // "b", "t" or `_fmode`'s; a "ccs=" part: a Unicode mode
+            // (#942).
+            let (Some(flags), Some(asked)) = (mode_flags(&mode), textmode::open_mode(&mode)) else {
                 set_errno(ctx, memory, EINVAL);
                 return ok(0);
             };
@@ -3717,14 +3944,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     close_fd(ctx, old.fd);
                 }
             }
-            let binary = mode.contains(&b'b');
-            match open_path(ctx, &path, flags) {
+            let translation = asked.mode.unwrap_or_else(|| default_mode(ctx, memory));
+            match open_path(ctx, &path, flags, translation) {
                 Ok(fd) => {
+                    if let Some(ccs) = asked.ccs {
+                        unicode_start(ctx, fd, flags, ccs);
+                    }
                     if name.ends_with("freopen") {
-                        update_stream(ctx, arg(2), |s| *s = Stream { fd, binary, ..Stream::default() });
+                        update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
                         ok(arg(2))
                     } else {
-                        ok(new_stream_as(ctx, memory, fd, binary) as u64)
+                        ok(new_stream(ctx, memory, fd) as u64)
                     }
                 }
                 Err(error) => {
@@ -3734,8 +3964,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "_fdopen" => {
-            let binary = cstr(memory, arg(1)).contains(&b'b');
-            ok(new_stream_as(ctx, memory, p(0) as i32, binary) as u64)
+            let fd = p(0) as i32;
+            if let Some(mode) = textmode::open_mode(&cstr(memory, arg(1))).and_then(|asked| asked.mode) {
+                set_fd_mode(ctx, fd, mode);
+            }
+            ok(new_stream(ctx, memory, fd) as u64)
         }
         "fclose" => match state(ctx, |s| s.streams.remove(&p(0))) {
             Some(stream) => {
@@ -3770,6 +4003,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(bytes.len() as u64 / unit)
         }
         "fgetwc" => {
+            // A stream in another mode than text: its units (#942).
+            let mode = stream_mode(ctx, arg(0));
+            if mode != textmode::Mode::Text {
+                return ok(wide_unit(ctx, arg(0), mode).map_or(0xFFFF, u64::from));
+            }
             // A character of a narrow stream in the C locale (#785): a
             // UTF-8 one's bytes all read; what is no character is WEOF
             // and EILSEQ.
@@ -3831,8 +4069,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "fputc" | "fputwc" => {
             // A wide character in the C locale; one it cannot convert:
-            // WEOF and EILSEQ (#782).
-            let bytes = if name == "fputwc" {
+            // WEOF and EILSEQ (#782). To a stream in another mode than
+            // text, its UTF-16 unit; a narrow one to a Unicode stream
+            // fails (#942).
+            let mode = stream_mode(ctx, arg(1));
+            if name == "fputc" && mode.unicode() {
+                set_errno(ctx, memory, EINVAL);
+                return signed(-1);
+            }
+            let bytes = if name == "fputwc" && mode != textmode::Mode::Text {
+                (p(0) as u16).to_le_bytes().to_vec()
+            } else if name == "fputwc" {
                 match crt_ctype(ctx).narrow(&[p(0) as u16]) {
                     Ok(bytes) => bytes,
                     Err(_) => {
@@ -3855,6 +4102,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "fputs" => {
+            if stream_mode(ctx, arg(1)).unicode() {
+                set_errno(ctx, memory, EINVAL);
+                return signed(-1);
+            }
             let text = cstr(memory, arg(0));
             match stream_write(ctx, arg(1), &text) {
                 Some(_) => ok(0),
@@ -4024,9 +4275,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
             };
+            let mode = stream_mode(ctx, arg(1));
+            if !wide && mode.unicode() {
+                set_errno(ctx, memory, EINVAL);
+                return signed(-1);
+            }
             let bytes = if !wide {
                 unicode::wide_to_ansi(&text)
-            } else if stream(ctx, arg(1)).is_some_and(|s| s.binary) {
+            } else if mode != textmode::Mode::Text {
                 text.iter().flat_map(|unit| unit.to_le_bytes()).collect()
             } else if msvcrt {
                 let (bytes, left_out) = crt_ctype(ctx).stream_bytes(&text, None);

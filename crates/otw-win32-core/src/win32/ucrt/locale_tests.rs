@@ -413,18 +413,7 @@ impl Replay {
         let errno = self.errno();
         assert_eq!(self.call("fclose", &[file]), 0, "{line}");
         let written = std::fs::read(self.drive.join("CRTLOCALE.TMP")).unwrap();
-        // OTW's streams have no text mode: a line feed goes to the file
-        // as it is, where Windows' "w" stream writes CR LF (#942).
-        let mut want = hex_bytes(wanted["file"]);
-        if mode == "w" {
-            let mut at = 0;
-            while at + 1 < want.len() {
-                if want[at] == 0x0D && want[at + 1] == 0x0A {
-                    want.remove(at);
-                }
-                at += 1;
-            }
-        }
+        let want = hex_bytes(wanted["file"]);
         let show = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         self.expect(
             line,

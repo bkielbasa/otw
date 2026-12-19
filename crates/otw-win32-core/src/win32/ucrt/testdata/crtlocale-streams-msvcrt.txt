@@ -1,0 +1,104 @@
+# A stream's text mode in msvcrt.dll (#942): the output of
+# scripts/windows-oracle/crtlocale.c run as `crtlocale.exe msvcrt streams
+# PART` for the parts basic, u0 to u12 (each a process of its own) and
+# reads, x64, on Windows Server 2025 10.0.26100.34034 (runner image
+# win25-vs2026 20261213.340.1), GitHub Actions run
+# https://github.com/bkielbasa/otw/actions/runs/50496540369; the export
+# lines each part printed first are left out. Replayed by
+# ucrt/textmode_tests.rs.
+global name="C" => "C"
+stream case=fputs mode=w => ret=0 file=610d0a620d0d0a630d0a0d0a
+stream case=fputc mode=w => ret=10 ret2=13 ret3=26 file=0d0a0d1a
+stream case=fwrite mode=w => ret=6 ret2=2 file=780d0a790d0a007a61620d0a63640d0a
+stream case=fputs mode=wt => ret=0 file=610d0a620d0d0a630d0a0d0a
+stream case=fputc mode=wt => ret=10 ret2=13 ret3=26 file=0d0a0d1a
+stream case=fwrite mode=wt => ret=6 ret2=2 file=780d0a790d0a007a61620d0a63640d0a
+stream case=fputs mode=wb => ret=0 file=610a620d0a630a0a
+stream case=fputc mode=wb => ret=10 ret2=13 ret3=26 file=0a0d1a
+stream case=fwrite mode=wb => ret=6 ret2=2 file=780a790a007a61620a63640a
+stream case=fputs mode=w+ => ret=0 file=610d0a620d0d0a630d0a0d0a
+stream case=fputc mode=w+ => ret=10 ret2=13 ret3=26 file=0d0a0d1a
+stream case=fwrite mode=w+ => ret=6 ret2=2 file=780d0a790d0a007a61620d0a63640d0a
+stream case=fputs mode=a => ret=0 file=780d0a790d0a007a61620d0a63640d0a610d0a620d0d0a630d0a0d0a
+stream case=fputc mode=a => ret=10 ret2=13 ret3=26 file=780d0a790d0a007a61620d0a63640d0a610d0a620d0d0a630d0a0d0a0d0a0d1a
+stream case=fwrite mode=a => ret=6 ret2=2 file=780d0a790d0a007a61620d0a63640d0a610d0a620d0d0a630d0a0d0a0d0a0d1a780d0a790d0a007a61620d0a63640d0a
+stream case=fputs mode=w+b => ret=0 file=610a620d0a630a0a
+stream case=fputc mode=w+b => ret=10 ret2=13 ret3=26 file=0a0d1a
+stream case=fwrite mode=w+b => ret=6 ret2=2 file=780a790a007a61620a63640a
+global name="C" => "C"
+stream case=fputwc mode=w => ret=10 errno=0 ret2=65535 errno=42 ret3=65535 errno=42 ret4=122 errno=0 file=0d0a7a
+stream case=fputws mode=w => ret=-1 errno=42 file=61
+stream case=fputwc mode=wb => ret=10 errno=0 ret2=322 errno=0 ret3=1078 errno=0 ret4=122 errno=0 file=0a00420136047a00
+stream case=fputws mode=wb => ret=0 errno=0 file=6100420136040a006200
+global name=".1250" => "English_United States.1250"
+stream case=fputwc mode=w => ret=10 errno=0 ret2=322 errno=0 ret3=65535 errno=42 ret4=122 errno=0 file=0d0ab37a
+stream case=fputws mode=w => ret=-1 errno=42 file=61b3
+stream case=fputwc mode=wb => ret=10 errno=0 ret2=322 errno=0 ret3=1078 errno=0 ret4=122 errno=0 file=0a00420136047a00
+stream case=fputws mode=wb => ret=0 errno=0 file=6100420136040a006200
+global name="C" => "C"
+stream case=read-text mode=r src=610d0a620d630d0d0a640a0d651a660d0a => fgetc=97,10,98,13,99,13,10,100,10,13,101,-1 tell=17 fread=11 got=610a620d630d0a640a0d65cccccccccc tell=17 fgets= =610a| =620d630d0a| =640a| =0d65|NULL
+stream case=read-text mode=rt src=610d0a620d630d0d0a640a0d651a660d0a => fgetc=97,10,98,13,99,13,10,100,10,13,101,-1 tell=17 fread=11 got=610a620d630d0a640a0d65cccccccccc tell=17 fgets= =610a| =620d630d0a| =640a| =0d65|NULL
+stream case=read-text mode=rb src=610d0a620d630d0d0a640a0d651a660d0a => fgetc=97,13,10,98,13,99,13,13,10,100,10,13,101,26,102,13,10,-1 tell=17 fread=17 got=610d0a620d630d0d0a640a0d651a660d tell=17 fgets= =610d0a| =620d630d0d0a| =640a| =0d651a660d0a|NULL
+stream case=read-cr-end mode=r src=610d => fgetc=97,13,-1 tell=2 fread=2 got=610dcccccccccccccccccccccccccccc tell=2 fgets= =610d|NULL
+stream case=read-cr-cr mode=r src=780d0d => fgetc=120,13,13,-1 tell=3 fread=3 got=780d0dcccccccccccccccccccccccccc tell=3 fgets= =780d0d|NULL
+stream case=read-text mode=r+ src=610d0a620d630d0d0a640a0d651a660d0a => fgetc=97,10,98,13,99,13,10,100,10,13,101,-1 tell=17 fread=11 got=610a620d630d0a640a0d65cccccccccc tell=17 fgets= =610a| =620d630d0a| =640a| =0d65|NULL
+stream case=open-default mode=0 => fd=1 write=5 file=610d0a620d0d0a read=5 got=610a620d0a0d0acc
+stream case=open-text mode=4000 => fd=1 write=5 file=610d0a620d0d0a read=5 got=610a620d0a0d0acc
+stream case=open-binary mode=8000 => fd=1 write=5 file=610a620d0a read=5 got=610a620d0acccccc
+stream case=setmode-flushed mode=w => set1=16384 errno=0 set2=32768 errno=0 file=610d0a620a630d0a
+stream case=setmode-buffered mode=w => set1=16384 errno=0 set2=32768 errno=0 file=610d0a620d0a630d0a
+stream case=setmode-same mode=w => set1=16384 errno=0 set2=16384 errno=0 file=610d0a620d0a630d0a
+stream case=setmode-bad mode=w => set1=-1 errno=22 set2=-1 errno=22 file=610d0a620d0a630d0a
+stream case=setmode-bad-fd mode=- => ret=-1 errno=9
+stream case=setmode-stdout mode=- => ret=16384 errno=0 ret2=32768 errno=0
+stream case=fmode mode=- => get=0 was=0 set=0 now=32768 bad=22 errno=22
+stream case=fputs mode=w => ret=0 file=610a620d0a630a0a
+stream case=fputc mode=w => ret=10 ret2=13 ret3=26 file=0a0d1a
+stream case=fwrite mode=w => ret=6 ret2=2 file=780a790a007a61620a63640a
+stream case=fputs mode=wt => ret=0 file=610d0a620d0d0a630d0a0d0a
+stream case=fputc mode=wt => ret=10 ret2=13 ret3=26 file=0d0a0d1a
+stream case=fwrite mode=wt => ret=6 ret2=2 file=780d0a790d0a007a61620d0a63640d0a
+stream case=open-fmode-binary mode=0 => fd=1 write=5 file=610a620d0a read=5 got=610a620d0acccccc
+# exit basic 0
+stream case=u16text mode=w => set=16384 errno=0 fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=610042010d000a0036047a7a
+# exit u0 0
+stream case=u8text mode=w => set=16384 errno=0 fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=61c5820d0ad0b6e7a9ba
+# exit u1 0
+stream case=wtext mode=w => set=16384 errno=0 fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=610042010d000a0036047a7a
+# exit u2 0
+stream case=u16text-wb mode=wb => set=32768 errno=0 fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=610042010d000a0036047a7a
+# exit u3 0
+stream case=ccs mode=w, ccs=UTF-8 => fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=efbbbf61c5820d0ad0b6e7a9ba
+# exit u4 0
+stream case=ccs mode=w, ccs=UTF-16LE => fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=fffe610042010d000a0036047a7a
+# exit u5 0
+stream case=ccs mode=w, ccs=UNICODE => fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=fffe610042010d000a0036047a7a
+# exit u6 0
+stream case=ccs mode=wt,ccs=UTF-8 => fputws=0 errno=0 fputwc=1078 errno=0 fputs=-1 errno=22 fputc=-1 errno=22 fwrite=2 errno=0 file=efbbbf61c5820d0ad0b6e7a9ba
+# exit u7 0
+stream case=ccs mode=wb, ccs=UTF-8 => fputws=0 errno=0 fputwc=1078 errno=0 fputs=0 errno=0 fputc=121 errno=0 fwrite=2 errno=0 file=610042010a003604780a797a7a
+# exit u8 0
+stream case=ccs mode=w, ccs=ANSI => fopen=NULL errno=22
+# exit u9 0
+stream case=setmode-u16 mode=w => set1=16384 errno=0 set2=65536 errno=22 file=610d0a630d0a
+# exit u10 0
+stream case=setmode-u8 mode=w => set1=16384 errno=0 set2=65536 errno=22 file=610d0a630d0a
+# exit u11 0
+stream case=setmode-wtext mode=w => set1=16384 errno=0 set2=65536 errno=22 file=610d0a630d0a
+# exit u12 0
+stream case=wread-u16-bom mode=r, ccs=UNICODE src=fffe61000d000a0042016200 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u16-bom mode=r, ccs=UTF-16LE src=fffe61000d000a0042016200 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u16-bom mode=r, ccs=UTF-8 src=fffe61000d000a0042016200 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u16-plain mode=r, ccs=UTF-16LE src=61000d000a004201 => fgetwc=0061/0,000a/0,0142/0,ffff/0
+stream case=wread-u16-plain mode=r, ccs=UNICODE src=61000d000a004201 => fgetwc=0061/0,0000/0,000d/0,0000/0,000a/0,0000/0,0042/0,0001/0,ffff/0
+stream case=wread-u8-bom mode=r, ccs=UTF-8 src=efbbbf610d0ac58262 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u8-bom mode=r, ccs=UNICODE src=efbbbf610d0ac58262 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u8-plain mode=r, ccs=UTF-8 src=610d0ac58262 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+stream case=wread-u8-plain mode=r, ccs=UNICODE src=610d0ac58262 => fgetwc=0061/0,000a/0,00c5/0,0082/0,0062/0,ffff/0
+stream case=wread-narrow mode=r src=610d0ab362 => fgetwc=0061/0,000a/0,00b3/0,0062/0,ffff/0
+stream case=wread-narrow mode=rb src=610d0ab362 => fgetwc=0d61/0,b30a/0,ffff/0
+stream case=wread-u16-plain mode=rb src=61000d000a004201 => fgetwc=0061/0,000d/0,000a/0,0142/0,ffff/0
+global name=".1250" => "English_United States.1250"
+stream case=wread-narrow mode=r src=610d0ab362 => fgetwc=0061/0,000a/0,0142/0,0062/0,ffff/0
+global name="C" => "C"
+# exit reads 0

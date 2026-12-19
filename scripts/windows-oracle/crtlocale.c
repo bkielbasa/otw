@@ -11,12 +11,19 @@
  *     crtlocale.exe ucrtbase > crtlocale-ucrtbase.txt
  *     crtlocale.exe msvcrt > crtlocale-msvcrt.txt
  *
+ * `crtlocale.exe DLL streams PART` prints a stream's text mode instead
+ * (#942: PART is basic, reads, or uN for the Nth Unicode mode, each of
+ * those in a process of its own), `crtlocale.exe DLL dbcs` the
+ * conversions of the double-byte locales .932, .936, .949 and .950 and
+ * of .1253's bytes that are no character (#963).
+ *
  * Every line is `op key=value ... => key=value ...`; bytes and UTF-16
  * units are in hex, buffers are filled with 0xCC first and printed whole.
  */
 #include <windows.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef void *LOC;
@@ -627,6 +634,672 @@ static void shapes(LOC loc)
     }
 }
 
+/* ── #942: a stream's text mode; #963: a double-byte locale ── */
+
+typedef void *(__cdecl *OPEN_FN)(const char *, const char *);
+static int (__cdecl *p_fputs)(const char *, void *);
+static int (__cdecl *p_fputc)(int, void *);
+static size_t (__cdecl *p_fwrite)(const void *, size_t, size_t, void *);
+static size_t (__cdecl *p_fread)(void *, size_t, size_t, void *);
+static unsigned short (__cdecl *p_fputwc)(wchar_t, void *);
+static int (__cdecl *p_fputws)(const wchar_t *, void *);
+static unsigned short (__cdecl *p_fgetwc)(void *);
+static int (__cdecl *p_fgetc)(void *);
+static char *(__cdecl *p_fgets)(char *, int, void *);
+static long (__cdecl *p_ftell)(void *);
+static int (__cdecl *p_fflush)(void *);
+static int (__cdecl *p_fileno)(void *);
+static int (__cdecl *p_setmode)(int, int);
+static int (__cdecl *p_open)(const char *, int, ...);
+static int (__cdecl *p_write)(int, const void *, unsigned);
+static int (__cdecl *p_read)(int, void *, unsigned);
+static int (__cdecl *p_close)(int);
+static int (__cdecl *p_set_fmode)(int);
+static int (__cdecl *p_get_fmode)(int *);
+
+#define TMP "crtlocale.tmp"
+
+/* The file's bytes, as `file=`. */
+static void dump(void)
+{
+    unsigned char bytes[64];
+    int count = 0;
+    FILE *back = fopen(TMP, "rb");
+    if (back) {
+        count = (int)fread(bytes, 1, sizeof bytes, back);
+        fclose(back);
+    }
+    hexb("file", bytes, count);
+    if (!count)
+        printf("-");
+}
+
+/* Make the file hold `count` bytes, written by this program's own C library. */
+static void put_raw(const char *bytes, int count)
+{
+    FILE *f = fopen(TMP, "wb");
+    if (f) {
+        fwrite(bytes, 1, (size_t)count, f);
+        fclose(f);
+    }
+}
+
+static void sbegin(const char *name, const char *mode)
+{
+    printf("stream case=%s mode=%s", name, mode);
+    *p_errno() = 0;
+}
+
+static void sret(const char *key, long value)
+{
+    printf(" %s=%ld", key, value);
+    fflush(stdout);
+}
+
+static void serr(void)
+{
+    printf(" errno=%d", *p_errno());
+    *p_errno() = 0;
+    fflush(stdout);
+}
+
+static void send_(void)
+{
+    dump();
+    printf("\n");
+    fflush(stdout);
+}
+
+static void *sopen(const char *mode)
+{
+    void *f = p_fopen(TMP, mode);
+    if (!f)
+        printf(" fopen=NULL errno=%d\n", *p_errno());
+    return f;
+}
+
+/* Narrow output to a stream opened with `mode`. */
+static void narrow_out(const char *mode)
+{
+    void *f;
+    sbegin("fputs", mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    sret("ret", p_fputs("a\nb\r\nc\n\n", f));
+    p_fclose(f);
+    send_();
+
+    sbegin("fputc", mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    sret("ret", p_fputc('\n', f));
+    sret("ret2", p_fputc('\r', f));
+    sret("ret3", p_fputc(0x1A, f));
+    p_fclose(f);
+    send_();
+
+    sbegin("fwrite", mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    sret("ret", (long)p_fwrite("x\ny\n\0z", 1, 6, f));
+    sret("ret2", (long)p_fwrite("ab\ncd\n", 3, 2, f));
+    p_fclose(f);
+    send_();
+}
+
+/* Wide output (fputwc, fputws) to a stream opened with `mode`. */
+static void wide_out(const char *mode)
+{
+    static const wchar_t text[] = {'a', 0x142, 0x436, '\n', 'b', 0};
+    void *f;
+    if (!p_fputwc || !p_fputws)
+        return;
+    sbegin("fputwc", mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    sret("ret", p_fputwc(L'\n', f));
+    serr();
+    sret("ret2", p_fputwc(0x142, f));
+    serr();
+    sret("ret3", p_fputwc(0x436, f));
+    serr();
+    sret("ret4", p_fputwc('z', f));
+    serr();
+    p_fclose(f);
+    send_();
+
+    sbegin("fputws", mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    sret("ret", p_fputws(text, f));
+    serr();
+    p_fclose(f);
+    send_();
+}
+
+/* A stream's reads of what `bytes` holds, opened with `mode`. */
+static void reads(const char *name, const char *bytes, int count, const char *mode)
+{
+    void *f;
+    int i, c;
+    char line[16];
+    unsigned char buf[32];
+    put_raw(bytes, count);
+    printf("stream case=read-%s mode=%s", name, mode);
+    hexb("src", (const unsigned char *)bytes, count);
+    printf(" =>");
+    *p_errno() = 0;
+    if (!(f = sopen(mode)))
+        return;
+    printf(" fgetc=");
+    for (i = 0; i < 20; i++) {
+        c = p_fgetc(f);
+        printf("%s%d", i ? "," : "", c);
+        if (c == -1)
+            break;
+    }
+    if (p_ftell)
+        sret("tell", p_ftell(f));
+    p_fclose(f);
+    if (!(f = sopen(mode)))
+        return;
+    memset(buf, 0xCC, sizeof buf);
+    sret("fread", (long)p_fread(buf, 1, sizeof buf, f));
+    hexb("got", buf, 16);
+    if (p_ftell)
+        sret("tell", p_ftell(f));
+    p_fclose(f);
+    if (!(f = sopen(mode)))
+        return;
+    printf(" fgets=");
+    for (i = 0; i < 8; i++) {
+        memset(line, 0xCC, sizeof line);
+        if (!p_fgets(line, sizeof line, f)) {
+            printf("%sNULL", i ? "|" : "");
+            break;
+        }
+        printf("%s", i ? "|" : "");
+        hexb("", (const unsigned char *)line, (int)strlen(line));
+    }
+    p_fclose(f);
+    printf("\n");
+    fflush(stdout);
+}
+
+/* Wide reads (fgetwc) of what `bytes` holds, opened with `mode`. */
+static void wide_reads(const char *name, const char *bytes, int count, const char *mode)
+{
+    void *f;
+    int i;
+    unsigned c;
+    if (!p_fgetwc)
+        return;
+    put_raw(bytes, count);
+    printf("stream case=wread-%s mode=%s", name, mode);
+    hexb("src", (const unsigned char *)bytes, count);
+    printf(" =>");
+    *p_errno() = 0;
+    if (!(f = sopen(mode)))
+        return;
+    printf(" fgetwc=");
+    for (i = 0; i < 12; i++) {
+        c = p_fgetwc(f);
+        printf("%s%04x/%d", i ? "," : "", c, *p_errno());
+        *p_errno() = 0;
+        if (c == 0xFFFF)
+            break;
+    }
+    p_fclose(f);
+    printf("\n");
+    fflush(stdout);
+}
+
+/* The descriptor's functions: _open with `flags`, _write, _read. */
+static void lowio(const char *name, int flags)
+{
+    int fd;
+    unsigned char buf[16];
+    if (!p_open || !p_write || !p_read || !p_close)
+        return;
+    printf("stream case=open-%s mode=%x =>", name, flags);
+    fd = p_open(TMP, 0x0301 | flags, 0x180); /* _O_WRONLY | _O_CREAT | _O_TRUNC */
+    sret("fd", fd >= 0 ? 1 : fd);
+    if (fd < 0) {
+        serr();
+        printf("\n");
+        return;
+    }
+    sret("write", p_write(fd, "a\nb\r\n", 5));
+    p_close(fd);
+    dump();
+    fd = p_open(TMP, flags, 0); /* _O_RDONLY */
+    memset(buf, 0xCC, sizeof buf);
+    sret("read", p_read(fd, buf, sizeof buf));
+    hexb("got", buf, 8);
+    p_close(fd);
+    printf("\n");
+    fflush(stdout);
+}
+
+/* _setmode on a stream's descriptor between writes. */
+static void setmode_case(const char *name, int first, int second, int flush_between)
+{
+    void *f;
+    int fd;
+    if (!p_setmode || !p_fileno)
+        return;
+    sbegin(name, "w");
+    printf(" =>");
+    if (!(f = sopen("w")))
+        return;
+    fd = p_fileno(f);
+    p_fputs("a\n", f);
+    if (flush_between)
+        p_fflush(f);
+    sret("set1", p_setmode(fd, first));
+    serr();
+    p_fputs("b\n", f);
+    if (flush_between)
+        p_fflush(f);
+    sret("set2", p_setmode(fd, second));
+    serr();
+    p_fputs("c\n", f);
+    p_fclose(f);
+    send_();
+}
+
+/* A Unicode mode (_setmode's _O_U16TEXT, _O_U8TEXT, _O_WTEXT, or a
+ * "ccs=" mode): what each output function does there. */
+static void unicode_out(const char *name, const char *mode, int set)
+{
+    static const wchar_t text[] = {'a', 0x142, '\n', 0};
+    void *f;
+    sbegin(name, mode);
+    printf(" =>");
+    if (!(f = sopen(mode)))
+        return;
+    if (set) {
+        sret("set", p_setmode(p_fileno(f), set));
+        serr();
+    }
+    if (p_fputws) {
+        sret("fputws", p_fputws(text, f));
+        serr();
+    }
+    if (p_fputwc) {
+        sret("fputwc", p_fputwc(0x436, f));
+        serr();
+    }
+    sret("fputs", p_fputs("x\n", f));
+    serr();
+    sret("fputc", p_fputc('y', f));
+    serr();
+    sret("fwrite", (long)p_fwrite("zz", 1, 2, f));
+    serr();
+    p_fclose(f);
+    send_();
+}
+
+static void streams(const char *part)
+{
+    static const char *const out_modes[] = {"w", "wt", "wb", "w+", "a", "w+b"};
+    static const char text_file[] = "a\r\nb\rc\r\r\nd\n\re\x1A" "f\r\n";
+    static const char cr_end[] = "a\r";
+    static const char cr_cr[] = "x\r\r";
+    static const char u16_bom[] = "\xFF\xFE" "a\0" "\r\0" "\n\0" "\x42\x01" "b\0";
+    static const char u16_plain[] = "a\0" "\r\0" "\n\0" "\x42\x01";
+    static const char u8_bom[] = "\xEF\xBB\xBF" "a\r\n\xC5\x82" "b";
+    static const char u8_plain[] = "a\r\n\xC5\x82" "b";
+    static const char narrow_wide[] = "a\r\n\xB3" "b";
+    int i, before = 777;
+
+    p_fputs = get("fputs");
+    p_fputc = get("fputc");
+    p_fwrite = get("fwrite");
+    p_fread = get("fread");
+    p_fputwc = get("fputwc");
+    p_fputws = get("fputws");
+    p_fgetwc = get("fgetwc");
+    p_fgetc = get("fgetc");
+    p_fgets = get("fgets");
+    p_ftell = get("ftell");
+    p_fflush = get("fflush");
+    p_fileno = get("_fileno");
+    p_setmode = get("_setmode");
+    p_open = get("_open");
+    p_write = get("_write");
+    p_read = get("_read");
+    p_close = get("_close");
+    p_set_fmode = get("_set_fmode");
+    p_get_fmode = get("_get_fmode");
+    if (!p_fopen || !p_fclose || !p_fputs || !p_fputc || !p_fwrite || !p_fread || !p_fgetc || !p_fgets) {
+        printf("no stream functions\n");
+        return;
+    }
+
+    if (!strcmp(part, "basic")) {
+        set_global("C");
+        for (i = 0; i < (int)(sizeof out_modes / sizeof *out_modes); i++)
+            narrow_out(out_modes[i]);
+        for (i = 0; i < 2; i++) {
+            set_global(i ? ".1250" : "C");
+            wide_out("w");
+            wide_out("wb");
+        }
+        set_global("C");
+
+        reads("text", text_file, (int)sizeof text_file - 1, "r");
+        reads("text", text_file, (int)sizeof text_file - 1, "rt");
+        reads("text", text_file, (int)sizeof text_file - 1, "rb");
+        reads("cr-end", cr_end, (int)sizeof cr_end - 1, "r");
+        reads("cr-cr", cr_cr, (int)sizeof cr_cr - 1, "r");
+        reads("text", text_file, (int)sizeof text_file - 1, "r+");
+
+        lowio("default", 0);
+        lowio("text", 0x4000);
+        lowio("binary", 0x8000);
+
+        setmode_case("setmode-flushed", 0x8000, 0x4000, 1);
+        setmode_case("setmode-buffered", 0x8000, 0x4000, 0);
+        setmode_case("setmode-same", 0x4000, 0x4000, 1);
+        setmode_case("setmode-bad", 0x1234, 0, 1);
+        if (p_setmode) {
+            printf("stream case=setmode-bad-fd mode=- =>");
+            *p_errno() = 0;
+            sret("ret", p_setmode(99, 0x8000));
+            serr();
+            printf("\n");
+            printf("stream case=setmode-stdout mode=- =>");
+            sret("ret", p_setmode(1, 0x8000));
+            serr();
+            sret("ret2", p_setmode(1, 0x4000));
+            serr();
+            printf("\n");
+            fflush(stdout);
+        }
+
+        if (p_set_fmode && p_get_fmode) {
+            printf("stream case=fmode mode=- =>");
+            *p_errno() = 0;
+            sret("get", p_get_fmode(&before));
+            sret("was", before);
+            sret("set", p_set_fmode(0x8000));
+            p_get_fmode(&before);
+            sret("now", before);
+            sret("bad", p_set_fmode(0x1234));
+            serr();
+            printf("\n");
+            narrow_out("w");
+            narrow_out("wt");
+            lowio("fmode-binary", 0);
+            p_set_fmode(0x4000);
+        }
+    } else if (part[0] == 'u') {
+        /* One a process: a run-time may end the process for what it
+         * takes as a programming error. */
+        static const struct { const char *name, *mode; int set; } UNICODE[] = {
+            {"u16text", "w", 0x20000}, {"u8text", "w", 0x40000}, {"wtext", "w", 0x10000},
+            {"u16text-wb", "wb", 0x20000}, {"ccs", "w, ccs=UTF-8", 0}, {"ccs", "w, ccs=UTF-16LE", 0},
+            {"ccs", "w, ccs=UNICODE", 0}, {"ccs", "wt,ccs=UTF-8", 0}, {"ccs", "wb, ccs=UTF-8", 0},
+            {"ccs", "w, ccs=ANSI", 0}, {"setmode-u16", NULL, 0x20000}, {"setmode-u8", NULL, 0x40000},
+            {"setmode-wtext", NULL, 0x10000},
+        };
+        int n = atoi(part + 1);
+        if (n < 0 || n >= (int)(sizeof UNICODE / sizeof *UNICODE))
+            return;
+        if (UNICODE[n].mode)
+            unicode_out(UNICODE[n].name, UNICODE[n].mode, UNICODE[n].set);
+        else
+            setmode_case(UNICODE[n].name, UNICODE[n].set, 0x4000, 1);
+    } else if (!strcmp(part, "reads")) {
+        wide_reads("u16-bom", u16_bom, (int)sizeof u16_bom - 1, "r, ccs=UNICODE");
+        wide_reads("u16-bom", u16_bom, (int)sizeof u16_bom - 1, "r, ccs=UTF-16LE");
+        wide_reads("u16-bom", u16_bom, (int)sizeof u16_bom - 1, "r, ccs=UTF-8");
+        wide_reads("u16-plain", u16_plain, (int)sizeof u16_plain - 1, "r, ccs=UTF-16LE");
+        wide_reads("u16-plain", u16_plain, (int)sizeof u16_plain - 1, "r, ccs=UNICODE");
+        wide_reads("u8-bom", u8_bom, (int)sizeof u8_bom - 1, "r, ccs=UTF-8");
+        wide_reads("u8-bom", u8_bom, (int)sizeof u8_bom - 1, "r, ccs=UNICODE");
+        wide_reads("u8-plain", u8_plain, (int)sizeof u8_plain - 1, "r, ccs=UTF-8");
+        wide_reads("u8-plain", u8_plain, (int)sizeof u8_plain - 1, "r, ccs=UNICODE");
+        wide_reads("narrow", narrow_wide, (int)sizeof narrow_wide - 1, "r");
+        wide_reads("narrow", narrow_wide, (int)sizeof narrow_wide - 1, "rb");
+        wide_reads("u16-plain", u16_plain, (int)sizeof u16_plain - 1, "rb");
+        set_global(".1250");
+        wide_reads("narrow", narrow_wide, (int)sizeof narrow_wide - 1, "r");
+        set_global("C");
+    }
+    remove(TMP);
+}
+
+/* A double-byte locale's conversions (#963): the same lines as
+ * `conversions` prints, of the bytes of a character of the code page and
+ * of characters cut short. */
+static void dbcs_conversions(const char *loc_name, LOC loc, int code_page)
+{
+    wchar_t han[] = {0x4E2D, 0};
+    wchar_t han_a[] = {0x4E2D, 'a', 0};
+    wchar_t a_han[] = {'a', 0x4E2D, 0};
+    wchar_t thai[] = {0x0E01, 'a', 0};
+    char pair[4] = {0}, lead[2] = {0}, trail[2] = {0}, pair_a[8] = {0}, a_lead[4] = {0}, lead_nul[4] = {0};
+    char tail[8] = {0};
+    int got;
+
+    got = WideCharToMultiByte(code_page, 0, han, 1, pair, 2, NULL, NULL);
+    printf("# loc=%s cp=%d han=%d %02x%02x\n", loc_name, code_page, got, (unsigned char)pair[0], (unsigned char)pair[1]);
+    lead[0] = pair[0];
+    trail[0] = pair[1];
+    pair_a[0] = pair[0];
+    pair_a[1] = pair[1];
+    pair_a[2] = 'a';
+    a_lead[0] = 'a';
+    a_lead[1] = pair[0];
+    lead_nul[0] = pair[0];
+    strcpy(tail, pair_a);
+    tail[3] = pair[0];
+
+    if (p_mbcurmax_l) {
+        begin("mb_cur_max_l", loc_name);
+        flush();
+        printf(" ret=%d", p_mbcurmax_l(loc));
+        end();
+    }
+    mbstowcs_case(loc_name, loc, pair_a, 8, 1);
+    mbstowcs_case(loc_name, loc, pair_a, 1, 1);
+    mbstowcs_case(loc_name, loc, pair_a, 2, 1);
+    mbstowcs_case(loc_name, loc, pair_a, 0, 0);
+    mbstowcs_case(loc_name, loc, lead, 8, 1);
+    mbstowcs_case(loc_name, loc, lead, 0, 0);
+    mbstowcs_case(loc_name, loc, a_lead, 8, 1);
+    mbstowcs_case(loc_name, loc, a_lead, 1, 1);
+    mbstowcs_case(loc_name, loc, tail, 8, 1);
+    mbstowcs_case(loc_name, loc, tail, 0, 0);
+    mbstowcs_case(loc_name, loc, trail, 8, 1);
+    mbstowcs_s_case(loc_name, loc, pair_a, 8, -1, 1);
+    mbstowcs_s_case(loc_name, loc, pair_a, 2, -1, 1);
+    mbstowcs_s_case(loc_name, loc, pair_a, 8, 1, 1);
+    mbstowcs_s_case(loc_name, loc, a_lead, 8, -1, 1);
+    mbstowcs_s_case(loc_name, loc, pair_a, 0, 0, 0);
+    wcstombs_case(loc_name, loc, han_a, 16, 1);
+    wcstombs_case(loc_name, loc, han_a, 1, 1);
+    wcstombs_case(loc_name, loc, han_a, 2, 1);
+    wcstombs_case(loc_name, loc, han_a, 3, 1);
+    wcstombs_case(loc_name, loc, han_a, 0, 0);
+    wcstombs_case(loc_name, loc, a_han, 2, 1);
+    wcstombs_case(loc_name, loc, a_han, 3, 1);
+    wcstombs_case(loc_name, loc, thai, 16, 1);
+    wcstombs_case(loc_name, loc, thai, 0, 0);
+    wcstombs_s_case(loc_name, loc, han_a, 16, -1, 1);
+    wcstombs_s_case(loc_name, loc, han_a, 2, -1, 1);
+    wcstombs_s_case(loc_name, loc, han_a, 3, -1, 1);
+    wcstombs_s_case(loc_name, loc, a_han, 3, -1, 1);
+    wcstombs_s_case(loc_name, loc, han_a, 16, 1, 1);
+    wcstombs_s_case(loc_name, loc, a_han, 16, 1, 1);
+    wcstombs_s_case(loc_name, loc, han_a, 0, 0, 0);
+    wcstombs_s_case(loc_name, loc, thai, 16, -1, 1);
+    mbtowc_case(loc_name, loc, pair_a, 1, 1);
+    mbtowc_case(loc_name, loc, pair_a, 2, 1);
+    mbtowc_case(loc_name, loc, pair_a, 3, 1);
+    mbtowc_case(loc_name, loc, lead_nul, 2, 1);
+    mbtowc_case(loc_name, loc, trail, 1, 1);
+    mbtowc_case(loc_name, loc, "\xB1", 1, 1);
+    mbtowc_case(loc_name, loc, "\x80", 1, 1);
+    mbtowc_case(loc_name, loc, "\xFF", 1, 1);
+    mbtowc_case(loc_name, loc, "\xA0", 1, 1);
+    mbtowc_case(loc_name, loc, pair_a, 2, 0);
+    wctomb_case(loc_name, loc, 0x4E2D);
+    wctomb_case(loc_name, loc, 0x0E01);
+    wctomb_case(loc_name, loc, 0xFF71);
+    if (p_wctomb_s_l) {
+        unsigned char out[8];
+        int r, written = 777, size;
+        for (size = 0; size <= 2; size++) {
+            memset(out, 0xCC, sizeof out);
+            begin("wctomb_s_l", loc_name);
+            printf(" wc=4e2d size=%d", size);
+            flush();
+            r = p_wctomb_s_l(&written, (char *)out, (size_t)size, 0x4E2D, loc);
+            printf(" ret=%d written=%d", r, written);
+            hexb("out", out, 8);
+            end();
+        }
+    }
+    mbstrlen_case(loc_name, loc, pair_a, 1);
+    mbstrlen_case(loc_name, loc, pair_a, 2);
+    mbstrlen_case(loc_name, loc, pair_a, 3);
+    mbstrlen_case(loc_name, loc, a_lead, 2);
+    mbstrlen_case(loc_name, loc, tail, 4);
+    mbstrlen_case(loc_name, loc, trail, 1);
+}
+
+/* .1253's bytes that are no character. */
+static void greek_holes(const char *loc_name, LOC loc)
+{
+    static const char *const bytes[] = {"\xAA", "\xD2", "\xFF", "a\xAA" "b", "\xB3"};
+    int i;
+    if (p_mbcurmax_l) {
+        begin("mb_cur_max_l", loc_name);
+        flush();
+        printf(" ret=%d", p_mbcurmax_l(loc));
+        end();
+    }
+    for (i = 0; i < (int)(sizeof bytes / sizeof *bytes); i++) {
+        mbstowcs_case(loc_name, loc, bytes[i], 8, 1);
+        mbstowcs_case(loc_name, loc, bytes[i], 0, 0);
+        mbstowcs_s_case(loc_name, loc, bytes[i], 8, -1, 1);
+        mbtowc_case(loc_name, loc, bytes[i], 1, 1);
+        mbstrlen_case(loc_name, loc, bytes[i], 4);
+    }
+    wctomb_case(loc_name, loc, 0xF8F9);
+    wctomb_case(loc_name, loc, 0x03B6);
+}
+
+static void global_case(int category, const char *name)
+{
+    const char *got = p_setlocale(category, name);
+    printf("global2 category=%d name=%s%s%s => \"%s\"\n", category, name ? "\"" : "", name ? name : "NULL", name ? "\"" : "",
+           got ? got : "NULL");
+    fflush(stdout);
+}
+
+/* fgetwc and fputwc on a narrow stream in setlocale's locale. */
+static void dbcs_streams(const char *loc_name, int code_page)
+{
+    wchar_t han[] = {0x4E2D, 0};
+    char pair[4] = {0}, bytes[8];
+    void *f;
+    int i;
+    unsigned c;
+    if (!p_fgetwc || !p_fputwc)
+        return;
+    WideCharToMultiByte(code_page, 0, han, 1, pair, 2, NULL, NULL);
+    bytes[0] = pair[0];
+    bytes[1] = pair[1];
+    bytes[2] = 'a';
+    bytes[3] = pair[0];
+    wide_reads(loc_name, bytes, 4, "r");
+    wide_reads(loc_name, bytes, 4, "rb");
+    bytes[3] = '\r';
+    bytes[4] = '\n';
+    bytes[5] = pair[0];
+    bytes[6] = '\n';
+    wide_reads(loc_name, bytes, 7, "r");
+    for (i = 0; i < 2; i++) {
+        const char *mode = i ? "wb" : "w";
+        printf("stream case=wput-%s mode=%s =>", loc_name, mode);
+        *p_errno() = 0;
+        if (!(f = sopen(mode)))
+            return;
+        c = p_fputwc(0x4E2D, f);
+        printf(" ret=%04x", c);
+        serr();
+        c = p_fputwc(0x0E01, f);
+        printf(" ret2=%04x", c);
+        serr();
+        c = p_fputwc('\n', f);
+        printf(" ret3=%04x", c);
+        serr();
+        p_fclose(f);
+        send_();
+    }
+}
+
+static void dbcs(void)
+{
+    static const struct { const char *name; int cp; } LOCALES[] = {
+        {".932", 932}, {".936", 936}, {".949", 949}, {".950", 950},
+    };
+    int i;
+    p_fgetwc = get("fgetwc");
+    p_fputwc = get("fputwc");
+    p_ftell = get("ftell");
+    set_global("C");
+    for (i = 0; i < 4; i++) {
+        LOC loc = p_create(0, LOCALES[i].name);
+        if (!loc) {
+            printf("# no %s\n", LOCALES[i].name);
+            continue;
+        }
+        dbcs_conversions(LOCALES[i].name, loc, LOCALES[i].cp);
+        p_free(loc);
+    }
+    {
+        LOC loc = p_create(0, ".1253");
+        if (loc) {
+            greek_holes(".1253", loc);
+            p_free(loc);
+        }
+    }
+    /* setlocale's names, and the functions without a locale in it. */
+    global_case(0, ".932");
+    global_case(0, NULL);
+    global_case(2, NULL);
+    dbcs_conversions("NULL", NULL, 932);
+    dbcs_streams("932", 932);
+    global_case(0, "C");
+    global_case(2, ".932");
+    global_case(0, NULL);
+    global_case(2, NULL);
+    global_case(0, "C");
+    global_case(0, ".936");
+    dbcs_streams("936", 936);
+    global_case(0, ".949");
+    global_case(0, ".950");
+    global_case(0, ".1253");
+    global_case(2, NULL);
+    greek_holes("NULL", NULL);
+    wide_reads("1253", "\xAA\xD2" "a", 3, "r");
+    global_case(0, "Japanese_Japan.932");
+    global_case(0, "ja-JP");
+    global_case(0, "Greek_Greece.1253");
+    global_case(0, "C");
+    remove(TMP);
+}
+
 int main(int argc, char **argv)
 {
     static const struct { int category; const char *name; } CREATED[] = {
@@ -682,6 +1355,16 @@ int main(int argc, char **argv)
     handler = get("_set_invalid_parameter_handler");
     if (handler)
         ((void *(__cdecl *)(void *))handler)((void *)quiet);
+
+    /* `crtlocale.exe DLL streams PART` (#942), `crtlocale.exe DLL dbcs` (#963). */
+    if (argc > 2 && !strcmp(argv[2], "streams")) {
+        streams(argc > 3 ? argv[3] : "basic");
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "dbcs")) {
+        dbcs();
+        return 0;
+    }
 
     set_global("C");
     for (i = 0; i < (int)(sizeof CREATED / sizeof *CREATED); i++)

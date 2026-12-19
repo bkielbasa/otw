@@ -166,7 +166,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // As the UCRT: the file opened for writing (EACCES for a
             // folder or a read-only file, ENOENT for none), then _futime.
             let path = path_arg(ctx, memory, arg(0), wide);
-            match open_path(ctx, &path, 0x8002) {
+            match open_path(ctx, &path, 0x8002, super::textmode::Mode::Binary) {
                 Ok(fd) => {
                     let result = futime(ctx, memory, fd, p(1), widths);
                     close_fd(ctx, fd);

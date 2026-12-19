@@ -136,6 +136,8 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_flsbuf" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
         "_create_locale" => 2,
+        "_get_fmode" => 1,
+        "_setmode" => 2,
         _ => return None,
     })
 }
@@ -235,6 +237,21 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ucrt::call(ctx, memory, name, a)
         }
         "__iob_func" => ok(ucrt::msvcrt_iob(ctx, memory) as u64),
+        // MSVCRT's `_fmode` starts as 0 (the UCRT's as _O_TEXT), and its
+        // `_setmode` calls UTF-8 _O_WTEXT too (#942, crtlocale.c's
+        // streams).
+        "_get_fmode" => {
+            let at = ucrt::call(ctx, memory, "__p__fmode", &[])?.wide.unwrap_or(0) as u32;
+            let value = memory.read_u32(at).unwrap_or(0);
+            if p(0) != 0 {
+                let _ = memory.write_u32(p(0), value);
+            }
+            ok(0)
+        }
+        "_setmode" => {
+            let before = ucrt::call(ctx, memory, name, a)?.wide.unwrap_or(0);
+            ok(if before == 0x4_0000 { 0x1_0000 } else { before })
+        }
         "__getmainargs" | "__wgetmainargs" => {
             // (&argc, &argv, &environment, expand wildcards, &start-up info)
             let wide = name == "__wgetmainargs";
