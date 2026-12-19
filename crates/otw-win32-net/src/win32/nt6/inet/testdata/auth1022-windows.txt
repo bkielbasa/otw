@@ -1,0 +1,37 @@
+# What InternetErrorDlg's credential dialog leaves in the Credential
+# Manager, and what a later process of the same user does with it (#1022).
+# Excerpt of scripts/windows-oracle/auth1005.cpp's "w86" rounds on Windows
+# Server 2025 10.0.26100 (GitHub Actions runs 50516904481 and
+# 50518538358). The probe types Domain\User and SecREt01 (throwaway
+# values) and clicks OK; "remember" rounds click the Remember box, which
+# toggles it (checked at first for a proxy, cleared for a server). "k"
+# lines: the new entries, from CredEnumerateW(NULL,
+# CRED_ENUMERATE_ALL_CREDENTIALS); "later": a second process sending to
+# the same server or through the same proxy.
+
+r 1022 dialog basic, remember
+k 1022 after target "LegacyGeneric:target=Microsoft_WinInet_localhost:63970/otw1005" type 1 persist 3 flags 0x0 user "" alias "" comment "" blob 284 attributes 0
+later: GET /r1 without Authorization, 401, nothing sent again
+
+r 1022 dialog basic, not remembered
+k 1022 after no new entries
+
+r 1022 dialog digest, remember
+k 1022 after target "LegacyGeneric:target=Microsoft_WinInet_localhost:64043/otw1022" type 1 persist 3 flags 0x0 user "" alias "" comment "" blob 284 attributes 0
+
+r 1022 dialog basic, remember, later dialog
+k 1022 after blob starts 01000000d08c9ddf0115d1118c7a00c04fc297eb01000000a0a4645df1ce27468d173e1c10620d4f0000000018000000570049004e0049004e00450054004300
+later dialog: User name "Domain\User", Remember toggle 1 (the password box's value is not given by UI Automation)
+
+r 1022 dialog proxy basic, remember (the box cleared)
+k 1022 after target "LegacyGeneric:target=127.0.0.1" type 1 persist 1 flags 0x0 user "Domain\User" alias "" comment "" blob 16 (the typed password) attributes 0
+later: GET http://example.test/r1 bare, 407, again with Proxy-Authorization: Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=, 200
+
+r 1022 dialog proxy basic, not remembered (the box left checked)
+k 1022 after target "LegacyGeneric:target=127.0.0.1" type 1 persist 3 flags 0x0 user "Domain\User" alias "" comment "SspiPfc" blob 16 (the typed password) attributes 0
+later: GET http://example.test/r1 bare, 407, again with Proxy-Authorization: Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=, 200
+
+r 1022 dialog ntlm 127.0.0.1, remember
+k 1022 after target "Domain:target=127.0.0.1" type 2 persist 3 flags 0x0 user "Domain\User" alias "" comment "SspiPfc" blob 0 attributes 0
+later: GET /r1 without Authorization, 401, nothing sent again
+later dialog: User name shown as text "Domain\User", password empty, Remember toggle 0

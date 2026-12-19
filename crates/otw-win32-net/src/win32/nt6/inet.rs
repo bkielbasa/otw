@@ -33,6 +33,7 @@ use crate::win32::{ApiContext, GuestMemory};
 pub mod alert;
 mod credentials;
 pub mod dialog;
+mod remember;
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -284,6 +285,7 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     let logged_on = crate::win32::nt6::winhttp_requests::auth::logged_on_identity(ctx, &local);
     let single_host = crate::win32::nt6::winhttp_requests::auth::single_host(ctx);
     let kept = ctx.shared.borrow().ext.find::<credentials::Kept>().cloned().unwrap_or_default();
+    let token = ctx.shared.borrow().token.clone();
     let url = outgoing.url.clone();
     let sent_url = outgoing.url.clone();
     let result = crate::win32::slow::blocking(ctx, move || {
@@ -300,7 +302,10 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
         let proxy = match &proxy_at {
             Some((host, _)) => {
                 let given = credentials::Given { credentials: proxy_given, last_challenges: challenged(407), host: host.clone() };
-                handshake::Side { single_host, ..credentials::side(given, kept.proxy(proxy_key.as_deref().unwrap_or("")), logged_on, true, &local) }
+                // Kept for the process, else remembered by the user
+                // (#1022: answers the 407, not sent at once).
+                let kept = kept.proxy(proxy_key.as_deref().unwrap_or("")).or_else(|| remember::proxy(&token, host));
+                handshake::Side { single_host, ..credentials::side(given, kept, logged_on, true, &local) }
             }
             None => handshake::Side::default(),
         };
@@ -377,6 +382,7 @@ fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
     };
     let Some((head, url, session)) = found else { return ERROR_INVALID_HANDLE };
     let head = head.unwrap_or_default();
+    let port = url.port;
     let challenges = handshake::challenges_of(&head);
     let realm = |scheme: u32| challenges.iter().find(|c| handshake::scheme_of(c) == scheme).map(|c| c.param("realm").unwrap_or("").to_string());
     let kind = if let Some(realm) = realm(handshake::SCHEME_BASIC) {
@@ -399,8 +405,18 @@ fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
     let name = program(ctx);
     let file = name.rsplit(['\\', '/']).next().unwrap_or(&name);
     let program_name = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string();
-    let prompt = dialog::Prompt { program: program_name, host, kind, remember: proxy };
-    let Some((user, password)) = dialog::ask(ctx, memory, hwnd, &prompt) else { return 0 };
+    // What the Remember box keeps, and what it kept before (#1022).
+    let asker = match (&kind, proxy) {
+        (_, true) => remember::Asker::Proxy { host: &host },
+        (dialog::Kind::Basic { realm, .. } | dialog::Kind::Digest { realm }, false) => remember::Asker::Server { host: &host, port, realm: Some(realm) },
+        (dialog::Kind::Other, false) => remember::Asker::Server { host: &host, port, realm: None },
+    };
+    let token = ctx.shared.borrow().token.clone();
+    let (user, password, remembered) = remember::filled_in(&token, &asker).unwrap_or_default();
+    let prompt = dialog::Prompt { program: program_name, host: host.clone(), kind: kind.clone(), remember: proxy || remembered, user, password };
+    let Some(answer) = dialog::ask(ctx, memory, hwnd, &prompt) else { return 0 };
+    remember::keep(&token, &asker, &answer.user, &answer.password, answer.remember);
+    let dialog::Answer { user, password, .. } = answer;
     with_handles(ctx, |handles| {
         if let Some(Item::Request(request)) = handles.get_mut(handle).map(|e| &mut e.item) {
             if proxy {
@@ -1925,6 +1941,53 @@ mod server_tests {
         let seen = proxy.requests.lock().unwrap().clone();
         assert_eq!(seen.len(), 3, "kept: Basic at once {seen:?}");
         assert_eq!(header_of(&seen[2], "Proxy-Authorization"), "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=");
+    }
+
+    #[test]
+    fn what_the_remember_box_kept_serves_a_later_process() {
+        // Measured (#1022, `auth1005.cpp` "w86"): a later process of the
+        // user answers the proxy's 407 with the proxy's entry, its first
+        // request going bare; a server's Basic entry it does not send by
+        // itself (its dialog is filled in with it instead).
+        use super::remember::{self, Asker};
+        let _drive = crate::win32::crt::TestDir::drive("inet-remembered");
+        let alice = remember::tests::alice();
+        let proxy = basic_server("Proxy-Authorization", "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n");
+        let server = basic_server("Authorization", "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"otw1005\"\r\n");
+        // What the first process's dialogs kept.
+        remember::keep(&alice, &Asker::Proxy { host: "127.0.0.1" }, "Domain\\User", "SecREt01", false);
+        remember::keep(&alice, &Asker::Server { host: "127.0.0.1", port: server.port, realm: Some("otw1005") }, "Domain\\User", "SecREt01", true);
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice.clone();
+        let mut m = Sparse::new(8);
+        let session = through_proxy(&ctx, &mut m, proxy.port);
+        let host = text(&mut m, 0x1100, "example.test", true);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, 80, 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/r1");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 200);
+        let seen = proxy.requests.lock().unwrap().clone();
+        let answers: Vec<String> = seen.iter().map(|r| header_of(r, "Proxy-Authorization")).collect();
+        assert_eq!(answers, ["", "Basic RG9tYWluXFVzZXI6U2VjUkV0MDE="], "{seen:?}");
+        assert!(remember::tests::MEASURED.contains("later: GET http://example.test/r1 bare, 407, again with Proxy-Authorization: Basic RG9tYWluXFVzZXI6U2VjUkV0MDE=, 200"));
+        assert_eq!(text_option(&ctx, &mut m, request, 43), "", "not the program's");
+
+        let session = api(&ctx, &mut m, "InternetOpenW", &[0, 1, 0, 0, 0]);
+        let host = text(&mut m, 0x1100, "127.0.0.1", true);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(server.port), 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/r1");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 401);
+        assert_eq!(server.requests.lock().unwrap().len(), 1, "nothing sent again");
+        // Another user's process: nothing of alice's.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = crate::win32::security::Token::user("bob", crate::win32::security::sid::Sid::new(5, &[21, 11, 22, 33, 1002]), false, "C:\\Users\\bob", false);
+        let session = through_proxy(&ctx, &mut m, proxy.port);
+        let host = text(&mut m, 0x1100, "example.test", true);
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, 80, 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/r1");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(status(&ctx, &mut m, request), 407);
     }
 
     #[test]

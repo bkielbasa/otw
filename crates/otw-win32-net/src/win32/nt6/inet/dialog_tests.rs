@@ -9,7 +9,7 @@ use super::*;
 use crate::win32::nt6::testing::Sparse;
 
 fn prompt(kind: Kind) -> Prompt {
-    Prompt { program: "auth1005".into(), host: "localhost".into(), kind, remember: false }
+    Prompt { program: "auth1005".into(), host: "localhost".into(), kind, remember: false, user: String::new(), password: String::new() }
 }
 
 fn basic() -> Prompt {
@@ -130,4 +130,27 @@ fn remember_is_checked_at_first_for_a_proxy() {
     let dialog = create(&ctx, &mut m, 0, &Prompt { remember: true, ..basic() });
     let remember = controls::dialog_item_of(&ctx, dialog, ID_REMEMBER);
     assert_eq!(user::send(&ctx, &mut m, remember, 0xF0, 0, 0), 1);
+    assert!(remember_checked(&ctx, &mut m, dialog));
+    assert_eq!(field(&ctx, dialog, ID_USER), "");
+}
+
+#[test]
+fn a_remembered_servers_dialog_comes_filled_in() {
+    // Measured (#1022): a later process's dialog for the server has the
+    // name and the box checked (`remember`); the box clicked clears it.
+    let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+        builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+        ..ApiContext::default()
+    };
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    let mut m = Sparse::new(4);
+    let prompt = Prompt { remember: true, user: "Domain\\User".into(), password: "SecREt01".into(), ..basic() };
+    let dialog = create(&ctx, &mut m, 0, &prompt);
+    assert_eq!(outcome(&ctx, dialog, ID_OK), Some(("Domain\\User".into(), "SecREt01".into())));
+    assert!(remember_checked(&ctx, &mut m, dialog));
+    let remember = controls::dialog_item_of(&ctx, dialog, ID_REMEMBER);
+    user::send(&ctx, &mut m, remember, 0xF1, 0, 0);
+    assert!(!remember_checked(&ctx, &mut m, dialog));
 }

@@ -24,20 +24,10 @@
 //!
 //! The Remember check box (#1022; `auth1005.cpp` "w86", runs
 //! 50516904481 and 50518538358) is checked at first for a proxy's 407
-//! and not for a server's 401. What it keeps on Windows is the
-//! Credential Manager's: for a server's Basic or Digest a generic entry
-//! `Microsoft_WinInet_host:port/realm` (persisting on the machine, the
-//! password in a DPAPI blob), which a later process does not send by
-//! itself but fills its dialog in with (the name, and the box checked);
-//! for a proxy's Basic a generic entry named after the proxy with the
-//! name and password, for the logon session when the box is cleared and
-//! on the machine when it is checked, which a later process sends after
-//! the 407 without asking; for NTLM a domain password entry
-//! `Domain:target=host`, which a later process does not use. OTW has
-//! no Credential Manager and no per-user protected store yet (no
-//! CredWrite/CredRead, no CryptProtectData), so the box is shown as
-//! Windows has it and what is typed lasts as long as the process
-//! (`credentials`); a store of that kind is #1053.
+//! and not for a server's 401. What it keeps goes to the user's
+//! Credential Manager entries (#1053), as `remember` says; a later
+//! dialog for the same server is filled in from them (`Prompt::user`,
+//! `Prompt::password`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -112,7 +102,20 @@ pub struct Prompt {
     /// The server or proxy asking.
     pub host: String,
     pub kind: Kind,
-    /// Whether Remember is checked at first: for a proxy (#1022).
+    /// Whether Remember is checked at first: for a proxy, and for a
+    /// server whose credentials were remembered (#1022).
+    pub remember: bool,
+    /// The user name and password filled in (remembered ones, #1022).
+    pub user: String,
+    pub password: String,
+}
+
+/// What OK gave: the name, the password and whether Remember was
+/// checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub user: String,
+    pub password: String,
     pub remember: bool,
 }
 
@@ -151,6 +154,7 @@ const ES_PASSWORD: u32 = 0x0020;
 const ES_AUTOHSCROLL: u32 = 0x0080;
 const BS_DEFPUSHBUTTON: u32 = 0x0001;
 const BS_AUTOCHECKBOX: u32 = 0x0003;
+const BM_GETCHECK: u32 = 0x00F0;
 const BM_SETCHECK: u32 = 0x00F1;
 
 /// Windows' margin, field width and button width.
@@ -176,9 +180,9 @@ pub fn layout(prompt: &Prompt) -> ((i32, i32), Vec<Item>) {
         item(ID_PROGRAM, "Static", &prompt.program, 0, (MARGIN, 8, 406, 27)),
         item(ID_MESSAGE, "Static", &message.join("\n"), 0, (MARGIN, 47, 406, text_height)),
         item(ID_USER_LABEL, "Static", "User name", 0, (MARGIN, fields, FIELD, 19)),
-        item(ID_USER, "Edit", "", WS_TABSTOP | ES_AUTOHSCROLL, (MARGIN, fields + 19, FIELD, 32)),
+        item(ID_USER, "Edit", &prompt.user, WS_TABSTOP | ES_AUTOHSCROLL, (MARGIN, fields + 19, FIELD, 32)),
         item(ID_PASSWORD_LABEL, "Static", "Password", 0, (MARGIN, fields + 63, FIELD, 19)),
-        item(ID_PASSWORD, "Edit", "", WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD, (MARGIN, fields + 82, FIELD, 32)),
+        item(ID_PASSWORD, "Edit", &prompt.password, WS_TABSTOP | ES_AUTOHSCROLL | ES_PASSWORD, (MARGIN, fields + 82, FIELD, 32)),
         item(ID_REMEMBER, "Button", "Remember these credentials", WS_TABSTOP | BS_AUTOCHECKBOX, (MARGIN, fields + 126, FIELD, 32)),
         item(ID_OK, "Button", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON, (MARGIN, buttons, BUTTON, 32)),
         item(ID_CANCEL, "Button", "Cancel", WS_TABSTOP, (MARGIN + BUTTON + 4, buttons, BUTTON, 32)),
@@ -279,8 +283,14 @@ pub fn outcome(ctx: &ApiContext, dialog: u32, result: u32) -> Option<(String, St
     (result == ID_OK).then(|| (field(ctx, dialog, ID_USER), field(ctx, dialog, ID_PASSWORD)))
 }
 
-/// Show the dialog modally: the name and password, None when cancelled.
-pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, prompt: &Prompt) -> Option<(String, String)> {
+/// Whether Remember is checked.
+pub fn remember_checked(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) -> bool {
+    let control = controls::dialog_item_of(ctx, dialog, ID_REMEMBER);
+    control != 0 && user::send(ctx, memory, control, BM_GETCHECK, 0, 0) & 3 == 1
+}
+
+/// Show the dialog modally: what OK gave, None when cancelled.
+pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, prompt: &Prompt) -> Option<Answer> {
     if !user::interactive(ctx, memory) {
         return None;
     }
@@ -293,7 +303,8 @@ pub fn ask(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, prompt: &
     let first = controls::dialog_item_of(ctx, dialog, ID_USER);
     user::set_focus(ctx, memory, first);
     let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
-    let answer = outcome(ctx, dialog, result);
+    let remember = remember_checked(ctx, memory, dialog);
+    let answer = outcome(ctx, dialog, result).map(|(user, password)| Answer { user, password, remember });
     ctx.shared.borrow_mut().ext.get_mut::<Open>().0 = 0;
     user::destroy_window(ctx, memory, dialog);
     answer
