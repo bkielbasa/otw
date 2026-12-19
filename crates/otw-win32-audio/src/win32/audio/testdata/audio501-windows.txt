@@ -1,0 +1,126 @@
+audio501 plain
+service AudioSrv state 4
+service AudioEndpointBuilder state 4
+endpoints (every state): 0
+default render console: 80070490
+default render multimedia: 80070490
+default render communications: 80070490
+default capture console: 80070490
+default capture multimedia: 80070490
+default capture communications: 80070490
+waveOutGetNumDevs 0
+  waveOut -1: 2 
+waveInGetNumDevs 0
+Register 00000000
+PolicyConfig 00000000, active render endpoints 0
+audio501 one
+service AudioSrv state 4
+service AudioEndpointBuilder state 4
+endpoints (every state): 3
+  render state 1 form 2 CABLE In 16 Ch (VB-Audio Virtual Cable)  {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+  render state 1 form 1 Speakers (VB-Audio Virtual Cable)  {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  capture state 1 form 2 CABLE Output (VB-Audio Virtual Cable)  {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default render console: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default render multimedia: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default render communications: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default capture console: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture multimedia: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture communications: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+waveOutGetNumDevs 2
+  waveOut 0: 0 Speakers (VB-Audio Virtual Cabl
+  waveOut 1: 0 CABLE In 16 Ch (VB-Audio Virtua
+  waveOut -1: 0 Microsoft Sound Mapper
+waveInGetNumDevs 1
+Register 00000000
+PolicyConfig 00000000, active render endpoints 2
+Initialize 00000000 (48000 Hz 2 ch)
+Start 00000000
+waveOutOpen(WAVE_MAPPER) 0, its id 4294967295
+  stream before: GetCurrentPadding 00000000 (8640), GetBuffer(0) 00000000
+  waveOut before: GetID 0 (4294967295), Prepare 0, Write 0
+-- SetDefaultEndpoint(other, console)
+  [+422ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8} {b7a0c3a5-...} 0
+   = 00000000
+  [+422ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+  [+422ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default render console: {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default render multimedia: {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default render communications: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default capture console: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture multimedia: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture communications: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+  stream after console: GetCurrentPadding 00000000 (0), GetBuffer(0) 00000000
+  waveOut after console: GetID 0 (4294967295), Prepare 0, Write 0
+-- SetDefaultEndpoint(other, multimedia) then (other, communications)
+  [+1188ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+   = 00000000
+  [+1188ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+  [+1188ms other thread] OnDefaultDeviceChanged render communications {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+   = 00000000
+  stream after all three: GetCurrentPadding 00000000 (0), GetBuffer(0) 00000000
+  waveOut after all three: GetID 0 (4294967295), Prepare 0, Write 0
+waveOutGetNumDevs 2
+  waveOut 0: 0 CABLE In 16 Ch (VB-Audio Virtua
+  waveOut 1: 0 Speakers (VB-Audio Virtual Cabl
+  waveOut -1: 0 Microsoft Sound Mapper
+waveInGetNumDevs 1
+-- back: SetDefaultEndpoint(first) for the three roles
+  [+1953ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {b7a0c3a5-...} 0
+   = 00000000
+  [+1953ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+1953ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+1953ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+   = 00000000
+  [+1953ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+1953ms other thread] OnDefaultDeviceChanged render communications {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+   = 00000000
+  stream after back: GetCurrentPadding 00000000 (0), GetBuffer(0) 00000000
+  waveOut after back: GetID 0 (4294967295), Prepare 0, Write 0
+-- SetDefaultEndpoint(first, console) again (already the default)
+  [+2719ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {b7a0c3a5-...} 0
+  [+2719ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+2719ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+   = 00000000
+-- SetEndpointVisibility(default, 0): the default goes away
+  [+3125ms other thread] OnDeviceStateChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} state 2
+  [+3125ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 1
+  [+3125ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 2
+  [+3125ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+  [+3125ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+  [+3125ms other thread] OnDefaultDeviceChanged render communications {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+   = 00000000
+default render console: {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default render multimedia: {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default render communications: {0.0.0.00000000}.{03b00b9e-6e78-4bcd-872a-8ac53f729bf8}
+default capture console: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture multimedia: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture communications: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+  stream after hidden: GetCurrentPadding 88890004 (0), GetBuffer(0) 88890004
+  waveOut after hidden: GetID 0 (4294967295), Prepare 0, Write 0
+waveOutGetNumDevs 1
+  waveOut 0: 0 CABLE In 16 Ch (VB-Audio Virtua
+  waveOut -1: 0 Microsoft Sound Mapper
+waveInGetNumDevs 1
+-- SetEndpointVisibility(default, 1): back
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {194ef948-...} 1
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {194ef948-...} 2
+  [+4797ms other thread] OnDeviceStateChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} state 1
+   = 00000000
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {c876062a-...} 3
+  [+4797ms other thread] OnDefaultDeviceChanged render console {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+4797ms other thread] OnDefaultDeviceChanged render multimedia {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+4797ms other thread] OnDefaultDeviceChanged render communications {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 1
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 9
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 2
+  [+4797ms other thread] OnPropertyValueChanged {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d} {9c119480-...} 10
+default render console: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default render multimedia: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default render communications: {0.0.0.00000000}.{5a8c3784-2a99-4ef5-a695-0a1cb7c05a0d}
+default capture console: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture multimedia: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+default capture communications: {0.0.1.00000000}.{563ad05b-e7c7-4256-96a9-0f664efa4ba0}
+  stream after shown: GetCurrentPadding 88890004 (0), GetBuffer(0) 88890004
+  waveOut after shown: GetID 0 (4294967295), Prepare 0, Write 0
+Unregister 00000000
+done

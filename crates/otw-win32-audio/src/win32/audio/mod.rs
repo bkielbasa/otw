@@ -63,6 +63,9 @@ pub struct State {
     pub callbacks: HashMap<u32, winmm::Callbacks>,
     /// Notices to give the program.
     pub notices: Vec<Notice>,
+    /// The endpoints' notification clients (`IMMNotificationClient`s
+    /// registered, by address), and what they have been told (#501).
+    pub listeners: wasapi::Listeners,
     /// Calls into the program under way (a callback that calls the
     /// subsystem is not given more notices meanwhile).
     delivering: bool,
@@ -71,7 +74,7 @@ pub struct State {
 impl State {
     /// Whether anything needs looking at.
     fn busy(&self) -> bool {
-        !self.wave_outs.is_empty() || !self.wave_ins.is_empty() || self.play_sound.is_some() || self.objects.values().any(wasapi::Object::running) || self.dsound.values().any(dsound::Object::playing) || !self.notices.is_empty()
+        !self.wave_outs.is_empty() || !self.wave_ins.is_empty() || self.play_sound.is_some() || self.objects.values().any(wasapi::Object::running) || self.dsound.values().any(dsound::Object::playing) || !self.notices.is_empty() || self.listeners.due()
     }
 }
 
@@ -148,6 +151,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     crate::audio::catch_up();
     winmm::poll(ctx, memory);
     wasapi::poll(ctx, memory);
+    wasapi::tell_listeners(ctx, memory);
     dsound::poll(ctx, memory);
     deliver(ctx, memory);
 }

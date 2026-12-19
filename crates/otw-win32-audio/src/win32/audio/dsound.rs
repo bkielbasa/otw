@@ -1110,7 +1110,13 @@ mod tests {
 
     fn mixer_lock() -> std::sync::MutexGuard<'static, ()> {
         let guard = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        mixer::with(|m| m.attach_hardware("test"));
+        // (As a test before may have left them: one output at full volume.)
+        mixer::with(|m| {
+            m.attach_hardware("test");
+            m.outputs = crate::audio::outputs::Outputs::new();
+            m.set_master(1.0, false);
+        });
+        crate::audio::input::with(|r| r.set_level(1.0, false));
         guard
     }
 

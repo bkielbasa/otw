@@ -13,6 +13,21 @@
 //! device period of what it recorded, in the client's format, and
 //! `ReleaseBuffer` takes it. An event-driven client's event is set every
 //! device period while it runs, as Windows' audio engine does.
+//!
+//! Outputs (#501): each output the sound card offers (speakers,
+//! headphones, line out, HDMI, ...; `crate::audio::outputs`) is a render
+//! endpoint, active while plugged in and `DEVICE_STATE_UNPLUGGED` while
+//! not; the default (every role) is the one playing. With none at all
+//! (no card), the one "Speakers" endpoint as before. A program's
+//! `IMMNotificationClient` is told what changes as Windows tells it
+//! (measured, `scripts/windows-oracle/audio501.cpp`): on a thread of its
+//! own, the endpoint's state first, then the new default for console,
+//! multimedia and communications. A client on an output that goes away
+//! answers `AUDCLNT_E_DEVICE_INVALIDATED` for good, as on Windows.
+//! Unlike Windows, there is one mix, played through the output chosen: a
+//! client opened on another output that is still plugged in plays on, but
+//! through the chosen one (Windows keeps it on its own device).
+//! `IPolicyConfig` and `OnPropertyValueChanged` are not offered.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -35,6 +50,7 @@ const E_NOTFOUND: u32 = 0x8007_0490;
 const AUDCLNT_E_NOT_INITIALIZED: u32 = 0x8889_0001;
 const AUDCLNT_E_ALREADY_INITIALIZED: u32 = 0x8889_0002;
 const AUDCLNT_E_WRONG_ENDPOINT_TYPE: u32 = 0x8889_0003;
+const AUDCLNT_E_DEVICE_INVALIDATED: u32 = 0x8889_0004;
 const AUDCLNT_S_BUFFER_EMPTY: u32 = 0x0889_0001;
 const AUDCLNT_E_NOT_STOPPED: u32 = 0x8889_0005;
 const AUDCLNT_E_BUFFER_TOO_LARGE: u32 = 0x8889_0006;
@@ -56,12 +72,106 @@ pub const DEVICE_NAME: &str = "Speakers (OTW Audio)";
 pub const CAPTURE_ID: &str = "{0.0.1.00000000}.{6f2b1e4c-0d1a-4e5b-9a7f-0f7a0a0d0002}";
 pub const CAPTURE_NAME: &str = "Line In (OTW Audio)";
 
-/// An endpoint's ID.
-fn device_id(capture: bool) -> &'static str {
-    if capture {
-        CAPTURE_ID
-    } else {
-        DEVICE_ID
+/// An endpoint: the line in, or a render endpoint — one per output the
+/// sound drivers offer (`crate::audio::outputs`, #501: the card's
+/// speakers, its headphone jack...), or, where no driver offers any (no
+/// card, the test runner), the one "Speakers (OTW Audio)" the mixer plays
+/// to. There is one mix, and it plays through the output chosen: a
+/// stream made on any render endpoint plays there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Ep {
+    Capture,
+    /// The output's id; None: the mixer's own speakers.
+    Render(Option<String>),
+    /// (An object that is not an endpoint's.)
+    #[default]
+    None,
+}
+
+impl Ep {
+    pub fn is_capture(&self) -> bool {
+        matches!(self, Ep::Capture)
+    }
+
+    /// Its ID, as programs see it: an output's is made from its stable
+    /// id, so it is the same after a restart.
+    pub fn id(&self) -> String {
+        match self {
+            Ep::Capture => CAPTURE_ID.to_owned(),
+            Ep::Render(None) | Ep::None => DEVICE_ID.to_owned(),
+            Ep::Render(Some(output)) => {
+                // FNV-1a, 48 bits of it.
+                let hash = output.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+                format!("{{0.0.0.00000000}}.{{6f2b1e4c-0d1a-4e5b-9a7f-{:012x}}}", hash & 0xFFFF_FFFF_FFFF)
+            }
+        }
+    }
+
+    /// The endpoint an ID names, if there is one now.
+    pub fn of_id(id: &str) -> Option<Ep> {
+        if id.eq_ignore_ascii_case(CAPTURE_ID) {
+            return Some(Ep::Capture);
+        }
+        render_endpoints().into_iter().map(|(ep, _)| ep).find(|ep| ep.id().eq_ignore_ascii_case(id))
+    }
+
+    /// Its names: the full one (PKEY_Device_FriendlyName), the
+    /// endpoint's own (PKEY_Device_DeviceDesc), the device's
+    /// (PKEY_DeviceInterface_FriendlyName); and its form factor.
+    fn names(&self) -> (String, String, String, u32) {
+        let speakers = || (DEVICE_NAME.into(), "Speakers".into(), "OTW Audio".into(), 1);
+        match self {
+            Ep::Capture => (CAPTURE_NAME.into(), "Line In".into(), "OTW Audio".into(), 2),
+            Ep::Render(None) | Ep::None => speakers(),
+            Ep::Render(Some(id)) => mixer::with(|m| match m.outputs.get(id) {
+                Some(o) => (o.label(), o.name.clone(), o.device.clone(), o.kind.form_factor()),
+                None => speakers(),
+            }),
+        }
+    }
+
+    /// DEVICE_STATE_ACTIVE (1), or DEVICE_STATE_UNPLUGGED (8) for an
+    /// output whose jack is empty.
+    pub fn state(&self) -> u32 {
+        match self {
+            Ep::Render(Some(id)) if !mixer::with(|m| m.outputs.get(id).is_some_and(|o| o.present)) => DEVICE_STATE_UNPLUGGED,
+            _ => DEVICE_STATE_ACTIVE,
+        }
+    }
+}
+
+const DEVICE_STATE_ACTIVE: u32 = 1;
+const DEVICE_STATE_UNPLUGGED: u32 = 8;
+
+/// The render endpoints, each with its state: the outputs, in the order
+/// the drivers offered them, or the mixer's own speakers.
+pub fn render_endpoints() -> Vec<(Ep, u32)> {
+    mixer::with(|m| {
+        if m.outputs.list().is_empty() {
+            vec![(Ep::Render(None), DEVICE_STATE_ACTIVE)]
+        } else {
+            m.outputs.list().iter().map(|o| (Ep::Render(Some(o.id.clone())), if o.present { DEVICE_STATE_ACTIVE } else { DEVICE_STATE_UNPLUGGED })).collect()
+        }
+    })
+}
+
+/// The default render endpoint, for every role: the output playing (none
+/// while every output is unplugged).
+pub fn default_render() -> Option<Ep> {
+    mixer::with(|m| {
+        if m.outputs.list().is_empty() {
+            Some(Ep::Render(None))
+        } else {
+            m.outputs.current_id().map(|id| Ep::Render(Some(id.to_owned())))
+        }
+    })
+}
+
+/// The endpoint an object (a device, its store, endpoint or volume) is of.
+fn endpoint_of(ctx: &ApiContext, object: u32) -> Ep {
+    match ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object) {
+        Some(Object::Device(ep) | Object::Properties(ep) | Object::Endpoint(ep) | Object::EndpointVolume(ep)) => ep.clone(),
+        _ => Ep::None,
     }
 }
 
@@ -297,16 +407,22 @@ pub struct Client {
     pub channels: Vec<f32>,
     /// A client of the line in: its stream is the recorder's.
     pub capture: bool,
+    /// The output of the render endpoint it was made on (None: the
+    /// mixer's own speakers).
+    pub output: Option<String>,
+    /// Its output was unplugged: it answers AUDCLNT_E_DEVICE_INVALIDATED
+    /// from then on, even once the output is back (as on Windows).
+    pub invalidated: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Object {
     Enumerator,
-    /// An endpoint: the line in (true) or the speakers.
-    Device(bool),
-    /// Endpoints listed: the speakers, the line in, or both.
-    Collection { render: bool, capture: bool },
-    Properties(bool),
+    /// An endpoint.
+    Device(Ep),
+    /// Endpoints listed, in order.
+    Collection(Vec<Ep>),
+    Properties(Ep),
     Client(Client),
     /// The services of a client (its address); 0: the process's session.
     Render(u32),
@@ -314,19 +430,19 @@ pub enum Object {
     Clock(u32),
     StreamVolume(u32),
     Session(u32),
-    /// The master volume of the speakers, or the line in's level.
-    EndpointVolume(bool),
+    /// The master volume of an output, or the line in's level.
+    EndpointVolume(Ep),
     SessionManager,
     Capture(u32),
     /// IMMEndpoint of an endpoint.
-    Endpoint(bool),
+    Endpoint(Ep),
 }
 
 impl Object {
-    /// The endpoints a collection lists, in order (true: the line in).
-    fn listed(&self) -> Vec<bool> {
+    /// The endpoints a collection lists, in order.
+    fn listed(&self) -> Vec<Ep> {
         match self {
-            Object::Collection { render, capture } => [(*render, false), (*capture, true)].into_iter().filter(|(on, _)| *on).map(|(_, c)| c).collect(),
+            Object::Collection(list) => list.clone(),
             _ => Vec::new(),
         }
     }
@@ -337,7 +453,7 @@ impl Object {
         match self {
             Object::Enumerator => Kind::Enumerator,
             Object::Device(_) => Kind::Device,
-            Object::Collection { .. } => Kind::Collection,
+            Object::Collection(_) => Kind::Collection,
             Object::Properties(_) => Kind::Properties,
             Object::Client(_) => Kind::Client,
             Object::Render(_) => Kind::Render,
@@ -460,8 +576,8 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
     };
     // An endpoint's IMMEndpoint: an object of its own.
     if let (Kind::Device, true) = (kind, guid(IID_ENDPOINT) == iid) {
-        let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object), Some(Object::Device(true)));
-        let endpoint = new_object(ctx, memory, Object::Endpoint(capture));
+        let ep = endpoint_of(ctx, object);
+        let endpoint = new_object(ctx, memory, Object::Endpoint(ep));
         return give(memory, out, endpoint);
     }
     let known = [IID_IUNKNOWN, IID_IAGILE_OBJECT].iter().chain(interfaces(kind)).any(|text| guid(text) == iid);
@@ -600,6 +716,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let (kind, method) = split(name)?;
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let this = arg(0);
+    // A client whose endpoint went away, and its services (#501).
+    let methods_that_fail = matches!(
+        (kind, method),
+        (Kind::Client, "GetBufferSize" | "GetStreamLatency" | "GetCurrentPadding" | "Start" | "Stop" | "Reset" | "GetService")
+            | (Kind::Render, "GetBuffer" | "ReleaseBuffer")
+            | (Kind::Capture, "GetBuffer" | "ReleaseBuffer" | "GetNextPacketSize")
+    );
+    if methods_that_fail {
+        let owner = if kind == Kind::Client { this } else { served(ctx, this) };
+        if invalidated(ctx, owner) {
+            if super::tracing() {
+                eprintln!("[audio] {name}: the device was invalidated");
+            }
+            return Some(ApiOutcome::new(AUDCLNT_E_DEVICE_INVALIDATED, count));
+        }
+    }
     let value = match (kind, method) {
         (_, "QueryInterface") => {
             let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
@@ -611,23 +743,42 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ── IMMDeviceEnumerator ──
         (Kind::Enumerator, "EnumAudioEndpoints") => {
             // (flow: eRender, eCapture or eAll, state mask, &collection):
-            // the endpoints are active.
-            let active = arg(2) & 1 != 0;
-            let render = active && matches!(arg(1), 0 | 2);
-            let capture = active && matches!(arg(1), 1 | 2);
-            let object = new_object(ctx, memory, Object::Collection { render, capture });
+            // the render endpoints in the states asked for, then the line
+            // in (active).
+            let mask = arg(2);
+            let mut list: Vec<Ep> = Vec::new();
+            if matches!(arg(1), 0 | 2) {
+                list.extend(render_endpoints().into_iter().filter(|(_, state)| mask & state != 0).map(|(ep, _)| ep));
+            }
+            if matches!(arg(1), 1 | 2) && mask & DEVICE_STATE_ACTIVE != 0 {
+                list.push(Ep::Capture);
+            }
+            let object = new_object(ctx, memory, Object::Collection(list));
             give(memory, arg(3), object)
         }
         (Kind::Enumerator, "GetDefaultAudioEndpoint") => {
-            // (flow, role, &device)
-            if arg(1) > 1 {
-                if arg(3) != 0 {
-                    let _ = memory.write_ptr(arg(3), 0);
+            // (flow, role, &device): the output playing; none while every
+            // output is unplugged (E_NOTFOUND, as Windows without one).
+            let ep = match arg(1) {
+                0 => default_render(),
+                1 => Some(Ep::Capture),
+                _ => None,
+            };
+            match ep {
+                Some(ep) => {
+                    let object = new_object(ctx, memory, Object::Device(ep));
+                    give(memory, arg(3), object)
                 }
-                E_INVALIDARG
-            } else {
-                let object = new_object(ctx, memory, Object::Device(arg(1) == 1));
-                give(memory, arg(3), object)
+                None => {
+                    if arg(3) != 0 {
+                        let _ = memory.write_ptr(arg(3), 0);
+                    }
+                    if arg(1) > 1 {
+                        E_INVALIDARG
+                    } else {
+                        E_NOTFOUND
+                    }
+                }
             }
         }
         (Kind::Enumerator, "GetDevice") => {
@@ -635,14 +786,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if super::tracing() {
                 eprintln!("[audio] GetDevice {id:?}");
             }
-            let capture = id.eq_ignore_ascii_case(CAPTURE_ID);
-            if capture || id.eq_ignore_ascii_case(DEVICE_ID) {
-                let object = new_object(ctx, memory, Object::Device(capture));
-                give(memory, arg(2), object)
-            } else {
-                E_NOTFOUND
+            match Ep::of_id(&id) {
+                Some(ep) => {
+                    let object = new_object(ctx, memory, Object::Device(ep));
+                    give(memory, arg(2), object)
+                }
+                None => E_NOTFOUND,
             }
         }
+        (Kind::Enumerator, "RegisterEndpointNotificationCallback") => listen(ctx, arg(1)),
+        (Kind::Enumerator, "UnregisterEndpointNotificationCallback") => unlisten(ctx, arg(1)),
         (Kind::Enumerator, _) => S_OK,
 
         // ── IMMDeviceCollection ──
@@ -653,8 +806,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         (Kind::Collection, "Item") => {
             let listed = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this).map(Object::listed).unwrap_or_default();
             match listed.get(arg(1) as usize) {
-                Some(&capture) => {
-                    let object = new_object(ctx, memory, Object::Device(capture));
+                Some(ep) => {
+                    let object = new_object(ctx, memory, Object::Device(ep.clone()));
                     give(memory, arg(2), object)
                 }
                 None => E_INVALIDARG,
@@ -666,11 +819,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (iid, context, parameters, &interface)
             let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
             let is = |text: &str| guid(text) == iid.as_slice();
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
+            let ep = endpoint_of(ctx, this);
+            let output = match &ep {
+                Ep::Render(output) => output.clone(),
+                Ep::Capture | Ep::None => None,
+            };
             let object = if is(IID_AUDIO_CLIENT) || is(IID_AUDIO_CLIENT2) || is(IID_AUDIO_CLIENT3) {
-                Some(Object::Client(Client { capture, ..Client::default() }))
+                Some(Object::Client(Client { capture: ep.is_capture(), output, ..Client::default() }))
             } else if is(IID_ENDPOINT_VOLUME) {
-                Some(Object::EndpointVolume(capture))
+                Some(Object::EndpointVolume(ep))
             } else if is(IID_SESSION_MANAGER) || is(IID_SESSION_MANAGER2) {
                 Some(Object::SessionManager)
             } else {
@@ -690,22 +847,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         (Kind::Device, "OpenPropertyStore") => {
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
-            let object = new_object(ctx, memory, Object::Properties(capture));
+            let ep = endpoint_of(ctx, this);
+            let object = new_object(ctx, memory, Object::Properties(ep));
             give(memory, arg(2), object)
         }
         (Kind::Device, "GetId") => {
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
-            let text = task_string(ctx, memory, device_id(capture));
+            let text = task_string(ctx, memory, &endpoint_of(ctx, this).id());
             give(memory, arg(1), text)
         }
 
         // ── IMMEndpoint ──
-        (Kind::Endpoint, "GetDataFlow") => {
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Endpoint(true)));
-            put_u32(memory, arg(1), u32::from(capture))
-        }
-        (Kind::Device, "GetState") => put_u32(memory, arg(1), 1), // DEVICE_STATE_ACTIVE
+        (Kind::Endpoint, "GetDataFlow") => put_u32(memory, arg(1), u32::from(endpoint_of(ctx, this).is_capture())),
+        (Kind::Device, "GetState") => put_u32(memory, arg(1), endpoint_of(ctx, this).state()),
 
         // ── IPropertyStore ──
         (Kind::Properties, "GetCount") => put_u32(memory, arg(1), 3),
@@ -720,8 +873,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         (Kind::Properties, "GetValue") => {
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Properties(true)));
-            get_property(ctx, memory, capture, arg(1), arg(2))
+            let ep = endpoint_of(ctx, this);
+            get_property(ctx, memory, &ep, arg(1), arg(2))
         }
         (Kind::Properties, "SetValue") => 0x8003_0005, // STG_E_ACCESSDENIED
         (Kind::Properties, _) => S_OK,
@@ -1015,8 +1168,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             S_OK
         }
         (Kind::Session, "GetSessionIdentifier" | "GetSessionInstanceIdentifier") => {
-            let capture = client(ctx, served(ctx, this)).is_some_and(|c| c.capture);
-            let id = format!("{}|{}", device_id(capture), super::stream_name(ctx));
+            let ep = client(ctx, served(ctx, this)).map_or(Ep::Render(None), |c| if c.capture { Ep::Capture } else { Ep::Render(c.output) });
+            let id = format!("{}|{}", ep.id(), super::stream_name(ctx));
             let text = task_string(ctx, memory, &id);
             give(memory, arg(1), text)
         }
@@ -1026,8 +1179,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
         // ── IAudioEndpointVolume: the master volume ──
         (Kind::EndpointVolume, method) => {
-            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::EndpointVolume(true)));
-            endpoint_volume(memory, capture, method, args)
+            let ep = endpoint_of(ctx, this);
+            endpoint_volume(memory, &ep, method, args)
         }
 
         // ── IAudioSessionManager(2) ──
@@ -1061,7 +1214,7 @@ const ENGINE_FORMAT: &str = "f19f064d-082c-4e27-bc73-6882a1bb8e4c";
 
 /// IPropertyStore::GetValue(key, &PROPVARIANT) of the speakers' or the
 /// line in's store.
-fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, capture: bool, key: u32, out: u32) -> u32 {
+fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, ep: &Ep, key: u32, out: u32) -> u32 {
     if out == 0 || key == 0 {
         return E_POINTER;
     }
@@ -1069,14 +1222,16 @@ fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, capture: bool, k
     let pid = memory.read_u32(key + 16).unwrap_or(0);
     let is = |text: &str, id: u32| guid(text) == fmtid.as_slice() && pid == id;
     let _ = memory.write_bytes(out, &[0u8; 24]);
+    let (full, own, device, form) = ep.names();
+    let id = ep.id();
     let text = if is(FRIENDLY_NAME, 14) {
-        Some(if capture { CAPTURE_NAME } else { DEVICE_NAME })
+        Some(full.as_str())
     } else if is(FRIENDLY_NAME, 2) {
-        Some(if capture { "Line In" } else { "Speakers" })
+        Some(own.as_str())
     } else if is(INTERFACE_NAME, 2) {
-        Some("OTW Audio")
+        Some(device.as_str())
     } else if is(ENDPOINT, 4) {
-        Some(device_id(capture).split('.').nth(4).unwrap_or(""))
+        Some(id.split('.').nth(4).unwrap_or(""))
     } else {
         None
     };
@@ -1085,9 +1240,10 @@ fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, capture: bool, k
         let _ = memory.write_bytes(out, &31u16.to_le_bytes()); // VT_LPWSTR
         let _ = memory.write_ptr(out + 8, u64::from(string));
     } else if is(ENDPOINT, 0) {
-        // VT_UI4: Speakers (1), or LineLevel (2).
+        // VT_UI4: the form factor (Speakers 1, LineLevel 2, Headphones 3,
+        // DigitalAudioDisplayDevice 9).
         let _ = memory.write_bytes(out, &19u16.to_le_bytes());
-        let _ = memory.write_u32(out + 8, if capture { 2 } else { 1 });
+        let _ = memory.write_u32(out + 8, form);
     } else if is(ENGINE_FORMAT, 0) {
         // VT_BLOB: the size, then the pointer.
         let bytes = mix_format().extensible();
@@ -1147,6 +1303,31 @@ fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags
         c.channels = vec![1.0; format.channels as usize];
     });
     S_OK
+}
+
+/// Whether a client's endpoint went away: the output it was made on was
+/// unplugged (once so, so for good; its stream stops). Windows' answer
+/// to a client on an endpoint that is gone, measured (`audio501.cpp`):
+/// GetCurrentPadding and GetBuffer AUDCLNT_E_DEVICE_INVALIDATED, also
+/// after the endpoint came back. A client on an output that is still
+/// there plays on (where OTW's one mix goes).
+fn invalidated(ctx: &ApiContext, object: u32) -> bool {
+    let Some(c) = client(ctx, object) else { return false };
+    if c.invalidated {
+        return true;
+    }
+    let Some(output) = &c.output else { return false };
+    if mixer::with(|m| m.outputs.get(output).is_none_or(|o| o.present)) {
+        return false;
+    }
+    if c.stream != 0 {
+        set_running(&c, false);
+    }
+    with_client(ctx, object, |c| {
+        c.invalidated = true;
+        c.running = false;
+    });
+    true
 }
 
 /// IAudioStreamVolume's methods for a client: its channels' volumes (the
@@ -1217,32 +1398,36 @@ fn set_running(c: &Client, running: bool) {
     }
 }
 
-/// The level and mute of the speakers (the master volume) or the line in.
-fn endpoint_level(capture: bool) -> (f32, bool) {
-    if capture {
-        crate::audio::input::with(|r| (r.volume, r.muted))
-    } else {
-        mixer::with(|m| (m.volume, m.muted))
+/// The level and mute of an output (the master volume, for the one
+/// playing) or the line in.
+fn endpoint_level(ep: &Ep) -> (f32, bool) {
+    match ep {
+        Ep::Capture => crate::audio::input::with(|r| (r.volume, r.muted)),
+        Ep::Render(Some(id)) => mixer::with(|m| if m.outputs.current_id() == Some(id.as_str()) { (m.volume, m.muted) } else { m.outputs.level(id) }),
+        Ep::Render(None) | Ep::None => mixer::with(|m| (m.volume, m.muted)),
     }
 }
 
-fn set_endpoint_level(capture: bool, volume: f32, muted: bool) {
-    if capture {
-        crate::audio::input::with(|r| {
-            r.volume = volume.clamp(0.0, 1.0);
-            r.muted = muted;
-        });
-    } else {
-        mixer::with(|m| m.set_master(volume, muted));
+fn set_endpoint_level(ep: &Ep, volume: f32, muted: bool) {
+    match ep {
+        Ep::Capture => crate::audio::input::with(|r| r.set_level(volume, muted)),
+        Ep::Render(Some(id)) => mixer::with(|m| {
+            if m.outputs.current_id() == Some(id.as_str()) {
+                m.set_master(volume, muted);
+            } else {
+                m.outputs.set_level(id, volume, muted);
+            }
+        }),
+        Ep::Render(None) | Ep::None => mixer::with(|m| m.set_master(volume, muted)),
     }
 }
 
 /// IAudioEndpointVolume's methods: the system's master volume, or the
 /// line in's level.
-fn endpoint_volume(memory: &mut dyn GuestMemory, capture: bool, method: &str, args: &[u32]) -> u32 {
+fn endpoint_volume(memory: &mut dyn GuestMemory, ep: &Ep, method: &str, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
-    let (volume, muted) = endpoint_level(capture);
-    let set = |volume: f32| set_endpoint_level(capture, volume, muted);
+    let (volume, muted) = endpoint_level(ep);
+    let set = |volume: f32| set_endpoint_level(ep, volume, muted);
     match method {
         "RegisterControlChangeNotify" | "UnregisterControlChangeNotify" => S_OK,
         "GetChannelCount" => put_u32(memory, arg(1), 2),
@@ -1281,7 +1466,7 @@ fn endpoint_volume(memory: &mut dyn GuestMemory, capture: bool, method: &str, ar
             put_f32(memory, arg(2), volume)
         }
         "SetMute" => {
-            set_endpoint_level(capture, volume, arg(1) != 0);
+            set_endpoint_level(ep, volume, arg(1) != 0);
             S_OK
         }
         "GetMute" => put_u32(memory, arg(1), u32::from(muted)),
@@ -1383,6 +1568,175 @@ fn due(signalled: u64, now: u64) -> bool {
     signalled == 0 || now.saturating_sub(signalled) >= DEFAULT_PERIOD / 10
 }
 
+// ── IMMNotificationClient: telling programs what changed (#501) ──
+
+/// The notification clients a process registered, and how far into the
+/// outputs' events (`crate::audio::outputs`) they have been told.
+#[derive(Debug, Default)]
+pub struct Listeners {
+    pub clients: Vec<u32>,
+    /// The next event of the mixer's outputs to tell.
+    pub heard: u64,
+    /// `outputs::changes()` when last looked.
+    pub seen: u64,
+    /// Endpoint IDs handed to the callbacks, by ID: made once, kept for
+    /// the process (a callback may keep the pointer while it runs).
+    pub strings: Vec<(String, u32)>,
+}
+
+impl Listeners {
+    /// Whether there may be something to tell.
+    pub fn due(&self) -> bool {
+        !self.clients.is_empty() && crate::audio::outputs::changes() != self.seen
+    }
+}
+
+/// The callback thread (`winmm`'s `OTW_WaveCallbacks`) that calls the
+/// notification clients: a token of its own.
+pub const NOTIFY_TOKEN: u32 = 0xFFFF_F501;
+
+/// IMMNotificationClient's methods, in its vtable after IUnknown's.
+const ON_DEVICE_STATE_CHANGED: u32 = 3;
+const ON_DEVICE_ADDED: u32 = 4;
+const ON_DEFAULT_DEVICE_CHANGED: u32 = 6;
+
+/// The roles told of a new default render endpoint, in the order
+/// Windows tells them: eConsole, eMultimedia, eCommunications. (OTW has
+/// one default for all three.)
+pub const ROLES: [u32; 3] = [0, 1, 2];
+
+/// What the program is told of an event, by method: (method, arguments
+/// after `this`), the endpoint IDs given as `id`'s pointers.
+pub fn calls_for(event: &crate::audio::outputs::Event, mut id: impl FnMut(&str) -> u64) -> Vec<(u32, Vec<u64>)> {
+    use crate::audio::outputs::Event;
+    let endpoint = |output: &str| Ep::Render(Some(output.to_owned())).id();
+    match event {
+        Event::Added(output) => vec![(ON_DEVICE_ADDED, vec![id(&endpoint(output))])],
+        Event::State(output, present) => {
+            let state = if *present { DEVICE_STATE_ACTIVE } else { DEVICE_STATE_UNPLUGGED };
+            vec![(ON_DEVICE_STATE_CHANGED, vec![id(&endpoint(output)), u64::from(state)])]
+        }
+        Event::Default(output) => {
+            let pointer = output.as_deref().map_or(0, |o| id(&endpoint(o)));
+            // (flow: eRender, role, the endpoint's ID or NULL)
+            ROLES.iter().map(|&role| (ON_DEFAULT_DEVICE_CHANGED, vec![0, u64::from(role), pointer])).collect()
+        }
+    }
+}
+
+/// `RegisterEndpointNotificationCallback(client)`: told of what changes
+/// from now on.
+fn listen(ctx: &ApiContext, client: u32) -> u32 {
+    if client == 0 {
+        return E_POINTER;
+    }
+    let heard = mixer::with(|m| m.outputs.next_event());
+    let mut shared = ctx.shared.borrow_mut();
+    let listeners = &mut shared.ext.get_mut::<crate::win32::audio::State>().listeners;
+    if listeners.clients.is_empty() {
+        listeners.heard = heard;
+        listeners.seen = crate::audio::outputs::changes();
+    }
+    if !listeners.clients.contains(&client) {
+        listeners.clients.push(client);
+    }
+    S_OK
+}
+
+fn unlisten(ctx: &ApiContext, client: u32) -> u32 {
+    if client == 0 {
+        return E_POINTER;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let listeners = &mut shared.ext.get_mut::<crate::win32::audio::State>().listeners;
+    match listeners.clients.iter().position(|&c| c == client) {
+        Some(at) => {
+            listeners.clients.remove(at);
+            S_OK
+        }
+        None => E_NOTFOUND,
+    }
+}
+
+/// Tell the notification clients what changed since they were last told:
+/// each call queued on a callback thread of their own, which starts when
+/// there is something to tell and ends when it is told (as Windows calls
+/// them on a thread of its own, not the program's).
+pub fn tell_listeners(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let (clients, heard) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let listeners = &mut shared.ext.get_mut::<crate::win32::audio::State>().listeners;
+        if !listeners.due() {
+            return;
+        }
+        listeners.seen = crate::audio::outputs::changes();
+        (listeners.clients.clone(), listeners.heard)
+    };
+    let (events, next) = mixer::with(|m| m.outputs.events_since(heard));
+    let mut calls: Vec<(u64, Vec<u64>)> = Vec::new();
+    for event in &events {
+        let made = calls_for(event, |text| u64::from(id_string(ctx, memory, text)));
+        for &client in &clients {
+            let vtable = memory.read_ptr(client).unwrap_or(0) as u32;
+            for (method, args) in &made {
+                let function = memory.read_ptr(vtable + method * memory.ptr_size()).unwrap_or(0);
+                if vtable == 0 || function == 0 {
+                    continue;
+                }
+                let mut args = args.clone();
+                args.insert(0, u64::from(client));
+                calls.push((function, args));
+            }
+        }
+    }
+    let start_thread = {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<crate::win32::audio::State>();
+        state.listeners.heard = next;
+        if calls.is_empty() {
+            return;
+        }
+        match state.callbacks.get_mut(&NOTIFY_TOKEN) {
+            Some(thread) => {
+                thread.queue.extend(calls.drain(..));
+                false
+            }
+            None => true,
+        }
+    };
+    if !start_thread {
+        return;
+    }
+    let start = ctx.builtin_proc("OTW_WaveCallbacks");
+    let queue: std::collections::VecDeque<(u64, Vec<u64>)> = calls.iter().cloned().collect();
+    // In before the thread runs: it ends once it has called them all.
+    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().callbacks.insert(NOTIFY_TOKEN, super::winmm::Callbacks { function: 0, queue, open: false });
+    if start == 0 || memory.create_thread(start, NOTIFY_TOKEN, 0x1_0000).is_none() {
+        // No thread to be had: called as the program's next notices.
+        let mut shared = ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<crate::win32::audio::State>();
+        state.callbacks.remove(&NOTIFY_TOKEN);
+        for (function, args) in calls {
+            let mut five = [0u64; 5];
+            for (slot, arg) in five.iter_mut().zip(args) {
+                *slot = arg;
+            }
+            state.notices.push(super::Notice::Function { function, args: five });
+        }
+    }
+}
+
+/// An endpoint ID in the process's memory, made once.
+fn id_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    let known = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().listeners.strings.iter().find(|(t, _)| t == text).map(|(_, at)| *at);
+    if let Some(at) = known {
+        return at;
+    }
+    let at = task_string(ctx, memory, text);
+    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().listeners.strings.push((text.to_owned(), at));
+    at
+}
+
 /// Set the events of running event-driven clients, once a device period.
 pub fn poll(ctx: &ApiContext, _memory: &mut dyn GuestMemory) {
     let now = crate::audio::now_us();
@@ -1432,7 +1786,13 @@ mod tests {
 
     fn mixer_lock() -> std::sync::MutexGuard<'static, ()> {
         let guard = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        mixer::with(|m| m.attach_hardware("test"));
+        // (As a test before may have left them: full and not muted.)
+        mixer::with(|m| {
+            m.attach_hardware("test");
+            m.outputs = crate::audio::outputs::Outputs::new();
+            m.set_master(1.0, false);
+        });
+        crate::audio::input::with(|r| r.set_level(1.0, false));
         guard
     }
 
@@ -2001,4 +2361,267 @@ mod tests {
         let mut mem = Arm64Mem(0.625f32.to_bits() as u64);
         assert_eq!(float_arg(&mut mem, &[0, 1, 0], 2), 0.625);
     }
+
+    // ── Outputs as endpoints (#501) ──
+
+    /// A card's three outputs: speakers, the headphone jack (empty) and a
+    /// line out.
+    fn three_outputs() {
+        use crate::audio::outputs::{Kind as Out, Output};
+        mixer::with(|m| {
+            m.outputs = crate::audio::outputs::Outputs::new();
+            m.add_output(Output::new("hda:0:14", "Speakers", "HD Audio", Out::Speakers, true));
+            m.add_output(Output::new("hda:0:21", "Headphones", "HD Audio", Out::Headphones, false));
+            m.add_output(Output::new("hda:0:1b", "Line out", "HD Audio", Out::LineOut, true));
+        });
+    }
+
+    fn no_outputs() {
+        mixer::with(|m| m.outputs = crate::audio::outputs::Outputs::new());
+    }
+
+    fn enumerator(t: &mut Test) -> u32 {
+        let iid = guid(IID_ENUMERATOR);
+        assert_eq!(create(&t.ctx, &mut t.memory, &iid, 0x7000), S_OK);
+        t.out()
+    }
+
+    fn text_at(t: &mut Test, at: u32) -> String {
+        String::from_utf16_lossy(&unicode::read_wstr(&mut t.memory, at))
+    }
+
+    #[test]
+    fn each_output_is_a_render_endpoint_and_the_default_is_the_one_playing() {
+        let _mixer = mixer_lock();
+        three_outputs();
+        let speakers = Ep::Render(Some("hda:0:14".into()));
+        let headphones = Ep::Render(Some("hda:0:21".into()));
+        assert_ne!(speakers.id(), headphones.id());
+        assert!(speakers.id().starts_with("{0.0.0.00000000}.{6f2b1e4c-0d1a-4e5b-9a7f-"), "{}", speakers.id());
+        assert_eq!(speakers.id(), Ep::Render(Some("hda:0:14".into())).id(), "the same after a restart");
+        for ptr_size in [4, 8] {
+            let mut t = Test::new(ptr_size);
+            let enumerator = enumerator(&mut t);
+            // Active: the two plugged in; active or unplugged: all three.
+            for (mask, count) in [(DEVICE_STATE_ACTIVE, 2), (DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, 3), (DEVICE_STATE_UNPLUGGED, 1)] {
+                assert_eq!(t.call(Kind::Enumerator, "EnumAudioEndpoints", &[enumerator, 0, mask, 0x7000]), S_OK);
+                let collection = t.out();
+                t.call(Kind::Collection, "GetCount", &[collection, 0x7100]);
+                assert_eq!(t.memory.read_u32(0x7100), Some(count), "mask {mask}");
+            }
+            // The default: the speakers, named and shaped as such.
+            assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 0, 1, 0x7000]), S_OK);
+            let device = t.out();
+            t.call(Kind::Device, "GetId", &[device, 0x7100]);
+            let id = t.memory.read_ptr(0x7100).unwrap() as u32;
+            assert_eq!(text_at(&mut t, id), speakers.id());
+            assert_eq!(t.call(Kind::Device, "OpenPropertyStore", &[device, 0, 0x7000]), S_OK);
+            let store = t.out();
+            let key = t.iid(FRIENDLY_NAME);
+            let _ = t.memory.write_u32(key + 16, 14);
+            t.call(Kind::Properties, "GetValue", &[store, key, 0x7200]);
+            let name = t.memory.read_ptr(0x7208).unwrap() as u32;
+            assert_eq!(text_at(&mut t, name), "Speakers (HD Audio)");
+            // The headphones, by their ID: unplugged, headphones.
+            let text = 0x7400;
+            unicode::write_wide(&mut t.memory, text, &headphones.id().encode_utf16().collect::<Vec<_>>(), true);
+            assert_eq!(t.call(Kind::Enumerator, "GetDevice", &[enumerator, text, 0x7000]), S_OK);
+            let device = t.out();
+            t.call(Kind::Device, "GetState", &[device, 0x7100]);
+            assert_eq!(t.memory.read_u32(0x7100), Some(DEVICE_STATE_UNPLUGGED));
+            t.call(Kind::Device, "OpenPropertyStore", &[device, 0, 0x7000]);
+            let store = t.out();
+            let key = t.iid(ENDPOINT);
+            t.call(Kind::Properties, "GetValue", &[store, key, 0x7200]);
+            assert_eq!(t.memory.read_u32(0x7208), Some(3), "Headphones");
+        }
+        // Every output unplugged: no default (as Windows without a device,
+        // measured).
+        mixer::with(|m| {
+            m.plug("hda:0:14", false);
+            m.plug("hda:0:1b", false);
+        });
+        let mut t = Test::new(4);
+        let enumerator = enumerator(&mut t);
+        let _ = t.memory.write_u32(0x7000, 0x1234);
+        assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 0, 0, 0x7000]), E_NOTFOUND);
+        assert_eq!(t.memory.read_u32(0x7000), Some(0));
+        assert_eq!(t.call(Kind::Enumerator, "GetDefaultAudioEndpoint", &[enumerator, 1, 0, 0x7000]), S_OK, "the line in stays");
+        no_outputs();
+    }
+
+    #[test]
+    fn an_endpoint_volume_is_its_outputs_own() {
+        let _mixer = mixer_lock();
+        three_outputs();
+        let mut t = Test::new(4);
+        mixer::with(|m| m.set_master(0.5, false));
+        let line_out = Ep::Render(Some("hda:0:1b".into()));
+        set_endpoint_level(&line_out, 0.2, true);
+        assert_eq!(endpoint_level(&line_out), (0.2, true));
+        assert_eq!(mixer::with(|m| (m.volume, m.muted)), (0.5, false), "the speakers' master volume untouched");
+        mixer::with(|m| m.choose_output("hda:0:1b"));
+        assert_eq!(mixer::with(|m| (m.volume, m.muted)), (0.2, true));
+        let _ = &mut t;
+        no_outputs();
+    }
+
+    /// The calls queued for the program (on the callback thread, or as
+    /// notices where there is none).
+    fn told(t: &mut Test) -> Vec<(u64, Vec<u64>)> {
+        let mut shared = t.ctx.shared.borrow_mut();
+        let state = shared.ext.get_mut::<crate::win32::audio::State>();
+        let mut calls: Vec<(u64, Vec<u64>)> = state.callbacks.remove(&NOTIFY_TOKEN).map(|c| c.queue.into_iter().collect()).unwrap_or_default();
+        for notice in state.notices.drain(..) {
+            if let crate::win32::audio::Notice::Function { function, args } = notice {
+                calls.push((function, args.to_vec()));
+            }
+        }
+        calls
+    }
+
+    #[test]
+    fn notification_clients_are_told_of_plugs_and_the_new_default_in_windows_order() {
+        let _mixer = mixer_lock();
+        three_outputs();
+        let mut t = Test::new(4);
+        // The program's IMMNotificationClient: its methods at 0x6000 + 16n.
+        let _ = t.memory.write_ptr(0x5000, 0x5100);
+        for n in 0..8 {
+            let _ = t.memory.write_ptr(0x5100 + 4 * n, u64::from(0x6000 + 16 * n));
+        }
+        let enumerator = enumerator(&mut t);
+        assert_eq!(t.call(Kind::Enumerator, "RegisterEndpointNotificationCallback", &[enumerator, 0x5000]), S_OK);
+        assert_eq!(t.call(Kind::Enumerator, "RegisterEndpointNotificationCallback", &[enumerator, 0]), E_POINTER);
+        assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().listeners.clients == [0x5000], "once");
+        tell_listeners(&t.ctx, &mut t.memory);
+        assert!(told(&mut t).is_empty(), "nothing changed since it listened");
+        // Headphones in: their state, then the new default for the three
+        // roles (console, multimedia, communications), each with the
+        // endpoint's ID — Windows' order when every role changes at once
+        // (audio501.cpp, an endpoint hidden and shown again).
+        mixer::with(|m| m.plug("hda:0:21", true));
+        assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().listeners.due());
+        tell_listeners(&t.ctx, &mut t.memory);
+        let calls = told(&mut t);
+        let headphones = Ep::Render(Some("hda:0:21".into())).id();
+        assert_eq!(calls.len(), 4, "{calls:x?}");
+        assert_eq!(calls[0].0, 0x6000 + 16 * 3, "OnDeviceStateChanged");
+        assert_eq!((calls[0].1[0], calls[0].1[2]), (0x5000, 1));
+        let at = calls[0].1[1] as u32;
+        assert_eq!(text_at(&mut t, at), headphones);
+        for (call, role) in calls[1..].iter().zip([0, 1, 2]) {
+            assert_eq!(call.0, 0x6000 + 16 * 6, "OnDefaultDeviceChanged");
+            assert_eq!(call.1[..4], [0x5000, 0, role, u64::from(at)], "eRender, the role, the same string");
+        }
+        // Out again: back to the speakers.
+        mixer::with(|m| m.plug("hda:0:21", false));
+        tell_listeners(&t.ctx, &mut t.memory);
+        let calls = told(&mut t);
+        assert_eq!(calls[0].1[2], u64::from(DEVICE_STATE_UNPLUGGED));
+        let at = calls[1].1[3] as u32;
+        assert_eq!(text_at(&mut t, at), Ep::Render(Some("hda:0:14".into())).id());
+        // The speakers out too: the line out, the one left, at once.
+        mixer::with(|m| m.plug("hda:0:14", false));
+        tell_listeners(&t.ctx, &mut t.memory);
+        let calls = told(&mut t);
+        assert_eq!(calls.len(), 4, "{calls:x?}");
+        let at = calls[3].1[3] as u32;
+        assert_eq!(text_at(&mut t, at), Ep::Render(Some("hda:0:1b".into())).id());
+        // The last output gone: the default is NULL.
+        mixer::with(|m| m.plug("hda:0:1b", false));
+        tell_listeners(&t.ctx, &mut t.memory);
+        let calls = told(&mut t);
+        assert_eq!(calls.iter().filter(|c| c.0 == 0x6000 + 16 * 6).map(|c| c.1[3]).collect::<Vec<_>>(), [0, 0, 0]);
+        // Unregistered: told nothing more.
+        assert_eq!(t.call(Kind::Enumerator, "UnregisterEndpointNotificationCallback", &[enumerator, 0x5000]), S_OK);
+        assert_eq!(t.call(Kind::Enumerator, "UnregisterEndpointNotificationCallback", &[enumerator, 0x5000]), E_NOTFOUND);
+        mixer::with(|m| m.plug("hda:0:14", true));
+        tell_listeners(&t.ctx, &mut t.memory);
+        assert!(told(&mut t).is_empty());
+        no_outputs();
+    }
+
+    #[test]
+    fn a_client_on_an_unplugged_output_is_invalidated_for_good_and_one_on_another_plays_on() {
+        let _mixer = mixer_lock();
+        three_outputs();
+        mixer::with(|m| m.plug("hda:0:21", true));
+        let mut t = Test::new(4);
+        // On the headphones (the default now).
+        let client = t.client();
+        let format = t.mix_format(client);
+        assert_eq!(t.initialize(client, 0, 1_000_000, format), S_OK);
+        assert_eq!(t.call(Kind::Client, "Start", &[client]), S_OK);
+        assert_eq!(t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]), S_OK);
+        // The user picks the line out: the client plays on (there).
+        mixer::with(|m| m.choose_output("hda:0:1b"));
+        assert_eq!(t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]), S_OK);
+        // The headphones come out: the client is gone, its stream stopped,
+        // and it stays so when they are back (measured).
+        mixer::with(|m| m.plug("hda:0:21", false));
+        assert_eq!(t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]), AUDCLNT_E_DEVICE_INVALIDATED);
+        let iid = t.iid(IID_RENDER_CLIENT);
+        assert_eq!(t.call(Kind::Client, "GetService", &[client, iid, 0x7000]), AUDCLNT_E_DEVICE_INVALIDATED);
+        let stream = client_of(&t, client).stream;
+        assert!(!mixer::with(|m| m.stream(stream).unwrap().running));
+        mixer::with(|m| m.plug("hda:0:21", true));
+        assert_eq!(t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]), AUDCLNT_E_DEVICE_INVALIDATED);
+        assert_eq!(t.call(Kind::Client, "Start", &[client]), AUDCLNT_E_DEVICE_INVALIDATED);
+        // A new client on the default plays.
+        let again = t.client();
+        let format = t.mix_format(again);
+        assert_eq!(t.initialize(again, 0, 1_000_000, format), S_OK);
+        assert_eq!(t.call(Kind::Client, "Start", &[again]), S_OK);
+        t.call(Kind::Client, "Release", &[client]);
+        t.call(Kind::Client, "Release", &[again]);
+        no_outputs();
+    }
+
+    fn client_of(t: &Test, object: u32) -> Client {
+        client(&t.ctx, object).expect("a client")
+    }
+
+
+    /// What Windows told a program (`scripts/windows-oracle/audio501.cpp`
+    /// on Windows Server 2025 with VB-CABLE's two render endpoints; Server
+    /// 2022 the same): when the default render endpoint went away and came
+    /// back (every role changing at once, as OTW's one default does), the
+    /// endpoint's state first, then the new default for console,
+    /// multimedia and communications; a client on the endpoint that went
+    /// away answers AUDCLNT_E_DEVICE_INVALIDATED, also once it is back; a
+    /// client on the old default when the default only moved plays on; no
+    /// endpoint at all: E_NOTFOUND (0x80070490).
+    #[test]
+    fn windows_order_and_answers_replayed() {
+        let text = include_str!("testdata/audio501-windows.txt");
+        let section = |start: &str| -> Vec<&str> { text.lines().skip_while(|l| !l.starts_with(start)).skip(1).take_while(|l| !l.starts_with("--")).collect() };
+        let role = |name: &str| match name {
+            "console" => 0u32,
+            "multimedia" => 1,
+            "communications" => 2,
+            other => panic!("{other}"),
+        };
+        for start in ["-- SetEndpointVisibility(default, 0)", "-- SetEndpointVisibility(default, 1)"] {
+            let calls: Vec<String> = section(start)
+                .iter()
+                .filter_map(|l| l.split("] ").nth(1))
+                .filter(|l| !l.starts_with("OnPropertyValueChanged"))
+                .map(|l| l.split(' ').take(3).collect::<Vec<_>>().join(" "))
+                .collect();
+            assert!(calls[0].starts_with("OnDeviceStateChanged"), "{start}: {calls:?}");
+            let roles: Vec<u32> = calls[1..].iter().map(|c| role(c.rsplit(' ').next().unwrap())).collect();
+            assert_eq!(roles, ROLES, "{start}");
+            // OTW tells the same, in the same order.
+            let made = calls_for(&crate::audio::outputs::Event::Default(Some("x".into())), |_| 1);
+            assert_eq!(made.iter().map(|(_, a)| a[1] as u32).collect::<Vec<_>>(), roles);
+        }
+        let line = |needle: &str| text.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}")).to_owned();
+        assert!(line("stream after hidden").contains(&format!("GetCurrentPadding {AUDCLNT_E_DEVICE_INVALIDATED:08x}")));
+        assert!(line("stream after shown").contains(&format!("GetCurrentPadding {AUDCLNT_E_DEVICE_INVALIDATED:08x}")));
+        assert!(line("stream after console").contains("GetCurrentPadding 00000000"));
+        assert!(line("default render console:").ends_with(&format!("{E_NOTFOUND:08x}")));
+        assert!(line("OnDefaultDeviceChanged").contains("other thread"), "called on a thread of Windows' own");
+    }
+
 }

@@ -115,11 +115,14 @@ pub struct WaveIn {
 
 /// What a callback thread calls: a device's function and its arguments
 /// for each message, in turn (as on Windows, on a thread of their own:
-/// the function may wait for what the program's own threads hold).
+/// the function may wait for what the program's own threads hold). The
+/// endpoints' notification clients (`wasapi`, #501) are called the same
+/// way, each call with a method of its own.
 #[derive(Debug, Default)]
 pub struct Callbacks {
     pub function: u64,
-    pub queue: VecDeque<[u64; 5]>,
+    /// The functions to call, and their arguments, in turn.
+    pub queue: VecDeque<(u64, Vec<u64>)>,
     /// Until WOM_CLOSE: then the thread ends once it has called it.
     pub open: bool,
 }
@@ -127,7 +130,7 @@ pub struct Callbacks {
 /// Tell the program `message` by the device's callback.
 fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, device: Notify, handle: u32, message: u32, parameter: u64) {
     if let Some(thread) = callbacks.get_mut(&device.token) {
-        thread.queue.push_back([u64::from(handle), u64::from(message), device.instance, parameter, 0]);
+        thread.queue.push_back((thread.function, vec![u64::from(handle), u64::from(message), device.instance, parameter, 0]));
         thread.open &= message != WOM_CLOSE && message != WIM_CLOSE;
         return;
     }
@@ -156,14 +159,14 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
         super::poll(ctx, memory);
         let next = {
             let mut shared = ctx.shared.borrow_mut();
-            shared.ext.get_mut::<crate::win32::audio::State>().callbacks.get_mut(&token).map(|thread| (thread.function, thread.queue.pop_front(), thread.open))
+            shared.ext.get_mut::<crate::win32::audio::State>().callbacks.get_mut(&token).map(|thread| (thread.queue.pop_front(), thread.open))
         };
-        let Some((function, call, open)) = next else {
+        let Some((call, open)) = next else {
             own_code::forget(ctx, thread);
             own_code::finish(memory, start, 0);
             return 0;
         };
-        if let Some(args) = call {
+        if let Some((function, args)) = call {
             if back != 0 && own_code::enter(memory, start, function, &args, back) {
                 return 0;
             }
@@ -195,12 +198,12 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
 fn callback_loop(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> u32 {
     loop {
         super::poll(ctx, memory);
-        let (function, calls, open) = {
+        let (calls, open) = {
             let mut shared = ctx.shared.borrow_mut();
             let Some(thread) = shared.ext.get_mut::<crate::win32::audio::State>().callbacks.get_mut(&token) else { return 0 };
-            (thread.function, thread.queue.drain(..).collect::<Vec<_>>(), thread.open)
+            (thread.queue.drain(..).collect::<Vec<_>>(), thread.open)
         };
-        for args in calls {
+        for (function, args) in calls {
             let _ = memory.call_guest_at(function, &args);
         }
         if !open {
@@ -1053,7 +1056,13 @@ mod tests {
     /// only when the test says (`render`).
     fn mixer_lock() -> std::sync::MutexGuard<'static, ()> {
         let guard = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        mixer::with(|m| m.attach_hardware("test"));
+        // (As a test before may have left them: one output at full volume.)
+        mixer::with(|m| {
+            m.attach_hardware("test");
+            m.outputs = crate::audio::outputs::Outputs::new();
+            m.set_master(1.0, false);
+        });
+        crate::audio::input::with(|r| r.set_level(1.0, false));
         guard
     }
 
@@ -1478,7 +1487,7 @@ mod tests {
 
         let mut memory = Calls::new(Sparse::new(8));
         let mut queue = VecDeque::new();
-        queue.push_back([0x10, WOM_CLOSE as u64, 0x77, 0, 0]);
+        queue.push_back((HIGH + 0x40, vec![0x10, WOM_CLOSE as u64, 0x77, 0, 0]));
         ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().callbacks.insert(7, Callbacks { function: HIGH + 0x40, queue, open: false });
         callback_thread(&ctx, &mut memory, 7);
         assert_eq!(memory.calls, vec![(HIGH + 0x40, vec![0x10, WOM_CLOSE as u64, 0x77, 0, 0])]);
