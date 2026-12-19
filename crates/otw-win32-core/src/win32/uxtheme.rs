@@ -52,6 +52,9 @@ pub const HANDLE_BASE: u32 = 0x7A70_0100;
 /// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS | STAP_ALLOW_WEBCONTENT.
 const STAP_ALL: u32 = 7;
 const STAP_ALLOW_CONTROLS: u32 = 2;
+/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS: what a program that names
+/// no comctl32 6 is allowed (theme1080).
+const STAP_NONCLIENT_CONTROLS: u32 = 3;
 
 /// The name Windows 10 gives its theme, so that programs keyed to known
 /// themes (WPF picks its Aero2 styles by it) take their Windows 10 path.
@@ -63,7 +66,10 @@ pub const DISPLAY_NAME: &str = "OTW";
 #[derive(Clone, Debug, Default)]
 pub struct State {
     /// The program uses comctl32 6 (its manifest, or an activation
-    /// context it made): it is themed.
+    /// context it made): it is themed, OTW's controls draw through the
+    /// theme. The visual style is on for every program either way: one
+    /// without comctl32 6 still has IsThemeActive and opens theme data
+    /// (theme1080, #1080).
     pub themed: bool,
     /// `SetThemeAppProperties`'s flags, `None` until set (all allowed).
     pub app_properties: Option<u32>,
@@ -89,12 +95,11 @@ pub struct State {
 }
 
 impl State {
+    /// `GetThemeAppProperties`: what `SetThemeAppProperties` set, else
+    /// all for a themed program and the non-client area and controls for
+    /// one without comctl32 6 (theme1080: Windows answers 3 there).
     pub fn app_properties(&self) -> u32 {
-        if self.themed {
-            self.app_properties.unwrap_or(STAP_ALL)
-        } else {
-            0
-        }
+        self.app_properties.unwrap_or(if self.themed { STAP_ALL } else { STAP_NONCLIENT_CONTROLS })
     }
 
     /// Whether window `hwnd` draws themed: the program is, and the window
@@ -866,8 +871,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // What a theme handle (argument 0) opened.
     let class = || theme_of(args[0]);
     let value = match name {
-        // (High contrast: no theme, as Windows, #1051.)
-        "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx) && !crate::win32::access::high_contrast()),
+        // (High contrast: no theme, as Windows, #1051.) The visual style
+        // is active for a program without comctl32 6 too (theme1080, #1080).
+        "IsThemeActive" => u32::from(!crate::win32::access::high_contrast()),
+        "IsAppThemed" => u32::from(themed(ctx) && !crate::win32::access::high_contrast()),
         // (Desktop composition is always on, as since Windows 8.)
         "IsCompositionActive" => 1,
         "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => S_OK,
@@ -1229,9 +1236,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             sys_font(ctx, memory, args[1], args[2])
         }
         "GetCurrentThemeName" => {
-            if !themed(ctx) {
-                return ok(E_PROP_ID_UNSUPPORTED);
-            }
             let mut result = S_OK;
             for (at, size, text) in [(args[0], args[1], THEME_FILE), (args[2], args[3], "NormalColor"), (args[4], args[5], "NormalSize")] {
                 if at != 0 {

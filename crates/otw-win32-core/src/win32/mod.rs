@@ -636,6 +636,12 @@ pub struct GuestWindow {
     pub erase: bool,
     /// Non-client area must be redrawn.
     pub nc_dirty: bool,
+    /// The last WM_SIZE DefWindowProc sent it (wParam, lParam): a frame
+    /// change that leaves the client area as it was says no other (#1080).
+    pub size_told: Option<(u32, u32)>,
+    /// The frame's insets (`nc_insets`) as the last SetWindowPos left
+    /// them: a SWP_FRAMECHANGED that keeps them repaints no client area.
+    pub frame_placed: Option<(i32, i32, i32, i32)>,
     /// The non-client insets (left, top, right, bottom) the program chose
     /// in WM_NCCALCSIZE, when not the standard frame: a program that draws
     /// its own title bar (Firefox) makes its client area cover the caption.

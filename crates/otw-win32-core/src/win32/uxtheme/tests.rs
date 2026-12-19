@@ -30,22 +30,48 @@ fn themed_ctx() -> ApiContext {
     ctx
 }
 
+/// theme1080 (Server 2022 and 2025, #1080): a program whose manifest
+/// names no comctl32 6 (LibreOffice's soffice.bin) still sees the visual
+/// style on and opens theme data for every class, with a window or
+/// without; GetThemeAppProperties says non-client and controls. Only
+/// OTW's own controls draw classic there; IsAppThemed stays the
+/// comctl32 6 program's.
 #[test]
-fn only_programs_using_comctl32_6_are_themed() {
+fn a_program_without_comctl32_6_still_opens_theme_data() {
+    const WINDOWS: &str = include_str!("../testdata/theme1080-windows.txt");
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
-    let button = wide(&mut memory, 0x100, "BUTTON");
+    let header: Vec<&str> = WINDOWS.lines().nth(1).unwrap().split(' ').collect();
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), header[1].parse::<u32>().unwrap());
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), header[5].parse::<u32>().unwrap());
+    let mut classes = 0;
+    for line in WINDOWS.lines() {
+        let Some((name, rest)) = line.split_once(": null-window ") else { continue };
+        let opens = !rest.starts_with("NULL");
+        let list = wide(&mut memory, 0x100, name);
+        for hwnd in [0, 0x50] {
+            let theme = ux(&ctx, &mut memory, "OpenThemeData", &[hwnd, list]);
+            assert_eq!(theme != 0, opens, "{name} (window {hwnd:#x})");
+        }
+        classes += 1;
+    }
+    assert_eq!(classes, 21);
+    // A NULL handle: E_HANDLE, the colour left as it was.
+    let _ = memory.write_u32(0x300, 0xABCDEF);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[0, 0, 0, 3802, 0x300]), E_HANDLE);
+    assert_eq!(memory.read_u32(0x300), Some(0xABCDEF));
+    // OTW's controls stay classic there, and IsAppThemed with them.
     assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
-    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 0);
-    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 0);
-    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, button]), 0, "no theme: the classic look");
-    assert_eq!(ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0, 0, 0, 0]), E_PROP_ID_UNSUPPORTED);
+    assert!(!ctx.shared.borrow().uxtheme.window_themed(0x50));
+    let theme_name = ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0, 0, 0, 0]);
+    assert_eq!(theme_name, S_OK);
 
     let ctx = themed_ctx();
     assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1);
     assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 1);
     // What WinForms' VisualStyleRenderer.IsSupported asks.
     assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 7);
+    let button = wide(&mut memory, 0x100, "BUTTON");
     assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, button]), handle(Class::Button));
 }
 

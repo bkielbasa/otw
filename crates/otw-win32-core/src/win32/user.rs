@@ -5421,6 +5421,7 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                 // SIZE_RESTORED (or SIZE_MAXIMIZED) through DefWindowProc,
                 // and the whole window repainted.
                 set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP);
+                invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
             }
         }
         _ => {}
@@ -6282,6 +6283,9 @@ pub fn set_window_pos_framed(
     const SWP_SHOWWINDOW: u32 = 0x40;
     const SWP_HIDEWINDOW: u32 = 0x80;
     let visible_chain_before = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
+    // (SWP_FRAMECHANGED alone: the client area is repainted only if the
+    // new frame moved or resized it, below.)
+    let mut frame_only = false;
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -6418,7 +6422,7 @@ pub fn set_window_pos_framed(
             } else if !child && sized {
                 invalidate_all(&mut shared.gui, hwnd);
             } else if flags & SWP_FRAMECHANGED != 0 {
-                invalidate_all(&mut shared.gui, hwnd);
+                frame_only = true;
             } else if child && visible && flags & SWP_NOZORDER == 0 {
                 invalidate_all(&mut shared.gui, hwnd);
             }
@@ -6464,6 +6468,21 @@ pub fn set_window_pos_framed(
     write_wp(memory, (device.left, device.top, device.width(), device.height()), told);
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
+    }
+    // A frame that changed and left the client area where and as large as
+    // it was: the frame is drawn again, the client area keeps its pixels
+    // and gets no WM_PAINT (SetWindowTheme's frame change on Windows:
+    // theme1080b, #1080).
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let (now, placed) = shared.gui.window(hwnd).map_or((None, None), |w| (Some(nc_insets(w)), w.frame_placed));
+        if frame_only && (placed.is_none() || now != placed) {
+            invalidate_all(&mut shared.gui, hwnd);
+        }
+        if let (Some(window), Some(now)) = (shared.gui.window_mut(hwnd), now) {
+            window.frame_placed = Some(now);
+        }
+        shared.gui.mark_dirty();
     }
     if moved || sized || shown || flags & SWP_FRAMECHANGED != 0 {
         send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
@@ -6772,7 +6791,19 @@ pub fn def_window_proc(
                     };
                     // A minimized window has no client area (SIZE_MINIMIZED, 0 x 0).
                     let size = if minimized { 0 } else { make_long(cw, ch) };
-                    send(ctx, memory, hwnd, WM_SIZE, kind, size);
+                    // (No WM_SIZE for a frame changed around a client area
+                    // as large as it was and in the state it was told
+                    // last, SWP_NOSIZE | SWP_NOCLIENTSIZE: SetWindowTheme's
+                    // on Windows, theme1080b, #1080. A minimize or restore
+                    // that changes no size still says its new state.)
+                    let unchanged = flags & 0x801 == 0x801
+                        && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.size_told == Some((kind, size)));
+                    if !unchanged {
+                        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                            w.size_told = Some((kind, size));
+                        }
+                        send(ctx, memory, hwnd, WM_SIZE, kind, size);
+                    }
                 }
             }
             0
@@ -16614,6 +16645,45 @@ mod tests {
         shared.gui.active_hwnd = 0x10;
         shared.gui.focus_hwnd = 0x10;
         OrderProgram { ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new() }
+    }
+
+    /// theme1080b (#1080, Windows Server 2022 and 2025): SetWindowTheme
+    /// on a shown top-level window, maximized as LibreOffice's, changes
+    /// its frame (WM_THEMECHANGED, WM_WINDOWPOSCHANGING,
+    /// WM_WINDOWPOSCHANGED) and nothing else: no WM_SIZE (the client area
+    /// is as large as it was: SWP_NOCLIENTSIZE) and no WM_PAINT after it.
+    /// LibreOffice calls it while it paints; a WM_SIZE or a repaint there
+    /// made it paint again for ever. A SWP_FRAMECHANGED that does move
+    /// the client area still says so and repaints it.
+    #[test]
+    fn a_frame_change_that_leaves_the_client_area_sends_no_size_and_no_paint() {
+        const FRAME_WINDOW: u32 = 0x00CF_0000;
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(0x20).unwrap();
+            w.visible = true;
+            w.maximized = true;
+        }
+        // (Maximized: told its size once.)
+        set_window_pos(&ctx, &mut program, 0x20, 0, -8, -8, 1040, 744, 0x14);
+        assert_eq!(program.seen.last(), Some(&(0x20, WM_SIZE, 2)));
+        program.seen.clear();
+        ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().update = Default::default();
+        assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, &mut program, 0x20, Some("Explorer".into()), None), 0);
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)]);
+        assert!(ctx.shared.borrow().gui.window(0x20).unwrap().update.is_empty(), "no WM_PAINT to come");
+        program.seen.clear();
+        assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, &mut program, 0x20, None, None), 0);
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)], "again");
+        // Its caption taken away, then SWP_FRAMECHANGED: the client area
+        // grew; WM_SIZE (SIZE_MAXIMIZED) and a repaint.
+        program.seen.clear();
+        ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().style &= !0x00C0_0000;
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 0, 0, 0x37);
+        assert_eq!(program.seen.last(), Some(&(0x20, WM_SIZE, 2)));
+        assert!(!ctx.shared.borrow().gui.window(0x20).unwrap().update.is_empty(), "repainted");
     }
 
     /// #860 (Windows Server 2022 and 2025, the MIRROR guest's probes,
