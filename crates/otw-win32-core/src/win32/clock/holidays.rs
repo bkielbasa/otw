@@ -6,7 +6,9 @@
 //! region's list names its source; see docs/holidays.md): no data set is
 //! copied. A rule is a fixed date, the nth weekday of a month (and days
 //! after it), a day counted from Easter (Western or Orthodox), the last
-//! weekday before a date, an equinox, or a day of one year; some move off
+//! weekday before a date or the first on or after one, an equinox, or a
+//! day of one year (the days a place sets each year by decree, such as
+//! Spain's communities'); some move off
 //! a weekend (the US's Friday or Monday, the UK's substitute day, Japan's
 //! substitute holiday) or off a Sunday (Canada Day).
 #[allow(unused_imports)]
@@ -24,6 +26,7 @@ const MON: u8 = 1;
 const TUE: u8 = 2;
 const WED: u8 = 3;
 const THU: u8 = 4;
+const FRI: u8 = 5;
 
 /// In a rule's `only`: the country's own list (its code alone, "CA"),
 /// not its regions'.
@@ -57,6 +60,24 @@ enum Day {
     /// The March (true) or September equinox's day in Japan (the
     /// formula valid from 1980 to 2099).
     Equinox(bool),
+    /// The first `weekday` on or after month, day (the ACT's
+    /// Reconciliation Day: the Monday on or after 27 May).
+    OnOrAfter(i64, i64, u8),
+    /// Month, day, only in a year it falls on `weekday` (Neuchâtel keeps
+    /// 2 January and 26 December only on a Monday).
+    OnlyOn(i64, i64, u8),
+    /// Month, day, unless the day before falls on one of the weekdays
+    /// (Appenzell's St Stephen's Day, not kept after a Christmas on a
+    /// Monday, or a Friday in Ausserrhoden).
+    UnlessAfter(i64, i64, &'static [u8]),
+    /// Greece's Labour Day under Law 4468/2017, art. 14: 1 May, moved to
+    /// another working day when it falls on a Sunday (the Monday after),
+    /// in Holy Week or on Easter Sunday or Monday (the Tuesday after
+    /// Easter), as each year's decision has done.
+    GreekLabourDay,
+    /// Glarus' Näfelser Fahrt: the first Thursday of April, or the
+    /// Thursday after Easter when that is Holy Thursday.
+    NaefelserFahrt,
 }
 
 /// What happens to a holiday on a weekend.
@@ -143,9 +164,15 @@ pub struct Region {
 /// Every region, in the order a list shows them.
 pub const REGIONS: &[Region] = &[
     Region { code: "AU", name: "Australia (national days)" },
+    Region { code: "AU-ACT", name: "Australia: Australian Capital Territory" },
     Region { code: "AU-NSW", name: "Australia: New South Wales" },
+    Region { code: "AU-NT", name: "Australia: Northern Territory" },
     Region { code: "AU-QLD", name: "Australia: Queensland" },
+    Region { code: "AU-QLD-BNE", name: "Australia: Queensland (Brisbane)" },
+    Region { code: "AU-SA", name: "Australia: South Australia" },
+    Region { code: "AU-TAS", name: "Australia: Tasmania" },
     Region { code: "AU-VIC", name: "Australia: Victoria" },
+    Region { code: "AU-WA", name: "Australia: Western Australia" },
     Region { code: "AT", name: "Austria" },
     Region { code: "CA", name: "Canada (federal)" },
     Region { code: "CA-AB", name: "Canada: Alberta" },
@@ -153,11 +180,14 @@ pub const REGIONS: &[Region] = &[
     Region { code: "CA-MB", name: "Canada: Manitoba" },
     Region { code: "CA-NB", name: "Canada: New Brunswick" },
     Region { code: "CA-NL", name: "Canada: Newfoundland and Labrador" },
+    Region { code: "CA-NT", name: "Canada: Northwest Territories" },
     Region { code: "CA-NS", name: "Canada: Nova Scotia" },
+    Region { code: "CA-NU", name: "Canada: Nunavut" },
     Region { code: "CA-ON", name: "Canada: Ontario" },
     Region { code: "CA-PE", name: "Canada: Prince Edward Island" },
     Region { code: "CA-QC", name: "Canada: Quebec" },
     Region { code: "CA-SK", name: "Canada: Saskatchewan" },
+    Region { code: "CA-YT", name: "Canada: Yukon" },
     Region { code: "FR", name: "France" },
     Region { code: "FR-6AE", name: "France: Alsace" },
     Region { code: "FR-57", name: "France: Moselle" },
@@ -189,11 +219,52 @@ pub const REGIONS: &[Region] = &[
     Region { code: "NL", name: "Netherlands" },
     Region { code: "PL", name: "Poland" },
     Region { code: "ES", name: "Spain (national days)" },
+    Region { code: "ES-AN", name: "Spain: Andalusia" },
+    Region { code: "ES-AR", name: "Spain: Aragon" },
+    Region { code: "ES-AS", name: "Spain: Asturias" },
+    Region { code: "ES-IB", name: "Spain: Balearic Islands" },
+    Region { code: "ES-PV", name: "Spain: Basque Country" },
+    Region { code: "ES-CN", name: "Spain: Canary Islands" },
+    Region { code: "ES-CB", name: "Spain: Cantabria" },
+    Region { code: "ES-CL", name: "Spain: Castile and Le\u{f3}n" },
+    Region { code: "ES-CM", name: "Spain: Castilla-La Mancha" },
+    Region { code: "ES-CT", name: "Spain: Catalonia" },
+    Region { code: "ES-CE", name: "Spain: Ceuta" },
+    Region { code: "ES-EX", name: "Spain: Extremadura" },
+    Region { code: "ES-GA", name: "Spain: Galicia" },
+    Region { code: "ES-RI", name: "Spain: La Rioja" },
+    Region { code: "ES-MD", name: "Spain: Madrid" },
+    Region { code: "ES-ML", name: "Spain: Melilla" },
+    Region { code: "ES-MC", name: "Spain: Murcia" },
+    Region { code: "ES-NC", name: "Spain: Navarre" },
+    Region { code: "ES-VC", name: "Spain: Valencian Community" },
+    Region { code: "CH-AG", name: "Switzerland: Aargau" },
+    Region { code: "CH-AR", name: "Switzerland: Appenzell Ausserrhoden" },
+    Region { code: "CH-AI", name: "Switzerland: Appenzell Innerrhoden" },
+    Region { code: "CH-BL", name: "Switzerland: Basel-Landschaft" },
     Region { code: "CH-BS", name: "Switzerland: Basel-Stadt" },
     Region { code: "CH-BE", name: "Switzerland: Bern" },
+    Region { code: "CH-FR", name: "Switzerland: Fribourg" },
+    Region { code: "CH-FR-CATH", name: "Switzerland: Fribourg (Catholic communes)" },
+    Region { code: "CH-FR-REF", name: "Switzerland: Fribourg (Reformed communes)" },
     Region { code: "CH-GE", name: "Switzerland: Geneva" },
+    Region { code: "CH-GL", name: "Switzerland: Glarus" },
+    Region { code: "CH-GR", name: "Switzerland: Graub\u{fc}nden" },
+    Region { code: "CH-JU", name: "Switzerland: Jura" },
+    Region { code: "CH-LU", name: "Switzerland: Lucerne" },
+    Region { code: "CH-NE", name: "Switzerland: Neuch\u{e2}tel" },
+    Region { code: "CH-NW", name: "Switzerland: Nidwalden" },
+    Region { code: "CH-OW", name: "Switzerland: Obwalden" },
+    Region { code: "CH-SH", name: "Switzerland: Schaffhausen" },
+    Region { code: "CH-SZ", name: "Switzerland: Schwyz" },
+    Region { code: "CH-SO", name: "Switzerland: Solothurn" },
+    Region { code: "CH-SG", name: "Switzerland: St. Gallen" },
+    Region { code: "CH-TG", name: "Switzerland: Thurgau" },
     Region { code: "CH-TI", name: "Switzerland: Ticino" },
+    Region { code: "CH-UR", name: "Switzerland: Uri" },
+    Region { code: "CH-VS", name: "Switzerland: Valais" },
     Region { code: "CH-VD", name: "Switzerland: Vaud" },
+    Region { code: "CH-ZG", name: "Switzerland: Zug" },
     Region { code: "CH-ZH", name: "Switzerland: Zurich" },
     Region { code: "GB-EAW", name: "United Kingdom: England and Wales" },
     Region { code: "GB-NIR", name: "United Kingdom: Northern Ireland" },
@@ -264,8 +335,10 @@ const COUNTRIES: &[Country] = &[
     },
     // Law 1157/1981 and the public sector's list of days off; Labour Day
     // moved out of Easter week by the Minister of Labour's decision
-    // (2013: 9280/196, FEK B 774; 2016: 12618/288, FEK B 826; 2021 and
-    // 2024: the year's decision).
+    // (2013: 9280/196, FEK B 774; 2016: 12618/288, FEK B 826), and from
+    // 2017 under Law 4468/2017, art. 14 (moved off a Sunday, Holy Week
+    // and Easter Sunday and Monday: 2021, 2022, 2024). In 2005 (1 May
+    // was Easter Sunday) the state did not move it.
     Country {
         code: "GR",
         first: FIRST_YEAR,
@@ -277,11 +350,10 @@ const COUNTRIES: &[Country] = &[
             rule("Good Friday", Day::Orthodox(-2)),
             rule("Easter Sunday", Day::Orthodox(0)),
             rule("Easter Monday", Day::Orthodox(1)),
-            rule("Labour Day", Day::Fixed(5, 1)).not_in(&[2013, 2016, 2021, 2024]),
+            rule("Labour Day", Day::Fixed(5, 1)).to(2016).not_in(&[2013, 2016]),
             rule("Labour Day", Day::Once(2013, 5, 7)),
             rule("Labour Day", Day::Once(2016, 5, 3)),
-            rule("Labour Day", Day::Once(2021, 5, 4)),
-            rule("Labour Day", Day::Once(2024, 5, 7)),
+            rule("Labour Day", Day::GreekLabourDay).from(2017),
             rule("Whit Monday", Day::Orthodox(50)),
             rule("Assumption Day", Day::Fixed(8, 15)),
             rule("Ochi Day", Day::Fixed(10, 28)),
@@ -363,35 +435,115 @@ const COUNTRIES: &[Country] = &[
             rule("Christmas Day", Day::Fixed(12, 25)).moved(Moved::Observed),
         ],
     },
-    // Australia: the days every state keeps, and New South Wales' Public
-    // Holidays Act 2010 (and its 2026 and 2027 orders for the Monday after
-    // Anzac Day), Victoria's Public Holidays Act 1993, Queensland's
-    // Holidays Act 1983. Written for 2020 on.
+    // Australia: the days every state and territory keeps, and each
+    // one's law: New South Wales' Public Holidays Act 2010 (Easter Sunday
+    // from 2011; the 2026 and 2027 orders for the Monday after Anzac
+    // Day), Victoria's Public Holidays Act 1993 (Easter Sunday from 2016,
+    // the Friday before the AFL Grand Final from 2015, set each year),
+    // Queensland's Holidays Act 1983 (Labour Day in October from 2013 to
+    // 2015, the Queen's Birthday in October in 2012 and from 2016, Easter
+    // Sunday from 2017; Brisbane's Royal Queensland Show day, appointed
+    // each year), South Australia's Holidays Act 1910 (the Adelaide Cup
+    // moved to March by proclamation from 2006) and Public Holidays Act
+    // 2023 (from 2024), Western Australia's Public and Bank Holidays Act
+    // 1972 (Easter Sunday from 2022; the Sovereign's Birthday appointed
+    // each year by proclamation; the Amendment Act 2026's days from 2028),
+    // Tasmania's Statutory Holidays Act 2000 (Easter Tuesday until 2010,
+    // Easter Sunday from 2027), the ACT's Holidays Act 1958 (Canberra Day
+    // on the second Monday of March from 2008, Easter Sunday from 2016,
+    // Reconciliation Day from 2018; the Mondays after Anzac Day declared
+    // for 2020 and 2026), the Northern Territory's Public Holidays Act
+    // 1981 (Easter Sunday from 2024).
     Country {
         code: "AU",
-        first: 2020,
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)).moved(Moved::Substitute),
             rule("Australia Day", Day::Fixed(1, 26)).moved(Moved::Substitute),
+            rule("Labour Day", Day::Nth(3, MON, 1)).only(&["WA"]).to(2027),
+            // From 2028 the second Monday, the third in a state election
+            // year (2029, 2033, 2037).
+            rule("Labour Day", Day::Nth(3, MON, 2)).only(&["WA"]).from(2028).not_in(&[2029, 2033, 2037]),
+            rule("Labour Day", Day::Once(2029, 3, 19)).only(&["WA"]),
+            rule("Labour Day", Day::Once(2033, 3, 21)).only(&["WA"]),
+            rule("Labour Day", Day::Once(2037, 3, 16)).only(&["WA"]),
             rule("Labour Day", Day::Nth(3, MON, 2)).only(&["VIC"]),
+            rule("Eight Hours Day", Day::Nth(3, MON, 2)).only(&["TAS"]),
+            rule("Canberra Day", Day::Nth(3, MON, 3)).only(&["ACT"]).to(2007),
+            rule("Canberra Day", Day::Nth(3, MON, 2)).only(&["ACT"]).from(2008),
+            rule("Adelaide Cup Day", Day::Nth(5, MON, 3)).only(&["SA"]).to(2005),
+            rule("Adelaide Cup Day", Day::Nth(3, MON, 2)).only(&["SA"]).from(2006),
             rule("Good Friday", Day::Easter(-2)),
-            rule("Easter Saturday", Day::Easter(-1)).only(&["NSW", "QLD", "VIC"]),
-            rule("Easter Sunday", Day::Easter(0)).only(&["NSW", "QLD", "VIC"]),
+            rule("Easter Saturday", Day::Easter(-1)).only(&["ACT", "NSW", "NT", "QLD", "SA", "VIC"]),
+            rule("Easter Saturday", Day::Easter(-1)).only(&["WA"]).from(2028),
+            rule("Easter Sunday", Day::Easter(0)).only(&["NSW"]).from(2011),
+            rule("Easter Sunday", Day::Easter(0)).only(&["ACT", "VIC"]).from(2016),
+            rule("Easter Sunday", Day::Easter(0)).only(&["QLD"]).from(2017),
+            rule("Easter Sunday", Day::Easter(0)).only(&["WA"]).from(2022),
+            rule("Easter Sunday", Day::Easter(0)).only(&["NT", "SA"]).from(2024),
+            rule("Easter Sunday", Day::Easter(0)).only(&["TAS"]).from(2027),
             rule("Easter Monday", Day::Easter(1)),
-            rule("Anzac Day", Day::Fixed(4, 25)).only(&[NATIONAL, "NSW", "VIC"]),
-            rule("Anzac Day", Day::Fixed(4, 25)).moved(Moved::Sunday).only(&["QLD"]),
-            rule("Anzac Day (additional day)", Day::Once(2026, 4, 27)).only(&["NSW"]),
+            rule("Easter Tuesday", Day::Easter(2)).only(&["TAS"]).to(2010),
+            rule("Anzac Day", Day::Fixed(4, 25)).only(&[NATIONAL, "NSW", "TAS", "VIC"]),
+            rule("Anzac Day", Day::Fixed(4, 25)).moved(Moved::Sunday).only(&["ACT", "NT", "QLD"]),
+            rule("Anzac Day", Day::Fixed(4, 25)).moved(Moved::Sunday).only(&["SA"]).to(2023),
+            rule("Anzac Day", Day::Fixed(4, 25)).only(&["SA"]).from(2024),
+            rule("Anzac Day", Day::Fixed(4, 25)).moved(Moved::Substitute).only(&["WA"]),
+            rule("Anzac Day (additional day)", Day::Once(2020, 4, 27)).only(&["ACT"]),
+            rule("Anzac Day (additional day)", Day::Once(2026, 4, 27)).only(&["ACT", "NSW"]),
             rule("Anzac Day (additional day)", Day::Once(2027, 4, 26)).only(&["NSW"]),
-            rule("Labour Day", Day::Nth(5, MON, 1)).only(&["QLD"]),
-            rule("Queen's Birthday", Day::Nth(6, MON, 2)).only(&["NSW", "VIC"]).to(2022),
-            rule("King's Birthday", Day::Nth(6, MON, 2)).only(&["NSW", "VIC"]).from(2023),
+            rule("Labour Day", Day::Nth(5, MON, 1)).only(&["QLD"]).to(2012),
+            rule("Labour Day", Day::Nth(5, MON, 1)).only(&["QLD"]).from(2016),
+            rule("May Day", Day::Nth(5, MON, 1)).only(&["NT"]),
+            rule("Reconciliation Day", Day::OnOrAfter(5, 27, MON)).only(&["ACT"]).from(2018),
+            rule("Foundation Day", Day::Nth(6, MON, 1)).only(&["WA"]).to(2011),
+            rule("Western Australia Day", Day::Nth(6, MON, 1)).only(&["WA"]).from(2012).to(2027),
+            rule("Queen's Birthday", Day::Nth(6, MON, 2)).only(&["ACT", "NSW", "NT", "SA", "TAS", "VIC"]).to(2022),
+            rule("King's Birthday", Day::Nth(6, MON, 2)).only(&["ACT", "NSW", "NT", "SA", "TAS", "VIC"]).from(2023),
+            rule("Queen's Birthday", Day::Nth(6, MON, 2)).only(&["QLD"]).to(2011),
+            rule("Queen's Diamond Jubilee", Day::Once(2012, 6, 11)).only(&["QLD"]),
+            rule("Queen's Birthday", Day::Once(2012, 10, 1)).only(&["QLD"]),
+            rule("Queen's Birthday", Day::Nth(6, MON, 2)).only(&["QLD"]).from(2013).to(2015),
+            rule("King's Birthday", Day::Nth(6, MON, 2)).only(&["WA"]).from(2028),
+            rule("Royal Queensland Show", Day::Once(2023, 8, 16)).only(&["QLD-BNE"]),
+            rule("Royal Queensland Show", Day::Once(2024, 8, 14)).only(&["QLD-BNE"]),
+            rule("Royal Queensland Show", Day::Once(2025, 8, 13)).only(&["QLD-BNE"]),
+            rule("Royal Queensland Show", Day::Once(2026, 8, 12)).only(&["QLD-BNE"]),
+            rule("Royal Queensland Show", Day::Once(2027, 8, 11)).only(&["QLD-BNE"]),
+            rule("Picnic Day", Day::Nth(8, MON, 1)).only(&["NT"]),
             rule("National Day of Mourning", Day::Once(2022, 9, 22)),
-            rule("Labour Day", Day::Nth(10, MON, 1)).only(&["NSW"]),
-            rule("Queen's Birthday", Day::Nth(10, MON, 1)).only(&["QLD"]).to(2022),
+            // Western Australia's Sovereign's Birthday, appointed each
+            // year by proclamation (the years published here).
+            rule("Queen's Birthday", Day::Once(2011, 10, 28)).only(&["WA"]),
+            rule("Queen's Birthday", Day::Once(2021, 9, 27)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2022, 9, 26)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2023, 9, 25)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2024, 9, 23)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2025, 9, 29)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2026, 9, 28)).only(&["WA"]),
+            rule("King's Birthday", Day::Once(2027, 9, 27)).only(&["WA"]),
+            // Victoria's Friday before the AFL Grand Final, set each year.
+            rule("Friday before the AFL Grand Final", Day::Once(2015, 10, 2)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2016, 9, 30)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2017, 9, 29)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2018, 9, 28)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2019, 9, 27)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2020, 10, 23)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2021, 9, 24)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2022, 9, 23)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2023, 9, 29)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2024, 9, 27)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2025, 9, 26)).only(&["VIC"]),
+            rule("Friday before the AFL Grand Final", Day::Once(2026, 9, 25)).only(&["VIC"]),
+            rule("Labour Day", Day::Nth(10, MON, 1)).only(&["ACT", "NSW", "SA"]),
+            rule("Labour Day", Day::Nth(10, MON, 1)).only(&["QLD"]).from(2013).to(2015),
+            rule("Queen's Birthday", Day::Nth(10, MON, 1)).only(&["QLD"]).from(2016).to(2022),
             rule("King's Birthday", Day::Nth(10, MON, 1)).only(&["QLD"]).from(2023),
             rule("Melbourne Cup", Day::Nth(11, TUE, 1)).only(&["VIC"]),
+            rule("Western Australia Day", Day::Nth(11, MON, 2)).only(&["WA"]).from(2028),
             rule("Christmas Day", Day::Fixed(12, 25)).moved(Moved::Substitute),
-            rule("Boxing Day", Day::Fixed(12, 26)).moved(Moved::Substitute),
+            rule("Boxing Day", Day::Fixed(12, 26)).moved(Moved::Substitute).only(&[NATIONAL, "ACT", "NSW", "NT", "QLD", "TAS", "VIC", "WA"]),
+            rule("Proclamation Day", Day::Fixed(12, 26)).moved(Moved::Substitute).only(&["SA"]),
         ],
     },
     // Feiertagsruhegesetz 1957, § 1.
@@ -422,8 +574,13 @@ const COUNTRIES: &[Country] = &[
     // Standards Act, Nova Scotia's Labour Standards Code, Ontario's
     // Employment Standards Act 2000, Prince Edward Island's Employment
     // Standards Act, Quebec's Act respecting labour standards and National
-    // Holiday Act, The Saskatchewan Employment Act), and the Holidays Act
-    // for Canada Day on a Sunday (the 2nd of July).
+    // Holiday Act, The Saskatchewan Employment Act), each territory's
+    // (Yukon's Employment Standards Act: National Indigenous Peoples Day
+    // from 2017, 30 September from 2023; the Northwest Territories'
+    // Employment Standards Act: 21 June from 2001, 30 September from
+    // 2022; Nunavut's Labour Standards Act: Nunavut Day from 2020, 30
+    // September from 2022), and the Holidays Act for Canada Day on a
+    // Sunday (the 2nd of July).
     Country {
         code: "CA",
         first: FIRST_YEAR,
@@ -440,20 +597,25 @@ const COUNTRIES: &[Country] = &[
             rule("Heritage Day", Day::Nth(2, MON, 3)).only(&["NS"]).from(2015),
             rule("Good Friday", Day::Easter(-2)),
             // The Monday before 25 May.
-            rule("Victoria Day", Day::Before(5, 25, MON)).only(&[NATIONAL, "AB", "BC", "MB", "ON", "SK"]),
+            rule("Victoria Day", Day::Before(5, 25, MON)).only(&[NATIONAL, "AB", "BC", "MB", "NT", "NU", "ON", "SK", "YT"]),
             rule("National Patriotes' Day", Day::Before(5, 25, MON)).only(&["QC"]).from(2003),
             rule("National Holiday", Day::Fixed(6, 24)).moved(Moved::Sunday).only(&["QC"]),
+            rule("National Indigenous Peoples Day", Day::Fixed(6, 21)).only(&["NT"]).from(2001),
+            rule("National Indigenous Peoples Day", Day::Fixed(6, 21)).only(&["YT"]).from(2017),
             rule("Canada Day", Day::Fixed(7, 1)).moved(Moved::Sunday),
+            rule("Nunavut Day", Day::Fixed(7, 9)).only(&["NU"]).from(2020),
             rule("British Columbia Day", Day::Nth(8, MON, 1)).only(&["BC"]),
             rule("New Brunswick Day", Day::Nth(8, MON, 1)).only(&["NB"]),
             rule("Saskatchewan Day", Day::Nth(8, MON, 1)).only(&["SK"]),
+            rule("Civic Holiday", Day::Nth(8, MON, 1)).only(&["NT", "NU"]),
+            rule("Discovery Day", Day::Nth(8, MON, 3)).only(&["YT"]),
             rule("Labour Day", Day::Nth(9, MON, 1)),
             rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&[NATIONAL]).from(2021),
-            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["PE"]).from(2022),
-            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["BC"]).from(2023),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["NT", "NU", "PE"]).from(2022),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["BC", "YT"]).from(2023),
             rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["MB"]).from(2024),
-            rule("Thanksgiving", Day::Nth(10, MON, 2)).only(&[NATIONAL, "AB", "BC", "MB", "ON", "QC", "SK"]),
-            rule("Remembrance Day", Day::Fixed(11, 11)).only(&[NATIONAL, "AB", "BC", "NB", "NL", "PE", "SK"]),
+            rule("Thanksgiving", Day::Nth(10, MON, 2)).only(&[NATIONAL, "AB", "BC", "MB", "NT", "NU", "ON", "QC", "SK", "YT"]),
+            rule("Remembrance Day", Day::Fixed(11, 11)).only(&[NATIONAL, "AB", "BC", "NB", "NL", "NT", "NU", "PE", "SK", "YT"]),
             rule("Christmas Day", Day::Fixed(12, 25)),
             rule("Boxing Day", Day::Fixed(12, 26)).only(&[NATIONAL, "ON"]),
         ],
@@ -461,38 +623,62 @@ const COUNTRIES: &[Country] = &[
     // Each canton's law on public holidays (Zurich's Ruhetags- und
     // Ladenöffnungsgesetz, Bern's Gesetz über die Ruhetage, Basel-Stadt's
     // Ruhetagsgesetz, Geneva's Loi sur les jours fériés, Vaud's and
-    // Ticino's lists of official holidays), and the Federal Constitution,
-    // art. 110 (1 August).
+    // Ticino's lists of official holidays); for the other twenty the days
+    // each canton's law makes equal to a Sunday (Arbeitsgesetz, art. 20a),
+    // as SECO's directory of the cantons' days (as of 12 December 2024)
+    // gives them, with its parts: Fribourg's Catholic and Reformed
+    // communes, Solothurn outside the Bucheggberg district, Aargau's days
+    // kept in every district; and the Federal Constitution, art. 110
+    // (1 August).
     Country {
         code: "CH",
         first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)),
-            rule("Berchtold's Day", Day::Fixed(1, 2)).only(&["BE", "VD"]),
+            rule("Berchtold's Day", Day::Fixed(1, 2)).only(&["BE", "FR-REF", "TG", "VD"]),
+            rule("Berchtold's Day", Day::OnlyOn(1, 2, MON)).only(&["NE"]),
             rule("Epiphany", Day::Fixed(1, 6)).only(&["TI"]),
-            rule("St Joseph's Day", Day::Fixed(3, 19)).only(&["TI"]),
-            rule("Good Friday", Day::Easter(-2)).only(&["BE", "BS", "GE", "VD", "ZH"]),
-            rule("Easter Monday", Day::Easter(1)),
-            rule("Labour Day", Day::Fixed(5, 1)).only(&["BS", "TI", "ZH"]),
+            rule("Republic Day", Day::Fixed(3, 1)).only(&["NE"]),
+            rule("St Joseph's Day", Day::Fixed(3, 19)).only(&["SZ", "TI", "VS"]),
+            rule("N\u{e4}felser Fahrt", Day::NaefelserFahrt).only(&["GL"]),
+            rule("Good Friday", Day::Easter(-2)).only(&[
+                "AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE", "NW", "OW", "SG", "SH", "SO", "SZ", "TG", "UR", "VD", "ZG", "ZH",
+            ]),
+            rule("Easter Monday", Day::Easter(1))
+                .only(&["AI", "AR", "BE", "BL", "BS", "FR-REF", "GE", "GL", "GR", "JU", "SG", "SH", "TG", "TI", "VD", "ZH"]),
+            rule("Labour Day", Day::Fixed(5, 1)).only(&["BL", "BS", "JU", "NE", "SH", "TI", "ZH"]),
             rule("Ascension Day", Day::Easter(39)),
-            rule("Whit Monday", Day::Easter(50)),
-            rule("Corpus Christi", Day::Easter(60)).only(&["TI"]),
+            rule("Whit Monday", Day::Easter(50))
+                .only(&["AI", "AR", "BE", "BL", "BS", "FR-REF", "GE", "GR", "JU", "SG", "SH", "TG", "TI", "VD", "ZH"]),
+            rule("Corpus Christi", Day::Easter(60)).only(&["AI", "FR-CATH", "JU", "LU", "NW", "OW", "SO", "SZ", "TI", "UR", "VS", "ZG"]),
             rule("St Peter and St Paul", Day::Fixed(6, 29)).only(&["TI"]),
             rule("Swiss National Day", Day::Fixed(8, 1)),
-            rule("Assumption Day", Day::Fixed(8, 15)).only(&["TI"]),
+            rule("Assumption Day", Day::Fixed(8, 15)).only(&["FR-CATH", "LU", "NW", "OW", "SO", "SZ", "TI", "UR", "VS", "ZG"]),
             // The Thursday after the first Sunday of September.
             rule("Geneva Fast", Day::NthPlus(9, SUN, 1, 4)).only(&["GE"]),
             // The Monday after the third Sunday of September.
             rule("Federal Fast Monday", Day::NthPlus(9, SUN, 3, 1)).only(&["VD"]),
-            rule("All Saints' Day", Day::Fixed(11, 1)).only(&["TI"]),
-            rule("Immaculate Conception", Day::Fixed(12, 8)).only(&["TI"]),
+            rule("All Saints' Day", Day::Fixed(11, 1)).only(&["FR-CATH", "GL", "LU", "NW", "OW", "SG", "SO", "SZ", "TI", "UR", "VS", "ZG"]),
+            rule("Immaculate Conception", Day::Fixed(12, 8)).only(&["FR-CATH", "NW", "OW", "TI", "UR", "VS", "ZG"]),
             rule("Christmas Day", Day::Fixed(12, 25)),
-            rule("St Stephen's Day", Day::Fixed(12, 26)).only(&["BE", "BS", "TI", "ZH"]),
+            rule("St Stephen's Day", Day::Fixed(12, 26))
+                .only(&["BE", "BL", "BS", "FR-REF", "GL", "GR", "LU", "SG", "SH", "TG", "TI", "ZH"]),
+            // Not when it would make three days of rest in a row (after a
+            // Christmas on a Monday); in Ausserrhoden not after a Christmas
+            // on a Monday or a Friday; in Neuchâtel only on a Monday.
+            rule("St Stephen's Day", Day::UnlessAfter(12, 26, &[MON])).only(&["AI"]),
+            rule("St Stephen's Day", Day::UnlessAfter(12, 26, &[MON, FRI])).only(&["AR"]),
+            rule("St Stephen's Day", Day::OnlyOn(12, 26, MON)).only(&["NE"]),
             rule("Restoration of the Republic", Day::Fixed(12, 31)).only(&["GE"]),
         ],
     },
     // Real Decreto 2001/1983, art. 45, and the Estatuto de los
-    // Trabajadores, art. 37.2: the days no community may replace.
+    // Trabajadores, art. 37.2: the days no community may replace; and
+    // each community's days, which it sets by decree every year: the
+    // national days it keeps (Epiphany, Holy Thursday, St Joseph's or St
+    // James' Day, the Monday after a national day on a Sunday) and its
+    // own, as the Dirección General de Trabajo's yearly resolution in the
+    // BOE lists them (named by its reference), for 2019 to 2027.
     Country {
         code: "ES",
         first: FIRST_YEAR,
@@ -506,6 +692,258 @@ const COUNTRIES: &[Country] = &[
             rule("Constitution Day", Day::Fixed(12, 6)),
             rule("Immaculate Conception", Day::Fixed(12, 8)),
             rule("Christmas Day", Day::Fixed(12, 25)),
+            // 2019: BOE-A-2018-14369.
+            rule("Epiphany (substitute day)", Day::Once(2019, 1, 7)).only(&["AN", "AR", "AS", "CN", "CL", "CE", "EX", "MD", "MC", "ML", "NC"]),
+            rule("Andalusia Day", Day::Once(2019, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2019, 3, 1)).only(&["IB"]),
+            rule("St Joseph's Day", Day::Once(2019, 3, 19)).only(&["GA", "MC", "NC", "PV", "VC"]),
+            rule("Holy Thursday", Day::Once(2019, 4, 18)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2019, 4, 22)).only(&["IB", "CB", "CM", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2019, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2019, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day", Day::Once(2019, 5, 2)).only(&["MD"]),
+            rule("Galician Literature Day", Day::Once(2019, 5, 17)).only(&["GA"]),
+            rule("Canary Islands Day", Day::Once(2019, 5, 30)).only(&["CN"]),
+            rule("Castilla-La Mancha Day", Day::Once(2019, 5, 31)).only(&["CM"]),
+            rule("Region of Murcia Day", Day::Once(2019, 6, 10)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2019, 6, 10)).only(&["RI"]),
+            rule("Corpus Christi", Day::Once(2019, 6, 20)).only(&["CM"]),
+            rule("St John's Day", Day::Once(2019, 6, 24)).only(&["CT", "VC"]),
+            rule("St James' Day", Day::Once(2019, 7, 25)).only(&["CB", "GA", "PV"]),
+            rule("Eid al-Adha", Day::Once(2019, 8, 12)).only(&["CE", "ML"]),
+            rule("Ceuta Day", Day::Once(2019, 9, 2)).only(&["CE"]),
+            rule("Asturias Day (substitute day)", Day::Once(2019, 9, 9)).only(&["AS"]),
+            rule("Extremadura Day (substitute day)", Day::Once(2019, 9, 9)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2019, 9, 11)).only(&["CT"]),
+            rule("Valencian Community Day", Day::Once(2019, 10, 9)).only(&["VC"]),
+            rule("Immaculate Conception (substitute day)", Day::Once(2019, 12, 9)).only(&["AN", "AR", "AS", "CB", "CL", "EX", "MD", "ML", "RI"]),
+            rule("St Stephen's Day", Day::Once(2019, 12, 26)).only(&["IB", "CT"]),
+            // 2020: BOE-A-2019-14552.
+            rule("Epiphany", Day::Once(2020, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2020, 2, 28)).only(&["AN"]),
+            rule("St Joseph's Day", Day::Once(2020, 3, 19)).only(&["CM", "GA", "MC", "NC", "PV", "VC"]),
+            rule("Melilla Statute of Autonomy Day", Day::Once(2020, 3, 13)).only(&["ML"]),
+            rule("Holy Thursday", Day::Once(2020, 4, 9)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2020, 4, 13)).only(&["IB", "CB", "CM", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2020, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2020, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day", Day::Once(2020, 5, 2)).only(&["MD"]),
+            rule("Canary Islands Day", Day::Once(2020, 5, 30)).only(&["CN"]),
+            rule("Region of Murcia Day", Day::Once(2020, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2020, 6, 9)).only(&["RI"]),
+            rule("Corpus Christi", Day::Once(2020, 6, 11)).only(&["CM"]),
+            rule("St John's Day", Day::Once(2020, 6, 24)).only(&["CT", "GA", "VC"]),
+            rule("St James' Day", Day::Once(2020, 7, 25)).only(&["GA", "PV"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2020, 7, 28)).only(&["CB"]),
+            rule("Eid al-Adha", Day::Once(2020, 7, 31)).only(&["CE", "ML"]),
+            rule("Ceuta Day", Day::Once(2020, 9, 2)).only(&["CE"]),
+            rule("Asturias Day", Day::Once(2020, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2020, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2020, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2020, 9, 15)).only(&["CB"]),
+            rule("Valencian Community Day", Day::Once(2020, 10, 9)).only(&["VC"]),
+            rule("All Saints' Day (substitute day)", Day::Once(2020, 11, 2)).only(&["AN", "AR", "AS", "CL", "EX", "MD"]),
+            rule("Constitution Day (substitute day)", Day::Once(2020, 12, 7)).only(&["AN", "AR", "AS", "IB", "CN", "CL", "CE", "EX", "MD", "MC", "ML", "NC", "RI"]),
+            rule("St Stephen's Day", Day::Once(2020, 12, 26)).only(&["IB", "CT"]),
+            // 2021: BOE-A-2020-13343.
+            rule("Epiphany", Day::Once(2021, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2021, 3, 1)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2021, 3, 1)).only(&["IB"]),
+            rule("Melilla Statute of Autonomy Day", Day::Once(2021, 3, 13)).only(&["ML"]),
+            rule("St Joseph's Day", Day::Once(2021, 3, 19)).only(&["EX", "GA", "MD", "MC", "NC", "PV", "VC"]),
+            rule("Holy Thursday", Day::Once(2021, 4, 1)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2021, 4, 5)).only(&["IB", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2021, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2021, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day (substitute day)", Day::Once(2021, 5, 3)).only(&["MD"]),
+            rule("Galician Literature Day", Day::Once(2021, 5, 17)).only(&["GA"]),
+            rule("Castilla-La Mancha Day", Day::Once(2021, 5, 31)).only(&["CM"]),
+            rule("Corpus Christi", Day::Once(2021, 6, 3)).only(&["CM"]),
+            rule("Region of Murcia Day", Day::Once(2021, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2021, 6, 9)).only(&["RI"]),
+            rule("St John's Day", Day::Once(2021, 6, 24)).only(&["CT", "VC"]),
+            rule("Eid al-Adha", Day::Once(2021, 7, 20)).only(&["CE"]),
+            rule("Eid al-Adha", Day::Once(2021, 7, 21)).only(&["ML"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2021, 7, 28)).only(&["CB"]),
+            rule("Assumption Day (substitute day)", Day::Once(2021, 8, 16)).only(&["AN", "AR", "AS", "CN", "CL"]),
+            rule("Ceuta Day", Day::Once(2021, 9, 2)).only(&["CE"]),
+            rule("Asturias Day", Day::Once(2021, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2021, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2021, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2021, 9, 15)).only(&["CB"]),
+            rule("Valencian Community Day", Day::Once(2021, 10, 9)).only(&["VC"]),
+            // 2022: BOE-A-2021-17113.
+            rule("Epiphany", Day::Once(2022, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2022, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2022, 3, 1)).only(&["IB"]),
+            rule("St Joseph's Day", Day::Once(2022, 3, 19)).only(&["VC"]),
+            rule("Holy Thursday", Day::Once(2022, 4, 14)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Easter Monday", Day::Once(2022, 4, 18)).only(&["IB", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2022, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2022, 4, 23)).only(&["CL"]),
+            rule("Labour Day (substitute day)", Day::Once(2022, 5, 2)).only(&["AN", "AR", "AS", "CL", "EX", "MC"]),
+            rule("Community of Madrid Day", Day::Once(2022, 5, 2)).only(&["MD"]),
+            rule("Eid al-Fitr", Day::Once(2022, 5, 3)).only(&["ML"]),
+            rule("Galician Literature Day", Day::Once(2022, 5, 17)).only(&["GA"]),
+            rule("Canary Islands Day", Day::Once(2022, 5, 30)).only(&["CN"]),
+            rule("Castilla-La Mancha Day", Day::Once(2022, 5, 31)).only(&["CM"]),
+            rule("Whit Monday", Day::Once(2022, 6, 6)).only(&["CT"]),
+            rule("Region of Murcia Day", Day::Once(2022, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2022, 6, 9)).only(&["RI"]),
+            rule("Corpus Christi", Day::Once(2022, 6, 16)).only(&["CM"]),
+            rule("St John's Day", Day::Once(2022, 6, 24)).only(&["CT", "GA", "VC"]),
+            rule("Eid al-Adha", Day::Once(2022, 7, 9)).only(&["CE"]),
+            rule("Eid al-Adha", Day::Once(2022, 7, 11)).only(&["ML"]),
+            rule("St James' Day", Day::Once(2022, 7, 25)).only(&["GA", "MD", "NC", "PV"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2022, 7, 28)).only(&["CB"]),
+            rule("Our Lady of Africa", Day::Once(2022, 8, 5)).only(&["CE"]),
+            rule("Ceuta Day", Day::Once(2022, 9, 2)).only(&["CE"]),
+            rule("Fifth Centenary of the First Circumnavigation", Day::Once(2022, 9, 6)).only(&["PV"]),
+            rule("Asturias Day", Day::Once(2022, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2022, 9, 8)).only(&["EX"]),
+            rule("La Bien Aparecida", Day::Once(2022, 9, 15)).only(&["CB"]),
+            rule("Christmas Day (substitute day)", Day::Once(2022, 12, 26)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "EX", "MD", "MC", "ML", "NC", "RI"]),
+            rule("St Stephen's Day", Day::Once(2022, 12, 26)).only(&["CT"]),
+            // 2023: BOE-A-2022-16755.
+            rule("New Year's Day (substitute day)", Day::Once(2023, 1, 2)).only(&["AN", "AR", "AS", "CL", "MC"]),
+            rule("Epiphany", Day::Once(2023, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Carnival Tuesday", Day::Once(2023, 2, 21)).only(&["EX"]),
+            rule("Andalusia Day", Day::Once(2023, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2023, 3, 1)).only(&["IB"]),
+            rule("St Joseph's Day (substitute day)", Day::Once(2023, 3, 20)).only(&["MD"]),
+            rule("Holy Thursday", Day::Once(2023, 4, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2023, 4, 10)).only(&["IB", "CT", "NC", "PV", "RI", "VC"]),
+            rule("Eid al-Fitr", Day::Once(2023, 4, 21)).only(&["ML"]),
+            rule("St George's Day (Aragon Day) (substitute day)", Day::Once(2023, 4, 24)).only(&["AR"]),
+            rule("Community of Madrid Day", Day::Once(2023, 5, 2)).only(&["MD"]),
+            rule("Galician Literature Day", Day::Once(2023, 5, 17)).only(&["GA"]),
+            rule("Canary Islands Day", Day::Once(2023, 5, 30)).only(&["CN"]),
+            rule("Castilla-La Mancha Day", Day::Once(2023, 5, 31)).only(&["CM"]),
+            rule("Corpus Christi", Day::Once(2023, 6, 8)).only(&["CM"]),
+            rule("Region of Murcia Day", Day::Once(2023, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2023, 6, 9)).only(&["RI"]),
+            rule("St John's Day", Day::Once(2023, 6, 24)).only(&["CT", "VC"]),
+            rule("Eid al-Adha", Day::Once(2023, 6, 29)).only(&["CE", "ML"]),
+            rule("St James' Day", Day::Once(2023, 7, 25)).only(&["CL", "GA", "NC", "PV"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2023, 7, 28)).only(&["CB"]),
+            rule("Our Lady of Africa", Day::Once(2023, 8, 5)).only(&["CE"]),
+            rule("Ceuta Day", Day::Once(2023, 9, 2)).only(&["CE"]),
+            rule("Asturias Day", Day::Once(2023, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2023, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2023, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2023, 9, 15)).only(&["CB"]),
+            rule("Valencian Community Day", Day::Once(2023, 10, 9)).only(&["VC"]),
+            rule("St Stephen's Day", Day::Once(2023, 12, 26)).only(&["CT"]),
+            // 2024: BOE-A-2023-22014.
+            rule("Epiphany", Day::Once(2024, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Carnival Tuesday", Day::Once(2024, 2, 13)).only(&["EX"]),
+            rule("Andalusia Day", Day::Once(2024, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2024, 3, 1)).only(&["IB"]),
+            rule("St Joseph's Day", Day::Once(2024, 3, 19)).only(&["MC", "VC"]),
+            rule("Holy Thursday", Day::Once(2024, 3, 28)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2024, 4, 1)).only(&["IB", "CB", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2024, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2024, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day", Day::Once(2024, 5, 2)).only(&["MD"]),
+            rule("Galician Literature Day", Day::Once(2024, 5, 17)).only(&["GA"]),
+            rule("Canary Islands Day", Day::Once(2024, 5, 30)).only(&["CN"]),
+            rule("Corpus Christi", Day::Once(2024, 5, 30)).only(&["CM"]),
+            rule("Castilla-La Mancha Day", Day::Once(2024, 5, 31)).only(&["CM"]),
+            rule("La Rioja Day (substitute day)", Day::Once(2024, 6, 10)).only(&["RI"]),
+            rule("Eid al-Adha", Day::Once(2024, 6, 17)).only(&["CE", "ML"]),
+            rule("St John's Day", Day::Once(2024, 6, 24)).only(&["CT", "VC"]),
+            rule("St James' Day", Day::Once(2024, 7, 25)).only(&["CB", "GA", "MD", "NC", "PV"]),
+            rule("Our Lady of Africa", Day::Once(2024, 8, 5)).only(&["CE"]),
+            rule("Asturias Day (substitute day)", Day::Once(2024, 9, 9)).only(&["AS"]),
+            rule("National Day of Catalonia", Day::Once(2024, 9, 11)).only(&["CT"]),
+            rule("Valencian Community Day", Day::Once(2024, 10, 9)).only(&["VC"]),
+            rule("Immaculate Conception (substitute day)", Day::Once(2024, 12, 9)).only(&["AN", "AR", "AS", "CL", "EX", "MC", "ML"]),
+            rule("St Stephen's Day", Day::Once(2024, 12, 26)).only(&["CT"]),
+            // 2025: BOE-A-2024-21316.
+            rule("Epiphany", Day::Once(2025, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2025, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2025, 3, 1)).only(&["IB"]),
+            rule("St Joseph's Day", Day::Once(2025, 3, 19)).only(&["MC", "VC"]),
+            rule("Eid al-Fitr", Day::Once(2025, 3, 31)).only(&["ML"]),
+            rule("Holy Thursday", Day::Once(2025, 4, 17)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2025, 4, 21)).only(&["CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2025, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2025, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day", Day::Once(2025, 5, 2)).only(&["MD"]),
+            rule("Galician Literature Day", Day::Once(2025, 5, 17)).only(&["GA"]),
+            rule("Canary Islands Day", Day::Once(2025, 5, 30)).only(&["CN"]),
+            rule("Castilla-La Mancha Day", Day::Once(2025, 5, 31)).only(&["CM"]),
+            rule("Eid al-Adha", Day::Once(2025, 6, 6)).only(&["CE", "ML"]),
+            rule("La Rioja Day", Day::Once(2025, 6, 9)).only(&["RI"]),
+            rule("Region of Murcia Day", Day::Once(2025, 6, 9)).only(&["MC"]),
+            rule("Corpus Christi", Day::Once(2025, 6, 19)).only(&["CM"]),
+            rule("St John's Day", Day::Once(2025, 6, 24)).only(&["CT", "VC"]),
+            rule("St James' Day", Day::Once(2025, 7, 25)).only(&["GA", "MD", "NC", "PV"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2025, 7, 28)).only(&["CB"]),
+            rule("Our Lady of Africa", Day::Once(2025, 8, 5)).only(&["CE"]),
+            rule("Asturias Day", Day::Once(2025, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2025, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2025, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2025, 9, 15)).only(&["CB"]),
+            rule("Valencian Community Day", Day::Once(2025, 10, 9)).only(&["VC"]),
+            rule("National Day of Spain (substitute day)", Day::Once(2025, 10, 13)).only(&["AN", "AR", "AS", "CL", "EX"]),
+            rule("St Stephen's Day", Day::Once(2025, 12, 26)).only(&["IB", "CT"]),
+            // 2026: BOE-A-2025-21667.
+            rule("Epiphany", Day::Once(2026, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2026, 2, 28)).only(&["AN"]),
+            rule("Balearic Islands Day (substitute day)", Day::Once(2026, 3, 2)).only(&["IB"]),
+            rule("St Joseph's Day", Day::Once(2026, 3, 19)).only(&["GA", "MC", "NC", "PV", "VC"]),
+            rule("Eid al-Fitr", Day::Once(2026, 3, 20)).only(&["ML"]),
+            rule("Holy Thursday", Day::Once(2026, 4, 2)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2026, 4, 6)).only(&["IB", "CM", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2026, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2026, 4, 23)).only(&["CL"]),
+            rule("Community of Madrid Day", Day::Once(2026, 5, 2)).only(&["MD"]),
+            rule("Eid al-Adha", Day::Once(2026, 5, 27)).only(&["CE", "ML"]),
+            rule("Canary Islands Day", Day::Once(2026, 5, 30)).only(&["CN"]),
+            rule("Corpus Christi", Day::Once(2026, 6, 4)).only(&["CM"]),
+            rule("Region of Murcia Day", Day::Once(2026, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2026, 6, 9)).only(&["RI"]),
+            rule("St John's Day", Day::Once(2026, 6, 24)).only(&["CT", "GA", "VC"]),
+            rule("St James' Day", Day::Once(2026, 7, 25)).only(&["GA", "PV"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2026, 7, 28)).only(&["CB"]),
+            rule("Our Lady of Africa", Day::Once(2026, 8, 5)).only(&["CE"]),
+            rule("Ceuta Day", Day::Once(2026, 9, 2)).only(&["CE"]),
+            rule("Asturias Day", Day::Once(2026, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2026, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2026, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2026, 9, 15)).only(&["CB"]),
+            rule("Valencian Community Day", Day::Once(2026, 10, 9)).only(&["VC"]),
+            rule("All Saints' Day (substitute day)", Day::Once(2026, 11, 2)).only(&["AN", "AR", "AS", "CN", "CL", "CM", "EX", "MD", "NC"]),
+            rule("Constitution Day (substitute day)", Day::Once(2026, 12, 7)).only(&["AN", "AR", "AS", "CB", "CL", "EX", "MD", "MC", "ML", "RI"]),
+            rule("St Stephen's Day", Day::Once(2026, 12, 26)).only(&["IB", "CT"]),
+            // 2027: BOE-A-2026-21254.
+            rule("Epiphany", Day::Once(2027, 1, 6)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CT", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI", "VC"]),
+            rule("Andalusia Day", Day::Once(2027, 3, 1)).only(&["AN"]),
+            rule("Balearic Islands Day", Day::Once(2027, 3, 1)).only(&["IB"]),
+            rule("Eid al-Fitr", Day::Once(2027, 3, 10)).only(&["ML"]),
+            rule("St Joseph's Day", Day::Once(2027, 3, 19)).only(&["GA", "MD", "MC", "NC", "VC"]),
+            rule("Holy Thursday", Day::Once(2027, 3, 25)).only(&["AN", "AR", "AS", "IB", "CN", "CB", "CL", "CM", "CE", "EX", "GA", "MD", "MC", "ML", "NC", "PV", "RI"]),
+            rule("Easter Monday", Day::Once(2027, 3, 29)).only(&["IB", "CT", "NC", "PV", "RI", "VC"]),
+            rule("St George's Day (Aragon Day)", Day::Once(2027, 4, 23)).only(&["AR"]),
+            rule("Castile and Leon Day", Day::Once(2027, 4, 23)).only(&["CL"]),
+            rule("Galician Literature Day", Day::Once(2027, 5, 17)).only(&["GA"]),
+            rule("Eid al-Adha", Day::Once(2027, 5, 17)).only(&["CE", "ML"]),
+            rule("Corpus Christi", Day::Once(2027, 5, 27)).only(&["CM"]),
+            rule("Castilla-La Mancha Day", Day::Once(2027, 5, 31)).only(&["CM"]),
+            rule("Region of Murcia Day", Day::Once(2027, 6, 9)).only(&["MC"]),
+            rule("La Rioja Day", Day::Once(2027, 6, 9)).only(&["RI"]),
+            rule("St John's Day", Day::Once(2027, 6, 24)).only(&["CT"]),
+            rule("Day of the Institutions of Cantabria", Day::Once(2027, 7, 28)).only(&["CB"]),
+            rule("Our Lady of Africa", Day::Once(2027, 8, 5)).only(&["CE"]),
+            rule("Assumption Day (substitute day)", Day::Once(2027, 8, 16)).only(&["AN", "AR", "AS", "CN", "CL", "MD"]),
+            rule("Asturias Day", Day::Once(2027, 9, 8)).only(&["AS"]),
+            rule("Extremadura Day", Day::Once(2027, 9, 8)).only(&["EX"]),
+            rule("National Day of Catalonia", Day::Once(2027, 9, 11)).only(&["CT"]),
+            rule("La Bien Aparecida", Day::Once(2027, 9, 15)).only(&["CB"]),
+            rule("Anniversary of the First Basque Government", Day::Once(2027, 10, 7)).only(&["PV"]),
+            rule("Valencian Community Day", Day::Once(2027, 10, 9)).only(&["VC"]),
+            rule("Assumption Day (substitute day)", Day::Once(2027, 10, 11)).only(&["EX"]),
         ],
     },
     // The Organisation of Working Time Act 1997, Schedule 2, as amended
@@ -699,6 +1137,29 @@ impl Day {
             Day::Equinox(march) => {
                 let day = equinox_day(year, march)?;
                 Date::new(year, if march { 3 } else { 9 }, day)
+            }
+            Day::OnOrAfter(month, day, weekday) => {
+                let date = Date::new(year, month, day)?;
+                Some(date.add_days((weekday as i64 - date.weekday() as i64).rem_euclid(7)))
+            }
+            Day::OnlyOn(month, day, weekday) => Date::new(year, month, day).filter(|d| d.weekday() == weekday),
+            Day::UnlessAfter(month, day, before) => {
+                Date::new(year, month, day).filter(|d| !before.contains(&d.add_days(-1).weekday()))
+            }
+            Day::GreekLabourDay => {
+                let may = Date::new(year, 5, 1)?;
+                let easter = orthodox_easter(year);
+                Some(if (-6..=1).contains(&(may.days() - easter.days())) {
+                    easter.add_days(2)
+                } else if may.weekday() == SUNDAY {
+                    may.add_days(1)
+                } else {
+                    may
+                })
+            }
+            Day::NaefelserFahrt => {
+                let first = Day::Nth(4, THU, 1).date(year)?;
+                Some(if first == easter(year).add_days(-3) { first.add_days(7) } else { first })
             }
         }
     }
@@ -1071,6 +1532,16 @@ mod tests {
         assert_eq!(named("GR", 2021, "Labour Day"), [d(2021, 5, 4)]);
         assert_eq!(named("GR", 2024, "Labour Day"), [d(2024, 5, 7)]);
         assert_eq!(named("GR", 2026, "Labour Day"), [d(2026, 5, 1)]);
+        // 2005: 1 May was Easter Sunday, and the state did not move it.
+        assert_eq!(named("GR", 2005, "Labour Day"), [d(2005, 5, 1)]);
+        // Law 4468/2017, art. 14: a Sunday's to the Monday (2022, as
+        // decided), Holy Week's to the Tuesday after Easter (Holy Saturday
+        // in 2027, Easter Monday in 2000's calendar would be the same).
+        assert_eq!(named("GR", 2022, "Labour Day"), [d(2022, 5, 2)]);
+        assert_eq!(named("GR", 2027, "Labour Day"), [d(2027, 5, 4)]);
+        assert_eq!(named("GR", 2032, "Labour Day"), [d(2032, 5, 4)]);
+        assert_eq!(named("GR", 2025, "Labour Day"), [d(2025, 5, 1)]);
+        assert_eq!(Day::GreekLabourDay.date(2028), Some(d(2028, 5, 1)));
     }
 
     #[test]
@@ -1159,6 +1630,51 @@ mod tests {
     }
 
     #[test]
+    fn canadas_territories() {
+        assert_eq!(
+            dated("CA-YT", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-18 Victoria Day",
+                "6-21 National Indigenous Peoples Day",
+                "7-1 Canada Day",
+                "8-17 Discovery Day",
+                "9-7 Labour Day",
+                "9-30 National Day for Truth and Reconciliation",
+                "10-12 Thanksgiving",
+                "11-11 Remembrance Day",
+                "12-25 Christmas Day"
+            ]
+        );
+        assert!(named("CA-YT", 2016, "National Indigenous Peoples Day").is_empty());
+        assert!(named("CA-YT", 2022, "National Day for Truth and Reconciliation").is_empty());
+        assert_eq!(
+            dated("CA-NU", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-18 Victoria Day",
+                "7-1 Canada Day",
+                "7-9 Nunavut Day",
+                "8-3 Civic Holiday",
+                "9-7 Labour Day",
+                "9-30 National Day for Truth and Reconciliation",
+                "10-12 Thanksgiving",
+                "11-11 Remembrance Day",
+                "12-25 Christmas Day"
+            ]
+        );
+        assert!(named("CA-NU", 2019, "Nunavut Day").is_empty());
+        assert_eq!(named("CA-NT", 2001, "National Indigenous Peoples Day"), [d(2001, 6, 21)]);
+        assert!(named("CA-NT", 2000, "National Indigenous Peoples Day").is_empty());
+        assert_eq!(named("CA-NT", 2022, "National Day for Truth and Reconciliation"), [d(2022, 9, 30)]);
+        assert_eq!(named("CA-NT", 2026, "Civic Holiday"), [d(2026, 8, 3)]);
+        assert!(named("CA-NT", 2026, "Boxing Day").is_empty());
+        assert_eq!(named("CA-NU", 2018, "Canada Day (substitute day)"), [d(2018, 7, 2)]);
+    }
+
+    #[test]
     fn australia_national_days_and_three_states() {
         assert_eq!(
             dated("AU-NSW", 2026),
@@ -1193,7 +1709,169 @@ mod tests {
         assert_eq!(named("AU", 2025, "Australia Day (substitute day)"), [d(2025, 1, 27)]);
         assert_eq!(named("AU", 2022, "National Day of Mourning"), [d(2022, 9, 22)]);
         assert!(named("AU", 2026, "Easter Sunday").is_empty());
-        assert!(holidays("AU-NSW", 2019).is_empty(), "written from 2020");
+        // Before 2020: Easter Sunday in New South Wales from 2011, in
+        // Victoria from 2016, in Queensland from 2017.
+        assert!(named("AU-NSW", 2010, "Easter Sunday").is_empty());
+        assert_eq!(named("AU-NSW", 2011, "Easter Sunday"), [d(2011, 4, 24)]);
+        assert!(named("AU-VIC", 2015, "Easter Sunday").is_empty());
+        assert_eq!(named("AU-VIC", 2016, "Easter Sunday"), [d(2016, 3, 27)]);
+        assert!(named("AU-QLD", 2016, "Easter Sunday").is_empty());
+        assert_eq!(named("AU-QLD", 2017, "Easter Sunday"), [d(2017, 4, 16)]);
+        assert_eq!(named("AU-NSW", 2005, "Queen's Birthday"), [d(2005, 6, 13)]);
+        // Queensland's moves: Labour Day in October from 2013 to 2015,
+        // the Queen's Birthday in October in 2012 (and the Diamond
+        // Jubilee in June) and from 2016.
+        assert_eq!(named("AU-QLD", 2012, "Labour Day"), [d(2012, 5, 7)]);
+        assert_eq!(named("AU-QLD", 2012, "Queen's Birthday"), [d(2012, 10, 1)]);
+        assert_eq!(named("AU-QLD", 2012, "Queen's Diamond Jubilee"), [d(2012, 6, 11)]);
+        assert_eq!(named("AU-QLD", 2014, "Labour Day"), [d(2014, 10, 6)]);
+        assert_eq!(named("AU-QLD", 2014, "Queen's Birthday"), [d(2014, 6, 9)]);
+        assert_eq!(named("AU-QLD", 2016, "Labour Day"), [d(2016, 5, 2)]);
+        assert_eq!(named("AU-QLD", 2016, "Queen's Birthday"), [d(2016, 10, 3)]);
+        assert_eq!(named("AU-QLD", 2010, "Queen's Birthday"), [d(2010, 6, 14)]);
+        // Victoria's Friday before the AFL Grand Final, from 2015.
+        assert_eq!(named("AU-VIC", 2015, "Friday before the AFL Grand Final"), [d(2015, 10, 2)]);
+        assert_eq!(named("AU-VIC", 2020, "Friday before the AFL Grand Final"), [d(2020, 10, 23)]);
+        assert_eq!(named("AU-VIC", 2026, "Friday before the AFL Grand Final"), [d(2026, 9, 25)]);
+        assert!(named("AU-VIC", 2014, "Friday before the AFL Grand Final").is_empty());
+        assert!(named("AU-NSW", 2026, "Friday before the AFL Grand Final").is_empty());
+        // Brisbane's Royal Queensland Show day, and Queensland's days.
+        assert_eq!(named("AU-QLD-BNE", 2026, "Royal Queensland Show"), [d(2026, 8, 12)]);
+        assert_eq!(named("AU-QLD-BNE", 2026, "King's Birthday"), [d(2026, 10, 5)]);
+        assert!(named("AU-QLD", 2026, "Royal Queensland Show").is_empty());
+    }
+
+    #[test]
+    fn australias_other_states_and_territories() {
+        // Western Australia 2026 as the state gives it: Labour Day on the
+        // first Monday of March, Anzac Day and Boxing Day on a Saturday
+        // also give the Monday, the King's Birthday as proclaimed.
+        assert_eq!(
+            dated("AU-WA", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "3-2 Labour Day",
+                "4-3 Good Friday",
+                "4-5 Easter Sunday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "4-27 Anzac Day (substitute day)",
+                "6-1 Western Australia Day",
+                "9-28 King's Birthday",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day",
+                "12-28 Boxing Day (substitute day)"
+            ]
+        );
+        // From 2028 (the Amendment Act 2026): Labour Day on the second
+        // Monday of March (the third in an election year), Easter
+        // Saturday, the King's Birthday in June, WA Day in November.
+        assert_eq!(named("AU-WA", 2028, "Labour Day"), [d(2028, 3, 13)]);
+        assert_eq!(named("AU-WA", 2029, "Labour Day"), [d(2029, 3, 19)]);
+        assert_eq!(named("AU-WA", 2028, "Easter Saturday"), [d(2028, 4, 15)]);
+        assert_eq!(named("AU-WA", 2028, "King's Birthday"), [d(2028, 6, 12)]);
+        assert_eq!(named("AU-WA", 2028, "Western Australia Day"), [d(2028, 11, 13)]);
+        assert_eq!(named("AU-WA", 2028, "New Year's Day (substitute day)"), [d(2028, 1, 3)]);
+        assert_eq!(named("AU-WA", 2011, "Queen's Birthday"), [d(2011, 10, 28)]);
+        assert_eq!(named("AU-WA", 2010, "Foundation Day"), [d(2010, 6, 7)]);
+        assert!(named("AU-WA", 2021, "Easter Sunday").is_empty(), "from 2022");
+        // The ACT: Canberra Day, Reconciliation Day (the Monday on or
+        // after 27 May), the Monday declared after a Saturday's Anzac Day.
+        assert_eq!(
+            dated("AU-ACT", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "3-9 Canberra Day",
+                "4-3 Good Friday",
+                "4-4 Easter Saturday",
+                "4-5 Easter Sunday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "4-27 Anzac Day (additional day)",
+                "6-1 Reconciliation Day",
+                "6-8 King's Birthday",
+                "10-5 Labour Day",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day",
+                "12-28 Boxing Day (substitute day)"
+            ]
+        );
+        assert_eq!(named("AU-ACT", 2025, "Reconciliation Day"), [d(2025, 6, 2)]);
+        assert_eq!(named("AU-ACT", 2020, "Reconciliation Day"), [d(2020, 6, 1)]);
+        assert_eq!(named("AU-ACT", 2021, "Anzac Day (substitute day)"), [d(2021, 4, 26)]);
+        assert!(named("AU-ACT", 2017, "Reconciliation Day").is_empty());
+        assert_eq!(named("AU-ACT", 2007, "Canberra Day"), [d(2007, 3, 19)]);
+        assert_eq!(named("AU-ACT", 2008, "Canberra Day"), [d(2008, 3, 10)]);
+        // South Australia: the Public Holidays Act 2023 from 2024
+        // (Easter Sunday, Proclamation Day's substitute), the Holidays Act
+        // 1910 before (the Adelaide Cup in May until 2005).
+        assert_eq!(
+            dated("AU-SA", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "3-9 Adelaide Cup Day",
+                "4-3 Good Friday",
+                "4-4 Easter Saturday",
+                "4-5 Easter Sunday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "6-8 King's Birthday",
+                "10-5 Labour Day",
+                "12-25 Christmas Day",
+                "12-26 Proclamation Day",
+                "12-28 Proclamation Day (substitute day)"
+            ]
+        );
+        assert!(named("AU-SA", 2023, "Easter Sunday").is_empty());
+        assert_eq!(named("AU-SA", 2005, "Adelaide Cup Day"), [d(2005, 5, 16)]);
+        assert_eq!(named("AU-SA", 2006, "Adelaide Cup Day"), [d(2006, 3, 13)]);
+        assert_eq!(named("AU-SA", 2021, "Anzac Day (substitute day)"), [d(2021, 4, 26)]);
+        assert!(named("AU-SA", 2027, "Anzac Day (substitute day)").is_empty(), "the 2023 Act moves nothing");
+        // Tasmania: Eight Hours Day, no Easter Saturday, Easter Tuesday
+        // until 2010, Easter Sunday from 2027.
+        assert_eq!(
+            dated("AU-TAS", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "3-9 Eight Hours Day",
+                "4-3 Good Friday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "6-8 King's Birthday",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day",
+                "12-28 Boxing Day (substitute day)"
+            ]
+        );
+        assert_eq!(named("AU-TAS", 2005, "Easter Tuesday"), [d(2005, 3, 29)]);
+        assert!(named("AU-TAS", 2011, "Easter Tuesday").is_empty());
+        assert_eq!(named("AU-TAS", 2027, "Easter Sunday"), [d(2027, 3, 28)]);
+        // The Northern Territory: May Day, Picnic Day, Easter Sunday from
+        // 2024.
+        assert_eq!(
+            dated("AU-NT", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "4-3 Good Friday",
+                "4-4 Easter Saturday",
+                "4-5 Easter Sunday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "5-4 May Day",
+                "6-8 King's Birthday",
+                "8-3 Picnic Day",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day",
+                "12-28 Boxing Day (substitute day)"
+            ]
+        );
+        assert!(named("AU-NT", 2023, "Easter Sunday").is_empty());
+        assert_eq!(named("AU-NT", 2027, "Anzac Day (substitute day)"), [d(2027, 4, 26)]);
     }
 
     #[test]
@@ -1250,6 +1928,129 @@ mod tests {
         assert!(named("CH-TI", 2026, "Good Friday").is_empty());
         assert_eq!(named("CH-TI", 2026, "St Peter and St Paul"), [d(2026, 6, 29)]);
         assert!(named("CH-GE", 2026, "St Stephen's Day").is_empty());
+    }
+
+    #[test]
+    fn the_other_swiss_cantons() {
+        // Aargau: the days of every district.
+        assert_eq!(dated("CH-AG", 2026), ["1-1 New Year's Day", "4-3 Good Friday", "5-14 Ascension Day", "8-1 Swiss National Day", "12-25 Christmas Day"]);
+        // Fribourg's Catholic and Reformed communes.
+        assert_eq!(
+            dated("CH-FR-CATH", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-14 Ascension Day",
+                "6-4 Corpus Christi",
+                "8-1 Swiss National Day",
+                "8-15 Assumption Day",
+                "11-1 All Saints' Day",
+                "12-8 Immaculate Conception",
+                "12-25 Christmas Day"
+            ]
+        );
+        assert_eq!(
+            dated("CH-FR-REF", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-2 Berchtold's Day",
+                "4-3 Good Friday",
+                "4-6 Easter Monday",
+                "5-14 Ascension Day",
+                "5-25 Whit Monday",
+                "8-1 Swiss National Day",
+                "12-25 Christmas Day",
+                "12-26 St Stephen's Day"
+            ]
+        );
+        assert_eq!(list("CH-FR", 2026).len(), 5);
+        // Lucerne, Valais, Schwyz: the Catholic days; Valais keeps no Good
+        // Friday, Schwyz no St Stephen's Day.
+        assert_eq!(
+            dated("CH-LU", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-14 Ascension Day",
+                "6-4 Corpus Christi",
+                "8-1 Swiss National Day",
+                "8-15 Assumption Day",
+                "11-1 All Saints' Day",
+                "12-25 Christmas Day",
+                "12-26 St Stephen's Day"
+            ]
+        );
+        assert!(named("CH-VS", 2026, "Good Friday").is_empty());
+        assert_eq!(named("CH-VS", 2026, "St Joseph's Day"), [d(2026, 3, 19)]);
+        assert_eq!(named("CH-SZ", 2026, "St Joseph's Day"), [d(2026, 3, 19)]);
+        assert!(named("CH-SZ", 2026, "St Stephen's Day").is_empty());
+        assert_eq!(named("CH-ZG", 2026, "Immaculate Conception"), [d(2026, 12, 8)]);
+        assert_eq!(named("CH-JU", 2026, "Labour Day"), [d(2026, 5, 1)]);
+        assert!(named("CH-SO", 2026, "Labour Day").is_empty(), "an afternoon only");
+        assert_eq!(named("CH-SO", 2026, "Assumption Day"), [d(2026, 8, 15)]);
+        assert_eq!(named("CH-TG", 2026, "Berchtold's Day"), [d(2026, 1, 2)]);
+        assert!(named("CH-GL", 2026, "Whit Monday").is_empty());
+        // The Näfelser Fahrt: the first Thursday of April, a week later
+        // when that is Holy Thursday (2026).
+        assert_eq!(named("CH-GL", 2026, "N\u{e4}felser Fahrt"), [d(2026, 4, 9)]);
+        assert_eq!(named("CH-GL", 2027, "N\u{e4}felser Fahrt"), [d(2027, 4, 1)]);
+        assert_eq!(named("CH-GL", 2028, "N\u{e4}felser Fahrt"), [d(2028, 4, 6)]);
+        // Neuchâtel: 1 March; 2 January and 26 December only on a Monday.
+        assert_eq!(named("CH-NE", 2026, "Republic Day"), [d(2026, 3, 1)]);
+        assert!(named("CH-NE", 2026, "Berchtold's Day").is_empty());
+        assert_eq!(named("CH-NE", 2023, "Berchtold's Day"), [d(2023, 1, 2)]);
+        assert_eq!(named("CH-NE", 2022, "St Stephen's Day"), [d(2022, 12, 26)]);
+        assert!(named("CH-NE", 2026, "St Stephen's Day").is_empty());
+        // Appenzell: no St Stephen's Day after a Christmas on a Monday
+        // (2028), nor in Ausserrhoden after one on a Friday (2026).
+        assert!(named("CH-AI", 2028, "St Stephen's Day").is_empty());
+        assert_eq!(named("CH-AI", 2026, "St Stephen's Day"), [d(2026, 12, 26)]);
+        assert!(named("CH-AR", 2026, "St Stephen's Day").is_empty());
+        assert_eq!(named("CH-AR", 2027, "St Stephen's Day"), [d(2027, 12, 26)]);
+        assert!(named("CH-AR", 2028, "St Stephen's Day").is_empty());
+    }
+
+    #[test]
+    fn spains_communities_by_each_years_resolution() {
+        // 2026 (BOE-A-2025-21667): Madrid, Catalonia, Andalusia, the
+        // Basque Country, Ceuta.
+        let madrid: Vec<String> = dated("ES-MD", 2026);
+        assert_eq!(
+            madrid,
+            [
+                "1-1 New Year's Day",
+                "1-6 Epiphany",
+                "4-2 Holy Thursday",
+                "4-3 Good Friday",
+                "5-1 Labour Day",
+                "5-2 Community of Madrid Day",
+                "8-15 Assumption Day",
+                "10-12 National Day of Spain",
+                "11-1 All Saints' Day",
+                "11-2 All Saints' Day (substitute day)",
+                "12-6 Constitution Day",
+                "12-7 Constitution Day (substitute day)",
+                "12-8 Immaculate Conception",
+                "12-25 Christmas Day"
+            ]
+        );
+        assert_eq!(named("ES-CT", 2026, "Easter Monday"), [d(2026, 4, 6)]);
+        assert_eq!(named("ES-CT", 2026, "St John's Day"), [d(2026, 6, 24)]);
+        assert_eq!(named("ES-CT", 2026, "National Day of Catalonia"), [d(2026, 9, 11)]);
+        assert_eq!(named("ES-CT", 2026, "St Stephen's Day"), [d(2026, 12, 26)]);
+        assert!(named("ES-CT", 2026, "Holy Thursday").is_empty());
+        assert_eq!(named("ES-AN", 2026, "Andalusia Day"), [d(2026, 2, 28)]);
+        assert_eq!(named("ES-PV", 2026, "St James' Day"), [d(2026, 7, 25)]);
+        assert_eq!(named("ES-PV", 2026, "St Joseph's Day"), [d(2026, 3, 19)]);
+        assert_eq!(named("ES-CE", 2026, "Eid al-Adha"), [d(2026, 5, 27)]);
+        // 2027: Andalusia Day (a Sunday) on Monday 1 March; 2022:
+        // Christmas on a Sunday, the Monday after.
+        assert_eq!(named("ES-AN", 2027, "Andalusia Day"), [d(2027, 3, 1)]);
+        assert_eq!(named("ES-MD", 2022, "Christmas Day (substitute day)"), [d(2022, 12, 26)]);
+        assert_eq!(named("ES-GA", 2019, "Galician Literature Day"), [d(2019, 5, 17)]);
+        // Before the years written here, only the national days.
+        assert_eq!(list("ES-MD", 2018), list("ES", 2018));
+        assert!(named("ES", 2026, "Epiphany").is_empty());
     }
 
     #[test]
