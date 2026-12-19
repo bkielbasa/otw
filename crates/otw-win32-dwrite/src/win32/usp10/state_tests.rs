@@ -585,7 +585,10 @@ fn the_item_chain_on_a_raster_font_uses_its_characters() {
 /// items of text with levels (a right-to-left paragraph, or Hebrew or
 /// Arabic in it) have the flag, fGcpClusters like the others; text all
 /// left to right at level 0 has items of state 0, but for
-/// fDigitSubstitute. fGcpClusters changes no item.
+/// fDigitSubstitute. fGcpClusters changes no item. With fDigitSubstitute
+/// European digits are at level 2 whatever uDefaultLanguage is, and a
+/// number under fOverrideDirection in a right-to-left paragraph lays
+/// out right to left (#914).
 #[test]
 fn each_item_carries_the_states_flags_as_on_windows() {
     let mut wrong = Vec::new();
@@ -608,19 +611,12 @@ fn each_item_carries_the_states_flags_as_on_windows() {
             .collect();
         let got: Vec<(usize, bool, bool, u16)> =
             itemize_with(&text, &Controls { control: Some(0), state: Some(word) }).into_iter().map(|it| (it.pos, it.analysis.rtl(), it.analysis.layout_rtl(), (it.analysis.0 >> 16) as u16)).collect();
-        // Not the flags' matter, and not OTW's yet (#914):
-        // European digits with fDigitSubstitute and no language are at
-        // level 2 on Windows, and a number under fOverrideDirection in
-        // a right-to-left paragraph lays out right to left.
-        if (how.contains("fDigitSubstitute") && how.contains("level 0") && text.contains(&0x31)) || (how.contains("fOverrideDirection") && how.contains("level 1") && name == "a 12") {
-            continue;
-        }
         checked += 1;
         if got != expected {
             wrong.push(format!("{name} {how}: {got:x?}, Windows {expected:x?}"));
         }
     }
-    assert_eq!(checked, 159);
+    assert_eq!(checked, 162);
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     // The flag is the state's bit 12, an item's bit 28.
     let items = itemize_with(&w("\u{5e9}\u{5b0}\u{5dc}"), &Controls { control: Some(0), state: Some(1 << 12) });

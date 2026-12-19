@@ -3034,6 +3034,337 @@ static void justify60(const char *self, const char *fonts, HFONT tahoma, HFONT d
     flagged60(self, fonts, 0, 2400);
 }
 
+/* ── bidi60 (#920, #914): ScriptItemize's levels through embeddings past
+   the depth limit and bracket pairs (the texts of textanalyzer.cpp's
+   bidi834 part, as patterns), and numbers with fDigitSubstitute or
+   fOverrideDirection by language. ── */
+
+/* A pattern's text: H a Hebrew letter, A an Arabic one, N an
+   Arabic-Indic digit, M a combining acute, E RLE, e LRE, O RLO, o LRO,
+   P PDF, I RLI, L LRI, F FSI, i PDI, J U+2329, j U+232A, K U+3008,
+   k U+3009; the rest as written. */
+static int decode60(const char *pattern, WCHAR *out) {
+    int n = 0;
+    for (const char *p = pattern; *p; p++) {
+        WCHAR c;
+        switch (*p) {
+        case 'H': c = 0x05D0; break;
+        case 'A': c = 0x0627; break;
+        case 'N': c = 0x0661; break;
+        case 'M': c = 0x0301; break;
+        case 'E': c = 0x202B; break;
+        case 'e': c = 0x202A; break;
+        case 'O': c = 0x202E; break;
+        case 'o': c = 0x202D; break;
+        case 'P': c = 0x202C; break;
+        case 'I': c = 0x2067; break;
+        case 'L': c = 0x2066; break;
+        case 'F': c = 0x2068; break;
+        case 'i': c = 0x2069; break;
+        case 'J': c = 0x2329; break;
+        case 'j': c = 0x232A; break;
+        case 'K': c = 0x3008; break;
+        case 'k': c = 0x3009; break;
+        default: c = (WCHAR)*p; break;
+        }
+        out[n++] = c;
+    }
+    return n;
+}
+
+static int standards60 = 2;
+static void pattern60(const char *pattern) {
+    static WCHAR text[4096];
+    static SCRIPT_ITEM items[4100];
+    int n = decode60(pattern, text);
+    for (int level = 0; level < 2; level++)
+        for (int standard = 0; standard < standards60; standard++) {
+            SCRIPT_CONTROL control = {0};
+            SCRIPT_STATE state = {0};
+            int count = 0;
+            control.fUseStandardBidi = standard;
+            state.uBidiLevel = level;
+            HRESULT hr = ScriptItemize(text, n, 4096, &control, &state, items, &count);
+            printf("bidi60 level %d standard %d <%s>: hr=%08lx", level, standard, pattern, hr);
+            for (int i = 0; i < count; i++)
+                printf(" [%d script %d level %d rtl %d layoutrtl %d override %d]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.fRTL, items[i].a.fLayoutRTL,
+                       items[i].a.s.fOverrideDirection);
+            printf("\n");
+        }
+}
+
+static char *repeat60(char *at, const char *what, int times) {
+    for (int i = 0; i < times; i++)
+        for (const char *p = what; *p; p++)
+            *at++ = *p;
+    *at = 0;
+    return at;
+}
+
+static void state60(void) {
+    static const WCHAR *texts[] = {L"12", L"a 12", L"12 a", L"12.5", L"12$", L"$12", L"abc 123 def", L"12 34", L"\x05d0 12", L"12 \x05d0", L"a 12 \x05d0", L"\x05d0 a 12", L"a \x05d0 12",
+                                   L"\x0627 12", L"12 \x0627", L"a! 12", L"a 12 b", L"1", L"a1", L"a 12.5 b", L"12, 34", L"a (12) b", L"\x0660\x0661 12", L"a \x0661\x0662", L"a", L"a b",
+                                   L"a 12 \x0e01", L"\x0e01 12"};
+    static const int langs[] = {0, LANG_ENGLISH, LANG_ARABIC, LANG_THAI, LANG_HEBREW};
+    static const WORD states[] = {0x100, 0x101, 0x120, 0x121, 0x020, 0x021, 0x000, 0x001};
+    for (int k = 0; k < (int)(sizeof texts / sizeof *texts); k++)
+        for (int s = 0; s < 8; s++)
+            for (int l = 0; l < 5; l++)
+                for (int context = 0; context < 2; context++) {
+                    SCRIPT_CONTROL control = {0};
+                    SCRIPT_STATE state = {0};
+                    SCRIPT_ITEM items[64];
+                    int count = 0, n = lstrlenW(texts[k]);
+                    if ((l || context) && !(states[s] & 0x100))
+                        continue;
+                    control.uDefaultLanguage = langs[l];
+                    control.fContextDigits = context;
+                    *(WORD *)&state = states[s];
+                    HRESULT hr = ScriptItemize(texts[k], n, 63, &control, &state, items, &count);
+                    printf("state60 (");
+                    hex(texts[k], n);
+                    printf(") lang %d context %d state %04x: hr=%08lx", langs[l], context, states[s], hr);
+                    for (int i = 0; i < count; i++)
+                        printf(" [%d script %d rtl %d layoutrtl %d state %04x]", items[i].iCharPos, items[i].a.eScript, items[i].a.fRTL, items[i].a.fLayoutRTL, *(WORD *)&items[i].a.s);
+                    printf("\n");
+                }
+}
+
+static void bidi60(void) {
+    static const char *cases[] = {
+        /* LRO itself. */
+        "aoHHPb", "oHHP", "HoaHPH", "oH 1P",
+        /* LRI, RLI and FSI. */
+        "a LHHi b", "a IHHi b", "a FHHi b", "a FbHi c", "H Lai H", "H Iai H", "H Fai H", "Labi", "Fabi", "FHHi", "IHHi", "LHHi", "aLHib", "aIHib", "HLaiH", "HI1ia", "aI1iH",
+        /* Unmatched isolates. */
+        "aib", "aiH", "aIb", "HLH", "aIH", "aI",
+        /* A PDF with nothing to close. */
+        "Pab", "aPH", "HPa", "aPPb", "aEbPPc", "aEbPPH", "aeHPPEbPc",
+        /* Nested embeddings and overrides. */
+        "EeaPPb", "aEbecPdPe", "aEHeHPHPH", "EaoHbPcP", "eOabcPHP", "OaebPcPd", "oHEHaPHPH", "OaObPcPd", "OaobPcPd", "EEEaPbPcPd", "eeaPbPc",
+        /* Overrides and embeddings across isolates. */
+        "OaIbicPd", "IOabicd", "EaIbPcid", "aLEbicPd",
+        /* Brackets under an override, across and round an embedding. */
+        "O(a)P", "a O(b H)P H", "oH (H)P", "H o(a)P H", "a (Ob H)P H", "a E(b H)P H", "a (Eb HP) H",
+        /* U+2329/U+232A against U+3008/U+3009. */
+        "a Jb Hj H", "a Kb Hk H", "a Jb Hk H", "a Kb Hj H", "a (b H] H", "a [b H) H", "a ([b H)] H", "a [(b H]) H",
+        "HJHja", "HKHka", "HJHka", "HKHja", "aJHjH", "aJHkH", "aKHjH",
+        /* A bracket followed by a combining mark. */
+        "H (H)Ma", "a (b)MH", "H (MH)a", "a (b H)M H", "H (H)a", "a (b)H", "HM!a", "a!MH", "H!MH",
+        /* Neutrals and brackets beside an embedding. */
+        "a (EbP) c", "a (EHP) c", "a (EP) c", "a (EP) H", "a (eHP) c", "a (ebP) H", "a (Eb HP] H", "a (Eb HP", "a !Eb HP! H", "a !EbP! c", "a EbP c", "a ! EbP ! c", "a !!EbP!! c",
+        "a ( Eb HP ) H", "a (EbPc) H", "a (cEbP) H", "H (ea HP) a", "H !eaP! H", "a !ObP! c", "a !ebP! c", "H!eHP!H", "a1EbP1c", "H1ebP1H", "a!EP!c", "a!EP!H", "a!EEbPP!c", "a!EebPP!c",
+        "a!E!b!P!c", "a!E!H!P!c", "a!e!H!P!c", "!EbP!", "!eHP!", "a!P!H", "a!Ibi!c", "a (Ib Hi) H",
+        /* N0 with nothing of the embedding's direction inside. */
+        "a (H) b", "a (H) H", "H (a) H", "H (a) b", "a (1) H", "H (1) a", "(H) a", "(a) H", "a (!) H",
+        /* Pairs across embeddings, nested and crossing pairs. */
+        "aE(PbE)Pc", "aE(PHE)Pc", "He(Pbe)PH", "He(PHe)PH", "aE(P)c", "a(E)Pc", "aE(bPc)d", "a(bEc)Pd", "HE(aP)H", "H(aE)PH",
+        "a(H[b)H]c", "H(a[H)a]H", "a(H)[H]b", "a(H)(b)H", "H(a)(H)a", "a(H))H", "a((H)H", "a)H(b", "H)a(H", "a(H]H", "a[H)H",
+        "a (H) H", "a ( H ) H", "a( H )H", "H (1) a", "H ( 1 ) a", "H(N)a", "H (N) a", "a(1)H", "a(N)H", "1(H)1", "1(a)1", "N(a)N", "N(H)a",
+        "a(HM)H", "a(H)MH", "a(MH)H", "H(a)Mb", "(H)", "(a)", "(1)", "()", "(H", "H)", "a(H", "H)a", "a(H)", "(H)a",
+        /* Other pairs of BidiBrackets.txt, and brackets that are none. */
+        "a{b H} H", "H{a}H", "a<b H> H", "H<a>H",
+    };
+    static char pattern[4096];
+    static const int rle_counts[] = {1, 2, 3, 5, 8, 12, 13, 14, 15, 16, 17, 18, 28, 29, 30, 31, 32, 33, 59, 60, 61, 62, 63, 64, 65, 70, 124, 125, 126, 127};
+    static const int alt_counts[] = {2, 3, 4, 13, 14, 15, 16, 17, 18, 29, 30, 31, 32, 33, 58, 59, 60, 61, 62, 63, 64, 121, 122, 123, 124, 125, 126, 127, 128, 130};
+    static const int lre_counts[] = {1, 2, 7, 8, 14, 15, 16, 30, 31, 32, 60, 61, 62, 63};
+    static const int over_counts[] = {13, 14, 15, 16, 29, 30, 31, 32, 61, 62, 63, 64};
+    static const int nest_counts[] = {1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 62, 63, 64, 65, 100, 126, 127, 128, 129, 255, 256, 257, 600};
+    static const char *const outside[] = {"", "a", "H", "1"};
+    static const char *const inside[] = {"", "a", "H", "1", "!", "aH", "Ha", "a1", "1a", "H1", "1H", "N", "a!H", "H!a"};
+    static const char *const plain[] = {"", "a", "H", "1", "N"};
+    static const char *const embedded[] = {"EaP", "EHP", "eaP", "eHP", "EP", "eP", "OaP", "oHP", "cEaP", "EaPc", "HeaP", "eaPH", "cEHP", "HeHP", "IaHi", "E1P", "e1P"};
+    static const char *const ah[] = {"a", "H"};
+    static const char *const eah[] = {"", "a", "H"};
+    state60();
+    for (int k = 0; k < (int)(sizeof cases / sizeof *cases); k++)
+        pattern60(cases[k]);
+    /* Codes past the depth limit: N RLE, N alternating RLE and LRE, N
+       LRE, an override past N RLE and an embedding after them. */
+    for (int k = 0; k < (int)(sizeof rle_counts / sizeof *rle_counts); k++) {
+        char *at = repeat60(pattern, "x", 1);
+        at = repeat60(at, "E", rle_counts[k]);
+        at = repeat60(at, "a", 1);
+        at = repeat60(at, "P", rle_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+        /* The same with a Hebrew letter inside. */
+        at = repeat60(pattern, "x", 1);
+        at = repeat60(at, "E", rle_counts[k]);
+        at = repeat60(at, "H", 1);
+        at = repeat60(at, "P", rle_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+    }
+    for (int k = 0; k < (int)(sizeof alt_counts / sizeof *alt_counts); k++) {
+        char *at = repeat60(pattern, "x", 1);
+        for (int i = 0; i < alt_counts[k]; i++)
+            at = repeat60(at, i % 2 == 0 ? "E" : "e", 1);
+        at = repeat60(at, "a", 1);
+        at = repeat60(at, "P", alt_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+    }
+    for (int k = 0; k < (int)(sizeof lre_counts / sizeof *lre_counts); k++) {
+        char *at = repeat60(pattern, "x", 1);
+        at = repeat60(at, "e", lre_counts[k]);
+        at = repeat60(at, "a", 1);
+        at = repeat60(at, "P", lre_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+    }
+    for (int k = 0; k < (int)(sizeof over_counts / sizeof *over_counts); k++) {
+        char *at = repeat60(pattern, "x", 1);
+        at = repeat60(at, "E", over_counts[k]);
+        at = repeat60(at, "OaPb", 1);
+        at = repeat60(at, "P", over_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+    }
+    /* Each closing PDF's text: what level it returns to. */
+    for (int k = 0; k < (int)(sizeof over_counts / sizeof *over_counts); k++) {
+        char *at = repeat60(pattern, "x", 1);
+        at = repeat60(at, "E", over_counts[k]);
+        at = repeat60(at, "a", 1);
+        at = repeat60(at, "Pb", over_counts[k]);
+        repeat60(at, "y", 1);
+        pattern60(pattern);
+    }
+    /* Brackets nested deeper than the pairing stack. */
+    for (int k = 0; k < (int)(sizeof nest_counts / sizeof *nest_counts); k++) {
+        char *at = repeat60(pattern, "a ", 1);
+        at = repeat60(at, "(", nest_counts[k]);
+        at = repeat60(at, "b H", 1);
+        at = repeat60(at, ")", nest_counts[k]);
+        repeat60(at, " H", 1);
+        pattern60(pattern);
+    }
+    /* A bracket pair with every kind of text before, inside and after. */
+    for (int x = 0; x < 4; x++)
+        for (int y = 0; y < 14; y++)
+            for (int z = 0; z < 4; z++) {
+                sprintf(pattern, "%s(%s)%s", outside[x], inside[y], outside[z]);
+                pattern60(pattern);
+            }
+    for (int x = 0; x < 4; x++)
+        for (int y = 0; y < 5; y++)
+            for (int z = 0; z < 4; z++) {
+                sprintf(pattern, "%s!%s!%s", outside[x], plain[y], outside[z]);
+                pattern60(pattern);
+            }
+    for (int x = 0; x < 2; x++)
+        for (int y = 0; y < 17; y++)
+            for (int z = 0; z < 2; z++) {
+                sprintf(pattern, "%s(%s)%s", ah[x], embedded[y], ah[z]);
+                pattern60(pattern);
+            }
+    for (int x = 0; x < 2; x++)
+        for (int y1 = 0; y1 < 3; y1++)
+            for (int y2 = 0; y2 < 3; y2++)
+                for (int y3 = 0; y3 < 3; y3++)
+                    for (int z = 0; z < 2; z++) {
+                        sprintf(pattern, "%s(%s[%s]%s)%s", ah[x], eah[y1], eah[y2], eah[y3], ah[z]);
+                        pattern60(pattern);
+                    }
+}
+
+/* ── bidi60b (#920): what each embedding code and PDF does to the level.
+   Every sequence of up to five of RLE, LRE, RLO, LRO and PDF, with "aH"
+   (a Latin and a Hebrew letter, which show the level exactly) after
+   each code, and with it only after the last; then long nests. ── */
+static void bidi60b(void) {
+    static const char codes[] = "EeOoP";
+    static char pattern[4096];
+    static const char *const nests[] = {"E", "e", "O", "o", "Ee", "eE", "Oo", "oO", "EO", "eo", "Eo", "eO"};
+    standards60 = 1;
+    for (int len = 1; len <= 5; len++) {
+        int total = 1;
+        for (int i = 0; i < len; i++)
+            total *= 5;
+        for (int k = 0; k < total; k++) {
+            char seq[8];
+            int v = k;
+            for (int i = 0; i < len; i++) {
+                seq[i] = codes[v % 5];
+                v /= 5;
+            }
+            seq[len] = 0;
+            char *at = repeat60(pattern, "aH", 1);
+            for (int i = 0; i < len; i++) {
+                char one[2] = {seq[i], 0};
+                at = repeat60(at, one, 1);
+                at = repeat60(at, "aH", 1);
+            }
+            pattern60(pattern);
+            at = repeat60(pattern, "aH", 1);
+            at = repeat60(at, seq, 1);
+            repeat60(at, "aH", 1);
+            pattern60(pattern);
+        }
+    }
+    /* Nests of 70 pairs of codes, text after each, then as many PDFs. */
+    for (int k = 0; k < (int)(sizeof nests / sizeof *nests); k++) {
+        int times = nests[k][1] ? 70 : 140;
+        char *at = repeat60(pattern, "aH", 1);
+        for (int i = 0; i < times; i++)
+            for (const char *c = nests[k]; *c; c++) {
+                char one[2] = {*c, 0};
+                at = repeat60(at, one, 1);
+                at = repeat60(at, "aH", 1);
+            }
+        repeat60(at, "PaH", 140);
+        pattern60(pattern);
+    }
+}
+
+/* ── bidi60c (#920): how deep brackets pair, neutrals and numbers beside
+   an embedding code, empty and deeper nested pairs, numbers beside a
+   pair. ── */
+static void bidi60c(void) {
+    static char pattern[4096];
+    static const char *const more[] = {
+        "H([])H", "H(())H", "H([()])H", "H(()())H", "H([]!)H", "H(![])H", "H([!])H", "1([])1", "H([])1", "a([])a", "H(()[])H", "H([]())H", "H([1])H", "H(1[])H", "H([]1)H",
+        "H1(H)a", "H1(a)H", "a1(H)H", "a1(H)a", "H1()H", "H1(a)a", "aN(H)a", "HN(a)a", "N(a)a", "N(H)H", "a(a)N", "a(H)N", "H(a)N", "(a)N", "(H)N",
+        "a(H)(H)a", "H(a)(a)H", "a(H)[a](H)H", "a(H(H)a)H", "a(H[H{H}])H", "H(a[a{a}])H", "a([{}])H", "H([{}])H", "H([{H}])H", "H([{a}])H", "a([{H}])a",
+        "H([][])H", "H([a][])H", "H([][a])H", "a([][])a", "a([H][])a", "H(([]))H", "a(([]))a", "H([])a", "a([])H", "H( [] )H", "H([ ])H",
+        "aN!a", "aN!H", "HN!a", "HN!H", "N!a", "N!H", "a1!H", "H1!a", "aN1", "aN1!H", "aN!1", "aN 1 H", "aNa", "1N!a", "N1!a", "aN!N!a", "a!N", "H!N", "aN", "HN!", "aN!",
+        "a 1 ! H", "H 1 ! a", "a N ! H", "H N ! a", "a!1!N!H", "H!N!1!a",
+    };
+    static const char *const forms[] = {"%c%c!%cP!%c", "%c!%c%c!P%c", "%c%c!%c!P%c", "%c!%c!%cP%c", "%c %c %c P %c", "%c%c1%cP%c", "%c1%c1%cP1%c", "%c%c!%c!P!%c", "%c!%c!%c!P!%c",
+                                        "%c%c%c!P%c", "%c%c!%cP%c", "%c!%c%cP%c", "%c%c%cP!%c", "%c%c(%c)P%c", "%c(%c%c)P%c", "%c(%c%cP)%c"};
+    standards60 = 2;
+    for (int n = 101; n <= 126; n++) {
+        char *at = repeat60(pattern, "a ", 1);
+        at = repeat60(at, "(", n);
+        at = repeat60(at, "b H", 1);
+        at = repeat60(at, ")", n);
+        repeat60(at, " H", 1);
+        pattern60(pattern);
+    }
+    for (int k = 0; k < (int)(sizeof more / sizeof *more); k++)
+        pattern60(more[k]);
+    for (int f = 0; f < (int)(sizeof forms / sizeof *forms); f++)
+        for (int x = 0; x < 2; x++)
+            for (int c = 0; c < 4; c++)
+                for (int y = 0; y < 4; y++)
+                    for (int z = 0; z < 2; z++) {
+                        sprintf(pattern, forms[f], "aH"[x], "EeOo"[c], "aH1N"[y], "aH"[z]);
+                        pattern60(pattern);
+                    }
+    /* An embedding in an embedding, neutrals round each code. */
+    for (int x = 0; x < 2; x++)
+        for (int c = 0; c < 2; c++)
+            for (int d = 0; d < 2; d++)
+                for (int y = 0; y < 2; y++)
+                    for (int z = 0; z < 2; z++) {
+                        sprintf(pattern, "%c!%c!%c!%c!P!P!%c", "aH"[x], "Ee"[c], "Ee"[d], "aH"[y], "aH"[z]);
+                        pattern60(pattern);
+                        sprintf(pattern, "%c!%c!%c!%c!%c!P!%c!P!%c", "aH"[x], "Ee"[c], "aH"[y], "Ee"[d], "aH"[z], "aH"[y], "aH"[z]);
+                        pattern60(pattern);
+                    }
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
@@ -3074,6 +3405,18 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[2], "justify60")) {
         justify60(argv[0], argv[1], tahoma, dejavu, segoe);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "bidi60c")) {
+        bidi60c();
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "bidi60b")) {
+        bidi60b();
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "bidi60")) {
+        bidi60();
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "seventh")) {

@@ -1192,10 +1192,14 @@ fn embedding_directions(text: &[u16], items: &mut [Item]) {
 fn number_items(text: &[u16], controls: &Controls, items: &mut Vec<Item>) {
     let n = text.len();
     let end = |items: &[Item], k: usize| items.get(k + 1).map_or(n, |it| it.pos);
-    let number = |it: &Item| is_numeric(it.analysis.script()) && it.analysis.level() == 2;
+    // Under fOverrideDirection the number and its sign are both at the
+    // paragraph's level, and one item (#914, run 50481309882: "12$" and
+    // "$12" with state 0x21, and with 0x120).
+    let over = |it: &Item| controls.override_direction() && it.analysis.override_direction() && it.analysis.level() == controls.level();
+    let number = |it: &Item| is_numeric(it.analysis.script()) && (it.analysis.level() == 2 || over(it));
     // (A sign at an odd level is not the number's: with fArabicNumContext
     // the '$' of "12$" is neutral, right to left.)
-    let even = |it: &Item| it.analysis.level() & 1 == 0;
+    let even = |it: &Item| it.analysis.level() & 1 == 0 || over(it);
     let all = |items: &[Item], k: usize, test: &dyn Fn(u16) -> bool| text[items[k].pos..end(items, k)].iter().all(|&u| test(u));
     // European terminators (the bidi class ET) and separators (ES, CS).
     let terminator = |u: u16| matches!(u, 0x23..=0x25 | 0xA2..=0xA5 | 0xB0 | 0xB1 | 0x2030..=0x2034 | 0x20A0..=0x20CF);
@@ -1221,7 +1225,9 @@ fn number_items(text: &[u16], controls: &Controls, items: &mut Vec<Item>) {
         }
         k += 1;
     }
-    if !controls.digit_substitute() || controls.level() != 0 || items.iter().any(|it| it.analysis.rtl() || it.analysis.level() & 1 != 0) {
+    // (Under fOverrideDirection the spaces stay where they are: "12 34"
+    // with state 0x120 is one item, "12 a" two, the space the number's.)
+    if !controls.digit_substitute() || controls.override_direction() || controls.level() != 0 || items.iter().any(|it| it.analysis.rtl() || it.analysis.level() & 1 != 0) {
         return;
     }
     let substituted = |items: &[Item], k: usize| number(&items[k]) && text[items[k].pos..end(items, k)].iter().any(|u| (0x30..=0x39).contains(u));
@@ -1267,7 +1273,14 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         return Vec::new();
     }
     let mut scripts = vec![UNDEFINED; n];
-    let mut force_levels = false;
+    // fDigitSubstitute: the text has levels whatever is in it, so its
+    // European digits are a number at level 2 with any uDefaultLanguage
+    // (none, English, Hebrew, ones with digits of their own) and every
+    // item keeps the state's flags. (Windows, #914, run 50481309882,
+    // `state60` lines: "12" with state 0x100 is an item of state 0x102,
+    // "a 12" [0x100] [0x102]; with fOverrideDirection too, 0x120, "a"
+    // alone is an item of state 0x120, where 0x020 alone gives 0.)
+    let mut force_levels = controls.digit_substitute();
     let mut i = 0;
     while i < n {
         let (script, units) = char_script(text, i);
@@ -1684,6 +1697,27 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 layout_rtl = layout_levels[cnt] != 0 && (layout_rtl || odd(layout_levels[cnt]));
             }
             items.push(Item { pos: cnt, analysis: make(new_script, cnt, layout_rtl) });
+        }
+    }
+    if levels.is_some() {
+        // A number under fOverrideDirection in a right-to-left paragraph
+        // lays out right to left, wherever it stands; and Arabic-Indic
+        // digits no override holds lay out right to left in any
+        // paragraph. (Windows, #914, run 50481309882, `state60` lines:
+        // "a 12" with state 0x21 is [rtl 1 layoutrtl 1] twice, where
+        // state 1 has the digits' fLayoutRTL 0; "a" U+0661 U+0662 with
+        // state 0 is [0] [2 layoutrtl 1 level 2], with 0x20 fLayoutRTL
+        // 0.)
+        for k in 0..items.len() {
+            let a = items[k].analysis;
+            if !is_numeric(a.script()) {
+                continue;
+            }
+            let end = items.get(k + 1).map_or(n, |it| it.pos);
+            let arabic_indic = text[items[k].pos..end].iter().any(|u| (0x660..=0x669).contains(u));
+            if (controls.override_direction() && odd(base_level) && a.override_direction()) || (arabic_indic && !a.override_direction()) {
+                items[k].analysis = a.with(11, true);
+            }
         }
     }
     if levels.is_some() && controls.numeric_override() {
@@ -4738,5 +4772,7 @@ mod tests;
 mod opentype_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod state60_tests;
 #[cfg(test)]
 mod gdi_tests;
