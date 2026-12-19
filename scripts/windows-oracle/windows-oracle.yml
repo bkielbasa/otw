@@ -150,6 +150,15 @@ jobs:
           cl /nologo /W3 tabs917.c user32.lib gdi32.lib comctl32.lib
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "tabs917.exe > out\tabs917.txt 2>&1"
+      - name: oleaut32's dispatch, ITypeComp, events, imports and DispGetParam (#624)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 oleaut624.c oleaut32.lib ole32.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "oleaut624.exe > out\oleaut624.txt 2>&1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

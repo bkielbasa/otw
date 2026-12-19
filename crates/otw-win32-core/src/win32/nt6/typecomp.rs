@@ -17,7 +17,9 @@
 //! coclass whose one interface has each METHODDATA's function (FUNC_VIRTUAL
 //! at vtable slot iMeth, its DISPID, invoke kind, calling convention,
 //! parameters' and result's VARTYPEs), as Windows and Wine do; Invoke and
-//! GetIDsOfNames of the coclass look in that interface.
+//! GetIDsOfNames of the coclass look in that interface. Neither the
+//! coclass nor the interface has an ITypeComp (GetTypeComp: E_NOTIMPL,
+//! as Windows answers, #624).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -32,7 +34,8 @@ const S_OK: u64 = 0;
 const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
-const TYPE_E_TYPEMISMATCH: u64 = 0x8002_80CA;
+/// TYPE_E_TYPEMISMATCH (winerror.h; what Windows' Bind answered, #624).
+const TYPE_E_TYPEMISMATCH: u64 = 0x8002_8CA0;
 
 /// DESCKINDs.
 pub const DESCKIND_NONE: u32 = 0;
@@ -361,6 +364,7 @@ fn create_disp_type_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u
     write_ptr(memory, out, 0);
     let Some(lib) = disp_library(memory, data, lcid) else { return E_INVALIDARG };
     let lib = typeinfo::add_library(ctx, lib);
+    typeinfo::mark_disp_library(ctx, lib);
     let object = typeinfo::new_object(ctx, memory, Desc { lib, index: 0, view: View::Stored });
     if object == 0 {
         return E_OUTOFMEMORY;
@@ -643,5 +647,549 @@ mod tests {
         lib.libid = [0x77; 16];
         lib.types.clear();
         lib
+    }
+
+    // ── #624: the paths programs take, end to end ─────────────────────
+    //
+    // What Windows answers is measured by scripts/windows-oracle/
+    // oleaut624.c (its output in testdata/oleaut624-windows.txt, 32- and
+    // 64-bit the same), on libraries like these made with ICreateTypeLib2.
+
+    use super::super::testing::Sparse;
+    use super::super::typeinfo::tests::library_importing;
+    use super::super::typeinfo::{alloc_bstr, DISP_E_BADPARAMCOUNT, DISP_E_MEMBERNOTFOUND, DISP_E_PARAMNOTFOUND, DISP_E_TYPEMISMATCH, DISP_E_UNKNOWNNAME};
+
+    /// TYPEATTR's typekind and its words (cFuncs ...), FUNCDESC's
+    /// funckind, invkind and cParams, VARDESC's varkind: where they are.
+    fn layout(ptr: u32) -> (u32, u32, [u32; 3], u32) {
+        if ptr == 8 { (44, 48, [24, 28, 36], 60) } else { (40, 44, [12, 16, 24], 32) }
+    }
+
+    fn funcdesc(m: &mut Object, at: u64) -> (i32, u32, u32, u16) {
+        let (_, _, [kind, invoke, count], _) = layout(m.ptr_size());
+        let at = at as u32;
+        let words = m.memory.read_bytes(at + count, 2).unwrap();
+        (m.memory.read_u32(at).unwrap() as i32, m.memory.read_u32(at + kind).unwrap(), m.memory.read_u32(at + invoke).unwrap(), u16::from_le_bytes([words[0], words[1]]))
+    }
+
+    /// DispGetIDsOfNames' answer and DISPIDs for these names.
+    fn ids(ctx: &ApiContext, m: &mut Object, info: u64, names: &[&str]) -> (u64, Vec<i32>) {
+        let ptr = m.ptr_size();
+        for (n, name) in names.iter().enumerate() {
+            m.memory.write_bytes(0x4000 + 0x80 * n as u32, &wide(name)).unwrap();
+            m.memory.write_ptr(0x3800 + ptr * n as u32, 0x4000 + 0x80 * n as u64).unwrap();
+        }
+        m.memory.write_bytes(0x3900, &[0x77; 16]).unwrap();
+        let hr = call(ctx, m, "DispGetIDsOfNames", &[info, 0x3800, names.len() as u64, 0x3900]);
+        (hr, (0..names.len()).map(|n| m.memory.read_u32(0x3900 + 4 * n as u32).unwrap() as i32).collect())
+    }
+
+    /// A script engine's late binding (VBScript's `thing.Add(b:=3,
+    /// a:=2)`): the library's ITypeComp finds the type, the type's finds
+    /// the member, GetIDsOfNames the arguments' DISPIDs, and the object's
+    /// IDispatch (CreateStdDispatch's) calls it with named arguments.
+    #[test]
+    fn a_script_host_binds_names_and_invokes_with_named_arguments() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut m, thing) = setup(ptr);
+            let (_, _, [_, invkind, _], varkind) = layout(ptr);
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetContainingTypeLib", &[thing, 0x5400, 0]), S_OK);
+            let lib = read_ptr(&mut m, 0x5400);
+            assert_eq!(call(&ctx, &mut m, "TypeLib_GetTypeComp", &[lib, 0x5400]), S_OK);
+            let comp = read_ptr(&mut m, 0x5400);
+            // The library binds no interface or coclass by name (Windows:
+            // S_OK, DESCKIND_NONE, both pointers null), an enum's constant
+            // to its VARDESC (VAR_CONST), an enum to its ITypeComp.
+            assert_eq!(bind(&ctx, &mut m, comp, "IThing", 0), (S_OK, 0, DESCKIND_NONE, 0));
+            assert_eq!(bind(&ctx, &mut m, comp, "Thing", 0), (S_OK, 0, DESCKIND_NONE, 0));
+            assert_eq!(bind(&ctx, &mut m, comp, "Changed", 0), (S_OK, 0, DESCKIND_NONE, 0), "a dispinterface's member");
+            let (hr, owner, kind, vardesc) = bind(&ctx, &mut m, comp, "fast", 0);
+            assert_eq!((hr, kind, m.memory.read_u32(vardesc as u32), m.memory.read_u32(vardesc as u32 + varkind)), (S_OK, DESCKIND_VARDESC, Some(0x4000_0001), Some(typelib::VAR_CONST)));
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_ReleaseVarDesc", &[owner, vardesc]), S_OK);
+            assert_eq!(bind(&ctx, &mut m, comp, "ThingMode", 0).2, DESCKIND_TYPECOMP);
+            // BindType: the type, no ITypeComp with it.
+            m.memory.write_bytes(NAME as u32, &wide("ithing")).unwrap();
+            m.memory.write_bytes(OUT as u32, &[0x77; 16]).unwrap();
+            assert_eq!(call(&ctx, &mut m, "TypeComp_BindType", &[comp, NAME, 0, OUT, OUT + 8]), S_OK);
+            let info = read_ptr(&mut m, OUT);
+            assert_ne!(info, 0);
+            assert_eq!(read_ptr(&mut m, OUT + 8), 0);
+            // The type's comp: Add, a method; Name with no kind asked for
+            // its get; asked for as a method, TYPE_E_TYPEMISMATCH
+            // (0x80028CA0); a name it has not, S_OK and nothing.
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetTypeComp", &[info, 0x5400]), S_OK);
+            let members = read_ptr(&mut m, 0x5400);
+            let (hr, owner, kind, add) = bind(&ctx, &mut m, members, "add", u64::from(typelib::INVOKE_FUNC));
+            assert_eq!((hr, kind), (S_OK, DESCKIND_FUNCDESC));
+            let (memid, _, invoke, count) = funcdesc(&mut m, add);
+            assert_eq!((memid, invoke, count), (0x6002_0003, typelib::INVOKE_FUNC, 2), "the dispatch view: a, b; the [retval] the result");
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_ReleaseFuncDesc", &[owner, add]), S_OK);
+            let (hr, _, kind, name) = bind(&ctx, &mut m, members, "Name", 0);
+            assert_eq!((hr, kind, m.memory.read_u32(name as u32 + invkind)), (S_OK, DESCKIND_FUNCDESC, Some(typelib::INVOKE_PROPERTYGET)));
+            assert_eq!(bind(&ctx, &mut m, members, "Name", u64::from(typelib::INVOKE_FUNC)), (0x8002_8CA0, 0, DESCKIND_NONE, 0));
+            assert_eq!(bind(&ctx, &mut m, members, "Nothing", 0), (S_OK, 0, DESCKIND_NONE, 0));
+            // The arguments' DISPIDs: their places.
+            assert_eq!(ids(&ctx, &mut m, info, &["Add", "b", "a"]), (S_OK, vec![0x6002_0003, 1, 0]));
+            // IDispatch::Invoke with them, named (the VARIANTs in any
+            // order), and one named beside one positional.
+            assert_eq!(call(&ctx, &mut m, "CreateStdDispatch", &[0, INSTANCE, info, 0x3F00]), S_OK);
+            let dispatch = read_ptr(&mut m, 0x3F00);
+            m.memory.write_bytes(0x3F10, &[0; 16]).unwrap();
+            let invoke = |m: &mut Object, args: &[(u16, u64)], named: &[i32]| {
+                m.calls.clear();
+                m.memory.write_u32(0x6A00, 0xEEEE).unwrap();
+                let p = params(m, args, named);
+                call(&ctx, m, "StdDispatch_Invoke", &[dispatch, 0x6002_0003, 0x3F10, 0x409, 1, p, 0x6800, 0x6900, 0x6A00])
+            };
+            m.reply = Some(23u32.to_le_bytes().to_vec());
+            assert_eq!(invoke(&mut m, &[(vt::I4, 3), (vt::I4, 2)], &[1, 0]), S_OK);
+            assert_eq!((m.calls[0].0, &m.calls[0].1[..3]), (0xF00A, &[INSTANCE, 2, 3][..]), "a = 2, b = 3");
+            assert_eq!(result(&mut m), (vt::I4, 23));
+            assert_eq!(invoke(&mut m, &[(vt::I4, 4), (vt::I4, 5)], &[1]), S_OK);
+            assert_eq!(&m.calls[0].1[..3], &[INSTANCE, 5, 4], "b named = 4, a positional = 5");
+            // A named DISPID no parameter has: DISP_E_PARAMNOTFOUND,
+            // argerr untouched; more arguments than parameters:
+            // DISP_E_BADPARAMCOUNT, whatever their DISPIDs.
+            assert_eq!(invoke(&mut m, &[(vt::I4, 3), (vt::I4, 2)], &[0, 5]), DISP_E_PARAMNOTFOUND);
+            assert_eq!(m.memory.read_u32(0x6A00), Some(0xEEEE));
+            assert_eq!(invoke(&mut m, &[(vt::I4, 3), (vt::I4, 2), (vt::I4, 1)], &[0, 1, 5]), DISP_E_BADPARAMCOUNT);
+            assert!(m.calls.is_empty(), "nothing called");
+        }
+    }
+
+    /// An old automation server's object: CreateDispTypeInfo describes
+    /// it, DispGetIDsOfNames and DispInvoke answer its IDispatch as
+    /// Windows answered the same INTERFACEDATA (oleaut624.c's `disp`
+    /// lines: `long Add(long a, long b)` at DISPID 1, `BSTR Name` 2).
+    #[test]
+    fn create_disp_type_info_answers_dispatch_calls_as_windows_does() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut m, _) = setup(ptr);
+            let data = interface_data(&mut m);
+            assert_eq!(call(&ctx, &mut m, "CreateDispTypeInfo", &[data, 0x409, OUT]), S_OK);
+            let info = read_ptr(&mut m, OUT);
+            assert_eq!(ids(&ctx, &mut m, info, &["Add", "b", "a"]), (S_OK, vec![1, 1, 0]));
+            assert_eq!(ids(&ctx, &mut m, info, &["ADD"]), (S_OK, vec![1]));
+            assert_eq!(ids(&ctx, &mut m, info, &["Name"]), (S_OK, vec![2]));
+            assert_eq!(ids(&ctx, &mut m, info, &["Nothing"]), (DISP_E_UNKNOWNNAME, vec![-1]));
+            assert_eq!(ids(&ctx, &mut m, info, &["Add", "c"]), (DISP_E_UNKNOWNNAME, vec![1, -1]));
+            m.result = 23;
+            let invoke = |m: &mut Object, memid: u64, flags: u64, args: &[(u16, u64)], named: &[i32]| {
+                m.calls.clear();
+                m.memory.write_u32(0x6A00, 0xEEEE).unwrap();
+                let p = params(m, args, named);
+                let hr = call(&ctx, m, "DispInvoke", &[INSTANCE, info, memid, flags, p, 0x6800, 0x6900, 0x6A00]);
+                let called = m.calls.first().map(|c| (c.0, c.1[1..].to_vec()));
+                (hr, m.memory.read_u32(0x6A00).unwrap(), called)
+            };
+            let add = |a: u64, b: u64| Some((0xF003, vec![a, b]));
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3), (vt::I4, 2)], &[]), (S_OK, 0xEEEE, add(2, 3)), "positional");
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3), (vt::I4, 2)], &[1, 0]), (S_OK, 0xEEEE, add(2, 3)), "named");
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 4), (vt::I4, 5)], &[1]), (S_OK, 0xEEEE, add(5, 4)), "named and positional");
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3), (vt::I4, 2)], &[0, 5]), (DISP_E_PARAMNOTFOUND, 0xEEEE, None));
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3)], &[5]), (DISP_E_BADPARAMCOUNT, 0xEEEE, None), "one argument for two");
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3), (vt::I4, 2), (vt::I4, 1)], &[0, 1, 5]), (DISP_E_BADPARAMCOUNT, 0xEEEE, None));
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::I4, 3), (vt::I4, 2)], &[1, 1]), (DISP_E_PARAMNOTFOUND, 0xEEEE, None), "b twice, a missing");
+            let seven = u64::from(alloc_bstr(&ctx, &mut m, "7"));
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::BSTR, seven), (vt::I4, 1)], &[]), (S_OK, 0xEEEE, add(1, 7)), "a string for a long");
+            let x = u64::from(alloc_bstr(&ctx, &mut m, "x"));
+            assert_eq!(invoke(&mut m, 1, 1, &[(vt::BSTR, x), (vt::I4, 1)], &[]), (DISP_E_TYPEMISMATCH, 0, None), "argerr: rgvarg[0]");
+            for count in [3usize, 1, 0] {
+                let args = vec![(vt::I4, 1u64); count];
+                assert_eq!(invoke(&mut m, 1, 1, &args, &[]), (DISP_E_BADPARAMCOUNT, 0xEEEE, None), "{count} arguments");
+            }
+            assert_eq!(invoke(&mut m, 99, 1, &[], &[]).0, DISP_E_MEMBERNOTFOUND);
+            assert_eq!(invoke(&mut m, 2, 2, &[], &[]).2, Some((0xF004, vec![])), "Name's get");
+            assert_eq!(invoke(&mut m, 2, 1, &[], &[]).0, DISP_E_MEMBERNOTFOUND, "Name as a method");
+            assert_eq!(invoke(&mut m, 2, 3, &[], &[]).0, S_OK, "as a method or a get");
+            assert_eq!(invoke(&mut m, 1, 2, &[(vt::I4, 3), (vt::I4, 2)], &[]).0, DISP_E_MEMBERNOTFOUND, "Add as a get");
+            // No ITypeComp, the coclass's nor its interface's.
+            m.memory.write_ptr(0x5400, 0x77).unwrap();
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetTypeComp", &[info, 0x5400]), 0x8000_4001);
+            assert_eq!(read_ptr(&mut m, 0x5400), 0);
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetRefTypeOfImplType", &[info, 0, OUT]), S_OK);
+            let href = u64::from(m.memory.read_u32(OUT as u32).unwrap());
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetRefTypeInfo", &[info, href, OUT]), S_OK);
+            let interface = read_ptr(&mut m, OUT);
+            assert_eq!(call(&ctx, &mut m, "TypeInfo_GetTypeComp", &[interface, 0x5400]), 0x8000_4001);
+        }
+    }
+
+    /// DispGetParam, with which an event sink's own Invoke reads its
+    /// arguments: rgvarg {"12" named DISPID 2, 70000, 2.5}, two
+    /// positional (oleaut624.c's `getparam` lines).
+    #[test]
+    fn disp_get_param_finds_named_then_positional_arguments_and_converts_them() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut m, _) = setup(ptr);
+            let twelve = u64::from(alloc_bstr(&ctx, &mut m, "12"));
+            let p = params(&mut m, &[(vt::BSTR, twelve), (vt::I4, 70000), (vt::R8, 2.5f64.to_bits())], &[2]);
+            let get = |m: &mut Object, position: u64, kind: u16| {
+                m.memory.write_bytes(0x6800, &[0; 24]).unwrap();
+                m.memory.write_u32(0x6A00, 0xEEEE).unwrap();
+                let hr = call(&ctx, m, "DispGetParam", &[p, position, u64::from(kind), 0x6800, 0x6A00]);
+                let (vt, data) = result(m);
+                let data = if vt == vt::BSTR { u64::from(read_bstr(m, data).parse::<f64>().unwrap_or(-1.0).to_bits()) } else { data };
+                (hr, m.memory.read_u32(0x6A00).unwrap(), vt, data)
+            };
+            assert_eq!(get(&mut m, 0, vt::I4), (S_OK, 0xEEEE, vt::I4, 2), "2.5 to the even 2");
+            assert_eq!(get(&mut m, 1, vt::I4), (S_OK, 0xEEEE, vt::I4, 70000));
+            assert_eq!(get(&mut m, 1, vt::I2), (0x8002_000A, 1, 0, 0), "DISP_E_OVERFLOW, argerr its place in rgvarg");
+            assert_eq!(get(&mut m, 2, vt::I4), (S_OK, 0xEEEE, vt::I4, 12), "the named one");
+            assert_eq!(get(&mut m, 2, vt::BSTR), (S_OK, 0xEEEE, vt::BSTR, 12f64.to_bits()));
+            assert_eq!(get(&mut m, 0, vt::BSTR), (S_OK, 0xEEEE, vt::BSTR, 2.5f64.to_bits()));
+            assert_eq!(get(&mut m, 3, vt::I4), (DISP_E_PARAMNOTFOUND, 0xEEEE, 0, 0), "argerr untouched");
+            assert_eq!(get(&mut m, 0, vt::DISPATCH), (DISP_E_TYPEMISMATCH, 2, 0, 0));
+            assert_eq!(get(&mut m, 0, vt::VARIANT), (DISP_E_TYPEMISMATCH, 2, 0, 0));
+            // A named DISPID 1 comes before the positional argument 1.
+            m.memory.write_u32(0x6300, 1).unwrap();
+            assert_eq!(get(&mut m, 1, vt::I4), (S_OK, 0xEEEE, vt::I4, 12));
+            // None named: three positional, the last VARIANT the first.
+            let p0 = params(&mut m, &[(vt::BSTR, twelve), (vt::I4, 70000), (vt::R8, 2.5f64.to_bits())], &[]);
+            assert_eq!(p0, p);
+            assert_eq!(get(&mut m, 0, vt::I4).3, 2);
+            assert_eq!(get(&mut m, 2, vt::I4).3, 12);
+            assert_eq!(call(&ctx, &mut m, "DispGetParam", &[p, 0, u64::from(vt::I4), 0, 0x6A00]), E_INVALIDARG);
+        }
+    }
+
+    fn read_bstr(m: &mut Object, at: u64) -> String {
+        super::super::testing::read_wide(&mut m.memory, at as u32)
+    }
+
+    /// A program reading a type of a library ADO-like (USERLIB, whose
+    /// IThing derives from THINGLIB's IThing, as ADO's types derive from
+    /// stdole's): LoadRegTypeLib, then GetRefTypeInfo of the base finds it
+    /// in the registered THINGLIB. A library whose import is not
+    /// registered: TYPE_E_CANTLOADLIBRARY, its file there or not (Windows,
+    /// oleaut624.c's `import` lines).
+    #[test]
+    fn a_registered_library_importing_another_finds_its_types_there() {
+        let root = crate::win32::crt::TestDir::drive("typecomp-adolike").kept();
+        for dir in ["Thing", "User"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("Thing/thing.tlb"), library(3)).unwrap();
+        std::fs::write(root.join("User/user.tlb"), library_importing(3, "USERLIB", 0xB0, [0xA1; 16], [0xA0; 16], 0x0002_0001)).unwrap();
+        std::fs::write(root.join("User/other.tlb"), library_importing(3, "OTHERLIB", 0xB8, [0xC1; 16], [0xC0; 16], 0x0002_0001)).unwrap();
+        let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\TypeLib";
+        crate::win32::registry::set_string(&format!("{classes}\\{{A0A0A0A0-A0A0-A0A0-A0A0-A0A0A0A0A0A0}}\\1.2\\0\\win64"), "", b"C:\\Thing\\thing.tlb");
+        crate::win32::registry::set_string(&format!("{classes}\\{{B0B0B0B0-B0B0-B0B0-B0B0-B0B0B0B0B0B0}}\\1.2\\0\\win64"), "", b"C:\\User\\user.tlb");
+        crate::win32::registry::set_string(&format!("{classes}\\{{B8B8B8B8-B8B8-B8B8-B8B8-B8B8B8B8B8B8}}\\1.2\\0\\win64"), "", b"C:\\User\\other.tlb");
+        let (ctx, mut m, _) = setup(8);
+        // The base of USERLIB's IThing (its vtable interface's first).
+        let base = |m: &mut Object, libid: u8| {
+            m.memory.write_bytes(0x5000, &[libid; 16]).unwrap();
+            assert_eq!(call(&ctx, m, "LoadRegTypeLib", &[0x5000, 1, 2, 0, OUT]), S_OK);
+            let lib = read_ptr(m, OUT);
+            m.memory.write_bytes(0x5000, &[libid + 1; 16]).unwrap();
+            assert_eq!(call(&ctx, m, "TypeLib_GetTypeInfoOfGuid", &[lib, 0x5000, OUT]), S_OK);
+            let thing = read_ptr(m, OUT);
+            assert_eq!(call(&ctx, m, "TypeInfo_GetRefTypeInfo", &[thing, 0xFFFF_FFFE, OUT]), S_OK);
+            let interface = read_ptr(m, OUT);
+            assert_eq!(call(&ctx, m, "TypeInfo_GetRefTypeOfImplType", &[interface, 0, OUT]), S_OK);
+            let href = u64::from(m.memory.read_u32(OUT as u32).unwrap());
+            assert_eq!(href & 1, 1, "an imported type's");
+            m.memory.write_ptr(OUT as u32, 0x77).unwrap();
+            let hr = call(&ctx, m, "TypeInfo_GetRefTypeInfo", &[interface, href, OUT]);
+            (hr, read_ptr(m, OUT))
+        };
+        let (hr, found) = base(&mut m, 0xB0);
+        assert_eq!(hr, S_OK);
+        let name = |m: &mut Object, call_name: &str, object: u64| {
+            assert_eq!(call(&ctx, m, call_name, &[object, u64::MAX >> 32, 0x5800, 0, 0, 0]), S_OK);
+            let bstr = read_ptr(m, 0x5800);
+            read_bstr(m, bstr)
+        };
+        assert_eq!(name(&mut m, "TypeInfo_GetDocumentation", found), "IThing");
+        assert_eq!(call(&ctx, &mut m, "TypeInfo_GetContainingTypeLib", &[found, 0x5400, 0x5408]), S_OK);
+        assert_eq!(m.memory.read_u32(0x5408), Some(0), "its index there");
+        let thinglib = read_ptr(&mut m, 0x5400);
+        assert_eq!(name(&mut m, "TypeLib_GetDocumentation", thinglib), "THINGLIB");
+        // OTHERLIB imports from a library nobody registered.
+        assert_eq!(base(&mut m, 0xB8), (0x8002_9C4A, 0));
+        m.memory.write_bytes(0x5000, &[0xC0; 16]).unwrap();
+        assert_eq!(call(&ctx, &mut m, "LoadRegTypeLib", &[0x5000, 1, 2, 0, OUT]), 0x8002_801D, "TYPE_E_LIBNOTREGISTERED");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // ── An event sink, through a control's connection point ──────────
+
+    const CONTROL: u64 = 0x9000;
+    const POINT: u64 = 0x9200;
+    const SINK: u64 = 0x9400;
+    /// The program's own methods: the control's IConnectionPointContainer,
+    /// its IConnectionPoint (DThingEvents'), the host's event sink.
+    const PROGRAM: u64 = 0xC000_0000;
+    const CPC: [u64; 5] = [PROGRAM, PROGRAM + 1, PROGRAM + 2, PROGRAM + 3, PROGRAM + 4];
+    const CP: [u64; 8] = [PROGRAM + 0x10, PROGRAM + 0x11, PROGRAM + 0x12, PROGRAM + 0x13, PROGRAM + 0x14, PROGRAM + 0x15, PROGRAM + 0x16, PROGRAM + 0x17];
+    const SINK_METHODS: [u64; 7] = [PROGRAM + 0x20, PROGRAM + 0x21, PROGRAM + 0x22, PROGRAM + 0x23, PROGRAM + 0x24, PROGRAM + 0x25, PROGRAM + 0x26];
+    const DIID_EVENTS: [u8; 16] = [0xA2; 16];
+
+    /// A process whose guest calls run: a call to one of OTW's methods
+    /// (at the address its vtable has) goes back into OTW as it does in a
+    /// real process, a call to one of the program's runs it here.
+    struct World {
+        memory: Sparse,
+        ctx: ApiContext,
+        names: std::collections::HashMap<u64, &'static str>,
+        /// The control's advised sinks, by cookie.
+        sinks: Vec<u64>,
+        /// The host's sink: the DISPID it handles as Changed (from
+        /// GetIDsOfNames), what it was given, its references.
+        changed: i32,
+        heard: Vec<(i32, u64, Vec<u64>)>,
+        sink_refs: u32,
+    }
+
+    impl GuestMemory for World {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            if let Some(name) = self.names.get(&func).copied() {
+                let ctx = self.ctx.clone();
+                return super::super::call(&ctx, self, name, args).and_then(|outcome| outcome.wide);
+            }
+            Some(self.program(func, args))
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.call_guest_at(func.into(), args)
+        }
+    }
+
+    impl World {
+        fn new(ptr: u32) -> (World, u64) {
+            let mut ctx = ApiContext::default();
+            let mut builtin = std::collections::HashMap::new();
+            let mut names = std::collections::HashMap::new();
+            let all = typeinfo::METHODS.iter().chain(typeinfo::STD_DISPATCH_METHODS).chain(typelib::METHODS).chain(METHODS);
+            for (n, name) in all.enumerate() {
+                let at = 0xE000_0000u32 + 16 * n as u32;
+                builtin.insert((*name).to_string(), at);
+                names.insert(u64::from(at), *name);
+            }
+            ctx.builtin = std::rc::Rc::new(builtin);
+            ctx.shared.borrow_mut().x64 = ptr == 8;
+            let mut world = World { memory: Sparse::new(ptr), ctx: ctx.clone(), names, sinks: Vec::new(), changed: -1, heard: Vec::new(), sink_refs: 1 };
+            let index = typeinfo::add_library(&ctx, typelib::parse(&library(if ptr == 8 { 3 } else { 1 })).unwrap());
+            let lib = u64::from(typelib::new_object(&ctx, &mut world, index));
+            for (object, vtable, methods) in [(CONTROL, 0x9100u64, &CPC[..]), (POINT, 0x9300, &CP[..]), (SINK, 0x9500, &SINK_METHODS[..])] {
+                write_ptr(&mut world, object, vtable);
+                for (n, &method) in methods.iter().enumerate() {
+                    write_ptr(&mut world, vtable + n as u64 * u64::from(ptr), method);
+                }
+            }
+            (world, lib)
+        }
+
+        /// One of OTW's calls, as the program makes it.
+        fn api(&mut self, name: &str, args: &[u64]) -> u64 {
+            let ctx = self.ctx.clone();
+            super::super::call(&ctx, self, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap()
+        }
+
+        /// `object`'s method `slot` called, as the program calls it.
+        fn method(&mut self, object: u64, slot: u64, args: &[u64]) -> u64 {
+            let ptr = u64::from(self.ptr_size());
+            let vtable = read_ptr(self, object);
+            let function = read_ptr(self, vtable + slot * ptr);
+            let mut all = vec![object];
+            all.extend_from_slice(args);
+            self.call_guest_at(function, &all).unwrap() & 0xFFFF_FFFF
+        }
+
+        fn iid_at(&mut self, at: u64) -> Vec<u8> {
+            self.memory.read_bytes(at as u32, 16).unwrap()
+        }
+
+        /// The program's methods.
+        fn program(&mut self, func: u64, a: &[u64]) -> u64 {
+            const CONNECT_E_NOCONNECTION: u64 = 0x8004_0200;
+            match func {
+                // The control: QueryInterface (itself), AddRef, Release,
+                // EnumConnectionPoints, FindConnectionPoint(iid, &point).
+                f if f == CPC[0] => {
+                    write_ptr(self, a[2], CONTROL);
+                    S_OK
+                }
+                f if f == CPC[1] || f == CPC[2] => 1,
+                f if f == CPC[4] => {
+                    let found = self.iid_at(a[1]) == DIID_EVENTS;
+                    write_ptr(self, a[2], if found { POINT } else { 0 });
+                    if found { S_OK } else { CONNECT_E_NOCONNECTION }
+                }
+                // Its connection point: Advise(sink, &cookie) asks the sink
+                // for the events' interface, else IDispatch, and keeps it;
+                // Unadvise(cookie) releases it.
+                f if f == CP[5] => {
+                    let (sink, out) = (a[1], a[2]);
+                    for iid in [DIID_EVENTS, typeinfo::IID_IDISPATCH] {
+                        self.memory.write_bytes(0xA000, &iid).unwrap();
+                        if self.method(sink, 0, &[0xA000, 0xA010]) == S_OK {
+                            let held = read_ptr(self, 0xA010);
+                            self.sinks.push(held);
+                            self.memory.write_u32(out as u32, self.sinks.len() as u32).unwrap();
+                            return S_OK;
+                        }
+                    }
+                    CONNECT_E_NOCONNECTION
+                }
+                f if f == CP[6] => {
+                    let Some(sink) = self.sinks.get_mut(a[1] as usize - 1).map(std::mem::take) else { return CONNECT_E_NOCONNECTION };
+                    self.method(sink, 2, &[]);
+                    S_OK
+                }
+                f if CP.contains(&f) => 0x8000_4001,
+                // The host's sink: QueryInterface (DThingEvents, IDispatch,
+                // IUnknown: itself), AddRef, Release; Invoke runs its
+                // handler for Changed, which reads `what` with
+                // DispGetParam as C hosts do.
+                f if f == SINK_METHODS[0] => {
+                    let iid = self.iid_at(a[1]);
+                    if iid == DIID_EVENTS || iid == typeinfo::IID_IDISPATCH || iid == typeinfo::IID_IUNKNOWN {
+                        self.sink_refs += 1;
+                        write_ptr(self, a[2], SINK);
+                        S_OK
+                    } else {
+                        write_ptr(self, a[2], 0);
+                        E_NOINTERFACE
+                    }
+                }
+                f if f == SINK_METHODS[1] => {
+                    self.sink_refs += 1;
+                    u64::from(self.sink_refs)
+                }
+                f if f == SINK_METHODS[2] => {
+                    self.sink_refs -= 1;
+                    u64::from(self.sink_refs)
+                }
+                f if f == SINK_METHODS[6] => {
+                    // (dispid, riid, lcid, flags, params, &result, &excepinfo, &argerr)
+                    let dispid = a[1] as i32;
+                    if dispid != self.changed {
+                        return DISP_E_MEMBERNOTFOUND;
+                    }
+                    let hr = self.api("DispGetParam", &[a[5], 0, u64::from(vt::I4), 0xA100, 0xA120]);
+                    let what = u64::from(self.memory.read_u32(0xA108).unwrap());
+                    self.heard.push((dispid, hr, vec![a[3], a[4], what]));
+                    hr
+                }
+                _ => panic!("no program method at {func:#x}"),
+            }
+        }
+
+        /// The control fires Changed(what) at each advised sink: IDispatch::
+        /// Invoke(1, IID_NULL, lcid, DISPATCH_METHOD, {what}); the answers.
+        fn fire(&mut self, what: u32) -> Vec<u64> {
+            let ptr = self.ptr_size();
+            let size = if ptr == 8 { 24 } else { 16 };
+            self.memory.write_bytes(0xB100, &vec![0; size]).unwrap();
+            self.memory.write_bytes(0xB100, &vt::I4.to_le_bytes()).unwrap();
+            self.memory.write_u32(0xB108, what).unwrap();
+            write_ptr(self, 0xB000, 0xB100);
+            write_ptr(self, 0xB000 + u64::from(ptr), 0);
+            self.memory.write_u32(0xB000 + 2 * ptr, 1).unwrap();
+            self.memory.write_u32(0xB000 + 2 * ptr + 4, 0).unwrap();
+            self.memory.write_bytes(0xB200, &[0; 16]).unwrap();
+            let sinks: Vec<u64> = self.sinks.iter().copied().filter(|&s| s != 0).collect();
+            sinks.into_iter().map(|sink| self.method(sink, 6, &[1, 0xB200, 0x409, 1, 0xB000, 0, 0, 0])).collect()
+        }
+    }
+
+    /// A host sinking a control's events (VB, an MFC or ATL container):
+    /// the control's coclass names its [default, source] interface, a
+    /// pure dispinterface, whose GUID FindConnectionPoint takes and whose
+    /// member names give the handlers their DISPIDs; the sink is advised
+    /// and the control's Invoke reaches its handler, which reads the
+    /// argument with DispGetParam. A sink made with CreateStdDispatch
+    /// over the dispinterface answers DISP_E_MEMBERNOTFOUND, as Windows'
+    /// does: it cannot call a dispinterface's member (oleaut624.c's
+    /// `event` lines).
+    #[test]
+    fn an_event_sink_is_advised_on_the_controls_connection_point_and_fired_with_invoke() {
+        for ptr in [4u32, 8] {
+            let (mut w, lib) = World::new(ptr);
+            let (kind_at, words_at, [funckind, _, count], _) = layout(ptr);
+            // The coclass, through the library's vtable as the program
+            // calls it.
+            assert_eq!(w.method(lib, 4, &[3, 0x8000]), S_OK, "ITypeLib::GetTypeInfo(3): Thing");
+            let thing = read_ptr(&mut w, 0x8000);
+            // Its implemented interfaces: the second is [default, source].
+            assert_eq!(w.method(thing, 9, &[1, 0x8010]), S_OK, "GetImplTypeFlags");
+            assert_eq!(w.memory.read_u32(0x8010), Some(3));
+            assert_eq!(w.method(thing, 8, &[1, 0x8010]), S_OK, "GetRefTypeOfImplType");
+            let href = u64::from(w.memory.read_u32(0x8010).unwrap());
+            assert_eq!(w.method(thing, 14, &[href, 0x8020]), S_OK, "GetRefTypeInfo");
+            let events = read_ptr(&mut w, 0x8020);
+            assert_eq!(w.method(events, 3, &[0x8030]), S_OK, "GetTypeAttr");
+            let attr = read_ptr(&mut w, 0x8030) as u32;
+            assert_eq!(w.memory.read_bytes(attr, 16).unwrap(), DIID_EVENTS);
+            assert_eq!(w.memory.read_u32(attr + kind_at), Some(typelib::TKIND_DISPATCH));
+            let words = w.memory.read_bytes(attr + words_at, 12).unwrap();
+            assert_eq!((words[0], words[4], u16::from_le_bytes([words[10], words[11]])), (1, 1, 0x1000), "cFuncs, cImplTypes, TYPEFLAG_FDISPATCHABLE");
+            assert_eq!(w.method(events, 19, &[u64::from(attr)]), 0, "ReleaseTypeAttr");
+            // The handlers' DISPIDs: Changed 1, its argument `what` 0;
+            // IDispatch's own Invoke is a name of it too (0x60010003).
+            for (n, name) in ["Changed", "what", "Invoke"].iter().enumerate() {
+                w.memory.write_bytes(0x8100 + 0x40 * n as u32, &wide(name)).unwrap();
+                write_ptr(&mut w, 0x8200 + u64::from(ptr) * n as u64, 0x8100 + 0x40 * n as u64);
+            }
+            assert_eq!(w.method(events, 10, &[0x8200, 2, 0x8300]), S_OK, "GetIDsOfNames");
+            assert_eq!((w.memory.read_u32(0x8300), w.memory.read_u32(0x8304)), (Some(1), Some(0)));
+            w.changed = 1;
+            assert_eq!(w.method(events, 10, &[0x8200 + u64::from(ptr) * 2, 1, 0x8300]), S_OK);
+            assert_eq!(w.memory.read_u32(0x8300), Some(0x6001_0003));
+            // Its comp binds Changed (FUNC_DISPATCH) and Invoke
+            // (IDispatch's, FUNC_PUREVIRTUAL, eight parameters).
+            assert_eq!(w.method(events, 4, &[0x8400]), S_OK, "GetTypeComp");
+            let comp = read_ptr(&mut w, 0x8400);
+            for (name, kind, params) in [("Changed", typelib::FUNC_DISPATCH, 1u8), ("Invoke", typelib::FUNC_PUREVIRTUAL, 8)] {
+                w.memory.write_bytes(0x8500, &wide(name)).unwrap();
+                assert_eq!(w.method(comp, 3, &[0x8500, 0, 0, 0x8600, 0x8610, 0x8620]), S_OK);
+                assert_eq!(w.memory.read_u32(0x8610), Some(DESCKIND_FUNCDESC));
+                let desc = read_ptr(&mut w, 0x8620) as u32;
+                assert_eq!((w.memory.read_u32(desc + funckind), w.memory.read_bytes(desc + count, 1).unwrap()[0]), (Some(kind), params), "{name}");
+            }
+            // The control's connection point for that GUID; Advise.
+            w.memory.write_bytes(0x8700, &DIID_EVENTS).unwrap();
+            w.memory.write_bytes(0x8710, &[0x3C; 16]).unwrap();
+            assert_eq!(w.method(CONTROL, 4, &[0x8710, 0x8720]), 0x8004_0200, "CONNECT_E_NOCONNECTION for another");
+            assert_eq!(w.method(CONTROL, 4, &[0x8700, 0x8720]), S_OK);
+            let point = read_ptr(&mut w, 0x8720);
+            assert_eq!(w.method(point, 5, &[SINK, 0x8730]), S_OK, "Advise");
+            assert_eq!(w.memory.read_u32(0x8730), Some(1));
+            // Fired: the handler heard Changed(7), a method, the argument
+            // read with DispGetParam.
+            assert_eq!(w.fire(7), [S_OK]);
+            assert_eq!(w.heard, [(1, S_OK, vec![0x409, 1, 7])]);
+            // A second sink: a standard dispatch object over the
+            // dispinterface. Advised (the control asks it for IDispatch),
+            // fired: DISP_E_MEMBERNOTFOUND, the object behind it never
+            // called.
+            assert_eq!(w.api("CreateStdDispatch", &[0, SINK, events, 0x8800]), S_OK);
+            let standard = read_ptr(&mut w, 0x8800);
+            assert_eq!(w.method(point, 5, &[standard, 0x8730]), S_OK);
+            assert_eq!(w.memory.read_u32(0x8730), Some(2));
+            w.heard.clear();
+            assert_eq!(w.fire(9), [S_OK, DISP_E_MEMBERNOTFOUND]);
+            assert_eq!(w.heard, [(1, S_OK, vec![0x409, 1, 9])], "only the host's own sink heard it");
+            // Unadvised: the sinks released, nothing fired at them.
+            assert_eq!(w.method(point, 6, &[1]), S_OK);
+            assert_eq!(w.method(point, 6, &[2]), S_OK);
+            assert_eq!(w.sink_refs, 1, "the host's sink back to its own reference");
+            assert_eq!(w.fire(3), Vec::<u64>::new());
+            assert_eq!(w.method(standard, 2, &[]), 0, "the standard dispatch object's last reference");
+        }
     }
 }

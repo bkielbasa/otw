@@ -1,0 +1,98 @@
+oleaut624 64-bit
+disp CreateDispTypeInfo: hr=00000000
+disp names: Add b a -> hr=00000000 ids 1 1 0
+disp names: ADD -> hr=00000000 ids 1
+disp names: Name -> hr=00000000 ids 2
+disp names: Nothing -> hr=80020006 ids -1
+disp names: Add c -> hr=80020006 ids 1 -1
+disp invoke positional a=2 b=3: hr=00000000 argerr=eeee calls=1 a=2 b=3 result vt=3 i4=23 scode=00000000
+disp invoke named b=3 a=2: hr=00000000 argerr=eeee calls=1 a=2 b=3 result vt=3 i4=23 scode=00000000
+disp invoke named b=4 positional a=5: hr=00000000 argerr=eeee calls=1 a=5 b=4 result vt=3 i4=54 scode=00000000
+disp invoke named a and 5: hr=80020004 argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke named 5 only: hr=8002000e argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke named a b and 5: hr=8002000e argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke named b twice: hr=80020004 argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke bstr 7: hr=00000000 argerr=eeee calls=1 a=1 b=7 result vt=3 i4=17 scode=00000000
+disp invoke bstr x: hr=80020005 argerr=0 calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke three: hr=8002000e argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke one: hr=8002000e argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke none: hr=8002000e argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke dispid 99: hr=80020003 argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke Name get: hr=00000000 argerr=eeee calls=1 a=-99 b=-99 result vt=8 bstr=thing scode=00000000
+disp invoke Name as method: hr=80020003 argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp invoke Name as method|get: hr=00000000 argerr=eeee calls=1 a=-99 b=-99 result vt=8 bstr=thing scode=00000000
+disp invoke Add as get: hr=80020003 argerr=eeee calls=0 a=-99 b=-99 result vt=0 scode=00000000
+disp coclass GetTypeComp: hr=80004001
+disp coclass GetRefTypeOfImplType: hr=00000000 href=00000000
+disp coclass GetRefTypeInfo: hr=00000000
+disp interface GetTypeComp: hr=80004001
+disp interface: no comp
+import B's href of A's DA: 00000001
+hash Add=001072f7 add=001072f7 Changed=0010cc9d
+bind lib DA flags=0 hash=yes: hr=00000000 kind=0 info=null ptr=null
+bind lib EMode flags=0 hash=yes: hr=00000000 kind=3 info=null
+bind lib fast flags=0 hash=yes: hr=00000000 kind=2 info=set memid=1073741825 varkind=2
+bind lib Changed flags=0 hash=yes: hr=00000000 kind=0 info=null ptr=null
+bind lib CA flags=0 hash=yes: hr=00000000 kind=0 info=null ptr=null
+bind lib Nothing flags=0 hash=yes: hr=00000000 kind=0 info=null ptr=null
+bindtype da hash=yes: hr=00000000 info=set comp=null name=DA
+bindtype Nothing hash=yes: hr=00000000 info=null comp=null
+bind lib DA flags=0 hash=0: hr=00000000 kind=0 info=null ptr=null
+bind lib EMode flags=0 hash=0: hr=00000000 kind=3 info=null
+bind lib fast flags=0 hash=0: hr=00000000 kind=2 info=set memid=1073741825 varkind=2
+bind lib Changed flags=0 hash=0: hr=00000000 kind=0 info=null ptr=null
+bind lib CA flags=0 hash=0: hr=00000000 kind=0 info=null ptr=null
+bind lib Nothing flags=0 hash=0: hr=00000000 kind=0 info=null ptr=null
+bindtype da hash=0: hr=00000000 info=set comp=null name=DA
+bindtype Nothing hash=0: hr=00000000 info=null comp=null
+bind DA name flags=0 hash=yes: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=2 cParams=0
+bind DA Name flags=2 hash=yes: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=2 cParams=0
+bind DA Name flags=4 hash=yes: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=4 cParams=1
+bind DA Name flags=1 hash=yes: hr=80028ca0 kind=0 info=null ptr=null
+bind DA Changed flags=0 hash=yes: hr=00000000 kind=1 info=set memid=1 funckind=4 invkind=1 cParams=1
+bind DA Changed flags=2 hash=yes: hr=80028ca0 kind=0 info=null ptr=null
+bind DA Invoke flags=0 hash=yes: hr=00000000 kind=1 info=set memid=1610678275 funckind=1 invkind=1 cParams=8
+bind DA Nothing flags=0 hash=yes: hr=00000000 kind=0 info=null ptr=null
+bindtype DA hash=yes: hr=00000000 info=null comp=null
+bind DA name flags=0 hash=0: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=2 cParams=0
+bind DA Name flags=2 hash=0: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=2 cParams=0
+bind DA Name flags=4 hash=0: hr=00000000 kind=1 info=set memid=0 funckind=4 invkind=4 cParams=1
+bind DA Name flags=1 hash=0: hr=80028ca0 kind=0 info=null ptr=null
+bind DA Changed flags=0 hash=0: hr=00000000 kind=1 info=set memid=1 funckind=4 invkind=1 cParams=1
+bind DA Changed flags=2 hash=0: hr=80028ca0 kind=0 info=null ptr=null
+bind DA Invoke flags=0 hash=0: hr=00000000 kind=1 info=set memid=1610678275 funckind=1 invkind=1 cParams=8
+bind DA Nothing flags=0 hash=0: hr=00000000 kind=0 info=null ptr=null
+bindtype DA hash=0: hr=00000000 info=null comp=null
+event CA impl 0: flags=3 getref=00000000
+event DA attr: typekind=4 cFuncs=4 cVars=0 cImplTypes=1 cbSizeVft=56 wTypeFlags=1000
+event names: Changed what -> hr=00000000 ids 1 0
+event names: Invoke -> hr=00000000 ids 1610678275
+event typeinfo invoke: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event typeinfo invoke nulls: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event typeinfo invoke 77: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event typeinfo invoke refused: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event dispinvoke: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event CreateStdDispatch: hr=00000000
+event stddispatch invoke: hr=80020003 qis=0 asked_idispatch=0 invokes=0
+event stddispatch names: hr=00000000 ids 1 0
+getparam mixed pos=0 vt=3: hr=00000000 argerr=eeee result vt=3 i4=2
+getparam mixed pos=1 vt=3: hr=00000000 argerr=eeee result vt=3 i4=70000
+getparam mixed pos=1 vt=2: hr=8002000a argerr=1 result vt=0
+getparam mixed pos=2 vt=3: hr=00000000 argerr=eeee result vt=3 i4=12
+getparam mixed pos=2 vt=8: hr=00000000 argerr=eeee result vt=8 bstr=12
+getparam mixed pos=3 vt=3: hr=80020004 argerr=eeee result vt=0
+getparam mixed pos=0 vt=9: hr=80020005 argerr=2 result vt=0
+getparam mixed pos=0 vt=8: hr=00000000 argerr=eeee result vt=8 bstr=2.5
+getparam mixed pos=0 vt=12: hr=80020005 argerr=2 result vt=0
+getparam named over positional pos=1 vt=3: hr=00000000 argerr=eeee result vt=3 i4=12
+getparam all positional pos=0 vt=3: hr=00000000 argerr=eeee result vt=3 i4=2
+getparam all positional pos=2 vt=3: hr=00000000 argerr=eeee result vt=3 i4=12
+getparam null params: exception c0000005
+import register A: 00000000
+import LoadRegTypeLib A: 00000000
+import registered: href=00000001 hr=00000000 info=set name=DA lib=ALIB624 index=0
+import unregister A: 00000000
+import LoadRegTypeLib A: 8002801d
+import unregistered, file there: href=00000001 hr=80029c4a info=null
+import delete A: 1
+import unregistered, no file: href=00000001 hr=80029c4a info=null

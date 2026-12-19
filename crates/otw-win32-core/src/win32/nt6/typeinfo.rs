@@ -1,6 +1,7 @@
 //! `ITypeInfo` over a loaded type library (`ITypeLib::GetTypeInfo`,
 //! `GetTypeInfoOfGuid`), and OLE Automation's dispatch through it:
-//! `DispGetIDsOfNames`, `DispInvoke` and `CreateStdDispatch` (#603).
+//! `DispGetIDsOfNames`, `DispInvoke`, `CreateStdDispatch` (#603) and
+//! `DispGetParam` (#624).
 //!
 //! An ActiveX control or automation server that implements `IDispatch`
 //! from its type library hands each call to its interface's `ITypeInfo`:
@@ -83,6 +84,18 @@ pub struct Libraries {
     objects: std::collections::HashSet<u64>,
     /// The libraries loaded for others' imports: (libid, major, minor).
     imported: std::collections::HashMap<([u8; 16], u16, u16), u32>,
+    /// The libraries `CreateDispTypeInfo` made.
+    disp: std::collections::HashSet<u32>,
+}
+
+/// Mark library `lib` as one `CreateDispTypeInfo` made: its types have
+/// no ITypeComp (E_NOTIMPL on Windows, #624).
+pub fn mark_disp_library(ctx: &ApiContext, lib: u32) {
+    ctx.shared.borrow_mut().ext.get_mut::<Libraries>().disp.insert(lib);
+}
+
+fn is_disp_library(ctx: &ApiContext, lib: u32) -> bool {
+    ctx.shared.borrow().ext.find::<Libraries>().is_some_and(|l| l.disp.contains(&lib))
 }
 
 /// Keep `lib`: its number.
@@ -485,12 +498,17 @@ pub fn as_dispatch(func: &Func) -> Func {
 }
 
 /// The function `member` as `desc` shows it, with its vtable offset in
-/// bytes of the process's pointers.
+/// bytes of the process's pointers. A pure dispinterface shows what it
+/// inherits (IDispatch's own functions) as they are: Windows' ITypeComp
+/// binds its `Invoke` to IDispatch's FUNC_PUREVIRTUAL one with its eight
+/// parameters (#624).
 pub(super) fn shown(ctx: &ApiContext, desc: Desc, member: Member, ptr: u32) -> Option<(Func, u32)> {
     let (lib, func) = func_of(ctx, member)?;
     let (view_lib, index) = desc.get(ctx)?;
     let offset = u32::from(func.vtable) * ptr / lib.ptr_size();
-    let func = if desc.dispatch(&view_lib.types[index]) { as_dispatch(&func) } else { func };
+    let view = &view_lib.types[index];
+    let own = member.lib == desc.lib && member.index == desc.index;
+    let func = if desc.dispatch(view) && (own || view.flags & TYPEFLAG_FDUAL != 0) { as_dispatch(&func) } else { func };
     Some((func, offset))
 }
 
@@ -761,6 +779,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DispGetIDsOfNames" | "CreateStdDispatch" => 4,
         "DispInvoke" => 8,
+        "DispGetParam" => 5,
         "TypeInfo_AddRef" | "TypeInfo_Release" | "StdDispatch_AddRef" | "StdDispatch_Release" => 1,
         "TypeInfo_GetTypeAttr" | "TypeInfo_GetTypeComp" | "TypeInfo_ReleaseTypeAttr" | "TypeInfo_ReleaseFuncDesc" | "TypeInfo_ReleaseVarDesc"
         | "StdDispatch_GetTypeInfoCount" => 2,
@@ -868,6 +887,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         // (outer, this, typeinfo, &object)
         "CreateStdDispatch" => create_std_dispatch(ctx, memory, a[0], a[1], a[2], a[3]),
+        // (&params, position, vt, &result, &argerr)
+        "DispGetParam" => disp_get_param(ctx, memory, a[0], a[1] as u32, a[2] as u16, a[3], a[4]),
         _ => return method(ctx, memory, name.strip_prefix("TypeInfo_")?, a),
     })
 }
@@ -1038,7 +1059,11 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64
             };
             let Some(target) = target else {
                 write_ptr(memory, a[2], 0);
-                return Some(TYPE_E_ELEMENTNOTFOUND);
+                // A type another library has whose library is not
+                // registered (or is gone): Windows' TYPE_E_CANTLOADLIBRARY,
+                // whether or not the file is still there (#624).
+                let import = href & 3 != 0 && lib.import_libs.iter().any(|(offset, _)| *offset == href & !2);
+                return Some(if import { typelib::TYPE_E_CANTLOADLIBRARY } else { TYPE_E_ELEMENTNOTFOUND });
             };
             let object = new_object(ctx, memory, target);
             out(memory, a[2], object)
@@ -1058,6 +1083,12 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64
         "GetTypeComp" => {
             if a[1] == 0 {
                 return Some(E_INVALIDARG);
+            }
+            // CreateDispTypeInfo's descriptions, the coclass and its
+            // interface, have none (#624: E_NOTIMPL on Windows).
+            if is_disp_library(ctx, desc.lib) {
+                write_ptr(memory, a[1], 0);
+                return Some(E_NOTIMPL);
             }
             let comp = super::typecomp::new_object(ctx, memory, Some(desc), desc.lib);
             out(memory, a[1], comp)
@@ -1114,31 +1145,90 @@ fn create_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 
     result
 }
 
-/// A pure dispinterface's member invoked: the object's IDispatch asked
-/// for, its Invoke called, released again; E_NOINTERFACE (QueryInterface's
-/// answer) for an object with none.
-#[allow(clippy::too_many_arguments)]
-fn dispatch_invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u64, memid: i32, flags: u32, params: u64, result: u64, excepinfo: u64, argerr: u64) -> u64 {
-    let block = super::alloc(ctx, 40);
-    if block == 0 {
-        return E_OUTOFMEMORY;
+/// DISP_E_OVERFLOW.
+const DISP_E_OVERFLOW: u64 = 0x8002_000A;
+
+/// `DispGetParam(&params, position, vt, &result, &argerr)`: the argument
+/// for parameter `position` (a named one whose DISPID it is first, else
+/// the positional one there, the last VARIANT the first), turned into
+/// `vt` as VariantChangeType turns it, into a new VARIANT. As Windows
+/// does (#624, oleaut624.c's `getparam` lines): DISP_E_PARAMNOTFOUND
+/// with argerr untouched for a position no argument has;
+/// DISP_E_TYPEMISMATCH (VT_VARIANT asked for, or no such conversion) and
+/// DISP_E_OVERFLOW (out of the type's range) with argerr the argument's
+/// place in rgvarg. Event sinks implementing a dispinterface's Invoke
+/// read their arguments with it.
+fn disp_get_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, params: u64, position: u32, to: u16, result: u64, argerr: u64) -> u64 {
+    if params == 0 || result == 0 {
+        return E_INVALIDARG;
     }
-    let block = u64::from(block);
-    let _ = memory.write_bytes_at(block, &IID_IDISPATCH);
-    let _ = memory.write_bytes_at(block + 16, &[0; 24]);
-    let hr = call_method(memory, instance, 0, &[block, block + 32]).unwrap_or(E_NOINTERFACE) & 0xFFFF_FFFF;
-    let disp = read_ptr(memory, block + 32);
-    let answer = if hr != S_OK || disp == 0 {
-        if hr == S_OK { E_NOINTERFACE } else { hr }
-    } else {
-        const LOCALE_USER_DEFAULT: u64 = 0x400;
-        let args = [memid as u32 as u64, block + 16, LOCALE_USER_DEFAULT, u64::from(flags), params, result, excepinfo, argerr];
-        let answer = call_method(memory, disp, 6, &args).unwrap_or(E_NOTIMPL) & 0xFFFF_FFFF;
-        release(ctx, memory, disp);
-        answer
+    let ptr = memory.ptr_size();
+    let p = u64::from(ptr);
+    let rgvarg = read_ptr(memory, params);
+    let named_ids = read_ptr(memory, params + p);
+    let count = read_u32_at(memory, params + 2 * p) as usize;
+    let named = read_u32_at(memory, params + 2 * p + 4) as usize;
+    if named > count || count > 64 {
+        return E_INVALIDARG;
+    }
+    let by_name = (0..named).find(|&k| read_u32_at(memory, named_ids + 4 * k as u64) == position);
+    let index = match by_name {
+        Some(k) => k,
+        None if (position as usize) < count - named => count - 1 - position as usize,
+        None => return DISP_E_PARAMNOTFOUND,
     };
-    ctx.shared.borrow_mut().heap.free(block as u32);
-    answer
+    let fail = |memory: &mut dyn GuestMemory, code: u64| {
+        if argerr != 0 {
+            let _ = memory.write_bytes_at(argerr, &(index as u32).to_le_bytes());
+        }
+        code
+    };
+    let size = variant_size(ptr);
+    let bytes = memory.read_bytes_at(rgvarg + index as u64 * u64::from(size), 16).unwrap_or_else(|| vec![0; 16]);
+    let mut from = u16::from_le_bytes([bytes[0], bytes[1]]);
+    let mut data = bytes[8..16].to_vec();
+    if from & vt::BYREF != 0 && from & !vt::BYREF != vt::VARIANT {
+        let mask = if ptr == 8 { u64::MAX } else { 0xFFFF_FFFF };
+        let reference = u64::from_le_bytes(data[..8].try_into().unwrap()) & mask;
+        data = memory.read_bytes_at(reference, 8).unwrap_or_else(|| vec![0; 8]);
+        from &= !vt::BYREF;
+    }
+    if to == vt::VARIANT {
+        return fail(memory, DISP_E_TYPEMISMATCH);
+    }
+    let mut made = Vec::new();
+    let Some(mut value) = coerce(ctx, memory, from, &data, to, &mut made) else { return fail(memory, DISP_E_TYPEMISMATCH) };
+    let whole = i64::from_le_bytes(value);
+    let range = match to {
+        vt::I1 => Some((i64::from(i8::MIN), i64::from(i8::MAX))),
+        vt::UI1 => Some((0, i64::from(u8::MAX))),
+        vt::I2 => Some((i64::from(i16::MIN), i64::from(i16::MAX))),
+        vt::UI2 => Some((0, i64::from(u16::MAX))),
+        vt::I4 | vt::INT => Some((i64::from(i32::MIN), i64::from(i32::MAX))),
+        vt::UI4 | vt::UINT => Some((0, i64::from(u32::MAX))),
+        _ => None,
+    };
+    if from != to && range.is_some_and(|(low, high)| whole < low || whole > high) {
+        return fail(memory, DISP_E_OVERFLOW);
+    }
+    let width = match to {
+        vt::I1 | vt::UI1 => 1,
+        vt::I2 | vt::UI2 | vt::BOOL => 2,
+        vt::I4 | vt::INT | vt::UI4 | vt::UINT | vt::R4 => 4,
+        _ => 8,
+    };
+    value[width..].fill(0);
+    if from == vt::BSTR && to == vt::BSTR {
+        // The caller's own copy.
+        let mask = if ptr == 8 { u64::MAX } else { 0xFFFF_FFFF };
+        let text = read_bstr(memory, u64::from_le_bytes(value) & mask);
+        value = u64::from(alloc_bstr(ctx, memory, &text)).to_le_bytes();
+    }
+    let mut variant = vec![0u8; size as usize];
+    variant[..2].copy_from_slice(&to.to_le_bytes());
+    variant[8..16].copy_from_slice(&value);
+    let _ = memory.write_bytes_at(result, &variant);
+    S_OK
 }
 
 /// A new block's address written out: S_OK, or E_OUTOFMEMORY.
@@ -1391,11 +1481,15 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
         return DISP_E_MEMBERNOTFOUND;
     };
     if func.kind == typelib::FUNC_DISPATCH {
-        // A pure dispinterface's member has no vtable slot: as Windows
-        // does, the call goes to the object's own IDispatch::Invoke
-        // (IID_NULL, the user's default locale) and its answer is
-        // Invoke's.
-        return dispatch_invoke(ctx, memory, instance, memid, flags, params, result, excepinfo, argerr);
+        // A pure dispinterface's member has no vtable slot. Windows does
+        // not call the object's own IDispatch for it: the member is not
+        // found, and the object is not asked anything (#624; measured,
+        // scripts/windows-oracle/oleaut624.c's `event` lines). An event
+        // sink implements its Invoke itself.
+        if trace {
+            eprintln!("[com] ITypeInfo::Invoke {memid:#x}: a pure dispinterface's member");
+        }
+        return DISP_E_MEMBERNOTFOUND;
     }
     // DISPPARAMS: the VARIANTs (named ones first, then the positional
     // ones last to first), the named ones' DISPIDs, how many of each.
@@ -1411,7 +1505,13 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
     let retval = func.params.last().is_some_and(|last| last.flags & typelib::PARAMFLAG_FRETVAL != 0);
     let inputs = func.params.len() - usize::from(retval);
     let positional = count - named;
-    if positional > inputs {
+    // More arguments than parameters, or fewer than those that are not
+    // optional, before any named one is looked at (#624: Windows'
+    // DispInvoke gives DISP_E_BADPARAMCOUNT for a lone named argument
+    // no parameter has when two are wanted, DISP_E_PARAMNOTFOUND for it
+    // beside a second one).
+    let required = func.params.iter().take(inputs).filter(|p| p.flags & typelib::PARAMFLAG_FOPT == 0 && p.default.is_none()).count();
+    if count > inputs || count < required {
         return DISP_E_BADPARAMCOUNT;
     }
     // Which VARIANT each parameter takes.
@@ -1778,6 +1878,16 @@ pub(crate) mod tests {
     /// imported from stdole2 by GUID), an enum ThingMode, a pure
     /// dispinterface DThingEvents, a coclass Thing and an alias.
     pub fn library(syskind: u32) -> Vec<u8> {
+        library_importing(syskind, "THINGLIB", 0xA0, IID_IDISPATCH, ole_guid(0x2_0430), 2)
+    }
+
+    /// [`library`] named `lib`, its GUIDs from `first` (the library's
+    /// `first` repeated, IThing's `first + 1`, DThingEvents' `first + 2`,
+    /// Thing's `first + 4`), IThing's base the type `import` of library
+    /// `from` at `version` (MSFT's major | minor << 16) where [`library`]'s
+    /// is stdole 2.0's IDispatch: a library that imports another, as ADO's
+    /// imports stdole and its own.
+    pub fn library_importing(syskind: u32, lib: &str, first: u8, import: [u8; 16], from: [u8; 16], version: i32) -> Vec<u8> {
         let ptr: i16 = if syskind == 3 { 8 } else { 4 };
         let vt = |kind: u16| (0x8000_0000u32 | u32::from(kind) << 16 | u32::from(kind)) as i32;
         // Type descriptions: BSTR*, LONG*, ThingMode, ThingMode*, VARIANT*,
@@ -1814,7 +1924,7 @@ pub(crate) mod tests {
             }
             at
         };
-        let lib_name = name("THINGLIB");
+        let lib_name = name(lib);
         let mut strings: Vec<u8> = Vec::new();
         let mut string = |text: &str| -> i32 {
             let at = strings.len() as i32;
@@ -1830,15 +1940,15 @@ pub(crate) mod tests {
         // GUIDs (24 bytes each): the library, IThing, DThingEvents,
         // Thing, IDispatch.
         let mut guids = Vec::new();
-        for first in [0xA0u8, 0xA1, 0xA2, 0xA4] {
-            guids.extend([first; 16]);
+        for n in [0u8, 1, 2, 4] {
+            guids.extend([first + n; 16]);
             guids.extend([0xFF; 8]);
         }
         let idispatch_guid = guids.len() as i32;
-        guids.extend(IID_IDISPATCH);
+        guids.extend(import);
         guids.extend([0xFF; 8]);
         let stdole_guid = guids.len() as i32;
-        guids.extend(ole_guid(0x2_0430));
+        guids.extend(from);
         guids.extend([0xFF; 8]);
         // Custom data: a VT_I4 too large to pack.
         let mut custom = Vec::new();
@@ -1929,7 +2039,7 @@ pub(crate) mod tests {
         }
         // Its file: stdole 2.0, any language, "stdole2.tlb".
         let mut import_files = Vec::new();
-        for v in [stdole_guid, 0, 2] {
+        for v in [stdole_guid, 0, version] {
             import_files.extend(v.to_le_bytes());
         }
         import_files.extend(((11u16) << 2).to_le_bytes());
@@ -2279,12 +2389,14 @@ pub(crate) mod tests {
         (u16::from_le_bytes([bytes[0], bytes[1]]), u64::from_le_bytes(bytes[8..16].try_into().unwrap()))
     }
 
-    /// #611: a pure dispinterface's member (DThingEvents::Changed, an
-    /// event sink's) has no vtable slot. Windows' Invoke asks the object
-    /// for its IDispatch and calls IDispatch::Invoke (slot 6) with
-    /// IID_NULL and LOCALE_USER_DEFAULT; the parameters go as they came.
+    /// A pure dispinterface's member (DThingEvents::Changed, an event
+    /// sink's) has no vtable slot. Windows' ITypeInfo::Invoke, DispInvoke
+    /// and a standard dispatch object over it answer DISP_E_MEMBERNOTFOUND
+    /// without asking the object anything (#624, oleaut624.c's `event`
+    /// lines, 32- and 64-bit alike; #611 had it call the object's
+    /// IDispatch, as Wine does).
     #[test]
-    fn invoke_of_a_pure_dispinterface_goes_to_the_objects_idispatch() {
+    fn invoke_of_a_pure_dispinterface_finds_no_member_and_asks_the_object_nothing() {
         for ptr in [4u32, 8] {
             let (ctx, mut memory, thing) = setup(ptr);
             memory.memory.write_bytes(0x3000, &[0xA2; 16]).unwrap();
@@ -2294,31 +2406,19 @@ pub(crate) mod tests {
                 assert_eq!(call(&ctx, &mut memory, "TypeLib_GetTypeInfoOfGuid", &[lib, 0x3000, 0x3100]), S_OK);
                 read_ptr(&mut memory, 0x3100)
             };
-            // QueryInterface hands back the object itself.
             memory.reply = Some(INSTANCE.to_le_bytes()[..ptr as usize].to_vec());
             memory.calls.clear();
             let p = params(&mut memory, &[(vt::I4, 7)], &[]);
-            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), S_OK);
-            let slots: Vec<u64> = memory.calls.iter().map(|c| c.0).collect();
-            assert_eq!(slots, [0xF000, 0xF006, 0xF002], "QueryInterface, Invoke, Release");
-            let qi = &memory.calls[0].1;
-            assert_eq!(memory.memory.read_bytes(qi[1] as u32, 16).unwrap(), IID_IDISPATCH);
-            let invoke = memory.calls[1].1.clone();
-            assert_eq!(invoke.len(), 9);
-            assert_eq!((invoke[0], invoke[1], invoke[3], invoke[4], invoke[5]), (INSTANCE, 1, 0x400, 1, p));
-            assert_eq!(&invoke[6..], &[0x6800, 0x6900, 0x6A00]);
-            assert_eq!(memory.memory.read_bytes(invoke[2] as u32, 16).unwrap(), [0; 16], "IID_NULL");
-            // Its answer is Invoke's.
-            memory.reply = Some(INSTANCE.to_le_bytes()[..ptr as usize].to_vec());
-            memory.result = DISP_E_MEMBERNOTFOUND;
-            memory.calls.clear();
+            memory.memory.write_u32(0x6A00, 0xEEEE).unwrap();
             assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), DISP_E_MEMBERNOTFOUND);
-            // No IDispatch: QueryInterface's answer, nothing invoked.
-            memory.reply = None;
-            memory.result = E_NOINTERFACE;
-            memory.calls.clear();
-            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), E_NOINTERFACE);
-            assert_eq!(memory.calls.len(), 1);
+            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0, 0, 0]), DISP_E_MEMBERNOTFOUND);
+            assert_eq!(call(&ctx, &mut memory, "DispInvoke", &[INSTANCE, info, 1, 1, p, 0x6800, 0x6900, 0x6A00]), DISP_E_MEMBERNOTFOUND);
+            assert_eq!(call(&ctx, &mut memory, "CreateStdDispatch", &[0, INSTANCE, info, 0x3F00]), S_OK);
+            let dispatch = read_ptr(&mut memory, 0x3F00);
+            memory.write_bytes(0x3F10, &[0; 16]).unwrap();
+            assert_eq!(call(&ctx, &mut memory, "StdDispatch_Invoke", &[dispatch, 1, 0x3F10, 0x409, 1, p, 0x6800, 0x6900, 0x6A00]), DISP_E_MEMBERNOTFOUND);
+            assert!(memory.calls.is_empty(), "the object was asked nothing: {:?}", memory.calls);
+            assert_eq!(memory.memory.read_u32(0x6A00), Some(0xEEEE), "argerr untouched");
         }
     }
 

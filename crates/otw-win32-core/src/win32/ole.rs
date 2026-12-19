@@ -654,10 +654,12 @@ pub fn dispatch(
                 ok(1)
             }
             201 => ok(0),
-            // DispGetIDsOfNames, DispInvoke, CreateStdDispatch: through the
-            // type description (`nt6::typeinfo`, #603).
-            29..=32 => {
+            // DispGetParam, DispGetIDsOfNames, DispInvoke,
+            // CreateDispTypeInfo, CreateStdDispatch: through the type
+            // description (`nt6::typeinfo`, #603, #624).
+            28..=32 => {
                 let named = match ordinal {
+                    28 => "DispGetParam",
                     29 => "DispGetIDsOfNames",
                     30 => "DispInvoke",
                     31 => "CreateDispTypeInfo",
