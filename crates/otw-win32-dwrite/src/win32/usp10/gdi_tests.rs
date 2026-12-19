@@ -2492,17 +2492,11 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
     assert!(checked >= 200, "{checked}");
 }
 
-/// Rows of `circle913-windows.txt` that are no part of #913 and not
-/// OTW's yet (#947, #948): a mark of another script in the item (U+0301 after a beh
-/// or an alef, a fatha after an alef) is a cluster of its own on
-/// Windows; a joiner after a Hebrew letter is of the letter's cluster;
-/// and an Arabic item that reads left to right (the Arabic comma and a
-/// fatha in a left-to-right paragraph) has its glyphs in the
-/// right-to-left order all the same; a dagesh is put before the vowel
-/// point of its letter.
+/// Rows of `circle913-windows.txt` that are not OTW's yet (#948): a
+/// dagesh is put before the vowel point of its letter.
 fn circle_unrelated(name: &str, text: &[u16], script: u16, rtl: bool) -> bool {
-    let foreign = |u: u16| (script == script::HEBREW && (0x600..=0x6FF).contains(&u)) || u == 0x301;
-    text.iter().any(|&u| foreign(u)) || text == [0x5D0, 0x5B0, 0x5BC] || (script == script::HEBREW && text.len() > 2 && matches!(text[1], 0x200C | 0x200D)) || (script == script::ARABIC && !rtl && name.contains("comma"))
+    let _ = (name, script, rtl);
+    text == [0x5D0, 0x5B0, 0x5BC]
 }
 
 /// The guest's kashida checks (#849, #833), all of them, as Windows
@@ -2791,11 +2785,10 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
 /// is zero-width, a cluster of its own; a control item's glyph — a bidi
 /// mark or control, a tab, a control character — is a blank, zero-width
 /// unless the font draws its missing glyph for it. Each item Windows
-/// made that OTW makes too is shaped and its glyphs' classes compared.
-/// (Not compared: items with a combining mark, which are not this
-/// matter; Hebrew items with a joiner, whose glyphs differ from font to
-/// font on Windows; and Thai, Mongolian and Devanagari, which DejaVu
-/// Sans has no glyphs for.)
+/// made that OTW makes too is shaped and its glyphs' classes compared,
+/// the items with marks and joiners too (#944: a Hebrew item's joiners
+/// and marked letters, U+0301 alone, U+034F after a letter). (Not
+/// compared: Thai, Mongolian and Devanagari.)
 #[test]
 fn zero_width_glyphs_have_windows_classes() {
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
@@ -2816,9 +2809,9 @@ fn zero_width_glyphs_have_windows_classes() {
             let end = measured.get(k + 1).map_or(text.len(), |next| next.split(' ').next().unwrap().parse().unwrap());
             let classes: Vec<&str> = rest.split_once(" classes ").unwrap().1.split_once(" adv").unwrap().0.split(' ').collect();
             let part = &text[start..end];
-            let joiner_in_hebrew = script == 24 && part.iter().any(|&u| matches!(u, 0x200C | 0x200D));
-            let marked = part.iter().any(|&u| matches!(u, 0x0301 | 0x034F | 0x05B8));
-            if joiner_in_hebrew || marked || matches!(script, 31 | 62 | 34) || !(script == 23 || classes.iter().any(|c| c.contains('z'))) {
+            // (Not yet OTW's: a grapheme joiner between Arabic letters,
+            // which Windows shapes as no glyph of its own, #979.)
+            if matches!(script, 31 | 62 | 34) || (script == 26 && part.contains(&0x034F)) {
                 continue;
             }
             // OTW's item of the same characters.

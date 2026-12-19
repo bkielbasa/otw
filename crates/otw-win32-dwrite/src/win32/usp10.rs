@@ -2034,10 +2034,9 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
         for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
             let bare = circles
-                && !based
                 && match analysis.script() {
-                    script::ARABIC => u16::try_from(code).is_ok_and(arabic_mark),
-                    script::HEBREW => u16::try_from(code).is_ok_and(hebrew_mark),
+                    script::ARABIC => !based && u16::try_from(code).is_ok_and(arabic_mark),
+                    script::HEBREW => !based && u16::try_from(code).is_ok_and(hebrew_mark),
                     _ => false,
                 };
             let circle = if bare { Some(glyph_of(at, DOTTED_CIRCLE)).filter(|g| g.glyph != 0) } else { None };
@@ -2074,7 +2073,10 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 Some(forms) if arabic::classed(code) => u16::from(arabic::justification(code, forms[at])),
                 _ if control => JUSTIFY_BLANK,
                 _ if is_joiner(unit) && !(unit == ZWSP && analysis.script() == script::HEBREW) => 0,
-                _ if code == 0x20 && analysis.script() != script::HEBREW => JUSTIFY_BLANK,
+                // (and so are the other spaces and the line separator:
+                // U+2003, U+2009 and U+2028 between Latin letters are
+                // class 4, #944's `zero60` lines.)
+                _ if matches!(code, 0x20 | 0x2000..=0x200A | 0x2028) && analysis.script() != script::HEBREW => JUSTIFY_BLANK,
                 _ => JUSTIFY_CHARACTER,
             };
             if let Some(compose) = compose.filter(|_| k > 0 && analyzer::is_mark(code) && !points.get(k + 1).is_some_and(|p| analyzer::is_mark(p.1))) {
@@ -2097,13 +2099,50 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             // of no width there: #816, measured on Windows.)
             // (U+007F in a control item is the font's missing glyph at
             // its width, as U+0001 is: #929, `zero60`.)
-            let zero = is_joiner(unit) || code == 0x061C || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || (code >= 0x1C && code != 0x7F))) || unit == 0x09;
+            let hebrew = analysis.script() == script::HEBREW;
+            // (#944: a Hebrew item's zero-width space is a character of
+            // the font, its own glyph, class 2 and no fZeroWidth, as the
+            // word joiner is; DejaVu Sans: 2798.)
+            let font_zwsp = hebrew && unit == ZWSP && glyph_of(at, code).glyph != 0;
+            let zero = (is_joiner(unit) && !font_zwsp) || code == 0x061C || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || (code >= 0x1C && code != 0x7F))) || unit == 0x09;
+            // A mark of another script in an Arabic or Hebrew item is a
+            // cluster of its own, a character (#947: beh, U+0301 and a
+            // Hebrew item's alef, fatha are two clusters; the mark's
+            // glyph is fDiacritic and fZeroWidth by its GDEF class, as in
+            // DejaVu Sans, or neither, as in Liberation Sans).
+            let own_marks = matches!(analysis.script(), script::ARABIC | script::HEBREW);
+            let foreign = own_marks
+                && analyzer::is_mark(code)
+                && !matches!(code, 0x034F | 0x180B..=0x180D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+                && u16::try_from(code).map_or(true, |u| !(if hebrew { hebrew_mark(u) } else { arabic_mark(u) }));
+            if (0xFE00..=0xFE0F).contains(&unit) && !glyphs.is_empty() && !own_marks {
+                // A variation selector the font has no sequence for is
+                // no glyph, of the cluster before it ("a" U+FE0F "b" in
+                // DejaVu Sans: glyphs 68 69, clusters 0 0 1; `zero60`).
+                cluster_of[at] = cluster_of[at.saturating_sub(1)];
+                continue;
+            }
             unit_of.push(at);
+            if !glyphs.is_empty() && ((hebrew && matches!(unit, ZWJ | ZWNJ)) || (unit == 0x034F && !own_marks)) {
+                // A Hebrew item's joiner, and U+034F (the grapheme
+                // joiner) in an item of a script that composes no
+                // marks of its own, is of the cluster of the character
+                // before it: the blank glyph, no class, fZeroWidth (#944:
+                // alef, ZWJ, bet in DejaVu Sans is classes 2 0zn 0,
+                // clusters 2 2 0; "a", U+034F `2 0zn`).
+                let owner = cluster_of[at.saturating_sub(1)];
+                for c in cluster_of.iter_mut().skip(at).take(units) {
+                    *c = owner;
+                }
+                glyphs.push(blank_glyph(blank));
+                attrs.push(ZERO_WIDTH);
+                continue;
+            }
             if zero {
                 cluster_of[at] = glyphs.len();
                 glyphs.push(blank_glyph(blank));
                 attrs.push(justify | CLUSTER_START | ZERO_WIDTH);
-            } else if analyzer::is_mark(code) && !glyphs.is_empty() {
+            } else if analyzer::is_mark(code) && !glyphs.is_empty() && !foreign {
                 // In the cluster of the character before it.
                 let owner = cluster_of[at.saturating_sub(1)];
                 for c in cluster_of.iter_mut().skip(at).take(units) {
@@ -2132,6 +2171,26 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
 pub fn finish(run: Logical, analysis: Analysis) -> Shaped {
     let Logical { mut glyphs, mut attrs, cluster_of, .. } = run;
     let m = glyphs.len();
+    // (After GSUB, which keeps a cluster start's class.)
+    // A Hebrew letter whose cluster has more glyphs (a point, a joiner)
+    // has no class: alef, qamats, bet is classes 0 0dzn 2 in logical
+    // order (#944, run 50481723269, `zero60` lines).
+    if analysis.script() == script::HEBREW && !analysis.no_glyph_index() {
+        for g in 0..attrs.len().saturating_sub(1) {
+            if attrs[g] & CLUSTER_START != 0 && attrs[g] & 0xF == JUSTIFY_CHARACTER && attrs[g + 1] & CLUSTER_START == 0 {
+                attrs[g] &= !0xF;
+            }
+        }
+    }
+    if analysis.script() == script::ARABIC && !analysis.rtl() {
+        // An Arabic item that reads left to right has its glyphs from
+        // the right all the same, with fLogicalOrder too, its clusters
+        // counted from the left (#947: the Arabic comma and a fatha at
+        // paragraph level 0 are glyphs fatha, comma, clusters 0 0).
+        glyphs.reverse();
+        attrs.reverse();
+        return Shaped { glyphs, clusters: cluster_of.iter().map(|&c| c as u16).collect(), visattrs: attrs };
+    }
     if !analysis.reversed() {
         return Shaped { glyphs, clusters: cluster_of.iter().map(|&c| c as u16).collect(), visattrs: attrs };
     }
