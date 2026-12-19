@@ -764,6 +764,16 @@ fn restore_wide_arg(ctx: &ApiContext, previous: Option<Option<(Vec<u8>, Vec<u16>
     }
 }
 
+/// Run `call` with `units` offered as what `ansi` says in UTF-16
+/// (`wide_arg`): a control passing text on to another window of its own
+/// (a combo box to its edit and list, #861) passes it whole.
+pub fn with_text<R>(ctx: &ApiContext, ansi: &[u8], units: &[u16], call: impl FnOnce() -> R) -> R {
+    let offered = offer_wide_arg(ctx, ansi, units);
+    let result = call();
+    restore_wide_arg(ctx, offered);
+    result
+}
+
 /// A window answered WM_GETTEXT or EM_GETLINE with `ansi`, which is
 /// `units` in UTF-16: a W caller it goes back to gets `units` (#668).
 pub fn wide_reply(ctx: &ApiContext, ansi: &[u8], units: &[u16]) {

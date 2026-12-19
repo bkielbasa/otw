@@ -344,13 +344,13 @@ fn a_sorted_combo_boxs_list_sorts() {
 
 /// A CBS_SIMPLE combo's list is its child under the field: a click on
 /// an item selects it, the field shows it, and the combo's parent gets
-/// CBN_SELCHANGE (1), a double click CBN_DBLCLK (2) too; the focus stays
-/// off the list.
+/// CBN_SELCHANGE (1), a double click CBN_DBLCLK (2) too; the focus goes
+/// to the combo's edit (CBN_SETFOCUS, 3), never to the list.
 #[test]
 fn a_simple_combo_boxs_list_chooses_with_a_click() {
     let ctx = context();
     let mut program = program(&ctx);
-    let (combo, _, list) = combo(&mut program, 1);
+    let (combo, edit, list) = combo(&mut program, 1);
     for text in ["first", "second", "third"] {
         send_text(&mut program, combo, 0x0143, 0, text);
     }
@@ -359,8 +359,8 @@ fn a_simple_combo_boxs_list_chooses_with_a_click() {
     send(&ctx, &mut program, list, WM_LBUTTONDOWN, 1, make_long(20, 2 * 16 + 4));
     assert_eq!(send(&ctx, &mut program, combo, 0x0147, 0, 0), 2);
     assert_eq!(text_of(&mut program, combo), "third");
-    assert_eq!(got(&mut program, &["WM_COMMAND"]), ["the window: WM_COMMAND id 40 code 1"]);
-    assert_ne!(ctx.shared.borrow().gui.focus_hwnd, list, "the list never has the focus");
+    assert_eq!(got(&mut program, &["WM_COMMAND"]), ["the window: WM_COMMAND id 40 code 3", "the window: WM_COMMAND id 40 code 1"]);
+    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit, "the list never has the focus");
     send(&ctx, &mut program, list, WM_LBUTTONDBLCLK, 1, make_long(20, 4));
     assert_eq!(got(&mut program, &["WM_COMMAND"]), ["the window: WM_COMMAND id 40 code 1", "the window: WM_COMMAND id 40 code 2"]);
     assert_eq!(text_of(&mut program, combo), "first");
@@ -380,4 +380,166 @@ fn a_combo_boxs_list_is_destroyed_with_it() {
         let windows = section(kind).into_iter().find(|line| line.contains("the list is a window")).unwrap();
         assert!(windows.ends_with("the list is a window 0"), "{windows}");
     }
+}
+
+/// The edit of a CBS_DROPDOWN or CBS_SIMPLE combo is a child window of
+/// class Edit, id 1001, as Windows makes it (style 50000300, 50000380
+/// with CBS_AUTOHSCROLL, at 3,3 left of the button, in the combo's
+/// font); a CBS_DROPDOWNLIST has none. GetComboBoxInfo's hwndItem is it.
+/// MoveWindow of the combo to 120 x 100 moves it.
+#[test]
+fn a_combo_boxs_edit_window_is_as_windows_makes_it() {
+    for (kind, style) in KINDS {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, _) = combo(&mut program, style);
+        assert_eq!(describe(&ctx, edit, combo), windows_says(kind, "hwndItem", 0), "{kind}");
+        crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", crate::kernel::pe::ImportName::named("GetComboBoxInfo"), &[combo, BUFFER], 0);
+        assert_eq!(program.memory.read_u32(BUFFER + 44), Some(edit), "{kind}: hwndItem");
+        // (By then the probe's edit says "x".)
+        if edit != 0 {
+            send_text(&mut program, edit, WM_SETTEXT, 0, "x");
+        }
+        user::set_window_pos(&ctx, &mut program, combo, 0, 10, 150, 120, 100, 0x4 | 0x10);
+        assert_eq!(describe(&ctx, edit, combo), windows_says(kind, "hwndItem", 1), "{kind}: 120 x 100");
+    }
+}
+
+/// The combo's text is its edit's: GetWindowText and SetWindowText of
+/// the combo go on as WM_GETTEXT and WM_SETTEXT (the selection stays),
+/// CB_SETEDITSEL as EM_SETSEL and CB_LIMITTEXT as EM_LIMITTEXT;
+/// SetWindowText of the edit is the combo's text and tells its parent
+/// nothing.
+#[test]
+fn a_combo_boxs_text_is_its_edits() {
+    let kept = ["WM_SETTEXT", "WM_GETTEXT", "EM_SETSEL", "EM_LIMITTEXT", "WM_COMMAND"];
+    for (kind, style) in [KINDS[0], KINDS[2], KINDS[3]] {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, _) = combo(&mut program, style);
+        for text in ["first", "second", "third"] {
+            send_text(&mut program, combo, 0x0143, 0, text);
+        }
+        send(&ctx, &mut program, combo, 0x014E, 1, 0);
+        // CB_SETCURSEL ended with WM_SETTEXT to the edit.
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "CB_SETCURSEL 1", &kept), "{kind}");
+        assert_eq!(text_of(&mut program, combo), "second");
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "GetWindowText of the combo box", &kept), "{kind}");
+        send_text(&mut program, edit, WM_SETTEXT, 0, "typed");
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "SetWindowText(the edit, \"typed\")", &kept), "{kind}");
+        // "so: the combo box's text "typed", CB_GETCURSEL 1"
+        assert_eq!((text_of(&mut program, combo), send(&ctx, &mut program, combo, 0x0147, 0, 0)), ("typed".into(), 1), "{kind}");
+        program.log.clear();
+        send_text(&mut program, combo, WM_SETTEXT, 0, "third");
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "SetWindowText(the combo box, \"third\")", &kept), "{kind}");
+        // "so: the edit's text "third", CB_GETCURSEL 1"
+        assert_eq!((text_of(&mut program, edit), send(&ctx, &mut program, combo, 0x0147, 0, 0)), ("third".into(), 1), "{kind}");
+        program.log.clear();
+        send(&ctx, &mut program, combo, 0x0142, 0, make_long(1, 3));
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "CB_SETEDITSEL 1..3", &kept), "{kind}");
+        // "so: the edit's EM_GETSEL 1..3"
+        assert_eq!(send(&ctx, &mut program, edit, 0x00B0, 0, 0), make_long(1, 3), "{kind}");
+        program.log.clear();
+        send(&ctx, &mut program, combo, 0x0141, 4, 0);
+        assert_eq!(got(&mut program, &kept), windows_got(kind, "CB_LIMITTEXT 4", &kept), "{kind}");
+    }
+}
+
+/// SetFocus of the combo gives its edit the focus, which selects its
+/// text whole (EM_SETSEL), and the combo's parent CBN_SETFOCUS (3); a
+/// CBS_DROPDOWNLIST keeps it. A character typed in the edit: the parent
+/// gets CBN_EDITUPDATE (6) and CBN_EDITCHANGE (5), then the combo reads
+/// the edit and the list looks for the item (LB_FINDSTRING) and loses
+/// its selection (LB_SETCURSEL -1, LB_SETCARETINDEX, LB_SETTOPINDEX).
+#[test]
+fn a_combo_boxs_edit_has_the_focus_and_the_typing() {
+    let focus = ["WM_SETFOCUS", "EM_SETSEL", "WM_COMMAND"];
+    let typing = ["WM_CHAR", "WM_COMMAND", "WM_GETTEXT", "LB_FINDSTRING", "LB_SETCURSEL", "LB_SETCARETINDEX", "LB_SETTOPINDEX"];
+    for (kind, style) in KINDS {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, _) = combo(&mut program, style);
+        for text in ["first", "second", "third"] {
+            send_text(&mut program, combo, 0x0143, 0, text);
+        }
+        send(&ctx, &mut program, combo, 0x014E, 1, 0);
+        if edit != 0 {
+            send_text(&mut program, combo, WM_SETTEXT, 0, "third");
+            send(&ctx, &mut program, combo, 0x0141, 4, 0);
+        }
+        program.log.clear();
+        set_focus(&ctx, &mut program, combo);
+        assert_eq!(got(&mut program, &focus), windows_got(kind, "SetFocus(the combo box)", &focus), "{kind}");
+        // "so: the focus is the edit 1, the combo box 0"
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, if edit != 0 { edit } else { combo }, "{kind}");
+        if edit == 0 {
+            continue;
+        }
+        send(&ctx, &mut program, edit, WM_CHAR, u32::from(b'x'), 0);
+        assert_eq!(got(&mut program, &typing), windows_got(kind, "WM_CHAR 'x' sent to the edit", &typing), "{kind}");
+        // "so: the combo box's text "x"", and no item is selected.
+        assert_eq!(text_of(&mut program, combo), "x", "{kind}");
+        assert_eq!(send(&ctx, &mut program, combo, 0x0147, 0, 0), u32::MAX, "{kind}: CB_GETCURSEL");
+    }
+}
+
+/// The Down and Up keys in the edit are the combo's: the next item is
+/// selected, the edit shows it and the parent gets CBN_SELCHANGE. Typing
+/// sent to the combo itself is its edit's.
+#[test]
+fn a_combo_boxs_edit_hands_the_combo_its_keys() {
+    let ctx = context();
+    let mut program = program(&ctx);
+    let (combo, edit, _) = combo(&mut program, 2);
+    for text in ["first", "second", "third"] {
+        send_text(&mut program, combo, 0x0143, 0, text);
+    }
+    program.log.clear();
+    send(&ctx, &mut program, edit, WM_KEYDOWN, 0x28, 0);
+    send(&ctx, &mut program, edit, WM_KEYDOWN, 0x28, 0);
+    assert_eq!((send(&ctx, &mut program, combo, 0x0147, 0, 0), text_of(&mut program, edit)), (1, "second".into()));
+    assert_eq!(got(&mut program, &["WM_COMMAND"]), ["the window: WM_COMMAND id 40 code 1", "the window: WM_COMMAND id 40 code 1"]);
+    send(&ctx, &mut program, edit, WM_KEYDOWN, 0x26, 0);
+    assert_eq!(text_of(&mut program, combo), "first");
+    send(&ctx, &mut program, edit, 0x00B1, 5, 5);
+    send(&ctx, &mut program, combo, WM_CHAR, u32::from(b'!'), 0);
+    assert_eq!(text_of(&mut program, edit), "first!");
+}
+
+/// EnableWindow of the combo disables its edit and its list (WM_ENABLE
+/// to each), and DestroyWindow destroys both: the edit before a
+/// drop-down's list, a CBS_SIMPLE combo's list first.
+#[test]
+fn a_combo_boxs_windows_are_enabled_and_destroyed_with_it() {
+    for (kind, style) in &KINDS[..3] {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, list) = combo(&mut program, *style);
+        user::enable_window(&ctx, &mut program, combo, false);
+        assert_eq!(got(&mut program, &["WM_ENABLE"]), windows_got(kind, "EnableWindow(the combo box, FALSE)", &["WM_ENABLE"]), "{kind}");
+        let disabled = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.disabled);
+        assert!((edit == 0 || disabled(edit)) && disabled(list), "{kind}: so: the edit enabled 0, the list enabled 0");
+        user::destroy_window(&ctx, &mut program, combo);
+        assert_eq!(got(&mut program, &["0002", "0082"]), windows_got(kind, "DestroyWindow of the combo box", &["0002", "0082"]), "{kind}");
+        assert!(!is_window(&ctx, edit) && !is_window(&ctx, list), "{kind}");
+    }
+}
+
+/// Tab in a dialog goes on from the combo whose edit has the focus
+/// (WM_NEXTDLGCTL finds the control the focus is in).
+#[test]
+fn tab_leaves_a_combo_box_whose_edit_has_the_focus() {
+    const WS_TABSTOP: u32 = 0x0001_0000;
+    let ctx = context();
+    let mut program = program(&ctx);
+    let params = |class: &str, style: u32, y: i32, id: u32| CreateParams { class: class.into(), style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | style, x: 10, y, width: 150, height: 24, parent: TOP, menu: id, ..Default::default() };
+    let first = user::create_window(&ctx, &mut program, params("ComboBox", 2, 10, 40));
+    let second = user::create_window(&ctx, &mut program, params("ComboBox", 3, 50, 41));
+    let edit = ctx.shared.borrow().gui.window(first).unwrap().control.combo_edit;
+    set_focus(&ctx, &mut program, first);
+    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit);
+    def_dlg_proc(&ctx, &mut program, TOP, 0x0028, 0, 0);
+    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, second);
+    def_dlg_proc(&ctx, &mut program, TOP, 0x0028, 0, 0);
+    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit, "round to the first, whose edit takes it");
 }

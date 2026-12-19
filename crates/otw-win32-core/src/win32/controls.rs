@@ -78,12 +78,13 @@ fn control_colors(
     message: u32,
     hdc: u32,
 ) -> (u32, u32, gfx::Fill) {
+    // (A drop-down combo box's list, no child of its, asks the combo.)
     let parent = ctx
         .shared
         .borrow()
         .gui
         .window(hwnd)
-        .map(|w| w.parent)
+        .map(|w| if w.parent == 0 { w.control.combo_of } else { w.parent })
         .unwrap_or(0);
     let brush = if parent != 0 {
         send(ctx, memory, parent, message, hdc, hwnd)
@@ -2161,6 +2162,15 @@ fn edit_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
+    // A combo box's edit hands the combo's keys to it (F4, Up, Down;
+    // Enter and Escape for its dropped list or a ComboBoxEx): the combo's
+    // own procedure, as Windows' edit calls it (#861).
+    if msg == WM_KEYDOWN && matches!(wparam, 0x73 | 0x26 | 0x28 | 0x0D | 0x1B) {
+        let combo = combo_of(ctx, hwnd);
+        if combo != 0 {
+            return combo_own_proc(ctx, memory, combo, msg, wparam, lparam);
+        }
+    }
     let result = edit_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     match msg {
         WM_KILLFOCUS => {
@@ -2226,7 +2236,11 @@ fn edit_window_proc(
             let units = edit_text_units(ctx, hwnd, &text);
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
-            notify_parent(ctx, memory, hwnd, EN_CHANGE);
+            // (A combo box's edit set so tells nobody: the combo's parent
+            // gets no CBN_EDITCHANGE, Windows, #861.)
+            if combo_of(ctx, hwnd) == 0 {
+                notify_parent(ctx, memory, hwnd, EN_CHANGE);
+            }
             1
         }
         WM_GETTEXT => {
@@ -2416,6 +2430,10 @@ fn edit_window_proc(
             // (Windows' edit hands it on to the dialog). Escape is the
             // dialog's too (Windows' edit closes it, WM_CLOSE: IDCANCEL).
             if multiline && (wparam != 0x0D || style & 0x1000 != 0) && wparam != 0x1B {
+                code |= 0x4;
+            }
+            // (Enter and Escape are a dropped combo box's, #861.)
+            if matches!(wparam, 0x0D | 0x1B) && combo_dropped(ctx, combo_of(ctx, hwnd)) {
                 code |= 0x4;
             }
             code
@@ -3187,7 +3205,10 @@ fn list_message(
         0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| w.control.selected as u32)?,
         0x019E => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                if (wparam as usize) < w.control.items.len() {
+                // (A combo box's list keeps its selection: the combo
+                // sends this after LB_SETCURSEL -1 as its edit is typed
+                // in, and CB_GETCURSEL stays -1, #861.)
+                if (wparam as usize) < w.control.items.len() && w.control.combo_of == 0 {
                     w.control.selected = wparam as i32;
                 }
             }
@@ -3382,10 +3403,11 @@ pub fn notifies_wide(ctx: &ApiContext, parent: u32) -> bool {
 /// Send CBEN_ENDEDITA/W (NMCBEENDEDIT: NMHDR, fChanged, iNewSelection,
 /// szText[260], iWhy) to the parent, in its character set.
 fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32) {
-    let (parent, id, text) = match ctx.shared.borrow().gui.window(hwnd) {
-        Some(w) if w.parent != 0 => (w.parent, w.id, w.text.clone()),
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return,
     };
+    let text = combo_text(ctx, hwnd);
     let wide = notifies_wide(ctx, parent);
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);
@@ -3425,8 +3447,10 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     let list = list_of(ctx, hwnd);
     let field = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
     match msg {
-        // CBEM_GETCOMBOCONTROL, CBEM_GETEDITCONTROL: the control itself.
-        0x0406 | 0x0407 => hwnd,
+        // CBEM_GETCOMBOCONTROL: the control itself; CBEM_GETEDITCONTROL:
+        // its edit (#861).
+        0x0406 => hwnd,
+        0x0407 => edit_of(ctx, hwnd),
         // CBEM_INSERTITEMA/W: the text, at iItem (-1: the end).
         0x0401 | 0x040B => {
             let wide = msg == 0x040B;
@@ -3465,7 +3489,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let index = field(memory, 1) as i32;
             // (UTF-16 whole for CBEM_GETITEMW, #677.)
             let units = if index < 0 {
-                ctx.shared.borrow().gui.window(hwnd).map(edit_units).unwrap_or_default()
+                combo_field_text(ctx, memory, hwnd).1
             } else {
                 ctx.shared
                     .borrow()
@@ -3595,12 +3619,18 @@ fn listbox_proc(
         // (A combo box's list never takes the activation, #861.)
         user::WM_MOUSEACTIVATE if combo_of(ctx, hwnd) != 0 => 3, // MA_NOACTIVATE
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            // (A combo box's list leaves the focus with the combo box,
-            // #861.)
-            match combo_of(ctx, hwnd) {
-                0 => set_focus(ctx, memory, hwnd),
-                combo => set_focus(ctx, memory, combo),
+            // (A combo box's list leaves the focus with the combo box:
+            // its edit, when it has one, #861.)
+            let takes = match combo_of(ctx, hwnd) {
+                0 => hwnd,
+                combo => match edit_of(ctx, combo) {
+                    0 => combo,
+                    edit => edit,
+                },
             };
+            if ctx.shared.borrow().gui.focus_hwnd != takes {
+                set_focus(ctx, memory, takes);
+            }
             let index = {
                 let shared = ctx.shared.borrow();
                 let w = shared.gui.window(hwnd);
@@ -3817,6 +3847,20 @@ fn fit_combo_to_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32)
 }
 
 const COMBO_LIST_ID: u32 = 1000;
+const COMBO_EDIT_ID: u32 = 1001;
+const ES_AUTOHSCROLL: u32 = 0x80;
+const ES_NOHIDESEL: u32 = 0x100;
+/// (The edit of a combo box: Windows' has it, 0x200.)
+const ES_COMBOBOX: u32 = 0x200;
+const CBS_AUTOHSCROLL: u32 = 0x40;
+const CBN_SETFOCUS: u32 = 3;
+const CBN_KILLFOCUS: u32 = 4;
+const CBN_EDITUPDATE: u32 = 6;
+const CBN_SELENDCANCEL: u32 = 10;
+/// What Windows' combo sends its list as the list starts and stops
+/// following the pointer (0x01AE, 0x01AF: no names in its headers).
+const LBCB_STARTTRACK: u32 = 0x01AE;
+const LBCB_ENDTRACK: u32 = 0x01AF;
 const LBS_NOTIFY: u32 = 0x1;
 const LBS_SORT: u32 = 0x2;
 const LBS_HASSTRINGS: u32 = 0x40;
@@ -3836,6 +3880,78 @@ fn combo_of(ctx: &ApiContext, hwnd: u32) -> u32 {
 /// list window (#861), a list box itself.
 pub fn list_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map_or(hwnd, |w| if w.control.combo_list != 0 { w.control.combo_list } else { hwnd })
+}
+
+/// A combo box's edit control (0: none, a CBS_DROPDOWNLIST's field is
+/// its own), #861.
+fn edit_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.control.combo_edit)
+}
+
+/// Whether a combo box's list is dropped (CB_GETDROPPEDSTATE).
+fn combo_dropped(ctx: &ApiContext, hwnd: u32) -> bool {
+    hwnd != 0 && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.dropped)
+}
+
+/// The combo box's own procedure for `hwnd`: what its edit calls with
+/// the combo's keys.
+fn combo_own_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32")) {
+        combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    } else {
+        combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    }
+}
+
+/// A message with the text `units` as its lParam to a combo box's list
+/// or edit (WM_SETTEXT, LB_FINDSTRING), whole (#677).
+fn part_send_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, units: &[u16]) -> u32 {
+    let ansi = crate::win32::unicode::ansi_per_unit(units);
+    let buffer = user::scratch(ctx, ansi.len() as u32 + 1);
+    if buffer == 0 {
+        return 0;
+    }
+    let _ = write_cstr(memory, buffer, &ansi);
+    let result = crate::win32::unicode::with_text(ctx, &ansi, units, || part_send(ctx, memory, hwnd, msg, wparam, buffer));
+    user::free_scratch(ctx, buffer);
+    result
+}
+
+/// The text of a combo box's field: its edit's (asked with WM_GETTEXT,
+/// as Windows' combo asks), a CBS_DROPDOWNLIST's own.
+fn combo_field_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> (Vec<u8>, Vec<u16>) {
+    let edit = edit_of(ctx, hwnd);
+    if edit == 0 {
+        return ctx.shared.borrow().gui.window(hwnd).map(|w| (w.text.clone(), edit_units(w))).unwrap_or_default();
+    }
+    let length = part_send(ctx, memory, edit, WM_GETTEXTLENGTH, 0, 0);
+    let buffer = user::scratch(ctx, length + 1);
+    if buffer != 0 {
+        part_send(ctx, memory, edit, WM_GETTEXT, length + 1, buffer);
+        user::free_scratch(ctx, buffer);
+    }
+    ctx.shared.borrow().gui.window(edit).map(|w| (w.text.clone(), edit_units(w))).unwrap_or_default()
+}
+
+/// The text of a combo box's field as it stands (no message sent).
+pub fn combo_text(ctx: &ApiContext, hwnd: u32) -> Vec<u8> {
+    let shared = ctx.shared.borrow();
+    let Some(w) = shared.gui.window(hwnd) else { return Vec::new() };
+    match shared.gui.window(w.control.combo_edit) {
+        Some(edit) if w.control.combo_edit != 0 => edit.text.clone(),
+        _ => w.text.clone(),
+    }
+}
+
+/// Where a combo box's edit is in it, as Windows puts it (#861, the
+/// MIRROR guest's "combo boxes", run 50367855888): 3,3 to 130,21 of a
+/// drop-down combo 150 x 24 (left of the button), to 147,21 of a
+/// CBS_SIMPLE one; 3,3 to 100,28 of one 120 wide in Arial -20 (31 high).
+fn combo_edit_rect(ctx: &ApiContext, hwnd: u32) -> Option<Rect> {
+    let (style, width) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.width))?;
+    let closed = combo_closed_height(ctx, hwnd);
+    let button = if style & 3 == CBS_SIMPLE { 0 } else { user::SCROLL_SIZE };
+    Some(Rect::new(3, 3, (width - 3 - button).max(3), (closed - 3).max(3)))
 }
 
 /// A message to a combo box's list or edit, sent (so a program that
@@ -3951,6 +4067,14 @@ fn place_combo_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
 }
 
+/// Put a combo box's edit where `combo_edit_rect` says.
+fn place_combo_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let edit = edit_of(ctx, hwnd);
+    if let (true, Some(rect)) = (edit != 0, combo_edit_rect(ctx, hwnd)) {
+        user::set_window_pos(ctx, memory, edit, 0, rect.left, rect.top, rect.width(), rect.height(), 0x4 | 0x10);
+    }
+}
+
 /// A combo box's windows, made with its first message (#861): its list
 /// (class ComboLBox, id 1000), which holds its items and selection. As
 /// Windows makes it (the MIRROR guest's "combo boxes", run 50367855888):
@@ -4014,6 +4138,35 @@ fn ensure_combo_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             w.control.combo_list = list;
         }
     }
+    // Its edit (CBS_SIMPLE, CBS_DROPDOWN), made after its list
+    // (a CBS_SIMPLE combo's list is destroyed before its edit, so behind
+    // it): class Edit, id
+    // 1001, ES_NOHIDESEL and Windows' 0x200 (style 50000300; 50000380
+    // with CBS_AUTOHSCROLL), in the combo's font.
+    if matches!(style & 3, 1 | 2) {
+        let rect = combo_edit_rect(ctx, hwnd).unwrap_or_default();
+        let params = CreateParams {
+            class: "Edit".into(),
+            style: WS_CHILD | WS_VISIBLE | ES_NOHIDESEL | ES_COMBOBOX | if style & CBS_AUTOHSCROLL != 0 { ES_AUTOHSCROLL } else { 0 },
+            x: rect.left,
+            y: rect.top,
+            width: rect.width(),
+            height: rect.height(),
+            parent: hwnd,
+            menu: COMBO_EDIT_ID,
+            wide,
+            ..Default::default()
+        };
+        let edit = make_part(ctx, memory, hwnd, params, "OTW_EditProc");
+        let mut shared = ctx.shared.borrow_mut();
+        let (font, disabled) = shared.gui.window(hwnd).map_or((0, false), |w| (w.font, w.disabled));
+        if let Some(w) = shared.gui.window_mut(edit) {
+            (w.font, w.disabled) = (font, disabled);
+        }
+        if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.control.combo_edit = edit;
+        }
+    }
     sync_combo_list_font(ctx, hwnd);
 }
 
@@ -4025,11 +4178,54 @@ fn combo_selected_units(ctx: &ApiContext, hwnd: u32) -> Vec<u16> {
 }
 
 /// The combo box's field shows its selected item (whole, #677).
-fn combo_show_selected(ctx: &ApiContext, hwnd: u32) {
+fn combo_show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let units = combo_selected_units(ctx, hwnd);
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        set_edit_units(w, units);
+    match edit_of(ctx, hwnd) {
+        0 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                set_edit_units(w, units);
+            }
+        }
+        // (WM_SETTEXT to the edit, as Windows' combo sends it.)
+        edit => {
+            part_send_text(ctx, memory, edit, WM_SETTEXT, 0, &units);
+        }
     }
+    redraw(ctx, hwnd);
+}
+
+/// The combo's edit changed (typing): the list finds the item that
+/// starts with the text and shows it there, selecting it only as the
+/// list drops (`select`); as Windows' combo sends them: WM_GETTEXT to
+/// the edit, LB_FINDSTRING, LB_SETCURSEL (-1 unless selecting),
+/// LB_SETCARETINDEX and LB_SETTOPINDEX (0 with no such item) to the list
+/// (#861).
+fn combo_list_follows_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, select: bool) {
+    let list = list_of(ctx, hwnd);
+    if list == hwnd || edit_of(ctx, hwnd) == 0 {
+        return;
+    }
+    let (_, units) = combo_field_text(ctx, memory, hwnd);
+    let found = part_send_text(ctx, memory, list, 0x018F, u32::MAX, &units);
+    part_send(ctx, memory, list, 0x0186, if select { found } else { u32::MAX }, 0);
+    let shown = if found == u32::MAX { 0 } else { found };
+    part_send(ctx, memory, list, 0x019E, shown, 0);
+    part_send(ctx, memory, list, 0x0197, shown, 0);
+}
+
+/// The focus left the combo box: its parent hears CBN_SELENDCANCEL and
+/// CBN_KILLFOCUS, the list stops following the pointer and the edit
+/// shows no selection, as Windows' combo does (#861).
+fn combo_lost_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    notify_parent(ctx, memory, hwnd, CBN_SELENDCANCEL);
+    let (list, edit) = (list_of(ctx, hwnd), edit_of(ctx, hwnd));
+    if list != hwnd {
+        part_send(ctx, memory, list, LBCB_ENDTRACK, 0, 0);
+    }
+    if edit != 0 {
+        part_send(ctx, memory, edit, 0x00B1, 0, 0);
+    }
+    notify_parent(ctx, memory, hwnd, CBN_KILLFOCUS);
     redraw(ctx, hwnd);
 }
 
@@ -4059,7 +4255,7 @@ fn combo_select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
             }
         }
     }
-    combo_show_selected(ctx, hwnd);
+    combo_show_selected(ctx, memory, hwnd);
     result
 }
 
@@ -4077,6 +4273,8 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let units = edit_units(&window);
     let truetype = control_truetype(ctx, hwnd);
     let highlighted = kind == 3 && focused;
+    // (A combo with an edit draws its frame and button only, #861.)
+    let has_edit = window.control.combo_edit != 0;
     with_client(ctx, hwnd, |p| {
         let field = Rect::new(0, 0, cw, height);
         p.fill(
@@ -4106,7 +4304,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         if highlighted {
             p.fill(inner, sys_color(13));
         }
-        if truetype {
+        if truetype || has_edit {
             return;
         }
         if highlighted {
@@ -4125,7 +4323,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
             );
         }
     });
-    if truetype {
+    if truetype && !has_edit {
         // In the control's TrueType font, left of the button.
         select_font(ctx, hwnd, hdc);
         let color = if highlighted {
@@ -4359,6 +4557,7 @@ fn combo_proc(
     // to it as LB_*, sent, as Windows' combo sends them (a program that
     // subclassed the list sees them).
     let list = list_of(ctx, hwnd);
+    let edit = edit_of(ctx, hwnd);
     // Map CB_* to LB_* equivalents.
     let mapped = match msg {
         0x0143 => Some(0x0180),
@@ -4386,14 +4585,10 @@ fn combo_proc(
         }
         let result = part_send(ctx, memory, list, lb, wparam, lparam);
         match lb {
-            0x0184 => {
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                    w.text.clear();
-                }
-                redraw(ctx, hwnd);
-            }
+            // CB_RESETCONTENT: the field is empty too.
+            0x0184 => combo_show_selected(ctx, memory, hwnd),
             // CB_SELECTSTRING: the field shows the item found.
-            0x018C if result != u32::MAX => combo_show_selected(ctx, hwnd),
+            0x018C if result != u32::MAX => combo_show_selected(ctx, memory, hwnd),
             _ => {}
         }
         return result;
@@ -4409,7 +4604,8 @@ fn combo_proc(
         }
         WM_ERASEBKGND => 1,
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            set_focus(ctx, memory, hwnd);
+            // (The focus is its edit's, when it has one.)
+            set_focus(ctx, memory, if edit != 0 { edit } else { hwnd });
             // A drop-down combo box with an edit field (CBS_DROPDOWN) drops
             // its list from the button only: the field takes typing.
             let width = ctx.shared.borrow().gui.window(hwnd).map(|w| client_size(w).0).unwrap_or(0);
@@ -4421,23 +4617,10 @@ fn combo_proc(
             redraw(ctx, hwnd);
             0
         }
+        // Typing is its edit's (#861).
         WM_CHAR => {
-            if window_style(ctx, hwnd) & 0x3 == 2 || window_style(ctx, hwnd) & 0x3 == 1 {
-                // A UTF-16 unit, as the edit takes it (#677); Backspace
-                // takes a surrogate pair whole.
-                let ch = char_unit(ctx, hwnd, wparam);
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                    let mut units = edit_units(w);
-                    if ch == 0x08 {
-                        let back = if units.len() >= 2 && pair_at(&units, units.len() - 2) { 2 } else { 1 };
-                        units.truncate(units.len().saturating_sub(back));
-                    } else if ch >= 0x20 {
-                        units.push(ch);
-                    }
-                    set_edit_units(w, units);
-                }
-                redraw(ctx, hwnd);
-                notify_parent(ctx, memory, hwnd, CBN_EDITCHANGE);
+            if edit != 0 {
+                part_send(ctx, memory, edit, msg, wparam, lparam);
             }
             0
         }
@@ -4457,6 +4640,45 @@ fn combo_proc(
                         combo_select(ctx, memory, hwnd, next as u32);
                         notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
                     }
+                }
+                _ => {}
+            }
+            0
+        }
+        // Its text is its edit's: WM_SETTEXT, WM_GETTEXT and
+        // WM_GETTEXTLENGTH go on to it, as Windows' combo sends them
+        // (#861); CB_GETEDITSEL, CB_LIMITTEXT and CB_SETEDITSEL as
+        // EM_GETSEL, EM_LIMITTEXT and EM_SETSEL.
+        WM_SETTEXT | WM_GETTEXT | WM_GETTEXTLENGTH if edit != 0 => part_send(ctx, memory, edit, msg, wparam, lparam),
+        0x0140 if edit != 0 => part_send(ctx, memory, edit, 0x00B0, wparam, lparam),
+        0x0141 if edit != 0 => {
+            part_send(ctx, memory, edit, 0x00C5, wparam, 0);
+            1
+        }
+        0x0142 if edit != 0 => {
+            let end = |value: u32| if value == 0xFFFF { u32::MAX } else { value };
+            part_send(ctx, memory, edit, 0x00B1, end(lparam & 0xFFFF), end(lparam >> 16));
+            1
+        }
+        // Its edit and list ask their colours of the combo's parent.
+        WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if parent != 0 { send(ctx, memory, parent, msg, wparam, lparam) } else { def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) }
+        }
+        // Its edit says what happens to it: the focus (the text is
+        // selected whole, CBN_SETFOCUS; gone, `combo_lost_focus`), and
+        // typing (CBN_EDITUPDATE, CBN_EDITCHANGE, and the list follows).
+        WM_COMMAND if lparam == edit && edit != 0 => {
+            match wparam >> 16 {
+                EN_SETFOCUS => {
+                    part_send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
+                    notify_parent(ctx, memory, hwnd, CBN_SETFOCUS);
+                }
+                EN_KILLFOCUS => combo_lost_focus(ctx, memory, hwnd),
+                EN_UPDATE => notify_parent(ctx, memory, hwnd, CBN_EDITUPDATE),
+                EN_CHANGE => {
+                    notify_parent(ctx, memory, hwnd, CBN_EDITCHANGE);
+                    combo_list_follows_edit(ctx, memory, hwnd, false);
                 }
                 _ => {}
             }
@@ -4515,11 +4737,15 @@ fn combo_proc(
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
             // (The list gets the font too, and both find their places
             // again: #861.)
+            if edit != 0 {
+                part_send(ctx, memory, edit, WM_SETFONT, wparam, lparam);
+            }
             if list != hwnd {
                 part_send(ctx, memory, list, WM_SETFONT, wparam, lparam);
             }
             sync_combo_list_font(ctx, hwnd);
             fit_combo_to_field(ctx, memory, hwnd);
+            place_combo_edit(ctx, memory, hwnd);
             place_combo_list(ctx, memory, hwnd);
             0
         }
@@ -4531,11 +4757,15 @@ fn combo_proc(
                     w.control.drop_height = (w.height - closed).max(0);
                 }
             }
+            place_combo_edit(ctx, memory, hwnd);
             place_combo_list(ctx, memory, hwnd);
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        // Its list is enabled and disabled with it.
+        // Its edit and list are enabled and disabled with it.
         WM_ENABLE => {
+            if edit != 0 {
+                user::enable_window(ctx, memory, edit, wparam != 0);
+            }
             if list != hwnd {
                 user::enable_window(ctx, memory, list, wparam != 0);
             }
@@ -4547,7 +4777,7 @@ fn combo_proc(
         WM_COMMAND if lparam == list && list != hwnd => {
             match wparam >> 16 {
                 LBN_SELCHANGE => {
-                    combo_show_selected(ctx, hwnd);
+                    combo_show_selected(ctx, memory, hwnd);
                     notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
                 }
                 LBN_DBLCLK => notify_parent(ctx, memory, hwnd, CBN_DBLCLK),
@@ -4577,7 +4807,22 @@ fn combo_proc(
             let _ = gdi::write_rect(memory, lparam, rect);
             1
         }
-        WM_SETFOCUS | WM_KILLFOCUS => {
+        // The focus is its edit's; a CBS_DROPDOWNLIST keeps it, and its
+        // parent hears CBN_SETFOCUS and, when it goes, CBN_SELENDCANCEL
+        // and CBN_KILLFOCUS (#861).
+        WM_SETFOCUS => {
+            if edit != 0 {
+                set_focus(ctx, memory, edit);
+            } else {
+                notify_parent(ctx, memory, hwnd, CBN_SETFOCUS);
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        WM_KILLFOCUS => {
+            if edit == 0 {
+                combo_lost_focus(ctx, memory, hwnd);
+            }
             redraw(ctx, hwnd);
             0
         }
@@ -5108,7 +5353,16 @@ pub fn def_dlg_proc(
                 wparam
             } else {
                 let controls = tab_controls(ctx, hwnd);
-                let focus = ctx.shared.borrow().gui.focus_hwnd;
+                // (The control the focus is in: a combo box's edit has
+                // it for the combo, #861.)
+                let focus = {
+                    let shared = ctx.shared.borrow();
+                    let mut focus = shared.gui.focus_hwnd;
+                    while let Some(w) = shared.gui.window(focus).filter(|w| w.parent != hwnd && w.parent != 0 && w.style & WS_CHILD != 0) {
+                        focus = w.parent;
+                    }
+                    focus
+                };
                 let position = controls.iter().position(|h| *h == focus).unwrap_or(0);
                 if controls.is_empty() {
                     0
@@ -6941,9 +7195,9 @@ pub fn dispatch(
                 .gui
                 .window(item)
                 .map(|w| {
-                    if w.class.eq_ignore_ascii_case("Edit")
-                        || is_combo_window(w)
-                    {
+                    if is_combo_window(w) {
+                        combo_text(ctx, item)
+                    } else if w.class.eq_ignore_ascii_case("Edit") {
                         w.text.clone()
                     } else {
                         crate::win32::unicode::string_to_ansi(&w.title)
@@ -8639,7 +8893,10 @@ mod tests {
             ..Default::default()
         });
         assert!(is_combo_class("comboboxex32"));
-        assert_eq!(combo_ex_proc(&ctx, &mut memory, hwnd, 0x0407, 0, 0), hwnd);
+        assert_eq!(combo_ex_proc(&ctx, &mut memory, hwnd, 0x0406, 0, 0), hwnd, "CBEM_GETCOMBOCONTROL");
+        // CBEM_GETEDITCONTROL: its edit (#861).
+        let edit = combo_ex_proc(&ctx, &mut memory, hwnd, 0x0407, 0, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(edit).map(|w| (w.class.clone(), w.parent, w.id)), Some(("Edit".into(), hwnd, 1001)));
         // CBEM_INSERTITEMW with a COMBOBOXEXITEM (32-bit layout).
         let (item, text) = (0x2_1000, 0x2_1100);
         let units: Vec<u8> = "C:\\".encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
@@ -8659,7 +8916,8 @@ mod tests {
         // The edit field's text.
         memory.write_bytes(0x2_1300, b"C:\\Program Files\\\0");
         combo_ex_proc(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x2_1300);
-        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"C:\\Program Files\\");
+        assert_eq!(ctx.shared.borrow().gui.window(edit).unwrap().text, b"C:\\Program Files\\");
+        assert_eq!(combo_text(&ctx, hwnd), b"C:\\Program Files\\");
     }
 
     #[test]
