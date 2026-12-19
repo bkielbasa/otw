@@ -384,7 +384,7 @@ fn script_properties_are_windows_bit_fields() {
     assert_eq!(u32::from_le_bytes(properties(HEBREW)[..4].try_into().unwrap()), 0x0d | 1 << 17 | 1 << 19 | 177 << 20);
     // Control: complex, fControl.
     assert_eq!(u32::from_le_bytes(properties(CONTROL)[..4].try_into().unwrap()), 0x09 | 1 << 17 | 1 << 28);
-    assert_eq!(SCRIPTS.len(), 83);
+    assert_eq!(SCRIPTS.len(), 84);
 }
 
 #[test]
@@ -692,12 +692,16 @@ fn a_selection_is_drawn_in_the_highlight_colours() {
 fn properties_layout_and_digits_through_the_calls() {
     let (ctx, mut memory) = crate::win32::nt6::testing::x86();
     assert_eq!(usp(&ctx, &mut memory, "ScriptGetProperties", &[0x900, 0x904]), S_OK);
-    assert_eq!(memory.read_u32(0x904), Some(83));
+    assert_eq!(memory.read_u32(0x904), Some(84));
     let table = memory.read_u32(0x900).unwrap();
     let latin = memory.read_u32(table + 4).unwrap();
     assert_eq!(memory.read_bytes(latin, 8).unwrap(), properties(LATIN));
     // Windows' script 93 (#950, `props945`): 001a0000 00000000.
     assert_eq!(properties(VARIATION_SELECTOR), [0, 0, 0x1A, 0, 0, 0, 0, 0]);
+    // And its script 88 (#983, `props945`): the same.
+    assert_eq!(properties(SYMBOL), [0, 0, 0x1A, 0, 0, 0, 0, 0]);
+    // (ScriptIsComplex takes a symbol as Latin text, as before.)
+    assert!(!is_complex(&[0x54, 0x79, 0x2019], 1));
     assert_eq!(usp(&ctx, &mut memory, "ScriptGetProperties", &[0, 0]), E_INVALIDARG);
     // ScriptLayout of levels 0 1 1 0.
     let _ = memory.write_bytes(0xA00, &[0, 1, 1, 0]);
@@ -1569,6 +1573,41 @@ fn a_selector_after_a_control_character_is_itemized_as_on_windows() {
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     assert_eq!(checked, 210);
+}
+
+/// The symbols are a script of their own (#983): "a", the character,
+/// "b" as Windows' ScriptItemize itemizes it with no SCRIPT_CONTROL and
+/// with fMergeNeutralItems (run 50504287109, `testdata/
+/// symbol983-windows.txt`: the 2222 characters of the BMP whose item is
+/// Windows' script 88, general punctuation, letterlike symbols, arrows,
+/// operators, technical symbols, box drawing, shapes and dingbats):
+/// where the items start, and script 88 as OTW's `SYMBOL`, which stays
+/// an item of its own with the flag too ("Ty" U+2019 is two items either
+/// way, where "Ty." is one with it).
+#[test]
+fn symbols_are_items_of_their_own_with_neutrals_merged_too() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in include_str!("testdata/symbol983-windows.txt").lines() {
+        // "q979 2019 plain 0:5 1:88 2:5 merge 0:5 1:88 2:5"
+        let Some(rest) = line.strip_prefix("q979 ") else { continue };
+        let (code, rest) = rest.split_once(" plain ").unwrap();
+        let (plain, merge) = rest.split_once(" merge ").unwrap();
+        let code = u16::from_str_radix(code, 16).unwrap();
+        let text = [0x61, code, 0x62];
+        for (name, windows, controls) in [("plain", plain, Controls::default()), ("merge", merge, Controls { control: Some(1 << 24), state: None })] {
+            let items: Vec<(usize, u32)> = windows.split(' ').map(|item| item.split_once(':').unwrap()).map(|(p, s)| (p.parse().unwrap(), s.parse().unwrap())).collect();
+            let got = itemize_with(&text, &controls);
+            checked += 1;
+            let same = got.len() == items.len() && got.iter().zip(&items).all(|(it, &(pos, s))| it.pos == pos && (s == 88) == (it.analysis.script() == SYMBOL));
+            if !same {
+                let got: Vec<(usize, u16)> = got.iter().map(|it| (it.pos, it.analysis.script())).collect();
+                wrong.push(format!("U+{code:04X} {name}: {got:?}, Windows {windows}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 2 * 2222);
 }
 
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those

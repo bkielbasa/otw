@@ -2940,11 +2940,9 @@ fn drawtext_shapes_its_line_with_neutrals_merged() {
             wrong.push(format!("{text:?} DT_CALCRECT {width}, Windows {windows}"));
         }
     }
-    // (A right single quotation mark is an item of its own on Windows,
-    // with the flag and without, in OTW the letters': #983.)
-    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.starts_with("\"Ty\u{2019}\" items"));
-    assert!(other.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(known.len(), 2);
+    // (A right single quotation mark is an item of its own, with the
+    // flag and without: #983.)
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// A single-line edit scrolls sideways as Windows' does (#965): Windows

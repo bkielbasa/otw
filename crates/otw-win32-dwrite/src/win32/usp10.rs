@@ -257,6 +257,11 @@ pub mod script {
     /// A variation selector with nothing before it: Windows' script 93,
     /// OpenType tag `qavs` (#950), which Wine's table has not.
     pub const VARIATION_SELECTOR: u16 = 82;
+    /// General punctuation, letterlike symbols, arrows, mathematical
+    /// operators, technical symbols, box drawing, shapes and dingbats
+    /// (`symbol`): Windows' script 88 (#983), which Wine's table has
+    /// not.
+    pub const SYMBOL: u16 = 83;
 }
 
 /// A script's SCRIPT_PROPERTIES and its SCRIPT_ANALYSIS defaults: the
@@ -279,7 +284,7 @@ const fn s(lang: u16, props: [u8; 14], rtl: u8, level: u8) -> Script {
 
 /// Every script, by its number: the values of Wine's table
 /// (`scriptInformation`, which its tests check against Windows).
-const SCRIPTS: [Script; 83] = [
+const SCRIPTS: [Script; 84] = [
     s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // undefined
     s(0x09, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], 0, 0),   // Latin
     s(0x00, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0),   // CR
@@ -365,6 +370,9 @@ const SCRIPTS: [Script; 83] = [
     // (Windows' script 93: complex, fNeedsCaretInfo, DEFAULT_CHARSET;
     // #950, run 50498365137, `props945` lines.)
     s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // variation selector
+    // (Windows' script 88: the same, 001a0000 00000000; #983, run
+    // 50498365137, `props945` lines.)
+    s(0x00, [0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 0), // symbol
 ];
 
 fn script_info(script: u16) -> Script {
@@ -383,7 +391,7 @@ pub fn is_complex_script(script: u16) -> bool {
 /// raster font too (Windows, #829 and #868: "1" and U+0301 on the System
 /// font shape as 49 and the default glyph, hr 0).
 fn has_engine(script: u16) -> bool {
-    script != script::DIACRITICAL && is_complex_script(script)
+    !matches!(script, script::DIACRITICAL | script::SYMBOL) && is_complex_script(script)
 }
 
 /// A script's SCRIPT_PROPERTIES (two DWORDs of bit fields).
@@ -522,6 +530,28 @@ const RANGES: &[(u32, u32, u16, u16, u16)] = {
     ]
 };
 
+/// Whether a character is of Windows' script 88 (`script::SYMBOL`):
+/// every BMP character whose item between two Latin letters Windows
+/// Server 2025 gives that script (#983, run 50504287109,
+/// scripts/windows-oracle/items979.c's `q979` lines; Server 2022 has
+/// U+2B1B too).
+fn symbol(unit: u16) -> bool {
+    matches!(
+        unit,
+        0x2010 | 0x2012..=0x2027 | 0x2030..=0x205E | 0x2071 | 0x207A..=0x207F | 0x208A..=0x208E | 0x2100..=0x2138 | 0x213A..=0x214F
+            | 0x2190..=0x2319 | 0x231C..=0x2327 | 0x2329..=0x23CE | 0x23D0..=0x23E8 | 0x23F4..=0x23F7 | 0x23FB..=0x2426 | 0x2440..=0x244A
+            | 0x2460..=0x25FF | 0x2605..=0x260D | 0x260F..=0x2610 | 0x2612..=0x2613 | 0x2616..=0x2617 | 0x2619..=0x261C | 0x261E..=0x261F
+            | 0x2621 | 0x2624..=0x2625 | 0x2627..=0x2629 | 0x262B..=0x262D | 0x2630..=0x2637 | 0x263B..=0x263F | 0x2641 | 0x2643..=0x2647
+            | 0x2654..=0x265E | 0x2661..=0x2662 | 0x2664 | 0x2667 | 0x2669..=0x267A | 0x267C..=0x267D | 0x2680..=0x2691 | 0x2698 | 0x269A
+            | 0x269D | 0x26A2..=0x26A6 | 0x26A8..=0x26A9 | 0x26AC..=0x26AF | 0x26B2..=0x26BC | 0x26BF..=0x26C3 | 0x26C6..=0x26C7
+            | 0x26C9..=0x26CD | 0x26D0 | 0x26D2 | 0x26D5..=0x26E8 | 0x26EB..=0x26EF | 0x26F6 | 0x26FB..=0x26FC | 0x26FE..=0x26FF | 0x2701
+            | 0x2703..=0x2704 | 0x2706..=0x2707 | 0x270E | 0x2710..=0x2711 | 0x2713 | 0x2715 | 0x2717..=0x271C | 0x271E..=0x2720
+            | 0x2722..=0x2727 | 0x2729..=0x2732 | 0x2735..=0x2743 | 0x2745..=0x2746 | 0x2748..=0x274B | 0x274D | 0x274F..=0x2752 | 0x2756
+            | 0x2758..=0x2762 | 0x2765..=0x2794 | 0x2798..=0x27A0 | 0x27A2..=0x27AF | 0x27B1..=0x27BE | 0x27C0..=0x27CA | 0x27CC
+            | 0x27CE..=0x27FF | 0x2900..=0x2B1A | 0x2B1C..=0x2B4C | 0x2B50..=0x2B59
+    )
+}
+
 const ZWSP: u16 = 0x200B;
 const ZWNJ: u16 = 0x200C;
 const ZWJ: u16 = 0x200D;
@@ -543,11 +573,11 @@ pub fn char_script(text: &[u16], index: usize) -> (u16, usize) {
     if "#$&',;<>?@\\^_`{|}~\u{a0}".encode_utf16().any(|c| c == unit) {
         return (PUNCTUATION2, 1);
     }
-    // (U+2329 and U+232A, the angle brackets, are a script of their own
-    // on Windows (88), no Latin letters: "a" U+2329 "b" is three items.
-    // #973, run 50484299033. OTW's nearest is the punctuation's.)
-    if matches!(unit, 0x2212 | 0x2044 | 0x2329 | 0x232A) {
-        return (PUNCTUATION, 1);
+    // The symbols are a script of their own on Windows, no Latin
+    // letters: "a" U+2019 "b" or "a" U+2329 "b" is three items, with
+    // fMergeNeutralItems too (#973, run 50484299033; #983).
+    if symbol(unit) {
+        return (SYMBOL, 1);
     }
     // The titlo and the Cyrillic marks like it are characters of the
     // Latin script to Windows (`latin_mark`).
@@ -1132,7 +1162,7 @@ pub fn itemize_open_type(text: &[u16], controls: &Controls) -> Vec<Item> {
 pub fn item_tag(s: u16) -> opentype::Tag {
     use script::*;
     match s {
-        NUMERIC | NUMERIC2 | PUNCTUATION | DIACRITICAL | CR | CONTROL | UNDEFINED => [0; 4],
+        NUMERIC | NUMERIC2 | PUNCTUATION | SYMBOL | DIACRITICAL | CR | CONTROL | UNDEFINED => [0; 4],
         VARIATION_SELECTOR => *b"qavs",
         _ => shaping::script_tag(s),
     }
@@ -1243,7 +1273,9 @@ fn embedding_directions(text: &[u16], base_level: u8, items: &mut Vec<Item>) {
 fn merge_left_to_right_neutrals(scripts: &mut [u16], strength: &[u8]) {
     let n = scripts.len().min(strength.len());
     for i in 0..n {
-        if strength[i] >= 2 {
+        // (A symbol stays an item of its own: "Ty" U+2019 is two items
+        // with the flag too, #983.)
+        if strength[i] >= 2 || scripts[i] == script::SYMBOL {
             continue;
         }
         let take = |j: &usize| strength[*j] == 2 || (strength[i] == 0 && strength[*j] == 1);
@@ -1503,7 +1535,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 if let Some(digits) = language_digits(language) {
                     scripts[i] = digits;
                 }
-            } else if !is_numeric(s) && !matches!(s, UNDEFINED | CR | CONTROL | PUNCTUATION | PUNCTUATION2 | DIACRITICAL | VARIATION_SELECTOR) {
+            } else if !is_numeric(s) && !matches!(s, UNDEFINED | CR | CONTROL | PUNCTUATION | PUNCTUATION2 | SYMBOL | DIACRITICAL | VARIATION_SELECTOR) {
                 context = Some(script_info(s).lang);
             }
         }
@@ -1694,7 +1726,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
             if controls.merge_neutral_items() {
                 for i in 0..n {
                     for backwards in [true, false] {
-                        if strength[i] >= 2 {
+                        if strength[i] >= 2 || scripts[i] == SYMBOL {
                             break;
                         }
                         let take = |j: usize, strength: &[u8]| strength[j] == 2 || (strength[i] == 0 && strength[j] == 1);
@@ -5029,7 +5061,10 @@ pub fn is_complex(text: &[u16], flags: u32) -> bool {
             return true;
         }
         let (script, units) = char_script(text, i);
-        let complex = is_complex_script(script);
+        // (A symbol is complex to its SCRIPT_PROPERTIES, Windows' script
+        // 88's; whether ScriptIsComplex counts it is not measured, and it
+        // is taken as the Latin text it was before #983.)
+        let complex = is_complex_script(script) && script != script::SYMBOL;
         if (complex && flags & 1 != 0) || (!complex && flags & 4 != 0) {
             return true;
         }
