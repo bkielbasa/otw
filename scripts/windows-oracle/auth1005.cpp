@@ -38,6 +38,24 @@
  * "third": the dialog typed into by clicking its fields and OK (the
  * second run's keys went astray), and WinHTTP's Negotiate to a proxy
  * with default credentials.
+ *
+ * "w86" (with auth1021t.c, also secur32.lib crypt32.lib bcrypt.lib):
+ * - 1021: InternetErrorDlg for errors other than a 401/407, on a request
+ *   answered 200 and on https requests to auth1021t.c's TLS server
+ *   (self-signed, wrong name, expired, asking for a client
+ *   certificate), redirects between http and https, a POST; what it
+ *   returns, shows, and does to the request's security flags;
+ * - 1022: the credential dialog with "Remember my credentials" checked
+ *   or not: the Credential Manager entries it leaves (new ones only),
+ *   and what a later process sends to the same server;
+ * - 1023: an https request's CONNECT NTLM handshake with a proxy whose
+ *   407 says Proxy-Connection / Connection: Keep-Alive, answers
+ *   HTTP/1.0, or takes the AUTHENTICATE only on the connection that got
+ *   the CHALLENGE;
+ * - 1024: Negotiate with default credentials against a server sending a
+ *   mechListMIC (right and wrong; the child, whose password is known),
+ *   and Negotiate and NTLM over https (channel bindings,
+ *   MsvAvSingleHost) as the runner's user and the child.
  */
 #define _WIN32_WINNT 0x0A00
 #define COBJMACROS
@@ -49,6 +67,7 @@
 #include <lm.h>
 #include <sddl.h>
 #include <uiautomation.h>
+#include <wincred.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,6 +81,15 @@ void out(const char *format, ...);
 void start_server(int loopback_only, FILE *file);
 void winhttp_rounds(void);
 void winhttp_proxy_rounds(void);
+extern unsigned short tls_port;
+extern int tls_cert;
+extern int tls_mutual;
+extern int keep_header;
+extern int status10;
+extern int bound;
+extern const wchar_t *mic_password;
+void start_tls_server(int loopback_only);
+void winhttp_rounds_1024(int password_known);
 }
 
 static wchar_t ip[64] = L"", name_w[256] = L"", dotted[300] = L"";
@@ -206,7 +234,7 @@ static BOOL CALLBACK each_child(HWND hwnd, LPARAM dialog)
 }
 
 /* Where the credential dialog's fields and OK button are (screen). */
-static RECT user_at, password_at, ok_at;
+static RECT user_at, password_at, ok_at, remember_at;
 
 static void uia_walk(IUIAutomationTreeWalker *walker, IUIAutomationElement *element, int depth, RECT origin)
 {
@@ -221,9 +249,29 @@ static void uia_walk(IUIAutomationTreeWalker *walker, IUIAutomationElement *elem
     element->get_CurrentBoundingRectangle(&r);
     out("u %*s type %d name \"%ls\" id \"%ls\" class \"%ls\" rect %ld %ld %ld %ld\n", depth * 2, "", type, name ? name : L"",
         id ? id : L"", cls ? cls : L"", r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top);
+    if (cls && (wcscmp(cls, L"TextBox") == 0 || wcscmp(cls, L"PasswordBox") == 0)) {
+        IUIAutomationValuePattern *vp = NULL;
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&vp))) && vp) {
+            BSTR value = NULL;
+            if (SUCCEEDED(vp->get_CurrentValue(&value)))
+                out("u %*s  value \"%ls\"\n", depth * 2, "", value ? value : L"");
+            SysFreeString(value);
+            vp->Release();
+        }
+    }
+    if (cls && wcscmp(cls, L"CheckBox") == 0) {
+        IUIAutomationTogglePattern *tp = NULL;
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TogglePatternId, IID_PPV_ARGS(&tp))) && tp) {
+            ToggleState state = ToggleState_Indeterminate;
+            if (SUCCEEDED(tp->get_CurrentToggleState(&state)))
+                out("u %*s  toggle %d\n", depth * 2, "", (int)state);
+            tp->Release();
+        }
+    }
     if (cls && wcscmp(cls, L"TextBox") == 0 && !user_at.right) user_at = r;
     if (cls && wcscmp(cls, L"PasswordBox") == 0 && !password_at.right) password_at = r;
     if (id && wcscmp(id, L"OkButton") == 0) ok_at = r;
+    if (id && wcsncmp(id, L"CheckBoxField", 13) == 0) remember_at = r;
     SysFreeString(name);
     SysFreeString(id);
     SysFreeString(cls);
@@ -306,21 +354,50 @@ static void type(const wchar_t *text)
 }
 
 /* What the watcher does with the dialog. */
-enum { TYPE_IN, ESCAPE, NOTHING };
+enum { TYPE_IN, ESCAPE, NOTHING, ENTER, TYPE_IN_REMEMBER, YES };
 static int action;
+static int watch_tries = 80;
+
+static BOOL CALLBACK find_yes(HWND hwnd, LPARAM param)
+{
+    char text[64] = "";
+    GetWindowTextA(hwnd, text, sizeof text);
+    if (strcmp(text, "&Yes") == 0 || strcmp(text, "Yes") == 0) {
+        *(int *)param = GetDlgCtrlID(hwnd);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* A dialog of ours (#32770): 0 Cancel, 1 its default button, 2 its
+ * Yes button (else its default). */
+static void press(HWND dialog, int which)
+{
+    char cls[64] = "";
+    GetClassNameA(dialog, cls, sizeof cls);
+    if (strcmp(cls, "#32770") != 0) {
+        key(which ? VK_RETURN : VK_ESCAPE, 0);
+        return;
+    }
+    LRESULT def = SendMessageW(dialog, DM_GETDEFID, 0, 0);
+    int id = which ? (HIWORD(def) == DC_HASDEFID ? LOWORD(def) : IDOK) : IDCANCEL;
+    if (which == 2) EnumChildWindows(dialog, find_yes, (LPARAM)&id);
+    out("d pressing %d (default 0x%lx)\n", id, (unsigned long)def);
+    PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), (LPARAM)GetDlgItem(dialog, id));
+}
 
 static DWORD WINAPI watcher(LPVOID)
 {
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     Find find = {NULL};
-    for (int i = 0; i < 80 && !find.found; i++) {
+    for (int i = 0; i < watch_tries && !find.found; i++) {
         Sleep(100);
         EnumWindows(find_top, (LPARAM)&find);
     }
     if (!find.found) {
         /* Windows' credential dialog is another process's (the
          * credential broker's): wait for it in front. */
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < watch_tries / 2; i++) {
             char c[128] = "";
             GetClassNameA(GetForegroundWindow(), c, sizeof c);
             if (strcmp(c, "Credential Dialog Xaml Host") == 0) {
@@ -351,22 +428,35 @@ static DWORD WINAPI watcher(LPVOID)
     memset(&user_at, 0, sizeof user_at);
     memset(&password_at, 0, sizeof password_at);
     memset(&ok_at, 0, sizeof ok_at);
+    memset(&remember_at, 0, sizeof remember_at);
     dump_dialog(find.found);
     out("d foreground is dialog %d\n", GetForegroundWindow() == find.found);
-    if (action == TYPE_IN && user_at.right && password_at.right && ok_at.right) {
+    if ((action == TYPE_IN || action == TYPE_IN_REMEMBER) && user_at.right && password_at.right && ok_at.right) {
         /* Click into each field, type, click OK: as a user does. */
         click(user_at);
         type(L"Domain\\User");
         click(password_at);
         type(L"SecREt01");
+        if (action == TYPE_IN_REMEMBER) {
+            if (remember_at.right) {
+                out("d checking remember\n");
+                click(remember_at);
+            } else {
+                out("d no remember check box\n");
+            }
+        }
         Sleep(300);
         out("d typed, clicking OK\n");
         click(ok_at);
-    } else if (action == TYPE_IN) {
+    } else if (action == TYPE_IN || action == TYPE_IN_REMEMBER) {
         out("d fields not found\n");
         key(VK_ESCAPE, 0);
     } else if (action == ESCAPE) {
-        key(VK_ESCAPE, 0);
+        press(find.found, 0);
+    } else if (action == ENTER) {
+        press(find.found, 1);
+    } else if (action == YES) {
+        press(find.found, 2);
     }
     for (int i = 0; i < 50 && IsWindow(find.found); i++) Sleep(100);
     if (IsWindow(find.found)) {
@@ -540,7 +630,8 @@ static void as_new_user(const char *self)
         out("copy failed %lu\n", GetLastError());
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
-    wchar_t command[] = L"C:\\otw1006\\auth1005.exe child C:\\otw1006\\child.txt";
+    wchar_t command[200];
+    swprintf(command, 200, L"C:\\otw1006\\auth1005.exe %S C:\\otw1006\\child.txt", self);
     if (!CreateProcessWithLogonW(L"otw1006", L".", L"Otw-1006-pass!x", LOGON_WITH_PROFILE, NULL, command, CREATE_NO_WINDOW, NULL,
                                  L"C:\\otw1006", &si, &pi)) {
         out("CreateProcessWithLogonW failed %lu\n", GetLastError());
@@ -556,12 +647,417 @@ static void as_new_user(const char *self)
     while (file && fgets(line, sizeof line, file))
         out("child %s", line);
     if (file) fclose(file);
-    (void)self;
 }
 
 static LRESULT CALLBACK main_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+/* ── #1021: InternetErrorDlg for other errors ── */
+
+static void query_flags(HINTERNET request, const char *label)
+{
+    DWORD flags = 0, size = sizeof flags;
+    if (InternetQueryOptionW(request, INTERNET_OPTION_SECURITY_FLAGS, &flags, &size))
+        out("= %s security flags 0x%lx\n", label, flags);
+    else
+        out("= %s security flags failed %lu\n", label, GetLastError());
+}
+
+/* InternetErrorDlg on `request` with a watcher doing `act`. */
+static DWORD error_dialog(HWND parent, HINTERNET request, DWORD error, DWORD flags, int act, LPVOID *data)
+{
+    action = act;
+    HANDLE w = CreateThread(NULL, 0, watcher, NULL, 0, NULL);
+    SetLastError(0xdead);
+    DWORD result = InternetErrorDlg(parent, request, error, flags, data);
+    DWORD last = GetLastError();
+    out("= dialog 0x%lx flags 0x%lx returned %lu last error %lu data %p\n", error, flags, result, last, data ? *data : NULL);
+    WaitForSingleObject(w, 15000);
+    CloseHandle(w);
+    pump(200);
+    return result;
+}
+
+static const struct { DWORD code; const char *name; } errors1021[] = {
+    {12045, "INVALID_CA"}, {12038, "SEC_CERT_CN_INVALID"}, {12037, "SEC_CERT_DATE_INVALID"}, {12055, "SEC_CERT_ERRORS"},
+    {12056, "SEC_CERT_NO_REV"}, {12057, "SEC_CERT_REV_FAILED"}, {12062, "SEC_CERT_WEAK_SIGNATURE"}, {12169, "SEC_INVALID_CERT"},
+    {12170, "SEC_CERT_REVOKED"}, {12039, "HTTP_TO_HTTPS_ON_REDIR"}, {12040, "HTTPS_TO_HTTP_ON_REDIR"}, {12041, "MIXED_SECURITY"},
+    {12042, "CHG_POST_IS_NON_SECURE"}, {12043, "POST_IS_NON_SECURE"}, {12044, "CLIENT_AUTH_CERT_NEEDED"},
+    {12046, "CLIENT_AUTH_NOT_SETUP"}, {12052, "HTTPS_HTTP_SUBMIT_REDIR"}, {12053, "INSERT_CDROM"}, {12054, "FORTEZZA_LOGIN_NEEDED"},
+    {12061, "PROXY_ALERT"}, {12157, "SECURITY_CHANNEL_ERROR"}, 
+    {12166, "BAD_AUTO_PROXY_SCRIPT"}, {12014, "INCORRECT_PASSWORD"}, {12002, "TIMEOUT"}, {12007, "NAME_NOT_RESOLVED"},
+    {5, "ACCESS_DENIED"}, {0, "SUCCESS"}, {12168, "HTTP_REDIRECT_NEEDS_CONFIRMATION"},
+};
+
+/* A request answered 200 (/open over http), then InternetErrorDlg with
+ * each error. */
+static void round_1021_codes(DWORD flags, int act)
+{
+    for (const auto &e : errors1021) {
+        out("r 1021 code %s %lu on a 200, flags 0x%lx, %s\n", e.name, e.code, flags, act == YES ? "yes" : act == ENTER ? "enter" : "escape");
+        challenge = "WWW-Authenticate: Basic realm=\"otw1021\"\r\n";
+        HINTERNET inet = InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+        HINTERNET connect = InternetConnectW(inet, L"localhost", port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+        HINTERNET request = HttpOpenRequestW(connect, L"GET", L"/open", NULL, NULL, NULL, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+        inet_send(request);
+        LPVOID data = NULL;
+        error_dialog(main_window, request, e.code, flags, act, &data);
+        query_flags(request, "after");
+        InternetCloseHandle(request);
+        InternetCloseHandle(connect);
+        InternetCloseHandle(inet);
+    }
+}
+
+/* An https request to the TLS server (or http `path` redirecting to
+ * it): send, and for each failure InternetErrorDlg (passing `pass`, or
+ * the failure's own error when 0) and send again, up to four times. */
+static void round_1021_tls(const char *label, const wchar_t *host, int secure, int cert, int mutual, const wchar_t *verb,
+                           const wchar_t *path, DWORD flags, int act, DWORD pass, DWORD extra_security)
+{
+    out("r 1021 %s\n", label);
+    challenge = "WWW-Authenticate: Basic realm=\"otw1021\"\r\n";
+    tls_cert = cert;
+    tls_mutual = mutual;
+    HINTERNET inet = InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    HINTERNET connect = InternetConnectW(inet, host, secure ? tls_port : port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    HINTERNET request = HttpOpenRequestW(connect, verb, path, NULL, NULL, NULL,
+                                         INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | (secure ? INTERNET_FLAG_SECURE : 0), 0);
+    if (extra_security) {
+        DWORD f = 0, size = sizeof f;
+        InternetQueryOptionW(request, INTERNET_OPTION_SECURITY_FLAGS, &f, &size);
+        f |= extra_security;
+        if (!InternetSetOptionW(request, INTERNET_OPTION_SECURITY_FLAGS, &f, sizeof f))
+            out("= set security flags failed %lu\n", GetLastError());
+    }
+    query_flags(request, "before");
+    for (int attempt = 0; attempt < 4; attempt++) {
+        static char body[] = "a=1";
+        BOOL ok = wcscmp(verb, L"POST") == 0 ? HttpSendRequestW(request, L"Content-Type: application/x-www-form-urlencoded\r\n", (DWORD)-1, body, 3)
+                                             : HttpSendRequestW(request, NULL, 0, NULL, 0);
+        DWORD error = ok ? 0 : GetLastError();
+        DWORD status = 0, size = sizeof status;
+        if (ok) {
+            HttpQueryInfoW(request, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &size, NULL);
+            out("= sent: status %lu\n", status);
+        } else {
+            out("= send failed %lu\n", error);
+        }
+        wchar_t url[512];
+        DWORD url_size = sizeof url;
+        if (InternetQueryOptionW(request, INTERNET_OPTION_URL, url, &url_size))
+            out("= url \"%ls\"\n", url);
+        query_flags(request, "now");
+        if (ok && !pass)
+            break;
+        LPVOID data = NULL;
+        DWORD result = error_dialog(main_window, request, pass ? pass : error, flags, act, &data);
+        query_flags(request, "after dialog");
+        if (result != 0 && result != ERROR_INTERNET_FORCE_RETRY)
+            break;
+        if (pass)
+            break;
+    }
+    InternetCloseHandle(request);
+    InternetCloseHandle(connect);
+    InternetCloseHandle(inet);
+    tls_mutual = 0;
+    tls_cert = 0;
+}
+
+static void rounds_1021(int part)
+{
+    const DWORD all = FLAGS_ERROR_UI_FILTER_FOR_ERRORS | FLAGS_ERROR_UI_FLAGS_CHANGE_OPTIONS | FLAGS_ERROR_UI_FLAGS_GENERATE_DATA;
+    watch_tries = 20;
+    if (part == 0) {
+        round_1021_codes(all, ESCAPE);
+        return;
+    }
+    if (part == 1) {
+        round_1021_codes(0, ESCAPE);
+        return;
+    }
+    if (part == 3) {
+        round_1021_codes(all, YES);
+        return;
+    }
+    /* No request handle. */
+    const DWORD nulls[] = {12045, 12038, 12043, 12044, 12014, 12039};
+    for (DWORD code : nulls) {
+        out("r 1021 null request %lu\n", code);
+        LPVOID data = NULL;
+        error_dialog(main_window, NULL, code, all, ESCAPE, &data);
+    }
+    /* Real certificate failures. */
+    round_1021_tls("tls localhost self-signed, enter", L"localhost", 1, 0, 0, L"GET", L"/open", all, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, escape", L"localhost", 1, 0, 0, L"GET", L"/open", all, ESCAPE, 0, 0);
+    round_1021_tls("tls 127.0.0.1 self-signed, enter", L"127.0.0.1", 1, 0, 0, L"GET", L"/open", all, YES, 0, 0);
+    round_1021_tls("tls localhost expired, enter", L"localhost", 1, 1, 0, L"GET", L"/open", all, YES, 0, 0);
+    round_1021_tls("tls 127.0.0.1 expired, enter", L"127.0.0.1", 1, 1, 0, L"GET", L"/open", all, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, filter only, enter", L"localhost", 1, 0, 0, L"GET", L"/open",
+                   FLAGS_ERROR_UI_FILTER_FOR_ERRORS, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, change options only, enter", L"localhost", 1, 0, 0, L"GET", L"/open",
+                   FLAGS_ERROR_UI_FLAGS_CHANGE_OPTIONS, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, flags 0, enter", L"localhost", 1, 0, 0, L"GET", L"/open", 0, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, no ui", L"localhost", 1, 0, 0, L"GET", L"/open", all | FLAGS_ERROR_UI_FLAGS_NO_UI, YES, 0, 0);
+    round_1021_tls("tls localhost self-signed, passing incorrect password, enter", L"localhost", 1, 0, 0, L"GET", L"/open", all, YES,
+                   12014, 0);
+    round_1021_tls("tls localhost self-signed, passing cn invalid, enter", L"localhost", 1, 0, 0, L"GET", L"/open", all, YES, 12038, 0);
+    round_1021_tls("tls localhost self-signed, passing date invalid, enter", L"localhost", 1, 0, 0, L"GET", L"/open", all, YES, 12037, 0);
+    round_1021_tls("tls localhost client certificate, enter", L"localhost", 1, 0, 1, L"GET", L"/open", all, YES, 0,
+                   SECURITY_FLAG_IGNORE_UNKNOWN_CA);
+    round_1021_tls("tls localhost client certificate, escape", L"localhost", 1, 0, 1, L"GET", L"/open", all, ESCAPE, 0,
+                   SECURITY_FLAG_IGNORE_UNKNOWN_CA);
+    round_1021_tls("http to https redirect, enter", L"localhost", 0, 0, 0, L"GET", L"/redir-https", all, YES, 0, 0);
+    round_1021_tls("http to https redirect, ca ignored, enter", L"localhost", 0, 0, 0, L"GET", L"/redir-https", all, YES, 0,
+                   SECURITY_FLAG_IGNORE_UNKNOWN_CA);
+    round_1021_tls("https to http redirect, enter", L"localhost", 1, 0, 0, L"GET", L"/redir-http ", all, YES, 0,
+                   SECURITY_FLAG_IGNORE_UNKNOWN_CA);
+    round_1021_tls("https to http redirect, escape", L"localhost", 1, 0, 0, L"GET", L"/redir-http ", all, ESCAPE, 0,
+                   SECURITY_FLAG_IGNORE_UNKNOWN_CA);
+    round_1021_tls("post http, passing post is non secure, enter", L"localhost", 0, 0, 0, L"POST", L"/open", all, YES, 12043, 0);
+    round_1021_tls("post http, passing post is non secure, escape", L"localhost", 0, 0, 0, L"POST", L"/open", all, ESCAPE, 12043, 0);
+    round_1021_tls("post http, passing chg post is non secure, enter", L"localhost", 0, 0, 0, L"POST", L"/open", all, YES, 12042, 0);
+    round_1021_tls("get http, passing http to https, enter", L"localhost", 0, 0, 0, L"GET", L"/open", all, YES, 12039, 0);
+    round_1021_tls("get http, passing https to http, enter", L"localhost", 0, 0, 0, L"GET", L"/open", all, YES, 12040, 0);
+    round_1021_tls("get http, passing mixed security, enter", L"localhost", 0, 0, 0, L"GET", L"/open", all, YES, 12041, 0);
+    round_1021_tls("get http, passing insert cdrom, escape", L"localhost", 0, 0, 0, L"GET", L"/open", all, ESCAPE, 12053, 0);
+    /* FLAGS_ERROR_UI_SERIALIZE_DIALOGS, with no data and with an
+     * INTERNET_AUTHNOTIFY_DATA. */
+    {
+        out("r 1021 serialize, no data\n");
+        tls_cert = 0;
+        HINTERNET inet = InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+        HINTERNET connect = InternetConnectW(inet, L"localhost", tls_port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+        HINTERNET request = HttpOpenRequestW(connect, L"GET", L"/open", NULL, NULL, NULL,
+                                             INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_SECURE, 0);
+        if (!HttpSendRequestW(request, NULL, 0, NULL, 0)) out("= send failed %lu\n", GetLastError());
+        LPVOID data = NULL;
+        error_dialog(main_window, request, 12045, all | FLAGS_ERROR_UI_SERIALIZE_DIALOGS, YES, &data);
+        out("r 1021 serialize, authnotify data\n");
+        /* INTERNET_AUTHNOTIFY_DATA (not in the SDK's wininet.h). */
+        struct { DWORD cbStruct, dwOptions; void *pfnNotify; DWORD_PTR dwContext; } notify = {};
+        notify.cbStruct = sizeof notify;
+        LPVOID notify_data = &notify;
+        error_dialog(main_window, request, 12045, all | FLAGS_ERROR_UI_SERIALIZE_DIALOGS, YES, &notify_data);
+        out("r 1021 null data pointer\n");
+        error_dialog(main_window, request, 12045, all, YES, NULL);
+        query_flags(request, "after");
+        InternetCloseHandle(request);
+        InternetCloseHandle(connect);
+        InternetCloseHandle(inet);
+    }
+    /* wininet.dll's dialogs, with its language's resources. */
+    HMODULE wininet = LoadLibraryExW(L"wininet.dll", NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (wininet && !EnumResourceNamesExW(wininet, MAKEINTRESOURCEW(5), each_dialog, 0, RESOURCE_ENUM_LN | RESOURCE_ENUM_MUI, 0))
+        out("t 1021 no dialogs %lu\n", GetLastError());
+    watch_tries = 80;
+}
+
+/* ── #1022: Remember my credentials ── */
+
+static wchar_t cred_before[256][256];
+static int cred_before_count;
+
+static void creds_snapshot(void)
+{
+    DWORD count = 0;
+    PCREDENTIALW *list = NULL;
+    cred_before_count = 0;
+    if (!CredEnumerateW(NULL, CRED_ENUMERATE_ALL_CREDENTIALS, &count, &list)) return;
+    for (DWORD i = 0; i < count && cred_before_count < 256; i++)
+        wcsncpy_s(cred_before[cred_before_count++], 256, list[i]->TargetName ? list[i]->TargetName : L"", _TRUNCATE);
+    CredFree(list);
+}
+
+/* The entries made since the snapshot (only those: the runner's own
+ * may hold secrets); `remove` deletes them. */
+static void creds_new(const char *label, int remove)
+{
+    DWORD count = 0;
+    PCREDENTIALW *list = NULL;
+    int printed = 0;
+    if (!CredEnumerateW(NULL, CRED_ENUMERATE_ALL_CREDENTIALS, &count, &list)) {
+        out("k %s none (%lu)\n", label, GetLastError());
+        return;
+    }
+    for (DWORD i = 0; i < count; i++) {
+        PCREDENTIALW c = list[i];
+        int old = 0;
+        for (int j = 0; j < cred_before_count; j++)
+            if (c->TargetName && wcscmp(cred_before[j], c->TargetName) == 0) old = 1;
+        if (old) continue;
+        printed++;
+        int is_ours = c->CredentialBlobSize == 16 && memcmp(c->CredentialBlob, L"SecREt01", 16) == 0;
+        /* WinINet's own entries (holding the typed throwaway password):
+         * their blob's first bytes, to see its format. */
+        if (c->TargetName && wcsstr(c->TargetName, L"Microsoft_WinInet_")) {
+            char hex[200] = "";
+            for (DWORD b = 0; b < c->CredentialBlobSize && b < 64; b++) sprintf(hex + 2 * b, "%02x", c->CredentialBlob[b]);
+            out("k %s blob starts %s\n", label, hex);
+        }
+        out("k %s target \"%ls\" type %lu persist %lu flags 0x%lx user \"%ls\" alias \"%ls\" comment \"%ls\" blob %lu%s attributes %lu\n",
+            label, c->TargetName ? c->TargetName : L"", c->Type, c->Persist, c->Flags, c->UserName ? c->UserName : L"",
+            c->TargetAlias ? c->TargetAlias : L"", c->Comment ? c->Comment : L"", c->CredentialBlobSize,
+            is_ours ? " (the typed password)" : "", c->AttributeCount);
+        for (DWORD a = 0; a < c->AttributeCount; a++)
+            out("k %s  attribute \"%ls\" %lu bytes\n", label, c->Attributes[a].Keyword, c->Attributes[a].ValueSize);
+        if (remove && !CredDeleteW(c->TargetName, c->Type, 0))
+            out("k %s delete failed %lu\n", label, GetLastError());
+    }
+    if (!printed) out("k %s no new entries\n", label);
+    CredFree(list);
+}
+
+/* A later process: a request to the round's server. kind 0 the server
+ * (localhost /d1), 1 through the proxy, 2 the server as 127.0.0.1. */
+static void later(int server_port, int kind)
+{
+    wchar_t list[64];
+    swprintf(list, 64, L"127.0.0.1:%u", server_port);
+    out("= later process, kind %d\n", kind);
+    if (kind >= 3) {
+        /* InternetErrorDlg in the later process: the remembered
+         * credentials filled in, or sent without asking? */
+        WNDCLASSW wc = {};
+        wc.lpfnWndProc = main_proc;
+        wc.hInstance = GetModuleHandleW(NULL);
+        wc.lpszClassName = L"auth1005";
+        RegisterClassW(&wc);
+        main_window = CreateWindowW(L"auth1005", L"auth1005", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 400, 300, NULL, NULL, wc.hInstance, NULL);
+        SetForegroundWindow(main_window);
+        pump(500);
+        HINTERNET inet = InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+        HINTERNET connect = InternetConnectW(inet, kind == 4 ? L"127.0.0.1" : L"localhost", server_port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+        HINTERNET request = HttpOpenRequestW(connect, L"GET", L"/r1", NULL, NULL, NULL, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+        inet_send(request);
+        LPVOID data = NULL;
+        DWORD result = error_dialog(main_window, request, ERROR_INTERNET_INCORRECT_PASSWORD,
+                                    FLAGS_ERROR_UI_FILTER_FOR_ERRORS | FLAGS_ERROR_UI_FLAGS_CHANGE_OPTIONS | FLAGS_ERROR_UI_FLAGS_GENERATE_DATA, ESCAPE, &data);
+        query_text(request, INTERNET_OPTION_USERNAME, "later username");
+        query_text(request, INTERNET_OPTION_PASSWORD, "later password");
+        if (result == ERROR_INTERNET_FORCE_RETRY) {
+            out("= later again\n");
+            inet_send(request);
+        }
+        InternetCloseHandle(request);
+        InternetCloseHandle(connect);
+        InternetCloseHandle(inet);
+        return;
+    }
+    HINTERNET inet = kind == 1 ? InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_PROXY, list, NULL, 0)
+                               : InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    HINTERNET connect = InternetConnectW(inet, kind == 1 ? L"example.test" : kind == 2 ? L"127.0.0.1" : L"localhost",
+                                         kind == 1 ? 80 : server_port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    HINTERNET request = HttpOpenRequestW(connect, L"GET", L"/r1", NULL, NULL, NULL, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+    inet_send(request);
+    query_text(request, INTERNET_OPTION_USERNAME, "later username");
+    query_text(request, INTERNET_OPTION_PROXY_USERNAME, "later proxy username");
+    InternetCloseHandle(request);
+    InternetCloseHandle(connect);
+    InternetCloseHandle(inet);
+}
+
+static void spawn_later(int kind)
+{
+    wchar_t exe[MAX_PATH], command[MAX_PATH + 64];
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    swprintf(command, MAX_PATH + 64, L"\"%ls\" later %u %d", exe, port, kind);
+    STARTUPINFOW si = {sizeof si};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        out("= later failed %lu\n", GetLastError());
+        return;
+    }
+    WaitForSingleObject(pi.hProcess, 30000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+}
+
+static void round_1022(const char *label, const char *headers, int via_proxy, const wchar_t *host, int act, int kind)
+{
+    const DWORD all = FLAGS_ERROR_UI_FILTER_FOR_ERRORS | FLAGS_ERROR_UI_FLAGS_CHANGE_OPTIONS | FLAGS_ERROR_UI_FLAGS_GENERATE_DATA;
+    creds_snapshot();
+    dialog_host = host;
+    round_dialog(label, headers, via_proxy, L"/r1", ERROR_INTERNET_INCORRECT_PASSWORD, all, act, 1);
+    creds_new("1022 after", 0);
+    challenge = headers;
+    proxy = via_proxy;
+    spawn_later(kind);
+    proxy = 0;
+    creds_new("1022 removed", 1);
+}
+
+/* ── #1023: the CONNECT's NTLM handshake ── */
+
+static void round_1023(const char *label, int keep, int is_bound, int is10, int where)
+{
+    keep_header = keep;
+    bound = is_bound;
+    status10 = is10;
+    round_proxy(label, 1, where, "Proxy-Authenticate: NTLM\r\n");
+    keep_header = bound = status10 = 0;
+}
+
+/* ── #1024: WinINet's Negotiate and NTLM with default credentials ── */
+
+static void round_inet_1024(const char *label, const char *headers, int mode, int secure)
+{
+    out("r %s\n", label);
+    challenge = headers;
+    spnego = mode;
+    HINTERNET inet = InternetOpenW(L"auth1005", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    HINTERNET connect = InternetConnectW(inet, L"localhost", secure ? tls_port : port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    HINTERNET request = HttpOpenRequestW(connect, L"GET", L"/inet", NULL, NULL, NULL,
+                                         INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | (secure ? INTERNET_FLAG_SECURE : 0), 0);
+    if (secure) {
+        DWORD f = 0, size = sizeof f;
+        InternetQueryOptionW(request, INTERNET_OPTION_SECURITY_FLAGS, &f, &size);
+        f |= SECURITY_FLAG_IGNORE_UNKNOWN_CA;
+        InternetSetOptionW(request, INTERNET_OPTION_SECURITY_FLAGS, &f, sizeof f);
+    }
+    inet_send(request);
+    InternetCloseHandle(request);
+    InternetCloseHandle(connect);
+    InternetCloseHandle(inet);
+    spnego = 0;
+}
+
+static void inet_rounds_1024(int password_known)
+{
+    const char *negotiate = "WWW-Authenticate: Negotiate\r\n", *ntlm = "WWW-Authenticate: NTLM\r\n";
+    if (password_known) {
+        round_inet_1024("1024 wininet negotiate default, server mic", negotiate, 4, 0);
+        round_inet_1024("1024 wininet negotiate default, wrong server mic", negotiate, 5, 0);
+        round_inet_1024("1024 wininet negotiate default https, server mic", negotiate, 4, 1);
+    }
+    round_inet_1024("1024 wininet negotiate default https, no mic", negotiate, 2, 1);
+    round_inet_1024("1024 wininet ntlm default https", ntlm, 0, 1);
+    round_inet_1024("1024 wininet ntlm default http", ntlm, 0, 0);
+}
+
+static void child_1024(const char *path)
+{
+    FILE *file = fopen(path, "w");
+    start_server(1, file);
+    start_tls_server(1);
+    mic_password = L"Otw-1006-pass!x";
+    wchar_t user[128], computer[128];
+    DWORD n = 128;
+    GetUserNameW(user, &n);
+    n = 128;
+    GetComputerNameW(computer, &n);
+    out("whoami user %ls computer %ls\n", user, computer);
+    winhttp_rounds_1024(1);
+    inet_rounds_1024(1);
+    out("done\n");
+    fclose(file);
 }
 
 /* ── Rounds each in a process of its own (#1005's second run): WinINet
@@ -663,7 +1159,31 @@ static void isolated(int n)
     case 29: round_dialog("i dialog basic, typed, then a second request on the connect handle", realm, 0, L"/d10", ERROR_INTERNET_INCORRECT_PASSWORD, all, TYPE_IN, 1);
              break;
     case 28: dialog_host = L"127.0.0.1";
-             round_dialog("i dialog negotiate 127.0.0.1, typed", "WWW-Authenticate: Negotiate\r\n", 0, L"/d9", ERROR_INTERNET_INCORRECT_PASSWORD, all, TYPE_IN, 1); break;
+             round_dialog("i dialog negotiate 127.0.0.1, typed", "WWW-Authenticate: Negotiate\r\n", 0, L"/d9", ERROR_INTERNET_INCORRECT_PASSWORD, all, TYPE_IN, 1); break;    case 100: rounds_1021(0); break;
+    case 101: rounds_1021(1); break;
+    case 102: rounds_1021(2); break;
+    case 103: rounds_1021(3); break;
+    case 135: round_1022("1022 dialog proxy basic, not remembered", basic, 1, L"localhost", TYPE_IN, 1); break;
+    case 136: round_1022("1022 dialog basic, remember, later dialog", realm, 0, L"localhost", TYPE_IN_REMEMBER, 3); break;
+    case 137: round_1022("1022 dialog ntlm 127.0.0.1, remember, later dialog", "WWW-Authenticate: NTLM\r\n", 0, L"127.0.0.1", TYPE_IN_REMEMBER, 4); break;
+    case 130: round_1022("1022 dialog basic, remember", realm, 0, L"localhost", TYPE_IN_REMEMBER, 0); break;
+    case 131: round_1022("1022 dialog basic, not remembered", realm, 0, L"localhost", TYPE_IN, 0); break;
+    case 132: round_1022("1022 dialog proxy basic, remember", basic, 1, L"localhost", TYPE_IN_REMEMBER, 1); break;
+    case 133: round_1022("1022 dialog ntlm 127.0.0.1, remember", "WWW-Authenticate: NTLM\r\n", 0, L"127.0.0.1", TYPE_IN_REMEMBER, 2); break;
+    case 134: round_1022("1022 dialog digest, remember", "WWW-Authenticate: Digest realm=\"otw1022\", nonce=\"abc\", qop=\"auth\"\r\n", 0,
+                         L"localhost", TYPE_IN_REMEMBER, 0); break;
+    case 140: round_1023("1023 connect ntlm, no keep-alive header", 0, 0, 0, 1); break;
+    case 141: round_1023("1023 connect ntlm, proxy-connection keep-alive", 1, 0, 0, 1); break;
+    case 142: round_1023("1023 connect ntlm, connection keep-alive", 2, 0, 0, 1); break;
+    case 143: round_1023("1023 connect ntlm, both keep-alive", 3, 0, 0, 1); break;
+    case 144: round_1023("1023 connect ntlm bound, no keep-alive header", 0, 1, 0, 1); break;
+    case 145: round_1023("1023 connect ntlm bound, proxy-connection keep-alive", 1, 1, 0, 1); break;
+    case 146: round_1023("1023 connect ntlm bound, connection keep-alive", 2, 1, 0, 1); break;
+    case 147: round_1023("1023 connect ntlm bound, http/1.0 proxy-connection keep-alive", 1, 1, 1, 1); break;
+    case 148: round_1023("1023 connect ntlm bound default credentials, proxy-connection keep-alive", 1, 1, 0, 0); break;
+    case 149: keep_header = 0; bound = 1;
+              round_proxy("1023 http proxy ntlm bound, no keep-alive header", 0, 1, "Proxy-Authenticate: NTLM\r\n");
+              bound = 0; break;
     }
     out("i done %d\n", n);
 }
@@ -683,7 +1203,7 @@ static void spawn_isolated(int n)
         out("spawn %d failed %lu\n", n, GetLastError());
         return;
     }
-    if (WaitForSingleObject(pi.hProcess, 90000) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(pi.hProcess, n >= 100 && n < 110 ? 900000 : 90000) != WAIT_OBJECT_0) {
         out("round %d timed out\n", n);
         TerminateProcess(pi.hProcess, 1);
     }
@@ -701,9 +1221,35 @@ int main(int argc, char **argv)
     CoInitialize(NULL);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
     our_pid = GetCurrentProcessId();
+    if (argc > 2 && strcmp(argv[1], "child1024") == 0) {
+        child_1024(argv[2]);
+        return 0;
+    }
+    if (argc > 3 && strcmp(argv[1], "later") == 0) {
+        start_server(0, NULL);
+        later(atoi(argv[2]), atoi(argv[3]));
+        return 0;
+    }
     if (argc > 2 && strcmp(argv[1], "round") == 0) {
         start_server(0, NULL);
+        if (atoi(argv[2]) >= 100) start_tls_server(0);
         isolated(atoi(argv[2]));
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "w86") == 0) {
+        start_server(0, NULL);
+        start_tls_server(0);
+        if (argc > 2) {
+            /* The first run's (50516904481) rounds. */
+            winhttp_rounds_1024(0);
+            inet_rounds_1024(0);
+            as_new_user("child1024");
+            const int first[] = {140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 130, 131, 132, 133, 134};
+            for (int n : first) spawn_isolated(n);
+        }
+        const int rounds[] = {102, 103, 136, 137, 135, 101, 100};
+        for (int n : rounds) spawn_isolated(n);
+        out("done\n");
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "third") == 0) {
@@ -803,7 +1349,7 @@ int main(int argc, char **argv)
 
     /* As the runner's user, then as a new one. */
     winhttp_rounds();
-    as_new_user(argv[0]);
+    as_new_user("child");
     out("done\n");
     return 0;
 }

@@ -27,13 +27,13 @@ fn windows_rect(items: &[Item], id: u32) -> (i32, i32, i32, i32) {
 fn internet_error_dlg_asks_only_for_a_401_or_a_407_with_a_window() {
     // Measured: a NULL window, ERROR_INVALID_PARAMETER; NO_UI or a 200,
     // ERROR_SUCCESS with no dialog; a 401 or a 407 whatever the flags.
-    assert_eq!(decide(0, Some(401), 7), Decision::Return(ERROR_INVALID_PARAMETER));
-    assert_eq!(decide(0x10, Some(401), 7 | FLAGS_NO_UI), Decision::Return(0));
-    assert_eq!(decide(0x10, Some(200), 7), Decision::Return(0));
-    assert_eq!(decide(0x10, None, 7), Decision::Return(0));
-    assert_eq!(decide(0x10, Some(401), 0), Decision::Ask { proxy: false });
-    assert_eq!(decide(0x10, Some(401), 5), Decision::Ask { proxy: false });
-    assert_eq!(decide(0x10, Some(407), 7), Decision::Ask { proxy: true });
+    assert_eq!(decide(0, true, Some(401), 0, 7), Decision::Return(ERROR_INVALID_PARAMETER));
+    assert_eq!(decide(0x10, true, Some(401), 0, 7 | FLAGS_NO_UI), Decision::Return(0));
+    assert_eq!(decide(0x10, true, Some(200), 0, 7), Decision::Return(0));
+    assert_eq!(decide(0x10, true, None, 0, 7), Decision::Return(0));
+    assert_eq!(decide(0x10, true, Some(401), 0, 0), Decision::Ask { proxy: false });
+    assert_eq!(decide(0x10, true, Some(401), 12014, 5), Decision::Ask { proxy: false });
+    assert_eq!(decide(0x10, true, Some(407), 0, 7), Decision::Ask { proxy: true });
 }
 
 #[test]

@@ -52,16 +52,28 @@ pub enum Decision {
     Return(u32),
     /// Ask for the server's (false) or the proxy's (true) credentials.
     Ask { proxy: bool },
+    /// Show the security alert for this error (`alert`, #1021).
+    Alert(u32),
 }
 
-/// InternetErrorDlg's choice for a request whose answer has `status`.
-pub fn decide(hwnd: u32, status: Option<u16>, flags: u32) -> Decision {
+/// InternetErrorDlg's choice for `error` and a request (`request`: the
+/// handle is one) whose answer has `status`.
+pub fn decide(hwnd: u32, request: bool, status: Option<u16>, error: u32, flags: u32) -> Decision {
     if hwnd == 0 {
         return Decision::Return(ERROR_INVALID_PARAMETER);
     }
+    if flags & FLAGS_NO_UI != 0 {
+        return Decision::Return(0);
+    }
+    if super::alert::has_dialog(error) {
+        return Decision::Alert(error);
+    }
+    if !request && matches!(error, super::alert::INCORRECT_PASSWORD | super::alert::CLIENT_AUTH_CERT_NEEDED) {
+        return Decision::Return(ERROR_INVALID_PARAMETER);
+    }
     match status {
-        Some(status @ (401 | 407)) if flags & FLAGS_NO_UI == 0 => Decision::Ask { proxy: status == 407 },
-        _ => Decision::Return(0),
+        Some(status @ (401 | 407)) => Decision::Ask { proxy: status == 407 },
+        _ => Decision::Return(super::alert::without_dialog(error, flags)),
     }
 }
 

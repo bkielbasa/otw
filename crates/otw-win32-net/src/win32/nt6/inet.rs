@@ -30,6 +30,7 @@ use crate::win32::inet::url::{self, HttpUrl};
 use crate::win32::inet::errors;
 use crate::win32::{ApiContext, GuestMemory};
 
+pub mod alert;
 mod credentials;
 pub mod dialog;
 
@@ -338,9 +339,11 @@ fn send(ctx: &ApiContext, handle: u32, extra: &str, body: Vec<u8>) -> u64 {
     }
 }
 
-/// InternetErrorDlg for `request`'s answer: the credentials typed in go
-/// in the request's (server's or proxy's) name and password.
-fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, flags: u32) -> u32 {
+/// InternetErrorDlg for `request`'s answer and `error`: the
+/// credentials typed in go in the request's (server's or proxy's) name
+/// and password; going on past a certificate's problem adds its
+/// SECURITY_FLAG_IGNORE_ flag to the request's (`dialog::alert`, #1021).
+fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, error: u32, flags: u32) -> u32 {
     let found = with_handles(ctx, |handles| match handles.get(handle).map(|e| &e.item) {
         Some(Item::Request(request)) => {
             let head = match &request.stage {
@@ -351,11 +354,28 @@ fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
         }
         _ => None,
     });
-    let Some((head, url, session)) = found else { return ERROR_INVALID_HANDLE };
-    let proxy = match dialog::decide(hwnd, head.as_ref().map(|h| h.status), flags) {
+    // A handle that is no request's (a NULL one is measured: `alert`).
+    if handle != 0 && found.is_none() {
+        return ERROR_INVALID_HANDLE;
+    }
+    let decision = dialog::decide(hwnd, found.is_some(), found.as_ref().and_then(|(head, ..)| head.as_ref().map(|h| h.status)), error, flags);
+    let proxy = match decision {
         dialog::Decision::Return(code) => return code,
+        dialog::Decision::Alert(error) => {
+            let result = alert::show(ctx, memory, hwnd, error);
+            let ignore = alert::ignore_flag(error);
+            if result == 0 && ignore != 0 && flags & alert::FLAGS_CHANGE_OPTIONS != 0 {
+                with_handles(ctx, |handles| {
+                    if let Some(entry) = handles.get_mut(handle).filter(|e| matches!(&e.item, Item::Request(r) if r.url.secure)) {
+                        *entry.options.entry(OPTION_SECURITY_FLAGS).or_insert(0) |= ignore;
+                    }
+                });
+            }
+            return result;
+        }
         dialog::Decision::Ask { proxy } => proxy,
     };
+    let Some((head, url, session)) = found else { return ERROR_INVALID_HANDLE };
     let head = head.unwrap_or_default();
     let challenges = handshake::challenges_of(&head);
     let realm = |scheme: u32| challenges.iter().find(|c| handshake::scheme_of(c) == scheme).map(|c| c.param("realm").unwrap_or("").to_string());
@@ -397,6 +417,10 @@ fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
 
 /// Whether `hwnd` is InternetErrorDlg's dialog; its OK and Cancel end it.
 pub fn dialog_command(ctx: &ApiContext, hwnd: u32, id: u32, code: u32) -> bool {
+    if alert::is_alert(ctx, hwnd) {
+        alert::command(ctx, hwnd, id, code);
+        return true;
+    }
     if !dialog::is_credentials_dialog(ctx, hwnd) {
         return false;
     }
@@ -845,7 +869,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         // (window, request, error, flags, &data): the credential dialog
         // for a 401 or a 407 (#1005; `dialog`).
-        "InternetErrorDlg" => error_dialog(ctx, memory, p(0), p(1), p(3)) as u64,
+        "InternetErrorDlg" => error_dialog(ctx, memory, p(0), p(1), p(2), p(3)) as u64,
         "InternetCloseHandle" => {
             if with_handles(ctx, |handles| handles.close(p(0))) {
                 1
@@ -1985,5 +2009,17 @@ mod server_tests {
         assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0, request, 12014, 7, 0]), 87);
         assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12014, 7 | 8, 0]), 0);
         assert_eq!(text_option(&ctx, &mut m, request, 28), "", "nothing changed");
+        // Other errors (#1021): what Windows returns without a dialog; an
+        // alert with no one to answer it is cancelled, and the request's
+        // security flags stay as they were.
+        let connect = api(&ctx, &mut m, "InternetConnectW", &[session, host, u64::from(server.port), 0, 0, 3, 0, 0]);
+        let request = get(&ctx, &mut m, connect, "/");
+        assert_eq!(api(&ctx, &mut m, "HttpSendRequestW", &[request, 0, 0, 0, 0]), 1);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12053, 7, 0]), 120);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12002, 0, 0]), 1223);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, 0, 12014, 7, 0]), 87);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, 0, 12043, 7, 0]), 0);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12045, 7, 0]), 1223);
+        assert_eq!(api(&ctx, &mut m, "InternetErrorDlg", &[0x10, request, 12061, 7, 0]), 0);
     }
 }
