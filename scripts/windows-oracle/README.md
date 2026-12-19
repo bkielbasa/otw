@@ -42,6 +42,7 @@ compare with it.
 | `combo861.c` | a combo box's dropped list (#861): a press on the combo's button and its release (who has the capture, when the list is told 0x01AE), the press held and moved into the list, a program taking the capture, the pointer over the list, a press and a release on an item, a press outside (on the desktop, the program's window, the combo's button), F4, the arrows, Enter and Escape sent and as a message loop gives them, WM_GETDLGCODE, the list dropping on the edit's text, an empty list, how high the list drops for the height the combo was made with (CBS_NOINTEGRALHEIGHT too) and where at the foot of the screen, an owner-drawn combo's list style, WM_MEASUREITEM and WM_DRAWITEM, and LB_SETCARETINDEX of a single-selection list box | `crates/otw-win32-core/src/win32/testdata/combo861-drop-windows.txt` (Server 2022; Server 2025's lines are the same), replayed step by step in `controls/combo_tests.rs` |
 | `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) and `trackbar916v6-windows.txt` (version 6) |
 | `track982.c` (and built with `/DTRACK_V6`) | the trackbar past trackbar916.c (#982): TBS_TOOLTIPS' tool (its flags and text) and every message and notification between the tooltip, the trackbar and its parent while the thumb is dragged (both subclassed), the parent writing its own TTN_GETDISPINFOW text; which NM_CUSTOMDRAW items a whole repaint announces after each of 40 changes (and whether the change invalidated the control); the wheel with TBS_NOTIFYBEFOREMOVE | `crates/otw-win32-comctl/src/win32/testdata/track982-windows.txt` and `track982v6-windows.txt` (replayed by the tests of `trackbar.rs`) |
+| `track1004.c` (and built with `/DTRACK_V6`) | how the trackbar paints (#1004): the parent's messages during a paint with and without TBS_TRANSPARENTBKGND and the pixels it gets, the thumb in five states for seven styles, WM_PRINTCLIENT and WM_PAINT with a memory DC, and the tooltip's NM_CUSTOMDRAW as the trackbar and its parent get it | `crates/otw-win32-comctl/src/win32/testdata/track1004-windows.txt` and `track1004v6-windows.txt` (replayed by the tests of `trackbar.rs`) |
 | `tabs917.c` | a tab control whose tabs do not fit in one row (#917): when its up-down comes and goes, its place, style, id and range, the tabs' rectangles after a click on its buttons (and what the control and its parent are told), TCM_SETCURSEL, the keys, a click on a tab it cuts off, TCM_SETCURFOCUS, WM_HSCROLL from the program, tabs deleted and the control resized while scrolled, TCM_HITTEST along the tabs; and the hit tests and places of #918: HDM_HITTEST along headers of eleven sets of widths, a tree view's label rectangles and TVM_HITTEST along its rows with eleven sets of styles and image lists of several sizes, TB_HITTEST over ten toolbars, tracking tooltips' windows, where a date picker's calendar drops (DTS_RIGHTALIGN, borders); all in an unmirrored and a WS_EX_LAYOUTRTL window | `crates/otw-win32-comctl/src/win32/testdata/tabs917-windows.txt` (replayed by the tests of `tabs.rs`, `header.rs`, `treeview.rs`, `commctrl.rs`, `datetime.rs` and `tooltips.rs` there) |
 | `tabs968.c` (and built with `/DTABS_V6`) | a tab control's default tab sizes (#968): tabs labelled from 8 to 128 pixels wide in the default font, under TCM_SETMINTABWIDTH and TCM_SETPADDING (after and before the tabs), WM_SETFONT of six fonts, image lists of four sizes, TCS_BUTTONS, TCS_FLATBUTTONS, TCS_BOTTOM, TCS_FIXEDWIDTH and TCS_FORCELABELLEFT, with TCM_HITTEST along them (an image's TCHT_ONITEMICON, #969); TCM_SETMINTABWIDTH's answers; and a tracking balloon tooltip's size by its text, title and margin, TTM_ADJUSTRECT, put past the screen's bottom (#971) | `crates/otw-win32-comctl/src/win32/testdata/tabs968-windows.txt` and `tabs968v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `tabs980.c` (and built with `/DTABS_V6`) | what tabs968.c left open: a tab control's tabs under TCM_SETPADDING (#980) sent after the tabs (alone, after TCM_SETMINTABWIDTH, then a tab inserted, a label changed, a resize, WM_SETFONT, an image list) and before them (twenty paddings, then WM_SETFONT of three fonts, with an image list, TCS_BUTTONS, TCS_FIXEDWIDTH and owner-drawn tabs), with TCM_HITTEST along them; and a tracking balloon tooltip's size (#981) by its lines, its font, a title with and without an icon and TTM_SETMARGIN, beside the text's DT_CALCRECT and the title's extent in bold, and in version 6 the TOOLTIP theme's parts' fonts and content margins | `crates/otw-win32-comctl/src/win32/testdata/tabs980-windows.txt` and `tabs980v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
@@ -1212,6 +1213,37 @@ and a press's timing). What it settled:
 * (From trackbar916's pictures, read again: a WS_EX_LAYOUTRTL trackbar's
   pixels read through its mirrored DC are the plain picture's; there is
   no tick a pixel off.)
+
+Run 50509676969 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022 10.0.20348, a workflow of its own on branch `ci-1004`: `cl /nologo
+/W3 track1004.c user32.lib gdi32.lib comctl32.lib` and the same with
+`/DTRACK_V6 /Fetrack1004v6.exe`): #1004. Server 2025's output of both
+builds is kept (Server 2022's is the same but for COLOR_HIGHLIGHT and
+the tooltip's uninitialised uItemState). What it settled:
+
+* Every paint sends the parent WM_CTLCOLORSTATIC (wParam a DC, lParam
+  the trackbar) before NM_CUSTOMDRAW's CDDS_PREPAINT, in both versions;
+  the brush it answers is not used (the background stays COLOR_BTNFACE).
+* Version 6's TBS_TRANSPARENTBKGND asks the parent for its background
+  after that: WM_ERASEBKGND (lParam 0), then WM_PRINTCLIENT (PRF_CLIENT),
+  the DC's viewport origin moved by the control's place in the parent
+  (-10,-10 for a control at 10,10); version 5 ignores the style.
+* WM_PRINTCLIENT and WM_PAINT with a memory DC's handle draw the same
+  pixels as the screen's, the parent asked as for a paint (with a DC of
+  the control's own, not the one given); WM_PAINT with a DC leaves the
+  window invalid.
+* The tooltip's NM_CUSTOMDRAW (CDDS_PREPAINT, uDrawFlags 420 when it
+  measures, 20 when it draws) goes to the trackbar, which passes it on to
+  its parent (wParam and idFrom the trackbar) and answers 0 whatever the
+  parent answered.
+* Version 6's thumb: TUS_HOT under the pointer, TUS_PRESSED held,
+  TUS_DISABLED, drawn as normal with the focus; the pointed parts are 11
+  x 19, their last five lines 11, 9, 7, 5, 3 wide with end pixels half
+  the thumb's colour and half what is under them; TBS_BOTH's block a
+  pixel narrower and shorter than the thumb's rectangle; each centred in
+  the rectangle. The channel and ticks do not change with the state. The
+  focus rectangle is DrawFocusRect's (the edge's pixels with x + y odd
+  inverted) in both versions.
 
 Runs 50505602664, 50506224320 and 50507401205 (2026-12-19, Windows Server
 2025 10.0.26100 and Server 2022 10.0.20348, a workflow of its own on

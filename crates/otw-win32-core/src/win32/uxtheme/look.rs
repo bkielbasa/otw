@@ -619,7 +619,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             let color = match state {
                 2 => theme::ACCENT,
                 3 => ACCENT_PRESSED,
-                5 => LINE_DISABLED,
+                // (Not the channel's outline: a disabled thumb shows on it.)
+                5 => GLYPH_DISABLED,
                 _ => theme::ACCENT_STRONG,
             };
             Look::new().fill(color).border(color).radius(3)

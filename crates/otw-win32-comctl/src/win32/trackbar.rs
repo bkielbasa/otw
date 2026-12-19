@@ -46,8 +46,20 @@
 //! and `track982v6-windows.txt`) measured the rest: the tooltip's tool
 //! (flags 63, its text asked of the trackbar, which passes the tooltip's
 //! notifications on to its parent) and which NM_CUSTOMDRAW items a paint
-//! announces (only those drawn anew since the last one). Still not done:
-//! version 6's themed look and TBS_TRANSPARENTBKGND.
+//! announces (only those drawn anew since the last one).
+//!
+//! `scripts/windows-oracle/track1004.c` (#1004, `testdata/track1004-windows.txt`
+//! and `track1004v6-windows.txt`) measured how it paints: the parent is
+//! sent WM_CTLCOLORSTATIC at every paint (its brush unused), version 6's
+//! TBS_TRANSPARENTBKGND asks the parent for its background
+//! (WM_ERASEBKGND, WM_PRINTCLIENT, the viewport moved under the control),
+//! WM_PRINTCLIENT and WM_PAINT with a DC draw the same picture into it
+//! (the window stays invalid), the tooltip's NM_CUSTOMDRAW is passed on
+//! to the parent, and version 6's thumb in each state. Version 6 draws
+//! the theme's parts in the shapes Windows' theme has (pictures of
+//! `trackbar916v6-windows.txt` and `track1004v6-windows.txt`, replayed
+//! pixel by pixel as parts) in the colours of OTW's built-in visual
+//! style.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -56,7 +68,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{
     gdi::sys_color,
-    gfx::Rect,
+    gfx::{Rect, Rgb},
     user,
     x64::{Layout, View, F},
     ApiContext, GuestMemory,
@@ -111,6 +123,9 @@ pub const TBS_TOOLTIPS: u32 = 0x0100;
 pub const TBS_REVERSED: u32 = 0x0200;
 pub const TBS_DOWNISLEFT: u32 = 0x0400;
 pub const TBS_NOTIFYBEFOREMOVE: u32 = 0x0800;
+/// Version 6: the parent's background behind it (WM_ERASEBKGND and
+/// WM_PRINTCLIENT, as DrawThemeParentBackground).
+pub const TBS_TRANSPARENTBKGND: u32 = 0x1000;
 
 /// WM_HSCROLL's and WM_VSCROLL's codes.
 pub const TB_LINEUP: u32 = 0;
@@ -144,6 +159,8 @@ pub const NMTRBTHUMBPOSCHANGING: Layout = Layout::new(&[F::P, F::P, F::D, F::Ali
 const NMHDR: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP]);
 
 const WM_NOTIFY: u32 = 0x004E;
+const WM_CTLCOLORSTATIC: u32 = 0x0138;
+const WM_PRINTCLIENT: u32 = 0x0318;
 const WM_HSCROLL: u32 = 0x0114;
 const WM_VSCROLL: u32 = 0x0115;
 
@@ -232,6 +249,8 @@ pub struct Trackbar {
     pub dirty: u8,
     /// The client area's size the last layout was made for.
     pub laid_size: (i32, i32),
+    /// Version 6: the pointer is over the thumb (drawn hot).
+    pub hot: bool,
 }
 
 /// Nothing changed since the last paint: Windows draws it again from its
@@ -246,7 +265,7 @@ pub const ALL_DIRTY: u8 = 2;
 
 impl Default for Trackbar {
     fn default() -> Self {
-        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false, dirty: ALL_DIRTY, laid_size: (0, 0) }
+        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false, dirty: ALL_DIRTY, laid_size: (0, 0), hot: false }
     }
 }
 
@@ -852,17 +871,30 @@ fn hide_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
 }
 
+/// Version 6's hot thumb (`track1004.c`, "states": the pointer on the
+/// thumb draws it in TUS_HOT), watched with TME_LEAVE.
+fn set_hot(ctx: &ApiContext, hwnd: u32, hot: bool) {
+    if with_trackbar(ctx, hwnd, |t| core::mem::replace(&mut t.hot, hot)) != hot {
+        if hot {
+            ctx.shared.borrow_mut().gui.mouse_leave = hwnd;
+        }
+        redraw_later(ctx, hwnd, THUMB_DIRTY);
+    }
+}
+
 /// Its tooltip's notifications (#982, `track982.c`): TTN_GETDISPINFOW
 /// answered with the position in szText ("lpszText szText \"50\""), then
 /// passed on to the parent, which may write its own; TTN_SHOW puts the
-/// tip, then goes on to the parent; TTN_POP goes on to it. All answered
-/// 0. None from another window.
+/// tip, then goes on to the parent; TTN_POP goes on to it; so does the
+/// tooltip's NM_CUSTOMDRAW (#1004, `track1004.c`, "tipdraw": the parent
+/// gets it with wParam the trackbar, and whatever it answers the
+/// trackbar answers 0). All answered 0. None from another window.
 fn tip_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wparam: u32, lparam: u32) -> Option<u32> {
     use crate::win32::tooltips::{DISPINFO_W, DI_SZTEXT, DI_TEXT, TTN_GETDISPINFOW, TTN_POP, TTN_SHOW};
     let (tip, parent, pos) = with_trackbar(ctx, hwnd, |t| (t.tip, t.notify, t.pos));
     let view = View::new(memory, &NMHDR, lparam);
     let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
-    if tip == 0 || from != tip || !matches!(code, TTN_GETDISPINFOW | TTN_SHOW | TTN_POP) {
+    if tip == 0 || from != tip || !matches!(code, TTN_GETDISPINFOW | TTN_SHOW | TTN_POP | crate::win32::header::NM_CUSTOMDRAW) {
         return None;
     }
     match code {
@@ -1092,6 +1124,9 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 (t.track, to)
             });
             if ctx.shared.borrow().gui.capture != hwnd {
+                // Version 6: the thumb is hot while the pointer is on it.
+                let over = crate::win32::uxtheme::themed(ctx) && enabled(ctx, hwnd) && with_trackbar(ctx, hwnd, |t| t.thumb_rect(size).contains(x, y));
+                set_hot(ctx, hwnd, over);
                 return 0;
             }
             match track {
@@ -1145,11 +1180,24 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             0
         }
+        // WM_PAINT (into wParam's DC when it is one, the window left
+        // invalid), WM_PRINTCLIENT: the same picture (#1004).
         0x000F => {
-            paint(ctx, memory, hwnd);
+            paint(ctx, memory, hwnd, (wparam != 0).then_some(wparam));
+            0
+        }
+        WM_PRINTCLIENT => {
+            if wparam != 0 {
+                paint(ctx, memory, hwnd, Some(wparam));
+            }
             0
         }
         0x0014 => 1,
+        // WM_MOUSELEAVE: the thumb no longer hot.
+        user::WM_MOUSELEAVE => {
+            set_hot(ctx, hwnd, false);
+            0
+        }
         TBM_GETPOS => with_trackbar(ctx, hwnd, |t| t.pos) as u32,
         TBM_GETRANGEMIN => with_trackbar(ctx, hwnd, |t| t.min) as u32,
         TBM_GETRANGEMAX => with_trackbar(ctx, hwnd, |t| t.max) as u32,
@@ -1366,6 +1414,8 @@ pub struct Picture {
     pub selection: Option<Rect>,
     /// The tick lines: each a rectangle one pixel wide.
     pub ticks: Vec<Rect>,
+    /// The selection's ends: the small triangles by its ticks.
+    pub marks: Vec<Rect>,
     /// The thumb points this way across (-1 up or left, 1 down or right,
     /// 0: a plain block).
     pub point: i32,
@@ -1380,6 +1430,7 @@ pub fn picture(t: &Trackbar, size: (i32, i32)) -> Picture {
     let g = t.geometry(size);
     let thumb = Rect::new(t.thumb_at, g.top, t.thumb_at + g.width, g.top + g.length);
     let mut ticks = Vec::new();
+    let mut marks = Vec::new();
     let both = t.style & TBS_BOTH != 0;
     let first = t.style & TBS_TOP != 0;
     if t.style & TBS_NOTICKS == 0 {
@@ -1402,10 +1453,10 @@ pub fn picture(t: &Trackbar, size: (i32, i32)) -> Picture {
                 for i in 0..3 {
                     let (l, r) = if way < 0 { (x - i, x + 1) } else { (x, x + i + 1) };
                     if both || first {
-                        ticks.push(Rect::new(l, g.top - 2 - i, r, g.top - 1 - i));
+                        marks.push(Rect::new(l, g.top - 2 - i, r, g.top - 1 - i));
                     }
                     if both || !first {
-                        ticks.push(Rect::new(l, thumb.bottom + 1 + i, r, thumb.bottom + 2 + i));
+                        marks.push(Rect::new(l, thumb.bottom + 1 + i, r, thumb.bottom + 2 + i));
                     }
                 }
             }
@@ -1419,17 +1470,87 @@ pub fn picture(t: &Trackbar, size: (i32, i32)) -> Picture {
     } else {
         1
     };
-    Picture { channel: t.turned(g.channel), thumb: t.turned(thumb), selection: selection.map(|r| t.turned(r)), ticks: ticks.into_iter().map(|r| t.turned(r)).collect(), point }
+    Picture { channel: t.turned(g.channel), thumb: t.turned(thumb), selection: selection.map(|r| t.turned(r)), ticks: ticks.into_iter().map(|r| t.turned(r)).collect(), marks: marks.into_iter().map(|r| t.turned(r)).collect(), point }
 }
 
-fn painted(ctx: &ApiContext, hwnd: u32, draw: impl FnOnce(&mut user::Painter<'_>)) {
-    let mut shared = ctx.shared.borrow_mut();
-    user::with_painter(&mut shared, hwnd, true, draw);
+/// Drawing in a client area's own terms: `map` turns a client rectangle
+/// into the surface's (the DC's mapping and mirroring).
+pub struct Canvas<'a, 'b> {
+    pub p: &'a mut user::Painter<'b>,
+    pub map: &'a dyn Fn(Rect) -> Rect,
 }
 
-/// Paint it: the parent asked first (NM_CUSTOMDRAW: CDDS_PREPAINT, then
-/// with CDRF_NOTIFYITEMDRAW the ticks, the channel and the thumb, each of
-/// which it may draw itself; CDDS_POSTPAINT when it asks for it).
+impl Canvas<'_, '_> {
+    pub fn fill(&mut self, r: Rect, colour: Rgb) {
+        if r.width() > 0 && r.height() > 0 {
+            let d = (self.map)(r);
+            self.p.fill(d, colour);
+        }
+    }
+
+    fn pixel(&mut self, x: i32, y: i32, colour: Rgb) {
+        self.fill(Rect::new(x, y, x + 1, y + 1), colour);
+    }
+
+    /// Change the pixel at (`x`, `y`) by what is there.
+    fn change(&mut self, x: i32, y: i32, how: impl FnOnce(Rgb) -> Rgb) {
+        let d = (self.map)(Rect::new(x, y, x + 1, y + 1));
+        if let Some(under) = self.p.surface.get(d.left, d.top) {
+            self.p.fill(d, how(under & 0xFF_FFFF));
+        }
+    }
+}
+
+/// Half one colour, half the other (rounded down).
+pub fn half(a: Rgb, b: Rgb) -> Rgb {
+    [16, 8, 0].iter().fold(0, |acc, &s| acc | (((a >> s & 0xFF) + (b >> s & 0xFF)) / 2) << s)
+}
+
+/// Draw on DC `hdc` in its client terms.
+fn on_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, draw: impl FnOnce(&mut Canvas<'_, '_>)) {
+    crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let mut p = user::Painter { surface: target.surface, clip: target.clip.clone(), ox: 0, oy: 0, mirror: None };
+        let map = |r: Rect| dctx.rect(r.left, r.top, r.right, r.bottom);
+        draw(&mut Canvas { p: &mut p, map: &map });
+    });
+}
+
+/// TBS_TRANSPARENTBKGND (version 6, `track1004.c`, "background"): the
+/// parent is sent WM_ERASEBKGND (lParam 0), then WM_PRINTCLIENT
+/// (PRF_CLIENT), with the DC's viewport origin moved by the control's
+/// place in the parent's client area (-10,-10 for a control at 10,10),
+/// so the parent's picture lands under the control.
+fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
+    const WM_PRINTCLIENT: u32 = 0x0318;
+    const PRF_CLIENT: u32 = 0x4;
+    let (parent, offset) = {
+        let shared = ctx.shared.borrow();
+        let Some(parent) = shared.gui.window(hwnd).map(|w| w.parent).filter(|&p| p != 0) else { return };
+        let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+        let (px, py) = user::client_screen_origin(&shared.gui, parent);
+        (parent, (cx - px, cy - py))
+    };
+    let Some(saved) = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.viewport_org) else { return };
+    let set = |org: (i32, i32)| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.viewport_org = org;
+        }
+    };
+    set((saved.0 - offset.0, saved.1 - offset.1));
+    user::send(ctx, memory, parent, user::WM_ERASEBKGND, hdc, 0);
+    user::send(ctx, memory, parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
+    set(saved);
+}
+
+/// Paint it, through BeginPaint (`given` None) or into a DC given with
+/// WM_PAINT or WM_PRINTCLIENT (`track1004.c`, "print": the same pixels;
+/// the window is left as invalid as it was). The parent is sent
+/// WM_CTLCOLORSTATIC first (lParam the control; its brush is not used,
+/// the background is COLOR_BTNFACE in both versions), then with
+/// TBS_TRANSPARENTBKGND in version 6 asked for its own background, then
+/// asked with NM_CUSTOMDRAW: CDDS_PREPAINT, then with CDRF_NOTIFYITEMDRAW
+/// the ticks, the channel and the thumb, each of which it may draw itself;
+/// CDDS_POSTPAINT when it asks for it.
 ///
 /// Windows (#982, `track982.c`) draws from a bitmap of its own and asks
 /// about the items it draws anew only: none when nothing changed since
@@ -1438,9 +1559,12 @@ fn painted(ctx: &ApiContext, hwnd: u32, draw: impl FnOnce(&mut user::Painter<'_>
 /// colours. CDDS_POSTPAINT carries the thumb's item and rectangle when
 /// the thumb was drawn anew, else item 0 with no rectangle. Version 6
 /// says CDIS_SELECTED of a thumb that is held.
-fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let ps = user::scratch(ctx, 80);
-    let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, given: Option<u32>) {
+    let ps = if given.is_none() { user::scratch(ctx, 80) } else { 0 };
+    let hdc = match given {
+        Some(hdc) => hdc,
+        None => user::begin_paint(ctx, memory, hwnd, ps),
+    };
     let size = client_size(ctx, hwnd);
     let t = with_trackbar(ctx, hwnd, |t| {
         let copy = t.clone();
@@ -1452,6 +1576,16 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let pic = picture(&t, size);
     let nothing = Rect::new(0, 0, 0, 0);
     let thumb_state = if t.themed && matches!(t.track, Track::Thumb(_)) { CDIS_SELECTED } else { 0 };
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    if exists(ctx, parent) {
+        user::send(ctx, memory, parent, WM_CTLCOLORSTATIC, hdc, hwnd);
+    }
+    let look = Look { themed: t.themed, vertical: t.vertical(), disabled, focused, pressed: matches!(t.track, Track::Thumb(_)), hot: t.hot };
+    if t.themed && t.style & TBS_TRANSPARENTBKGND != 0 {
+        parent_background(ctx, memory, hwnd, hdc);
+    } else {
+        on_dc(ctx, memory, hdc, |c| c.fill(Rect::new(0, 0, size.0, size.1), sys_color(15)));
+    }
     let answer = custom_draw(ctx, memory, hwnd, hdc, CDDS_PREPAINT, 0, nothing, if focused { CDIS_FOCUS } else { 0 });
     if answer & CDRF_SKIPDEFAULT == 0 {
         let items = answer & CDRF_NOTIFYITEMDRAW != 0;
@@ -1460,40 +1594,17 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let state = if item == TBCD_THUMB { thumb_state } else { 0 };
             items && anew(item) && custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPREPAINT, item, rect, state) & CDRF_SKIPDEFAULT != 0
         };
-        painted(ctx, hwnd, |p| p.fill(Rect::new(0, 0, size.0, size.1), sys_color(15)));
         if !own(memory, TBCD_TICS, nothing) {
-            painted(ctx, hwnd, |p| {
-                for tick in &pic.ticks {
-                    p.fill(*tick, sys_color(if disabled { 17 } else { 18 }));
-                }
-            });
+            on_dc(ctx, memory, hdc, |c| draw_ticks(c, &pic, &look));
         }
         if !own(memory, TBCD_CHANNEL, pic.channel) {
-            painted(ctx, hwnd, |p| {
-                p.fill(pic.channel, sys_color(5));
-                p.sunken(pic.channel);
-                if let Some(sel) = pic.selection {
-                    p.fill(sel, sys_color(13));
-                }
-            });
+            on_dc(ctx, memory, hdc, |c| draw_channel(c, &pic, &look));
         }
         if !own(memory, TBCD_THUMB, pic.thumb) && t.style & TBS_NOTHUMB == 0 {
-            let pressed = matches!(t.track, Track::Thumb(_));
-            painted(ctx, hwnd, |p| draw_thumb(p, &pic, t.vertical(), pressed, disabled));
+            on_dc(ctx, memory, hdc, |c| draw_thumb(c, &pic, &look));
         }
         if focused {
-            painted(ctx, hwnd, |p| {
-                // A dotted line round the control.
-                let colour = sys_color(16);
-                for x in (0..size.0).step_by(2) {
-                    p.pixel(x, 0, colour);
-                    p.pixel(x, size.1 - 1, colour);
-                }
-                for y in (0..size.1).step_by(2) {
-                    p.pixel(0, y, colour);
-                    p.pixel(size.0 - 1, y, colour);
-                }
-            });
+            on_dc(ctx, memory, hdc, |c| draw_focus(c, size));
         }
         if answer & CDRF_NOTIFYPOSTPAINT != 0 {
             if anew(TBCD_THUMB) {
@@ -1503,18 +1614,170 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             }
         }
     }
-    user::end_paint(ctx, hwnd, hdc);
-    user::free_scratch(ctx, ps);
+    if given.is_none() {
+        user::end_paint(ctx, hwnd, hdc);
+        user::free_scratch(ctx, ps);
+    }
 }
 
-/// The thumb: a block, with a point half its width long at the end the
-/// ticks are on; an outline round its face, darker while it is held.
-fn draw_thumb(p: &mut user::Painter<'_>, pic: &Picture, vertical: bool, pressed: bool, disabled: bool) {
+/// How the parts are drawn.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look {
+    /// Version 6: the theme's parts (TKP_*).
+    pub themed: bool,
+    pub vertical: bool,
+    pub disabled: bool,
+    pub focused: bool,
+    pub pressed: bool,
+    pub hot: bool,
+}
+
+impl Look {
+    /// A part's colour in the built-in visual style: its fill, else its
+    /// outline.
+    fn part(&self, part: i32, state: i32) -> (Rgb, Rgb) {
+        use crate::win32::uxtheme::look::{look, Class};
+        let Some(found) = look(Class::TrackBar, part, state) else { return (0, 0) };
+        let fill = found.fill.or(found.border).unwrap_or(0);
+        (fill, found.border.unwrap_or(fill))
+    }
+
+    /// TUS_NORMAL, TUS_HOT, TUS_PRESSED, TUS_FOCUSED, TUS_DISABLED.
+    fn thumb_state(&self) -> i32 {
+        if self.disabled {
+            5
+        } else if self.pressed {
+            3
+        } else if self.hot {
+            2
+        } else if self.focused {
+            4
+        } else {
+            1
+        }
+    }
+}
+
+/// The ticks and the selection's triangles: version 5 in COLOR_BTNTEXT
+/// (COLOR_BTNSHADOW disabled); version 6 the ticks in TKP_TICS's
+/// (TKP_TICSVERT's) colour, disabled too, the triangles in
+/// COLOR_BTNTEXT (`trackbar916v6-windows.txt`, `track1004v6.txt`).
+pub fn draw_ticks(c: &mut Canvas<'_, '_>, pic: &Picture, look: &Look) {
+    let plain = sys_color(if look.disabled && !look.themed { 16 } else { 18 });
+    let ticks = if look.themed { look.part(if look.vertical { 10 } else { 9 }, 1).0 } else { plain };
+    for tick in &pic.ticks {
+        c.fill(*tick, ticks);
+    }
+    for mark in &pic.marks {
+        c.fill(*mark, plain);
+    }
+}
+
+/// The channel: version 5 sunken in COLOR_WINDOW; version 6 a square
+/// ring in TKP_TRACK's (TKP_TRACKVERT's) outline round its fill, the same
+/// disabled. The selection's bar in COLOR_HIGHLIGHT in both.
+pub fn draw_channel(c: &mut Canvas<'_, '_>, pic: &Picture, look: &Look) {
+    let r = pic.channel;
+    if look.themed {
+        let (fill, ring) = look.part(if look.vertical { 2 } else { 1 }, 1);
+        c.fill(r, ring);
+        c.fill(Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), fill);
+    } else {
+        c.fill(r, sys_color(5));
+        c.p.sunken((c.map)(r));
+    }
+    if let Some(sel) = pic.selection {
+        c.fill(sel, sys_color(13));
+    }
+}
+
+/// The dotted focus rectangle round the control: every other pixel of
+/// its edge inverted, those whose x + y is odd (DrawFocusRect's; 0f0f0f
+/// on f0f0f0 in `track1004.c`'s pictures, both versions).
+pub fn draw_focus(c: &mut Canvas<'_, '_>, size: (i32, i32)) {
+    let (w, h) = size;
+    let mut dots: Vec<(i32, i32)> = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).collect();
+    dots.extend((1..h - 1).flat_map(|y| [(0, y), (w - 1, y)]));
+    dots.sort_unstable();
+    dots.dedup();
+    for (x, y) in dots {
+        if (x + y) & 1 == 1 {
+            c.change(x, y, |under| under ^ 0xFF_FFFF);
+        }
+    }
+}
+
+/// Version 6's thumb as the theme draws it (`trackbar916v6-windows.txt`
+/// and `track1004v6.txt`): a pointed thumb (TKP_THUMBBOTTOM, TOP, LEFT,
+/// RIGHT) 11 x 19, its last five lines towards the point 11, 9, 7, 5 and
+/// 3 wide with their end pixels half the thumb's colour and half what is
+/// under them, at most that size; with TBS_BOTH a block (TKP_THUMB,
+/// TKP_THUMBVERT) a pixel shorter and narrower than the rectangle (10 x
+/// 21 of 11 x 22, 23 of 24 with a selection range). Each in the middle
+/// of the thumb's rectangle, rounded up and left (a TBS_FIXEDLENGTH thumb
+/// 15 x 30 is drawn 11 x 19, 2 from its left and 5 from its top).
+pub const THUMB_POINTED_V6: (i32, i32) = (THUMB_WIDTH_V6, THUMB_LENGTH_V6);
+
+/// The thumb in its state: version 5 a raised block with a point, version
+/// 6 the theme's part (see [`THUMB_POINTED_V6`]).
+pub fn draw_thumb(c: &mut Canvas<'_, '_>, pic: &Picture, look: &Look) {
+    if !look.themed {
+        draw_thumb_v5(c, pic, look);
+        return;
+    }
+    // Along and across: x along, y across.
+    let r = if look.vertical { Rect::new(pic.thumb.top, pic.thumb.left, pic.thumb.bottom, pic.thumb.right) } else { pic.thumb };
+    let (w, l) = if pic.point == 0 { (r.width() - 1, r.height() - 1) } else { (THUMB_POINTED_V6.0.min(r.width()), THUMB_POINTED_V6.1.min(r.height())) };
+    let (left, top) = (r.left + (r.width() - w) / 2, r.top + (r.height() - l) / 2);
+    let part = match (look.vertical, pic.point) {
+        (false, 0) => 3,
+        (false, 1) => 4,
+        (false, _) => 5,
+        (true, 0) => 6,
+        (true, 1) => 8,
+        (true, _) => 7,
+    };
+    let colour = look.part(part, look.thumb_state()).0;
+    let taper = if pic.point == 0 { 0 } else { (w / 2).min(l) };
+    let vertical = look.vertical;
+    for line in 0..l {
+        // How far from the point this line is (the point's line 0).
+        let from_point = match pic.point {
+            1 => l - 1 - line,
+            -1 => line,
+            _ => l,
+        };
+        let inset = if from_point < taper { taper - 1 - from_point } else { 0 };
+        let tapered = from_point < taper;
+        let (x0, x1) = (left + inset, left + w - inset);
+        let y = top + line;
+        let at = |x: i32| if vertical { (y, x) } else { (x, y) };
+        if tapered {
+            for x in [x0, x1 - 1] {
+                let (px, py) = at(x);
+                c.change(px, py, |under| half(colour, under));
+            }
+            for x in x0 + 1..x1 - 1 {
+                let (px, py) = at(x);
+                c.pixel(px, py, colour);
+            }
+        } else {
+            let row = if vertical { Rect::new(y, x0, y + 1, x1) } else { Rect::new(x0, y, x1, y + 1) };
+            c.fill(row, colour);
+        }
+    }
+}
+
+/// Version 5's thumb: a block, with a point half its width long at the
+/// end the ticks are on; an outline round its face, darker while it is
+/// held.
+fn draw_thumb_v5(c: &mut Canvas<'_, '_>, pic: &Picture, look: &Look) {
+    let vertical = look.vertical;
     // Along and across again: the thumb's lines run along.
     let r = if vertical { Rect::new(pic.thumb.top, pic.thumb.left, pic.thumb.bottom, pic.thumb.right) } else { pic.thumb };
     let tip = if pic.point == 0 { 0 } else { r.width() / 2 };
-    let face = sys_color(if pressed { 22 } else { 15 });
-    let edge = sys_color(if disabled { 16 } else { 21 });
+    let face = sys_color(if look.pressed { 22 } else { 15 });
+    let edge = sys_color(if look.disabled { 16 } else { 21 });
     // Each line across: how much narrower it is than the block.
     let narrow = |line: i32| -> i32 {
         let from_end = if pic.point > 0 { r.bottom - 1 - line } else { line - r.top };
@@ -1526,9 +1789,9 @@ fn draw_thumb(p: &mut user::Painter<'_>, pic: &Picture, vertical: bool, pressed:
     };
     let mut put = |along0: i32, along1: i32, across: i32, colour| {
         if vertical {
-            p.vline(across, along0, along1, colour);
+            c.fill(Rect::new(across, along0, across + 1, along1), colour);
         } else {
-            p.hline(along0, along1, across, colour);
+            c.fill(Rect::new(along0, across, along1, across + 1), colour);
         }
     };
     for line in r.top..r.bottom {
@@ -1583,6 +1846,14 @@ mod tests {
         draws: bool,
         /// The text a parent writes in TTN_GETDISPINFOW (#982).
         own_text: Option<&'static str>,
+        /// What the parent is sent while painting written down as
+        /// `track1004.c` writes it (#1004).
+        messages: bool,
+        /// WM_PRINTCLIENT painted as `track1004.c`'s parent paints it:
+        /// blue left of x 110 of its client area, yellow right of it.
+        own_background: bool,
+        /// The answer to its tooltip's NM_CUSTOMDRAW.
+        tip_answer: u32,
     }
 
     impl Parent {
@@ -1608,6 +1879,30 @@ mod tests {
             assert_eq!(func, PARENT_PROC);
             let (msg, wparam, lparam) = (args[1], args[2], args[3]);
             let ctx = self.ctx.clone();
+            if self.messages && matches!(msg, WM_CTLCOLORSTATIC | 0x0014 | WM_PRINTCLIENT) {
+                let name = match msg {
+                    WM_CTLCOLORSTATIC => "WM_CTLCOLORSTATIC",
+                    0x0014 => "WM_ERASEBKGND",
+                    _ => "WM_PRINTCLIENT",
+                };
+                let org = ctx.shared.borrow().gdi.dcs.get(&wparam).map(|dc| dc.attrs.viewport_org).unwrap();
+                let lparam = match msg {
+                    WM_PRINTCLIENT => format!("{lparam:x}"),
+                    _ if is_trackbar(&ctx, lparam) => "the trackbar".into(),
+                    _ => format!("{lparam}"),
+                };
+                // (Windows passes a DC of its own bitmap; OTW the DC it
+                // paints on, the given one too.)
+                self.log.push(format!("the parent: {name}, wParam a DC (viewport origin {},{}), lParam {lparam}", org.0, org.1));
+            }
+            if msg == WM_PRINTCLIENT && self.own_background {
+                crate::win32::gdi::with_dc(&ctx, self, wparam, |target, dctx| {
+                    for (r, colour) in [(dctx.rect(0, 0, 110, 400), 0x0000FF), (dctx.rect(110, 0, 500, 400), 0xFFFF00)] {
+                        target.fill_rect(r, &crate::win32::gfx::Fill::Solid(colour), crate::win32::gfx::R2_COPYPEN, (0, 0), dctx.mono);
+                    }
+                });
+                return Some(0);
+            }
             match msg {
                 WM_HSCROLL | WM_VSCROLL => {
                     let from = if is_trackbar(&ctx, lparam) { "it".to_string() } else { format!("{lparam:x}") };
@@ -1635,6 +1930,9 @@ mod tests {
                                 }
                             }
                             self.log.push(line);
+                            if code == crate::win32::header::NM_CUSTOMDRAW {
+                                return Some(self.tip_answer);
+                            }
                         }
                         return Some(0);
                     }
@@ -1666,6 +1964,9 @@ mod tests {
                             if self.draws {
                                 self.log.push(format!("NM_CUSTOMDRAW {name} item {item} rc {} {} {} {} state {state:x}", r.left, r.top, r.right, r.bottom));
                             }
+                            if self.messages {
+                                self.log.push(format!("the parent: NM_CUSTOMDRAW {name} item {item} hdc a DC"));
+                            }
                             Some(match stage {
                                 CDDS_PREPAINT => self.draw,
                                 CDDS_ITEMPREPAINT if self.skip.contains(&item) => CDRF_SKIPDEFAULT,
@@ -1693,7 +1994,7 @@ mod tests {
             shared.gui.active_hwnd = PARENT;
             shared.uxtheme.themed = themed;
         }
-        let parent = Parent { memory: Sparse::new(4), ctx: ctx.clone(), log: Vec::new(), draw: 0, skip: Vec::new(), refuse: false, draws: false, own_text: None };
+        let parent = Parent { memory: Sparse::new(4), ctx: ctx.clone(), log: Vec::new(), draw: 0, skip: Vec::new(), refuse: false, draws: false, own_text: None, messages: false, own_background: false, tip_answer: 0 };
         (ctx, parent)
     }
 
@@ -2770,7 +3071,7 @@ mod tests {
             };
             // What is inside the window: a low control cuts the end ticks.
             let of = |rects: &[Rect]| -> std::collections::BTreeSet<(i32, i32)> { rects.iter().flat_map(|r| (r.top..r.bottom).flat_map(move |y| (r.left..r.right).map(move |x| (x, y)))).filter(|&(x, y)| x >= 0 && y >= 0 && x < w && y < h).collect() };
-            assert_eq!(of(&pic.ticks), cells(b'k'), "the ticks of {rest}");
+            assert_eq!(of(&[pic.ticks.clone(), pic.marks.clone()].concat()), cells(b'k'), "the ticks of {rest}");
             assert_eq!(of(&pic.selection.into_iter().collect::<Vec<_>>()), cells(b'H'), "the selection of {rest}");
             pictures += 1;
         }
@@ -2831,5 +3132,399 @@ mod tests {
     #[test]
     fn the_notification_is_laid_out_as_windows_does() {
         assert_eq!((NMTRBTHUMBPOSCHANGING.size(false), NMTRBTHUMBPOSCHANGING.size(true)), (20, 32));
+    }
+
+    const ORACLE_1004: &str = include_str!("testdata/track1004-windows.txt");
+    const ORACLE_1004_V6: &str = include_str!("testdata/track1004v6-windows.txt");
+
+    /// What drew each pixel of Windows' picture `rows` (letters as the
+    /// probes print them, `legend` the "X is bbggrr" lines): '.' the
+    /// background, 't' a tick (c4c4c4), 'r' the channel's ring (d6d6d6),
+    /// 'c' its inside (eaeae7), 'H' the selection, 'k' its triangles, 'f'
+    /// a focus dot (0f0f0f), 'T' the thumb (the commonest other colour),
+    /// 'e' the edge of its point (any other).
+    fn windows_roles(rows: &[&str], legend: &[&str]) -> Vec<Vec<char>> {
+        let colour_of = |letter: char| legend.iter().find_map(|l| l.trim().strip_prefix(&format!("{letter} is "))).map(|c| hex(c.trim()));
+        let known = |letter: char| match letter {
+            '.' | 'H' | 'k' => Some(letter),
+            _ => match colour_of(letter) {
+                Some(0xC4C4C4) => Some('t'),
+                Some(0xD6D6D6) => Some('r'),
+                Some(0xEAEAE7) => Some('c'),
+                Some(0x0F0F0F) => Some('f'),
+                _ => None,
+            },
+        };
+        let mut counts = std::collections::BTreeMap::new();
+        for row in rows {
+            for letter in row.chars().filter(|&l| known(l).is_none()) {
+                *counts.entry(letter).or_insert(0) += 1;
+            }
+        }
+        let thumb = counts.iter().max_by_key(|(_, n)| **n).map(|(l, _)| *l);
+        rows.iter().map(|row| row.chars().map(|l| known(l).unwrap_or(if Some(l) == thumb { 'T' } else { 'e' })).collect()).collect()
+    }
+
+    /// The same of OTW's picture of the trackbar `hwnd` (in a themed
+    /// program), painted as it paints, read as its client area shows it
+    /// (a mirrored one turned back, as a mirrored DC reads it).
+    fn otw_roles(ctx: &ApiContext, m: &mut Parent, hwnd: u32, from: (i32, i32), size: (i32, i32)) -> Vec<Vec<char>> {
+        invalidate(ctx, hwnd);
+        user::update_window(ctx, m, hwnd);
+        let t = with_trackbar(ctx, hwnd, |t| t.clone());
+        let look = Look { themed: true, vertical: t.vertical(), ..Look::default() };
+        let ticks = look.part(if t.vertical() { 10 } else { 9 }, 1).0;
+        let (fill, ring) = look.part(if t.vertical() { 2 } else { 1 }, 1);
+        let thumbs: Vec<Rgb> = (1..=5).flat_map(|state| (3..=8).map(move |part| (part, state))).map(|(part, state)| look.part(part, state).0).collect();
+        let back = sys_color(15);
+        let (w, h) = client_size(ctx, hwnd);
+        let flipped = mirrored(ctx, hwnd);
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            (from.1..from.1 + size.1)
+                .map(|y| {
+                    (from.0..from.0 + size.0)
+                        .map(|x| {
+                            let x = if flipped { w - 1 - x } else { x };
+                            let c = p.surface.get(p.ox + x, p.oy + y).unwrap() & 0xFF_FFFF;
+                            let _ = h;
+                            match c {
+                                _ if c == back => '.',
+                                _ if c == ticks => 't',
+                                _ if c == ring => 'r',
+                                _ if c == fill => 'c',
+                                _ if c == sys_color(13) => 'H',
+                                _ if c == sys_color(18) => 'k',
+                                _ if c == back ^ 0xFF_FFFF => 'f',
+                                _ if thumbs.contains(&c) => 'T',
+                                _ => 'e',
+                            }
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .unwrap()
+    }
+
+    fn show(roles: &[Vec<char>]) -> String {
+        roles.iter().map(|r| r.iter().collect::<String>()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// #1004: version 6 draws the theme's parts where and in the shapes
+    /// Windows' theme draws them, every pixel of `trackbar916.c`'s
+    /// version 6 pictures (11 of them: ticks below, above, both sides, a
+    /// selection, the focus, vertical, both vertical with a selection, at
+    /// the range's end, mirrored, a fixed thumb 30 long) by what drew
+    /// it: the ticks, the channel's ring and inside, the selection and
+    /// its triangles, the thumb and the half-coloured pixels at the ends
+    /// of its point's lines, the focus's dots. The colours are OTW's
+    /// built-in style's, not Windows' theme's.
+    #[test]
+    fn version_6_draws_the_themes_parts_where_windows_does() {
+        let lines = section_of(ORACLE_V6, "pictures");
+        let mut pictures = 0;
+        for (index, line) in lines.iter().enumerate() {
+            let Some(rest) = line.strip_prefix("  picture style ") else { continue };
+            let kind = number(after(rest, "kind")[0]);
+            let style = hex(rest.split_whitespace().next().unwrap());
+            let ex_style = hex(after(rest, "ex")[0]);
+            let size = after(rest, "size");
+            let (w, h) = (number(size[0]), number(size[1]));
+            let (min, max) = after(rest, "range")[0].split_once("..").map(|(a, b)| (number(a), number(b))).unwrap();
+            let (ctx, mut m, hwnd) = track_in(true, ex_style, style, (w, h));
+            send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, (min as u32) | (max as u32) << 16);
+            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, number(after(rest, "pos")[0]) as u32);
+            if style & TBS_ENABLESELRANGE != 0 {
+                send(&ctx, &mut m, hwnd, TBM_SETSEL, 1, 3 | 7 << 16);
+            }
+            match kind {
+                1 => drop(user::set_focus(&ctx, &mut m, hwnd)),
+                4 => drop(send(&ctx, &mut m, hwnd, TBM_SETTHUMBLENGTH, 30, 0)),
+                _ => {}
+            }
+            let rows: Vec<&str> = lines[index + 1..].iter().take_while(|l| l.starts_with("   |")).map(|l| l.trim().trim_matches('|')).collect();
+            let legend: Vec<&str> = lines[index + 1 + rows.len()..].iter().take_while(|l| l.contains(" is ")).copied().collect();
+            let windows = windows_roles(&rows, &legend);
+            let otw = otw_roles(&ctx, &mut m, hwnd, (0, 0), (w, h));
+            assert_eq!(show(&otw), show(&windows), "{rest}");
+            pictures += 1;
+        }
+        assert_eq!(pictures, 11);
+    }
+
+    /// #1004: version 6's thumb in each state (`track1004.c`, "states":
+    /// ticks below, above, both sides, none, vertical right, left and
+    /// both; normal, hot, pressed, with the focus, disabled), its pixels
+    /// and two round it, by what drew them; and its colour by the state:
+    /// the focus draws it as normal, the pointer on it hot, a press
+    /// pressed, a disabled control disabled (TUS_* of TKP_THUMB*), each
+    /// another colour. The channel and the ticks are the same in every
+    /// state.
+    #[test]
+    fn version_6_draws_the_thumb_in_its_state() {
+        let lines = section_of(ORACLE_1004_V6, "states");
+        let mut seen = 0;
+        let mut colours = std::collections::BTreeMap::new();
+        for (index, line) in lines.iter().enumerate() {
+            let Some(rest) = line.strip_prefix("  state style ") else { continue };
+            let style = hex(rest.split_whitespace().next().unwrap());
+            let size = after(rest, "size");
+            let (w, h) = (number(size[0]), number(size[1]));
+            let kind = number(after(rest, "kind")[0]);
+            let (ctx, mut m, hwnd) = track_in(true, 0, style, (w, h));
+            send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
+            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 2);
+            let thumb = rect_of(&ctx, &mut m, hwnd, TBM_GETTHUMBRECT);
+            let expected: Vec<i32> = after(rest, "thumb")[..4].iter().map(|n| number(n)).collect();
+            assert_eq!(vec![thumb.left, thumb.top, thumb.right, thumb.bottom], expected, "{rest}");
+            let middle = at((thumb.left + thumb.right) / 2, (thumb.top + thumb.bottom) / 2);
+            match kind {
+                1 => drop(send(&ctx, &mut m, hwnd, 0x0200, 0, middle)),
+                2 => drop(send(&ctx, &mut m, hwnd, 0x0201, 1, middle)),
+                3 => drop(user::set_focus(&ctx, &mut m, hwnd)),
+                4 => drop(user::enable_window(&ctx, &mut m, hwnd, false)),
+                _ => {}
+            }
+            let from: Vec<i32> = after(lines[index + 1], "from").iter().map(|n| number(n)).collect();
+            let rows: Vec<&str> = lines[index + 2..].iter().take_while(|l| l.starts_with("   |")).map(|l| l.trim().trim_matches('|')).collect();
+            let legend: Vec<&str> = lines[index + 2 + rows.len()..].iter().take_while(|l| l.contains(" is ")).copied().collect();
+            let windows = windows_roles(&rows, &legend);
+            let otw = otw_roles(&ctx, &mut m, hwnd, (from[0], from[1]), (rows[0].len() as i32, rows.len() as i32));
+            assert_eq!(show(&otw), show(&windows), "{rest}");
+            let (x, y) = ((thumb.left + thumb.right) / 2, (thumb.top + thumb.bottom) / 2);
+            let colour = {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| p.surface.get(p.ox + x, p.oy + y).unwrap() & 0xFF_FFFF).unwrap()
+            };
+            colours.insert((style, kind), colour);
+            seen += 1;
+        }
+        assert_eq!(seen, 35);
+        for style in [1, 5, 9, 0x10, 3, 7, 0xB] {
+            let of = |kind: i32| colours[&(style, kind)];
+            assert_eq!(of(3), of(0), "style {style:x}: the focus draws it as normal");
+            for kind in [1, 2, 4] {
+                assert_ne!(of(kind), of(0), "style {style:x}, kind {kind}");
+            }
+        }
+    }
+
+    /// #1004: what the parent is sent while it paints (`track1004.c`,
+    /// "background", replayed in both versions): WM_CTLCOLORSTATIC (lParam
+    /// the control, its brush not used: the background stays
+    /// COLOR_BTNFACE), then NM_CUSTOMDRAW; in version 6 with
+    /// TBS_TRANSPARENTBKGND WM_ERASEBKGND and WM_PRINTCLIENT (PRF_CLIENT)
+    /// between them, the viewport moved by the control's place in the
+    /// parent (-10,-10), so the parent's picture shows behind the control
+    /// where it is in the parent: its blue up to x 110 of the parent's
+    /// client area, 100 of the control's, its yellow from there. Version
+    /// 5 has no TBS_TRANSPARENTBKGND.
+    #[test]
+    fn the_parent_is_asked_for_its_colour_and_its_background() {
+        for (oracle, themed) in [(ORACLE_1004, false), (ORACLE_1004_V6, true)] {
+            let lines = section_of(oracle, "background");
+            let mut blocks = 0;
+            let mut i = 0;
+            while i < lines.len() {
+                let Some(head) = lines[i].strip_prefix("  background style ") else {
+                    i += 1;
+                    continue;
+                };
+                blocks += 1;
+                let style = hex(head.split(':').next().unwrap());
+                let own = head.contains("own brush");
+                i += 2;
+                let expected: Vec<String> = lines[i..].iter().take_while(|l| l.starts_with("    ")).map(|l| l.trim().to_string()).collect();
+                i += expected.len();
+                let rows: Vec<&str> = lines[i..].iter().take_while(|l| l.starts_with("   |")).map(|l| l.trim().trim_matches('|')).collect();
+                let legend: Vec<&str> = lines[i + rows.len()..].iter().take_while(|l| l.contains(" is ")).copied().collect();
+                let (ctx, mut m) = program(themed);
+                m.own_background = own;
+                let hwnd = track_at(&ctx, &mut m, 0, style, (10, 10), (150, 30));
+                send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
+                send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 2);
+                invalidate(&ctx, hwnd);
+                m.messages = true;
+                user::update_window(&ctx, &mut m, hwnd);
+                m.messages = false;
+                assert_eq!(m.take(), expected, "themed {themed}: {head}");
+                // The background where Windows' first row has it.
+                let colour_of = |letter: char| match letter {
+                    '.' => sys_color(15),
+                    _ => {
+                        let c = hex(legend.iter().find_map(|l| l.trim().strip_prefix(&format!("{letter} is "))).unwrap().trim());
+                        (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16
+                    }
+                };
+                let mut shared = ctx.shared.borrow_mut();
+                let row: Vec<Rgb> = user::with_painter(&mut shared, hwnd, true, |p| (0..rows[0].len() as i32).map(|x| p.surface.get(p.ox + x, p.oy).unwrap() & 0xFF_FFFF).collect()).unwrap();
+                let want: Vec<Rgb> = rows[0].chars().map(colour_of).collect();
+                assert_eq!(row, want, "themed {themed}: {head}");
+            }
+            assert_eq!(blocks, 5);
+        }
+    }
+
+    /// #1004: WM_PRINTCLIENT and WM_PAINT with a DC (`track1004.c`,
+    /// "print"): the control draws the same picture into the DC given
+    /// (a memory DC; "pixels differing from the screen's: 0"), the parent
+    /// asked as for a paint; WM_PAINT with a DC leaves the window as
+    /// invalid as it was ("after it: invalid 0 0 150 30").
+    #[test]
+    fn a_dc_given_gets_the_same_picture() {
+        for (oracle, themed) in [(ORACLE_1004, false), (ORACLE_1004_V6, true)] {
+            let lines = section_of(oracle, "print");
+            let mut blocks = 0;
+            let mut i = 0;
+            while i < lines.len() {
+                let Some(head) = lines[i].strip_prefix("  print style ") else {
+                    i += 1;
+                    continue;
+                };
+                blocks += 1;
+                i += 1;
+                let style = hex(head.split(':').next().unwrap());
+                let (ctx, mut m) = program(themed);
+                m.own_background = head.contains("own background");
+                let hwnd = track_at(&ctx, &mut m, 0, style, (10, 10), (150, 30));
+                send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
+                send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 2);
+                invalidate(&ctx, hwnd);
+                user::update_window(&ctx, &mut m, hwnd);
+                let screen: Vec<Rgb> = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    user::with_painter(&mut shared, hwnd, true, |p| (0..30).flat_map(|y| (0..150).map(move |x| (x, y))).map(|(x, y)| p.surface.get(p.ox + x, p.oy + y).unwrap() & 0xFF_FFFF).collect()).unwrap()
+                };
+                let gdi = |m: &mut Parent, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, "GDI32.dll", &crate::win32::ImportName::ByName(name.into()), args, 0).unwrap().value;
+                let dc = gdi(&mut m, "CreateCompatibleDC", &[0]);
+                let bitmap = gdi(&mut m, "CreateBitmap", &[150, 30, 1, 32, 0]);
+                gdi(&mut m, "SelectObject", &[dc, bitmap]);
+                for (step, msg) in [("WM_PRINTCLIENT PRF_CLIENT", WM_PRINTCLIENT), ("WM_PAINT with the DC, the control invalidated first", 0x000F)] {
+                    assert_eq!(lines[i].trim(), format!("{step}:"));
+                    i += 1;
+                    let expected: Vec<String> = lines[i..].iter().take_while(|l| l.starts_with("    ")).map(|l| l.trim().to_string()).collect();
+                    i += expected.len();
+                    gdi(&mut m, "PatBlt", &[dc, 0, 0, 150, 30, 0x00FF_0062]);
+                    if msg == 0x000F {
+                        invalidate(&ctx, hwnd);
+                    }
+                    m.messages = true;
+                    let answer = send(&ctx, &mut m, hwnd, msg, dc, 4);
+                    m.messages = false;
+                    let mut got = m.take();
+                    got.push(format!("answered {answer}"));
+                    assert_eq!(got, expected, "themed {themed}, {head}: {step}");
+                    if msg == 0x000F {
+                        assert_eq!(lines[i].trim(), "after it: invalid 0 0 150 30");
+                        i += 1;
+                        let shared = ctx.shared.borrow();
+                        assert!(!shared.gui.window(hwnd).unwrap().update.is_empty(), "still invalid");
+                    }
+                    assert_eq!(lines[i].trim(), "pixels differing from the screen's: 0");
+                    i += 1;
+                    let shared = ctx.shared.borrow();
+                    let surface = shared.gdi.bitmap_surface(bitmap).unwrap();
+                    let drawn: Vec<Rgb> = (0..30).flat_map(|y| (0..150).map(move |x| (x, y))).map(|(x, y)| surface.get(x, y).unwrap() & 0xFF_FFFF).collect();
+                    assert!(drawn == screen, "themed {themed}, {head}: {step}: {} pixels differ", drawn.iter().zip(&screen).filter(|(a, b)| a != b).count());
+                }
+            }
+            assert_eq!(blocks, 2);
+        }
+    }
+
+    /// #1004: the tooltip's NM_CUSTOMDRAW goes through the trackbar to its
+    /// parent (`track1004.c`, "tipdraw": "the parent: NM_CUSTOMDRAW from
+    /// the tooltip, wParam the trackbar, id the trackbar, PREPAINT ...;
+    /// answered 10", then "the trackbar answered 0"), whatever the parent
+    /// answers the trackbar answers 0.
+    #[test]
+    fn the_tooltips_custom_draw_goes_on_to_the_parent() {
+        use crate::win32::header::{NMCD_STAGE, NMCUSTOMDRAW, NM_CUSTOMDRAW};
+        for oracle in [ORACLE_1004, ORACLE_1004_V6] {
+            let lines: Vec<&str> = section_of(oracle, "tipdraw");
+            let passed: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar,")).collect();
+            assert!(passed.len() >= 12 && passed.iter().any(|&i| lines[i].ends_with("answered 30")));
+            for i in passed {
+                assert_eq!(lines[i + 1], "    the trackbar answered 0");
+                assert!(lines[i - 1].starts_with("    the trackbar: NM_CUSTOMDRAW from the tooltip"));
+            }
+        }
+        for themed in [false, true] {
+            for answer in [0, CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT] {
+                let (ctx, mut m) = program(themed);
+                m.tip_answer = answer;
+                let hwnd = track_at(&ctx, &mut m, 0, TBS_TOOLTIPS, (150, 120), (150, 30));
+                let tip = send(&ctx, &mut m, hwnd, TBM_GETTOOLTIPS, 0, 0) as u32;
+                let block = BUF + 0x100;
+                let view = View::new(&m, &NMCUSTOMDRAW, block);
+                for (field, value) in [(0, tip), (1, hwnd), (2, NM_CUSTOMDRAW), (NMCD_STAGE, CDDS_PREPAINT)] {
+                    view.set(&mut m, field, value);
+                }
+                m.take();
+                assert_eq!(send(&ctx, &mut m, hwnd, WM_NOTIFY, hwnd, block), 0, "themed {themed}, answered {answer:x}");
+                assert_eq!(m.take(), vec!["WM_NOTIFY -12 from the tooltip, wParam the trackbar".to_string()]);
+            }
+        }
+    }
+
+    /// #1004: version 6's thumb is hot while the pointer is on it, and no
+    /// longer when it leaves (WM_MOUSELEAVE, watched for); not when the
+    /// control is disabled, and never in version 5.
+    #[test]
+    fn the_thumb_is_hot_under_the_pointer() {
+        for themed in [false, true] {
+            let (ctx, mut m, hwnd) = track_in(themed, 0, TBS_AUTOTICKS, (150, 30));
+            let thumb = rect_of(&ctx, &mut m, hwnd, TBM_GETTHUMBRECT);
+            let on = at((thumb.left + thumb.right) / 2, 10);
+            send(&ctx, &mut m, hwnd, 0x0200, 0, on);
+            assert_eq!(with_trackbar(&ctx, hwnd, |t| t.hot), themed);
+            if themed {
+                assert_eq!(ctx.shared.borrow().gui.mouse_leave, hwnd, "watched");
+            }
+            send(&ctx, &mut m, hwnd, 0x0200, 0, at(140, 10));
+            assert!(!with_trackbar(&ctx, hwnd, |t| t.hot), "off the thumb");
+            send(&ctx, &mut m, hwnd, 0x0200, 0, on);
+            send(&ctx, &mut m, hwnd, user::WM_MOUSELEAVE, 0, 0);
+            assert!(!with_trackbar(&ctx, hwnd, |t| t.hot), "left");
+            user::enable_window(&ctx, &mut m, hwnd, false);
+            send(&ctx, &mut m, hwnd, 0x0200, 0, on);
+            assert!(!with_trackbar(&ctx, hwnd, |t| t.hot), "disabled");
+        }
+    }
+
+    /// #1004: the focus's dotted rectangle is DrawFocusRect's: the edge's
+    /// pixels whose x + y is odd inverted (0f0f0f on f0f0f0, both
+    /// versions, `track1004.c`'s "the focus" pictures: "A.A.A" along the
+    /// top from x 1).
+    #[test]
+    fn the_focus_is_drawn_as_drawfocusrect_draws_it() {
+        for (oracle, themed) in [(ORACLE_1004, false), (ORACLE_1004_V6, true)] {
+            assert!(oracle.contains("  state style 1 size 150 30 kind 3: ticks below, the focus; thumb 33 2 44 "));
+            let (ctx, mut m, hwnd) = track_in(themed, 0, TBS_AUTOTICKS, (150, 30));
+            user::set_focus(&ctx, &mut m, hwnd);
+            invalidate(&ctx, hwnd);
+            user::update_window(&ctx, &mut m, hwnd);
+            let back = sys_color(15);
+            let mut shared = ctx.shared.borrow_mut();
+            let edge: Vec<(i32, i32, Rgb)> = user::with_painter(&mut shared, hwnd, true, |p| {
+                let mut v = Vec::new();
+                for x in 0..150 {
+                    for y in [0, 29] {
+                        v.push((x, y, p.surface.get(p.ox + x, p.oy + y).unwrap() & 0xFF_FFFF));
+                    }
+                }
+                for y in 1..29 {
+                    for x in [0, 149] {
+                        v.push((x, y, p.surface.get(p.ox + x, p.oy + y).unwrap() & 0xFF_FFFF));
+                    }
+                }
+                v
+            })
+            .unwrap();
+            for (x, y, c) in edge {
+                assert_eq!(c, if (x + y) & 1 == 1 { back ^ 0xFF_FFFF } else { back }, "themed {themed} at {x}, {y}");
+            }
+        }
     }
 }

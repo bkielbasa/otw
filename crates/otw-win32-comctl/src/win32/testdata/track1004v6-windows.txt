@@ -1,0 +1,1406 @@
+track1004: comctl32 version 6
+colours (COLORREFs, 0xBBGGRR: .=f0f0f0 h=ffffff l=e3e3e3 s=a0a0a0 d=696969 k=000000 H=d47800 w=ffffff g=6d6d6d b=c8c8c8 f=646464)
+states
+  state style 1 size 150 30 kind 0: ticks below, normal; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |.......E.......|
+   A is d77800
+   B is d6d6d6
+   C is eaeae7
+   D is e4b478
+   E is c4c4c4
+   outside the thumb: f0f0f0 x3764 d6d6d6 x250 eaeae7 x242 c4c4c4 x35
+  state style 1 size 150 30 kind 1: ticks below, hot; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |.......E.......|
+   A is 171717
+   B is d6d6d6
+   C is eaeae7
+   D is 848484
+   E is c4c4c4
+   outside the thumb: f0f0f0 x3764 d6d6d6 x250 eaeae7 x242 c4c4c4 x35
+  state style 1 size 150 30 kind 2: ticks below, pressed; thumb 33 2 44 21
+   from 31 0:
+   |A.A.A.A.A.A.A.A|
+   |...............|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |CCBBBBBBBBBBBCC|
+   |DDBBBBBBBBBBBDD|
+   |DDBBBBBBBBBBBDD|
+   |CCBBBBBBBBBBBCC|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..EBBBBBBBBBE..|
+   |...EBBBBBBBE...|
+   |....EBBBBBE....|
+   |.....EBBBE.....|
+   |......EBE......|
+   |...............|
+   |.......F.......|
+   A is 0f0f0f
+   B is cccccc
+   C is d6d6d6
+   D is eaeae7
+   E is dedede
+   F is c4c4c4
+   outside the thumb: f0f0f0 x3586 0f0f0f x178 d6d6d6 x250 eaeae7 x242 c4c4c4 x35
+  state style 1 size 150 30 kind 3: ticks below, the focus; thumb 33 2 44 21
+   from 31 0:
+   |A.A.A.A.A.A.A.A|
+   |...............|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |CCBBBBBBBBBBBCC|
+   |DDBBBBBBBBBBBDD|
+   |DDBBBBBBBBBBBDD|
+   |CCBBBBBBBBBBBCC|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..EBBBBBBBBBE..|
+   |...EBBBBBBBE...|
+   |....EBBBBBE....|
+   |.....EBBBE.....|
+   |......EBE......|
+   |...............|
+   |.......F.......|
+   A is 0f0f0f
+   B is d77800
+   C is d6d6d6
+   D is eaeae7
+   E is e4b478
+   F is c4c4c4
+   outside the thumb: f0f0f0 x3586 0f0f0f x178 d6d6d6 x250 eaeae7 x242 c4c4c4 x35
+  state style 1 size 150 30 kind 4: ticks below, disabled; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |.......E.......|
+   A is cccccc
+   B is d6d6d6
+   C is eaeae7
+   D is dedede
+   E is c4c4c4
+   outside the thumb: f0f0f0 x3764 d6d6d6 x250 eaeae7 x242 c4c4c4 x35
+  state style 5 size 150 30 kind 0: ticks above, normal; thumb 33 10 44 29
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |......BCB......|
+   |.....BCCCB.....|
+   |....BCCCCCB....|
+   |...BCCCCCCCB...|
+   |..BCCCCCCCCCB..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |DDCCCCCCCCCCCDD|
+   |EECCCCCCCCCCCEE|
+   |EECCCCCCCCCCCEE|
+   |DDCCCCCCCCCCCDD|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |...............|
+   A is c4c4c4
+   B is e3b478
+   C is d77800
+   D is d6d6d6
+   E is eaeae7
+   outside the thumb: f0f0f0 x3764 c4c4c4 x35 d6d6d6 x250 eaeae7 x242
+  state style 5 size 150 30 kind 1: ticks above, hot; thumb 33 10 44 29
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |......BCB......|
+   |.....BCCCB.....|
+   |....BCCCCCB....|
+   |...BCCCCCCCB...|
+   |..BCCCCCCCCCB..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |DDCCCCCCCCCCCDD|
+   |EECCCCCCCCCCCEE|
+   |EECCCCCCCCCCCEE|
+   |DDCCCCCCCCCCCDD|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |...............|
+   A is c4c4c4
+   B is 838383
+   C is 171717
+   D is d6d6d6
+   E is eaeae7
+   outside the thumb: f0f0f0 x3764 c4c4c4 x35 d6d6d6 x250 eaeae7 x242
+  state style 5 size 150 30 kind 2: ticks above, pressed; thumb 33 10 44 29
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |......BCB......|
+   |.....BCCCB.....|
+   |....BCCCCCB....|
+   |...BCCCCCCCB...|
+   |..BCCCCCCCCCB..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |DDCCCCCCCCCCCDD|
+   |EECCCCCCCCCCCEE|
+   |EECCCCCCCCCCCEE|
+   |DDCCCCCCCCCCCDD|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |.F.F.F.F.F.F.F.|
+   A is c4c4c4
+   B is dedede
+   C is cccccc
+   D is d6d6d6
+   E is eaeae7
+   F is 0f0f0f
+   outside the thumb: f0f0f0 x3586 0f0f0f x178 c4c4c4 x35 d6d6d6 x250 eaeae7 x242
+  state style 5 size 150 30 kind 3: ticks above, the focus; thumb 33 10 44 29
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |......BCB......|
+   |.....BCCCB.....|
+   |....BCCCCCB....|
+   |...BCCCCCCCB...|
+   |..BCCCCCCCCCB..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |DDCCCCCCCCCCCDD|
+   |EECCCCCCCCCCCEE|
+   |EECCCCCCCCCCCEE|
+   |DDCCCCCCCCCCCDD|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |.F.F.F.F.F.F.F.|
+   A is c4c4c4
+   B is e3b478
+   C is d77800
+   D is d6d6d6
+   E is eaeae7
+   F is 0f0f0f
+   outside the thumb: f0f0f0 x3586 0f0f0f x178 c4c4c4 x35 d6d6d6 x250 eaeae7 x242
+  state style 5 size 150 30 kind 4: ticks above, disabled; thumb 33 10 44 29
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |......BCB......|
+   |.....BCCCB.....|
+   |....BCCCCCB....|
+   |...BCCCCCCCB...|
+   |..BCCCCCCCCCB..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |DDCCCCCCCCCCCDD|
+   |EECCCCCCCCCCCEE|
+   |EECCCCCCCCCCCEE|
+   |DDCCCCCCCCCCCDD|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |..CCCCCCCCCCC..|
+   |...............|
+   A is c4c4c4
+   B is dedede
+   C is cccccc
+   D is d6d6d6
+   E is eaeae7
+   outside the thumb: f0f0f0 x3764 c4c4c4 x35 d6d6d6 x250 eaeae7 x242
+  state style 9 size 150 40 kind 0: ticks both sides, normal; thumb 33 10 44 32
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |CCBBBBBBBBBBCCC|
+   |DDBBBBBBBBBBDDD|
+   |DDBBBBBBBBBBDDD|
+   |CCBBBBBBBBBBCCC|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |...............|
+   |...............|
+   |.......A.......|
+   A is c4c4c4
+   B is d97a00
+   C is d6d6d6
+   D is eaeae7
+   outside the thumb: f0f0f0 x5196 c4c4c4 x70 d6d6d6 x250 eaeae7 x242
+  state style 9 size 150 40 kind 1: ticks both sides, hot; thumb 33 10 44 32
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |CCBBBBBBBBBBCCC|
+   |DDBBBBBBBBBBDDD|
+   |DDBBBBBBBBBBDDD|
+   |CCBBBBBBBBBBCCC|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |...............|
+   |...............|
+   |.......A.......|
+   A is c4c4c4
+   B is 171717
+   C is d6d6d6
+   D is eaeae7
+   outside the thumb: f0f0f0 x5196 c4c4c4 x70 d6d6d6 x250 eaeae7 x242
+  state style 9 size 150 40 kind 2: ticks both sides, pressed; thumb 33 10 44 32
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |CCBBBBBBBBBBCCC|
+   |DDBBBBBBBBBBDDD|
+   |DDBBBBBBBBBBDDD|
+   |CCBBBBBBBBBBCCC|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |...............|
+   |...............|
+   |.......A.......|
+   A is c4c4c4
+   B is cccccc
+   C is d6d6d6
+   D is eaeae7
+   outside the thumb: f0f0f0 x5008 0f0f0f x188 c4c4c4 x70 d6d6d6 x250 eaeae7 x242
+  state style 9 size 150 40 kind 3: ticks both sides, the focus; thumb 33 10 44 32
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |CCBBBBBBBBBBCCC|
+   |DDBBBBBBBBBBDDD|
+   |DDBBBBBBBBBBDDD|
+   |CCBBBBBBBBBBCCC|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |...............|
+   |...............|
+   |.......A.......|
+   A is c4c4c4
+   B is d77800
+   C is d6d6d6
+   D is eaeae7
+   outside the thumb: f0f0f0 x5008 0f0f0f x188 c4c4c4 x70 d6d6d6 x250 eaeae7 x242
+  state style 9 size 150 40 kind 4: ticks both sides, disabled; thumb 33 10 44 32
+   from 31 8:
+   |.......A.......|
+   |...............|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |CCBBBBBBBBBBCCC|
+   |DDBBBBBBBBBBDDD|
+   |DDBBBBBBBBBBDDD|
+   |CCBBBBBBBBBBCCC|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |..BBBBBBBBBB...|
+   |...............|
+   |...............|
+   |.......A.......|
+   A is c4c4c4
+   B is cccccc
+   C is d6d6d6
+   D is eaeae7
+   outside the thumb: f0f0f0 x5196 c4c4c4 x70 d6d6d6 x250 eaeae7 x242
+  state style 10 size 150 30 kind 0: no ticks, normal; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |...............|
+   A is d77800
+   B is d6d6d6
+   C is eaeae7
+   D is e4b478
+   outside the thumb: f0f0f0 x3799 d6d6d6 x250 eaeae7 x242
+  state style 10 size 150 30 kind 1: no ticks, hot; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |...............|
+   A is 171717
+   B is d6d6d6
+   C is eaeae7
+   D is 848484
+   outside the thumb: f0f0f0 x3799 d6d6d6 x250 eaeae7 x242
+  state style 10 size 150 30 kind 2: no ticks, pressed; thumb 33 2 44 21
+   from 31 0:
+   |A.A.A.A.A.A.A.A|
+   |...............|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |CCBBBBBBBBBBBCC|
+   |DDBBBBBBBBBBBDD|
+   |DDBBBBBBBBBBBDD|
+   |CCBBBBBBBBBBBCC|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..EBBBBBBBBBE..|
+   |...EBBBBBBBE...|
+   |....EBBBBBE....|
+   |.....EBBBE.....|
+   |......EBE......|
+   |...............|
+   |...............|
+   A is 0f0f0f
+   B is cccccc
+   C is d6d6d6
+   D is eaeae7
+   E is dedede
+   outside the thumb: f0f0f0 x3621 0f0f0f x178 d6d6d6 x250 eaeae7 x242
+  state style 10 size 150 30 kind 3: no ticks, the focus; thumb 33 2 44 21
+   from 31 0:
+   |A.A.A.A.A.A.A.A|
+   |...............|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |CCBBBBBBBBBBBCC|
+   |DDBBBBBBBBBBBDD|
+   |DDBBBBBBBBBBBDD|
+   |CCBBBBBBBBBBBCC|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..BBBBBBBBBBB..|
+   |..EBBBBBBBBBE..|
+   |...EBBBBBBBE...|
+   |....EBBBBBE....|
+   |.....EBBBE.....|
+   |......EBE......|
+   |...............|
+   |...............|
+   A is 0f0f0f
+   B is d77800
+   C is d6d6d6
+   D is eaeae7
+   E is e4b478
+   outside the thumb: f0f0f0 x3621 0f0f0f x178 d6d6d6 x250 eaeae7 x242
+  state style 10 size 150 30 kind 4: no ticks, disabled; thumb 33 2 44 21
+   from 31 0:
+   |...............|
+   |...............|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |BBAAAAAAAAAAABB|
+   |CCAAAAAAAAAAACC|
+   |CCAAAAAAAAAAACC|
+   |BBAAAAAAAAAAABB|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..AAAAAAAAAAA..|
+   |..DAAAAAAAAAD..|
+   |...DAAAAAAAD...|
+   |....DAAAAAD....|
+   |.....DAAAD.....|
+   |......DAD......|
+   |...............|
+   |...............|
+   A is cccccc
+   B is d6d6d6
+   C is eaeae7
+   D is dedede
+   outside the thumb: f0f0f0 x3799 d6d6d6 x250 eaeae7 x242
+  state style 3 size 30 100 kind 0: vertical, ticks right, normal; thumb 2 23 21 34
+   from 0 21:
+   |........ABBA...........|
+   |........ABBA...........|
+   |..CCCCCCCCCCCCCCD......|
+   |..CCCCCCCCCCCCCCCD.....|
+   |..CCCCCCCCCCCCCCCCD....|
+   |..CCCCCCCCCCCCCCCCCD...|
+   |..CCCCCCCCCCCCCCCCCCD..|
+   |..CCCCCCCCCCCCCCCCCCC.E|
+   |..CCCCCCCCCCCCCCCCCCF..|
+   |..CCCCCCCCCCCCCCCCCF...|
+   |..CCCCCCCCCCCCCCCCF....|
+   |..CCCCCCCCCCCCCCCF.....|
+   |..CCCCCCCCCCCCCCF......|
+   |........ABBA...........|
+   |........ABBA..........E|
+   A is d6d6d6
+   B is eaeae7
+   C is d77800
+   D is e3b478
+   E is c4c4c4
+   F is e4b478
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 3 size 30 100 kind 1: vertical, ticks right, hot; thumb 2 23 21 34
+   from 0 21:
+   |........ABBA...........|
+   |........ABBA...........|
+   |..CCCCCCCCCCCCCCD......|
+   |..CCCCCCCCCCCCCCCD.....|
+   |..CCCCCCCCCCCCCCCCD....|
+   |..CCCCCCCCCCCCCCCCCD...|
+   |..CCCCCCCCCCCCCCCCCCD..|
+   |..CCCCCCCCCCCCCCCCCCC.E|
+   |..CCCCCCCCCCCCCCCCCCF..|
+   |..CCCCCCCCCCCCCCCCCF...|
+   |..CCCCCCCCCCCCCCCCF....|
+   |..CCCCCCCCCCCCCCCF.....|
+   |..CCCCCCCCCCCCCCF......|
+   |........ABBA...........|
+   |........ABBA..........E|
+   A is d6d6d6
+   B is eaeae7
+   C is 171717
+   D is 838383
+   E is c4c4c4
+   F is 848484
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 3 size 30 100 kind 2: vertical, ticks right, pressed; thumb 2 23 21 34
+   from 0 21:
+   |A.......BCCB...........|
+   |........BCCB...........|
+   |A.DDDDDDDDDDDDDDE......|
+   |..DDDDDDDDDDDDDDDE.....|
+   |A.DDDDDDDDDDDDDDDDE....|
+   |..DDDDDDDDDDDDDDDDDE...|
+   |A.DDDDDDDDDDDDDDDDDDE..|
+   |..DDDDDDDDDDDDDDDDDDD.F|
+   |A.DDDDDDDDDDDDDDDDDDE..|
+   |..DDDDDDDDDDDDDDDDDE...|
+   |A.DDDDDDDDDDDDDDDDE....|
+   |..DDDDDDDDDDDDDDDE.....|
+   |A.DDDDDDDDDDDDDDE......|
+   |........BCCB...........|
+   |A.......BCCB..........F|
+   A is 0f0f0f
+   B is d6d6d6
+   C is eaeae7
+   D is cccccc
+   E is dedede
+   F is c4c4c4
+   outside the thumb: f0f0f0 x2336 0f0f0f x128 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 3 size 30 100 kind 3: vertical, ticks right, the focus; thumb 2 23 21 34
+   from 0 21:
+   |A.......BCCB...........|
+   |........BCCB...........|
+   |A.DDDDDDDDDDDDDDE......|
+   |..DDDDDDDDDDDDDDDE.....|
+   |A.DDDDDDDDDDDDDDDDE....|
+   |..DDDDDDDDDDDDDDDDDE...|
+   |A.DDDDDDDDDDDDDDDDDDE..|
+   |..DDDDDDDDDDDDDDDDDDD.F|
+   |A.DDDDDDDDDDDDDDDDDDG..|
+   |..DDDDDDDDDDDDDDDDDG...|
+   |A.DDDDDDDDDDDDDDDDG....|
+   |..DDDDDDDDDDDDDDDG.....|
+   |A.DDDDDDDDDDDDDDG......|
+   |........BCCB...........|
+   |A.......BCCB..........F|
+   A is 0f0f0f
+   B is d6d6d6
+   C is eaeae7
+   D is d77800
+   E is e3b478
+   F is c4c4c4
+   G is e4b478
+   outside the thumb: f0f0f0 x2336 0f0f0f x128 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 3 size 30 100 kind 4: vertical, ticks right, disabled; thumb 2 23 21 34
+   from 0 21:
+   |........ABBA...........|
+   |........ABBA...........|
+   |..CCCCCCCCCCCCCCD......|
+   |..CCCCCCCCCCCCCCCD.....|
+   |..CCCCCCCCCCCCCCCCD....|
+   |..CCCCCCCCCCCCCCCCCD...|
+   |..CCCCCCCCCCCCCCCCCCD..|
+   |..CCCCCCCCCCCCCCCCCCC.E|
+   |..CCCCCCCCCCCCCCCCCCD..|
+   |..CCCCCCCCCCCCCCCCCD...|
+   |..CCCCCCCCCCCCCCCCD....|
+   |..CCCCCCCCCCCCCCCD.....|
+   |..CCCCCCCCCCCCCCD......|
+   |........ABBA...........|
+   |........ABBA..........E|
+   A is d6d6d6
+   B is eaeae7
+   C is cccccc
+   D is dedede
+   E is c4c4c4
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 7 size 30 100 kind 0: vertical, ticks left, normal; thumb 10 23 29 34
+   from 8 21:
+   |..........ABBA........|
+   |..........ABBA........|
+   |......CDDDDDDDDDDDDDD.|
+   |.....CDDDDDDDDDDDDDDD.|
+   |....CDDDDDDDDDDDDDDDD.|
+   |...CDDDDDDDDDDDDDDDDD.|
+   |..CDDDDDDDDDDDDDDDDDD.|
+   |E.DDDDDDDDDDDDDDDDDDD.|
+   |..FDDDDDDDDDDDDDDDDDD.|
+   |...FDDDDDDDDDDDDDDDDD.|
+   |....FDDDDDDDDDDDDDDDD.|
+   |.....FDDDDDDDDDDDDDDD.|
+   |......FDDDDDDDDDDDDDD.|
+   |..........ABBA........|
+   |E.........ABBA........|
+   A is d6d6d6
+   B is eaeae7
+   C is e3b478
+   D is d77800
+   E is c4c4c4
+   F is e4b478
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 7 size 30 100 kind 1: vertical, ticks left, hot; thumb 10 23 29 34
+   from 8 21:
+   |..........ABBA........|
+   |..........ABBA........|
+   |......CDDDDDDDDDDDDDD.|
+   |.....CDDDDDDDDDDDDDDD.|
+   |....CDDDDDDDDDDDDDDDD.|
+   |...CDDDDDDDDDDDDDDDDD.|
+   |..CDDDDDDDDDDDDDDDDDD.|
+   |E.DDDDDDDDDDDDDDDDDDD.|
+   |..FDDDDDDDDDDDDDDDDDD.|
+   |...FDDDDDDDDDDDDDDDDD.|
+   |....FDDDDDDDDDDDDDDDD.|
+   |.....FDDDDDDDDDDDDDDD.|
+   |......FDDDDDDDDDDDDDD.|
+   |..........ABBA........|
+   |E.........ABBA........|
+   A is d6d6d6
+   B is eaeae7
+   C is 838383
+   D is 171717
+   E is c4c4c4
+   F is 848484
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 7 size 30 100 kind 2: vertical, ticks left, pressed; thumb 10 23 29 34
+   from 8 21:
+   |..........ABBA........|
+   |..........ABBA.......C|
+   |......DEEEEEEEEEEEEEE.|
+   |.....DEEEEEEEEEEEEEEEC|
+   |....DEEEEEEEEEEEEEEEE.|
+   |...DEEEEEEEEEEEEEEEEEC|
+   |..DEEEEEEEEEEEEEEEEEE.|
+   |F.EEEEEEEEEEEEEEEEEEEC|
+   |..DEEEEEEEEEEEEEEEEEE.|
+   |...DEEEEEEEEEEEEEEEEEC|
+   |....DEEEEEEEEEEEEEEEE.|
+   |.....DEEEEEEEEEEEEEEEC|
+   |......DEEEEEEEEEEEEEE.|
+   |..........ABBA.......C|
+   |F.........ABBA........|
+   A is d6d6d6
+   B is eaeae7
+   C is 0f0f0f
+   D is dedede
+   E is cccccc
+   F is c4c4c4
+   outside the thumb: f0f0f0 x2336 0f0f0f x128 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 7 size 30 100 kind 3: vertical, ticks left, the focus; thumb 10 23 29 34
+   from 8 21:
+   |..........ABBA........|
+   |..........ABBA.......C|
+   |......DEEEEEEEEEEEEEE.|
+   |.....DEEEEEEEEEEEEEEEC|
+   |....DEEEEEEEEEEEEEEEE.|
+   |...DEEEEEEEEEEEEEEEEEC|
+   |..DEEEEEEEEEEEEEEEEEE.|
+   |F.EEEEEEEEEEEEEEEEEEEC|
+   |..GEEEEEEEEEEEEEEEEEE.|
+   |...GEEEEEEEEEEEEEEEEEC|
+   |....GEEEEEEEEEEEEEEEE.|
+   |.....GEEEEEEEEEEEEEEEC|
+   |......GEEEEEEEEEEEEEE.|
+   |..........ABBA.......C|
+   |F.........ABBA........|
+   A is d6d6d6
+   B is eaeae7
+   C is 0f0f0f
+   D is e3b478
+   E is d77800
+   F is c4c4c4
+   G is e4b478
+   outside the thumb: f0f0f0 x2336 0f0f0f x128 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style 7 size 30 100 kind 4: vertical, ticks left, disabled; thumb 10 23 29 34
+   from 8 21:
+   |..........ABBA........|
+   |..........ABBA........|
+   |......CDDDDDDDDDDDDDD.|
+   |.....CDDDDDDDDDDDDDDD.|
+   |....CDDDDDDDDDDDDDDDD.|
+   |...CDDDDDDDDDDDDDDDDD.|
+   |..CDDDDDDDDDDDDDDDDDD.|
+   |E.DDDDDDDDDDDDDDDDDDD.|
+   |..CDDDDDDDDDDDDDDDDDD.|
+   |...CDDDDDDDDDDDDDDDDD.|
+   |....CDDDDDDDDDDDDDDDD.|
+   |.....CDDDDDDDDDDDDDDD.|
+   |......CDDDDDDDDDDDDDD.|
+   |..........ABBA........|
+   |E.........ABBA........|
+   A is d6d6d6
+   B is eaeae7
+   C is dedede
+   D is cccccc
+   E is c4c4c4
+   outside the thumb: f0f0f0 x2464 d6d6d6 x150 eaeae7 x142 c4c4c4 x35
+  state style b size 40 100 kind 0: vertical, both, normal; thumb 10 23 32 34
+   from 8 21:
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |D.CCCCCCCCCCCCCCCCCCCCC..D|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |D..........ABBA..........D|
+   A is d6d6d6
+   B is eaeae7
+   C is d97a00
+   D is c4c4c4
+   outside the thumb: f0f0f0 x3396 d6d6d6 x150 eaeae7 x142 c4c4c4 x70
+  state style b size 40 100 kind 1: vertical, both, hot; thumb 10 23 32 34
+   from 8 21:
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |D.CCCCCCCCCCCCCCCCCCCCC..D|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |D..........ABBA..........D|
+   A is d6d6d6
+   B is eaeae7
+   C is 171717
+   D is c4c4c4
+   outside the thumb: f0f0f0 x3396 d6d6d6 x150 eaeae7 x142 c4c4c4 x70
+  state style b size 40 100 kind 2: vertical, both, pressed; thumb 10 23 32 34
+   from 8 21:
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |D.CCCCCCCCCCCCCCCCCCCCC..D|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |D..........ABBA..........D|
+   A is d6d6d6
+   B is eaeae7
+   C is cccccc
+   D is c4c4c4
+   outside the thumb: f0f0f0 x3258 0f0f0f x138 d6d6d6 x150 eaeae7 x142 c4c4c4 x70
+  state style b size 40 100 kind 3: vertical, both, the focus; thumb 10 23 32 34
+   from 8 21:
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |D.CCCCCCCCCCCCCCCCCCCCC..D|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |D..........ABBA..........D|
+   A is d6d6d6
+   B is eaeae7
+   C is d77800
+   D is c4c4c4
+   outside the thumb: f0f0f0 x3258 0f0f0f x138 d6d6d6 x150 eaeae7 x142 c4c4c4 x70
+  state style b size 40 100 kind 4: vertical, both, disabled; thumb 10 23 32 34
+   from 8 21:
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |D.CCCCCCCCCCCCCCCCCCCCC..D|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |..CCCCCCCCCCCCCCCCCCCCC...|
+   |...........ABBA...........|
+   |...........ABBA...........|
+   |D..........ABBA..........D|
+   A is d6d6d6
+   B is eaeae7
+   C is cccccc
+   D is c4c4c4
+   outside the thumb: f0f0f0 x3396 d6d6d6 x150 eaeae7 x142 c4c4c4 x70
+background
+  background style 1: the parent's class brush
+   a paint of the trackbar:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |........BBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB........|
+   |........BCCCCCCCCCCCCCCCCCCCCCCCCAAAAAAAAAAACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCB........|
+   |........BCCCCCCCCCCCCCCCCCCCCCCCCAAAAAAAAAAACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCB........|
+   |........BBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB........|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................DAAAAAAAAAD..........................................................................................................|
+   |..................................DAAAAAAAD...........................................................................................................|
+   |...................................DAAAAAD............................................................................................................|
+   |....................................DAAAD.............................................................................................................|
+   |.....................................DAD..............................................................................................................|
+   |......................................................................................................................................................|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E..........................................................................................................................E.............|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   A is d77800
+   B is d6d6d6
+   C is eaeae7
+   D is e4b478
+   E is c4c4c4
+  background style 1: the parent's own brush and background
+   a paint of the trackbar:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |........BBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB........|
+   |........BCCCCCCCCCCCCCCCCCCCCCCCCAAAAAAAAAAACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCB........|
+   |........BCCCCCCCCCCCCCCCCCCCCCCCCAAAAAAAAAAACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCB........|
+   |........BBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB........|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................AAAAAAAAAAA..........................................................................................................|
+   |.................................DAAAAAAAAAD..........................................................................................................|
+   |..................................DAAAAAAAD...........................................................................................................|
+   |...................................DAAAAAD............................................................................................................|
+   |....................................DAAAD.............................................................................................................|
+   |.....................................DAD..............................................................................................................|
+   |......................................................................................................................................................|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E...........E............E...........E...........E............E...........E...........E...........E............E...........E.............|
+   |.............E..........................................................................................................................E.............|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   A is d77800
+   B is d6d6d6
+   C is eaeae7
+   D is e4b478
+   E is c4c4c4
+  background style 1001: TBS_TRANSPARENTBKGND, the parent's class brush
+   a paint of the trackbar:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: WM_ERASEBKGND, wParam a DC (viewport origin -10,-10), lParam 0
+    the parent: WM_PRINTCLIENT, wParam a DC (viewport origin -10,-10), lParam 4
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+   |......................................................................................................................................................|
+  background style 1001: TBS_TRANSPARENTBKGND, the parent's own brush and background
+   a paint of the trackbar:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: WM_ERASEBKGND, wParam a DC (viewport origin -10,-10), lParam 0
+    the parent: WM_PRINTCLIENT, wParam a DC (viewport origin -10,-10), lParam 4
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAADDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCCCCCDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDBBBBBBBB|
+   |AAAAAAAADEEEEEEEEEEEEEEEEEEEEEEEECCCCCCCCCCCEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEDBBBBBBBB|
+   |AAAAAAAADEEEEEEEEEEEEEEEEEEEEEEEECCCCCCCCCCCEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEDBBBBBBBB|
+   |AAAAAAAADDDDDDDDDDDDDDDDDDDDDDDDDCCCCCCCCCCCDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCCCCCCCCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCCCCCCCCCFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCCCCCCCFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCCCCCFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCCCFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGBBBBBBBBBBBGBBBBBBBBBBBBGBBBBBBBBBBBGBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGBBBBBBBBBBBGBBBBBBBBBBBBGBBBBBBBBBBBGBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAAGAAAAAAAAAAAGAAAAAAAAAAAGBBBBBBBBBBBGBBBBBBBBBBBBGBBBBBBBBBBBGBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBGBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   A is ff0000
+   B is 00ffff
+   C is d77800
+   D is d6d6d6
+   E is eaeae7
+   F is eb3c00
+   G is c4c4c4
+  background style 1003: TBS_TRANSPARENTBKGND | TBS_VERT, the parent's own brush and background
+   a paint of the trackbar:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: WM_ERASEBKGND, wParam a DC (viewport origin -10,-10), lParam 0
+    the parent: WM_PRINTCLIENT, wParam a DC (viewport origin -10,-10), lParam 4
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAACCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDDDEAFFFFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDDDDAFFFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDDDEAFFFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDDEAAFFFFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AADDDDDDDDDDDDDDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAACGGCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAACCCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   |AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+   A is ff0000
+   B is 00ffff
+   C is d6d6d6
+   D is d77800
+   E is eb3c00
+   F is c4c4c4
+   G is eaeae7
+print
+  print style 1: plain
+   WM_PRINTCLIENT PRF_CLIENT:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+    answered 0
+   pixels differing from the screen's: 0
+   WM_PAINT with the DC, the control invalidated first:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+    answered 0
+   after it: invalid 0 0 150 30
+   pixels differing from the screen's: 0
+  print style 1001: TBS_TRANSPARENTBKGND, the parent's own background
+   WM_PRINTCLIENT PRF_CLIENT:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: WM_ERASEBKGND, wParam a DC (viewport origin -10,-10), lParam 0
+    the parent: WM_PRINTCLIENT, wParam a DC (viewport origin -10,-10), lParam 4
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+    answered 0
+   pixels differing from the screen's: 0
+   WM_PAINT with the DC, the control invalidated first:
+    the parent: WM_CTLCOLORSTATIC, wParam a DC (viewport origin 0,0), lParam the trackbar
+    the parent: WM_ERASEBKGND, wParam a DC (viewport origin -10,-10), lParam 0
+    the parent: WM_PRINTCLIENT, wParam a DC (viewport origin -10,-10), lParam 4
+    the parent: NM_CUSTOMDRAW PREPAINT item 0 hdc a DC
+    answered 0
+   after it: invalid 0 0 150 30
+   pixels differing from the screen's: 0
+tipdraw
+  the tooltip's custom draw, the parent answering 0 to its CDDS_PREPAINT
+   the thumb pressed:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 0
+    the trackbar answered 0
+   moved 20 along:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 0
+    the trackbar answered 0
+   released:
+    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip
+    the trackbar answered 0
+    the parent: WM_NOTIFY -16 from the trackbar
+  the tooltip's custom draw, the parent answering 10 to its CDDS_PREPAINT
+   the thumb pressed:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 10
+    the trackbar answered 0
+   moved 20 along:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 10
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 10
+    the trackbar answered 0
+   released:
+    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip
+    the trackbar answered 0
+    the parent: WM_NOTIFY -16 from the trackbar
+  the tooltip's custom draw, the parent answering 30 to its CDDS_PREPAINT
+   the thumb pressed:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 30
+    the trackbar answered 0
+   moved 20 along:
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 0 0 12 15 hdc set state 0 uDrawFlags 420
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 0 0 12 15 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 30
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+    the parent: WM_NOTIFY -530 from the tooltip
+    the trackbar answered 0
+    the trackbar: NM_CUSTOMDRAW from the tooltip, PREPAINT rc 6 2 19 18 hdc set state 0 uDrawFlags 20
+    the parent: NM_CUSTOMDRAW from the tooltip, wParam the trackbar, id the trackbar, PREPAINT rc 6 2 19 18 hdc set; answered 30
+    the trackbar answered 0
+   released:
+    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip
+    the trackbar answered 0
+    the parent: WM_NOTIFY -16 from the trackbar
+done
