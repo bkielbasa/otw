@@ -3037,6 +3037,36 @@ struct IconLayout {
     /// shows all its lines while the list has the focus.
     boxes: Vec<LabelBox>,
     unfolded: Option<usize>,
+    /// Version 6's small icons (#1066): whether the list has the Explorer
+    /// theme, and its items' bounds' height (`small_icon_rows_v6`).
+    v6: Option<(bool, i32)>,
+}
+
+/// Version 6's small icons (#1066): an item's bounds' height and the
+/// rows' pitch for a font whose cells are `text` high (tmHeight) and
+/// small images `image` high (0 without a list). A row is the text and
+/// 4, or the image and 1; with the Explorer theme (SetWindowTheme
+/// "Explorer") the bounds are the image alone when the image and 1 are
+/// at least the text and 4, else the text and 4, and the rows a pixel
+/// more. Windows Server 2022 and 2025 (`scripts/windows-oracle/
+/// lv1066.c`, runs 50547136013 and 50548981909, fonts with cells of 12
+/// to 32, images of 0 to 48): Segoe UI 9 (15) with images of 16 rows of
+/// 19, bounds 19 high (Explorer: 20 and 19), with images of 32 33 and 33
+/// (Explorer 33 and 32), with images of 18 19 and 19 (Explorer 19 and
+/// 18); Tahoma 8 (13) with images of 16 17 and 17 (Explorer 17 and 16).
+fn small_icon_rows_v6(text: i32, image: i32, explorer: bool) -> (i32, i32) {
+    let text_room = text + 4;
+    match explorer {
+        true if image + 1 >= text_room => (image, image + 1),
+        true => (text_room, text_room + 1),
+        false => (text_room.max(image + 1), text_room.max(image + 1)),
+    }
+}
+
+/// Whether the list has the Explorer theme (SetWindowTheme(hwnd,
+/// L"Explorer", ...)).
+fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().uxtheme.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref()).is_some_and(|app| app.eq_ignore_ascii_case("Explorer"))
 }
 
 impl IconLayout {
@@ -3053,7 +3083,15 @@ impl IconLayout {
         });
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         let (image, _) = list_image(ctx, list, -1);
-        let row = font.row_height(if view == LVS_ICON { None } else { image });
+        let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
+            let explorer = explorer_themed(ctx, hwnd);
+            (explorer, small_icon_rows_v6(font.text_height(), image.map_or(0, |i| i.1), explorer))
+        });
+        let row = match v6 {
+            Some((_, (_, pitch))) => pitch,
+            None => font.row_height(if view == LVS_ICON { None } else { image }),
+        };
+        let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));
         let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
@@ -3066,7 +3104,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6 };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = room_without_bars(ctx, hwnd);
@@ -3077,7 +3115,7 @@ impl IconLayout {
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6 }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -3157,7 +3195,49 @@ impl IconLayout {
     /// at `point` (the items' coordinates).
     fn item_at(&self, index: usize, point: (i32, i32), text_width: i32) -> ItemRects {
         let at = if self.view == LVS_LIST { icon_cell(index, self.per_line, self.down, self.cell) } else { crate::win32::gfx::Rect::sized(point.0, point.1, self.cell.0, self.cell.1) };
-        icon_item_rects(self.view, at, point, self.image, self.cell.0, self.label(index, text_width), self.row)
+        let rects = icon_item_rects(self.view, at, point, self.image, self.cell.0, self.label(index, text_width), self.row);
+        let Some((explorer, height)) = self.v6 else { return rects };
+        // Version 6's small icons (#1066; lv1066.c, run 50547136013): the
+        // bounds 2 under the point, `small_icon_rows_v6` high; with the
+        // Explorer theme the image's rectangle is 4 wider (20 for images
+        // of 16, 4 with none), the label after it; without a list (and
+        // not Explorer) all 2 right of the point. "One" in Segoe UI 9
+        // with images of 16: bounds 0 2 42 21 (Explorer 0 2 46 21), icon 0
+        // 2 16 21 (0 2 20 21); without images 2 2 28 21 (0 2 30 21).
+        use crate::win32::gfx::Rect;
+        let top = point.1 + 2;
+        let iw = self.image.map_or(0, |i| i.0);
+        let x = point.0 + if !explorer && self.image.is_none() { 2 } else { 0 };
+        let icon = Rect::new(x, top, x + iw + if explorer { 4 } else { 0 }, top + height);
+        let label = Rect::new(icon.right, top, icon.right + rects.label.width(), top + height);
+        let bounds = icon.union(&label);
+        ItemRects { bounds, icon, label, select: bounds, state: None, text: label }
+    }
+
+    /// The room item `index` at `point` takes among the cells, for where
+    /// the others go: its bounds, in version 6's small icons where they
+    /// would be without the 2 under the point (#1066; lv1066.c, run
+    /// 50547136013: rows of 19 whose bounds are 19 high from 2, one item
+    /// to a row).
+    fn place_bounds(&self, index: usize, point: (i32, i32), text_width: i32) -> crate::win32::gfx::Rect {
+        let bounds = self.item_at(index, point, text_width).bounds;
+        if self.v6.is_some() { bounds.offset(0, -2) } else { bounds }
+    }
+
+    /// What a hit test finds item `index` by: its parts, but in version
+    /// 6's small icons with the Explorer theme the image and label as
+    /// without it, and down to the next row (#1066; lv1066.c, run
+    /// 50547136013: Segoe UI 9, images of 16, the image 0..16 and the
+    /// label 16..42 across, 2..22 down where the bounds are 0 2 46 21).
+    fn hit_item(&self, index: usize, text_width: i32) -> ItemRects {
+        let rects = self.item(index, text_width);
+        let Some((true, _)) = self.v6 else { return rects };
+        use crate::win32::gfx::Rect;
+        let iw = self.image.map_or(0, |i| i.0);
+        let (top, bottom) = (rects.bounds.top, rects.bounds.top + self.cell.1);
+        let icon = Rect::new(rects.icon.left, top, rects.icon.left + iw, bottom);
+        let text = Rect::new(icon.right, top, icon.right + rects.label.width(), bottom);
+        ItemRects { icon, text, ..rects }
     }
 
     /// Item `index`'s parts in the items' coordinates.
@@ -3173,13 +3253,18 @@ impl IconLayout {
     /// 50468784227; 12 large icons three to a row of 43, the last's label
     /// 43 wide, a view rectangle of 131 by 154, run 50481418143). None
     /// for no items.
+    ///
+    /// Version 6's small icons reach 4 past them (#1066; lv1066.c, run
+    /// 50547136013: 8 items in rows of 19, the last's bounds ending at
+    /// 154, LVM_GETVIEWRECT 0 0 55 158 and SB_VERT 0..157).
     fn extent(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
+        let past = if self.v6.is_some() { 4 } else { 2 };
         let mut extent: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
             let b = self.content_item(index, width).bounds;
             extent = Some(match extent {
-                None => (b.left, b.top, b.right + 2, b.bottom + 2),
-                Some(e) => (e.0.min(b.left), e.1.min(b.top), e.2.max(b.right + 2), e.3.max(b.bottom + 2)),
+                None => (b.left, b.top, b.right + past, b.bottom + past),
+                Some(e) => (e.0.min(b.left), e.1.min(b.top), e.2.max(b.right + past), e.3.max(b.bottom + past)),
             });
         }
         extent
@@ -3305,7 +3390,7 @@ fn place_icons(ctx: &ApiContext, hwnd: u32) {
     };
     for (index, place) in layout.places.iter().enumerate() {
         if let Some(point) = place {
-            take(layout.item_at(index, *point, widths.get(index).copied().unwrap_or(0)).bounds, &mut taken);
+            take(layout.place_bounds(index, *point, widths.get(index).copied().unwrap_or(0)), &mut taken);
         }
     }
     let mut next = with_list(ctx, hwnd, |list| list.free_slot);
@@ -3319,7 +3404,7 @@ fn place_icons(ctx: &ApiContext, hwnd: u32) {
             slot += 1;
         }
         let point = layout.point_in(icon_cell(slot.min(i64::from(i32::MAX)) as usize, per_line, layout.down, layout.cell));
-        take(layout.item_at(index, point, widths.get(index).copied().unwrap_or(0)).bounds, &mut taken);
+        take(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)), &mut taken);
         placed.push((index, point));
         next = slot + 1;
     }
@@ -3394,7 +3479,7 @@ fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
             slot += 1;
         }
         let point = layout.point_in(cell(slot));
-        before = Some(layout.item_at(index, point, widths.get(index).copied().unwrap_or(0)).bounds.offset(dx, dy));
+        before = Some(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)).offset(dx, dy));
         points.push((index, point));
         slot += 1;
     }
@@ -3514,7 +3599,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
         settle_icons(ctx, hwnd);
         let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
-        return widths.iter().enumerate().find_map(|(i, &w)| layout.item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
+        return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
     }
     let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
     let full_row = full_row(ctx, hwnd);
@@ -6348,8 +6433,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return 0;
             }
             let (across, scrolled) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+            // (Version 6's small icons: 2 above, where their bounds are 2
+            // under their points; #1066, lv1066.c, run 50547136013:
+            // "origin 0,-2" as made, 0,19 at SB_VERT's 21.)
+            let above = if view_of(ctx, hwnd) == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { 2 } else { 0 };
             let _ = memory.write_u32(lparam, across as u32);
-            let _ = memory.write_u32(lparam + 4, scrolled as u32);
+            let _ = memory.write_u32(lparam + 4, (scrolled - above) as u32);
             1
         }
         // LVM_GETIMAGELIST and the rest: none.
@@ -12498,8 +12587,8 @@ mod tests {
     /// LVS_SHAREIMAGELISTS, a 3D border) with a 16 x 16 ImageList and
     /// three items lays them in cells of 112, one to a row until two fit
     /// across: down in 140 x 80 and 200 x 80, two to a row from 230, three
-    /// in 360. Version 5's rows are 17 apart; version 6's are 19 (OTW's
-    /// stay 17, #1066: only the cells across are checked against it).
+    /// in 360. Version 5's rows are 17 apart; version 6's are 19 in Segoe
+    /// UI 9, the text and 4 (#1066; OTW's Selawik makes 20).
     #[test]
     fn a_winforms_small_icon_list_lays_its_items_out_as_windows_does() {
         const V5: &str = include_str!("testdata/lv1058-windows.txt");
@@ -12526,9 +12615,206 @@ mod tests {
             }
             let got: Vec<(i32, i32)> = (0..3).map(|index| lv_position(&ctx, &mut program, list, index).1).collect();
             assert_eq!(got, places(V5, &format!("system font, {width} x 80, 3 items:")), "version 5, {width} wide");
-            let rows = |places: Vec<(i32, i32)>, apart: i32| places.into_iter().map(|(x, y)| (x, y / apart)).collect::<Vec<_>>();
-            assert_eq!(rows(got, 17), rows(places(V6, &format!("Segoe UI 9, {width} x 80, 3 items:")), 19), "version 6, {width} wide");
         }
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let segoe = font_handle(&ctx, "Segoe UI", -12);
+        for width in [140, 200, 230, 240, 260, 300, 360] {
+            let list = sized_list(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, width, 80);
+            listview_proc(&ctx, &mut program, list, user::WM_SETFONT, segoe, 1);
+            listview_proc(&ctx, &mut program, list, 0x1003, 1, images);
+            for (index, label) in ["One", "Two", "Three"].into_iter().enumerate() {
+                insert_item(&ctx, &mut program, list, Some(label), index as u32, 0, 0);
+            }
+            let got: Vec<(i32, i32)> = (0..3).map(|index| lv_position(&ctx, &mut program, list, index).1).collect();
+            // (Rows of the text and 4: Segoe UI 9's cell is 15 there,
+            // Selawik's 16 here.)
+            let pitch = small_icon_rows_v6(ListFont::of(&ctx, list).text_height(), 16, false).1;
+            let want: Vec<(i32, i32)> = places(V6, &format!("Segoe UI 9, {width} x 80, 3 items:")).into_iter().map(|(x, y)| (x, y / 19 * pitch)).collect();
+            assert_eq!(got, want, "version 6, {width} wide");
+        }
+    }
+
+    /// #1066: version 6's small icons, replayed from Windows Server 2025
+    /// (`scripts/windows-oracle/lv1066.c`, runs 50547136013 and
+    /// 50548981909, kept as `testdata/lv1066v6-windows.txt`; Server 2022
+    /// the same but for text widths). The rows' rule
+    /// (`small_icon_rows_v6`) against round 2's fonts of 12 to 32 and
+    /// images of 0 to 48. Then, with the system font and Segoe UI 9, with
+    /// and without the Explorer theme, with no images and images of 16
+    /// and 32: LVM_GETITEMSPACING, each item's LVM_GETITEMPOSITION and its
+    /// rectangles' edges (a label is its text and 4); what LVM_HITTEST
+    /// finds left of the labels' ends; a list too low for its items (its
+    /// SB_VERT range, LVM_GETORIGIN, LVM_SCROLL, LVM_ENSUREVISIBLE);
+    /// LVM_SETITEMPOSITION. Those fonts' cells are 15 high there and not
+    /// here (OTW's face 14, Selawik for Segoe UI 16), so the rows are
+    /// taken as the rule makes them from each font's cell: where Windows'
+    /// item is k rows of its pitch down, ours is k rows of ours, its
+    /// bounds 2 under that and as high as the rule says. Left out: the
+    /// Explorer theme without images in the list's own font (rows of 19
+    /// and bounds 18 high, where WM_SETFONT of the same Segoe UI 9 makes 20
+    /// and 19) and SB_LINEDOWN's 21 pixels.
+    #[test]
+    fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
+        const ORACLE: &str = include_str!("testdata/lv1066v6-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        // The rule, against every case of round 2.
+        let mut rules = 0;
+        for line in ORACLE.lines().skip_while(|l| *l != "1066 round 2").skip(1).take_while(|l| l.starts_with("  ")) {
+            let (case, rest) = line.trim().split_once(": tmHeight ").unwrap();
+            let image = numbers(case.rsplit_once("images ").unwrap().1)[0];
+            let explorer = case.contains("Explorer");
+            if case.starts_with("default") && explorer && image == 0 {
+                continue;
+            }
+            let n = numbers(rest);
+            let (text, pitch, bounds) = (n[0], n[1], n[3] - n[2]);
+            assert_eq!(n[2], 2, "{line}");
+            assert_eq!(small_icon_rows_v6(text, image, explorer), (bounds, pitch), "{line}");
+            rules += 1;
+        }
+        assert_eq!(rules, 8 * 18 - 1);
+        let (ctx, mut program, _) = program_list(4, 0);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let segoe = font_handle(&ctx, "Segoe UI", -12);
+        let images = [0, image_list_of(&ctx, 0x00AA_1066, 16), image_list_of(&ctx, 0x00AA_1067, 32)];
+        let names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
+        let make = |ctx: &ApiContext, program: &mut Program, style: u32, (w, h): (i32, i32), segoe_font: bool, explorer: bool, count: usize, list: u32| {
+            let lv = sized_list(ctx, program, style | 0x40, w, h);
+            if explorer {
+                ctx.shared.borrow_mut().uxtheme.window_names.insert(lv, (Some("Explorer".into()), None));
+            }
+            if segoe_font {
+                listview_proc(ctx, program, lv, user::WM_SETFONT, segoe, 1);
+            }
+            if list != 0 {
+                listview_proc(ctx, program, lv, 0x1003, 1, list);
+                listview_proc(ctx, program, lv, 0x1003, 0, list);
+            }
+            for (index, label) in names.iter().take(count).enumerate() {
+                insert_item(ctx, program, lv, Some(label), index as u32, 0, 0);
+            }
+            lv
+        };
+        // Windows' rows and bounds (pitch, height) and ours.
+        type Rows = ((i32, i32), (i32, i32));
+        let rows_of = |ctx: &ApiContext, lv: u32, image: i32, explorer: bool| -> Rows {
+            let (bounds, pitch) = small_icon_rows_v6(15, image, explorer);
+            let (ours_bounds, ours_pitch) = small_icon_rows_v6(ListFont::of(ctx, lv).text_height(), image, explorer);
+            ((pitch, bounds), (ours_pitch, ours_bounds))
+        };
+        // A y of Windows' k rows (and 0 or 2 more) down, ours.
+        let down = |y: i32, ((pitch, _), (ours, _)): Rows| y.div_euclid(pitch) * ours + y.rem_euclid(pitch);
+        // Each item line against ours.
+        let compare = |ctx: &ApiContext, program: &mut Program, lv: u32, case: &str, line: &str, rows: Rows| {
+            let (head, rects) = line.trim().split_once(": ").unwrap();
+            let n = numbers(head);
+            let index = n[0] as u32;
+            let (got, point) = lv_position(ctx, program, lv, index);
+            assert_eq!((got, point), (1, (n[1], down(n[2], rows))), "{case}: item {index}");
+            let want = numbers(rects);
+            let width = ListFont::of(ctx, lv).line_width(&names[index as usize].encode_utf16().collect::<Vec<u16>>());
+            let label = lv_rect(ctx, program, lv, index, LVIR_LABEL);
+            assert_eq!(label.2 - label.0, width + 4, "{case}: item {index} label");
+            for (k, part) in [LVIR_BOUNDS, LVIR_ICON, LVIR_LABEL, LVIR_SELECTBOUNDS].into_iter().enumerate() {
+                let w = &want[4 * k..4 * k + 4];
+                assert_eq!((w[1] - n[2], w[3] - w[1]), (2, rows.0 .1), "{case}: item {index} part {part}: Windows' by the rule");
+                let ours = lv_rect(ctx, program, lv, index, part);
+                let right = if part == LVIR_ICON { w[2] } else { label.2 };
+                assert_eq!(ours, (w[0], point.1 + 2, right, point.1 + 2 + rows.1 .1), "{case}: item {index} part {part}");
+            }
+        };
+        let mut checked = 0;
+        let lines: Vec<&str> = ORACLE.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            let Some(case) = line.strip_prefix("1066 ").filter(|c| c.contains("items: client")) else { continue };
+            let (name, rest) = case.split_once(": client").unwrap();
+            if name.starts_with("LVS_") || name.starts_with("no LVS_AUTOARRANGE") {
+                continue;
+            }
+            let explorer = name.contains("Explorer");
+            let segoe_font = name.starts_with("Segoe");
+            let image = numbers(name.split_once("images ").unwrap().1)[0];
+            if !segoe_font && explorer && image == 0 {
+                continue;
+            }
+            let size = numbers(name.split_once(", images").unwrap().1);
+            let (w, h, count) = (size[1], size[2], size[3] as usize);
+            let lv = make(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE, (w, h), segoe_font, explorer, count, images[[0, 16, 32].iter().position(|&s| s == image).unwrap()]);
+            let rows = rows_of(&ctx, lv, image, explorer);
+            let spacing = numbers(rest.split_once("small spacing ").unwrap().1);
+            assert_eq!(spacing[1], rows.0 .0, "{name}: Windows' rows by the rule");
+            let ours = listview_proc(&ctx, &mut program, lv, 0x1033, 1, 0);
+            assert_eq!((ours & 0xFFFF, ours >> 16), (spacing[0] as u32, rows.1 .0 as u32), "{name}: LVM_GETITEMSPACING");
+            let mut next = at + 1;
+            while let Some(item) = lines.get(next).filter(|l| l.starts_with("  item ")) {
+                compare(&ctx, &mut program, lv, name, item, rows);
+                checked += 1;
+                next += 1;
+            }
+            // What LVM_HITTEST finds, left of where the labels end: down
+            // a column the rows' edges, across one the parts.
+            while let Some(hits) = lines.get(next).and_then(|l| l.strip_prefix("  hits at ")) {
+                next += 1;
+                let (axis, rest) = hits.split_once(": ").unwrap();
+                let fixed = numbers(axis)[0];
+                let column = axis.starts_with('x');
+                if column && fixed > 40 {
+                    continue;
+                }
+                let mut ours = Vec::new();
+                let mut last = None;
+                for along in 0..=if column { 50 } else { 40 } {
+                    let (x, y) = if column { (fixed, along) } else { (along, fixed) };
+                    for (offset, value) in [(0, x as u32), (4, y as u32), (8, 0), (12, 0)] {
+                        program.write_u32(0x7_1000 + offset, value).unwrap();
+                    }
+                    let item = listview_proc(&ctx, &mut program, lv, 0x1012, 0, 0x7_1000) as i32;
+                    let flags = program.read_u32(0x7_1008).unwrap();
+                    if last != Some((item, flags)) {
+                        ours.push(format!("{along}:{item}/{flags:x}"));
+                    }
+                    last = Some((item, flags));
+                }
+                let want: Vec<String> = rest
+                    .split(' ')
+                    .filter_map(|p| {
+                        let (at, what) = p.split_once(':').unwrap();
+                        let at: i32 = at.parse().unwrap();
+                        match column {
+                            true => Some(format!("{}:{what}", if at < 2 { at } else { 2 + down(at - 2, rows) })),
+                            false => (at <= 40).then(|| p.to_string()),
+                        }
+                    })
+                    .collect();
+                assert_eq!(ours, want, "{name}: hits at {axis}");
+                checked += 1;
+            }
+            // A list too low for its items: the view 4 past the last
+            // item's bounds; LVM_GETORIGIN 2 above the bar's position.
+            if count == 8 {
+                let bars = |at: usize| numbers(lines[at].split_once("SB_VERT ").unwrap().1);
+                let (made, ensured) = (bars(next), bars(next + 3));
+                let last = |(pitch, bounds): (i32, i32)| 7 * pitch + 2 + bounds;
+                assert_eq!((made[1], ensured[3]), (last(rows.0) + 3, last(rows.0) - 66), "{name}: Windows' by the rule");
+                assert_eq!(list_bar(&ctx, lv, 1), (0, last(rows.1) + 3, 0, 66), "{name}: SB_VERT");
+                assert_eq!(lv_origin(&ctx, &mut program, lv), (0, -2), "{name}: LVM_GETORIGIN as made");
+                listview_proc(&ctx, &mut program, lv, 0x1014, 0, 30);
+                assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (30, (0, 28)), "{name}: LVM_SCROLL 0,30");
+                listview_proc(&ctx, &mut program, lv, 0x1013, 7, 0);
+                let pos = last(rows.1) - 66;
+                assert_eq!((list_bar(&ctx, lv, 1).2, lv_origin(&ctx, &mut program, lv)), (pos, (0, pos - 2)), "{name}: LVM_ENSUREVISIBLE 7");
+                checked += 1;
+            }
+        }
+        // LVM_SETITEMPOSITION: the bounds 2 under the point too.
+        let lv = make(&ctx, &mut program, LVS_SMALLICON, (300, 120), true, false, 6, images[1]);
+        assert_eq!(set_position(&ctx, &mut program, lv, 1, (40, 50)), 1);
+        let rows = rows_of(&ctx, lv, 16, false);
+        let moved = lines.iter().skip_while(|l| !l.starts_with("1066 then item 1 put at 40,50")).nth(2).unwrap();
+        assert!(moved.starts_with("  item 1 at 40,50: bounds 40 52 82 71 icon 40 52 56 71"), "{moved}");
+        assert_eq!(lv_position(&ctx, &mut program, lv, 1), (1, (40, 50)));
+        assert_eq!(lv_rect(&ctx, &mut program, lv, 1, LVIR_ICON), (40, 52, 56, 52 + rows.1 .1));
+        assert!(checked >= 11 * 4 + 8 + 2 + 7 + 2, "{checked}");
     }
 
     /// #1058 (the same run): Shift with an arrow, End, Home or a click

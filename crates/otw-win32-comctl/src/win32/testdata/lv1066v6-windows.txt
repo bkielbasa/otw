@@ -1,0 +1,286 @@
+lv1066: comctl32 version 6
+1066 system font, images 0, 300 x 120, 4 items: client 296 x 116 small spacing 96 x 19 view 0 0 232 44
+  item 0 at 0,0: bounds 2 2 28 21 icon 2 2 2 21 label 2 2 28 21 select 2 2 28 21
+  item 1 at 96,0: bounds 98 2 124 21 icon 98 2 98 21 label 98 2 124 21 select 98 2 124 21
+  item 2 at 192,0: bounds 194 2 228 21 icon 194 2 194 21 label 194 2 228 21 select 194 2 228 21
+  item 3 at 0,19: bounds 2 21 30 40 icon 2 21 2 40 label 2 21 30 40 select 2 21 30 40
+1066 system font, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 19 view 0 0 160 44
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 112,0: bounds 112 2 154 21 icon 112 2 128 21 label 128 2 154 21 select 112 2 154 21
+  item 2 at 0,19: bounds 0 21 50 40 icon 0 21 16 40 label 16 21 50 40 select 0 21 50 40
+  item 3 at 112,19: bounds 112 21 156 40 icon 112 21 128 40 label 128 21 156 40 select 112 21 156 40
+1066 system font, images 32, 300 x 120, 4 items: client 296 x 116 small spacing 128 x 33 view 0 0 192 72
+  item 0 at 0,0: bounds 0 2 58 35 icon 0 2 32 35 label 32 2 58 35 select 0 2 58 35
+  item 1 at 128,0: bounds 128 2 186 35 icon 128 2 160 35 label 160 2 186 35 select 128 2 186 35
+  item 2 at 0,33: bounds 0 35 66 68 icon 0 35 32 68 label 32 35 66 68 select 0 35 66 68
+  item 3 at 128,33: bounds 128 35 188 68 icon 128 35 160 68 label 160 35 188 68 select 128 35 188 68
+1066 system font, Explorer, images 0, 300 x 120, 4 items: client 296 x 116 small spacing 96 x 19 view 0 0 234 43
+  item 0 at 0,0: bounds 0 2 30 20 icon 0 2 4 20 label 4 2 30 20 select 0 2 30 20
+  item 1 at 96,0: bounds 96 2 126 20 icon 96 2 100 20 label 100 2 126 20 select 96 2 126 20
+  item 2 at 192,0: bounds 192 2 230 20 icon 192 2 196 20 label 196 2 230 20 select 192 2 230 20
+  item 3 at 0,19: bounds 0 21 32 39 icon 0 21 4 39 label 4 21 32 39 select 0 21 32 39
+1066 system font, Explorer, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 20 view 0 0 164 45
+  item 0 at 0,0: bounds 0 2 46 21 icon 0 2 20 21 label 20 2 46 21 select 0 2 46 21
+  item 1 at 112,0: bounds 112 2 158 21 icon 112 2 132 21 label 132 2 158 21 select 112 2 158 21
+  item 2 at 0,20: bounds 0 22 54 41 icon 0 22 20 41 label 20 22 54 41 select 0 22 54 41
+  item 3 at 112,20: bounds 112 22 160 41 icon 112 22 132 41 label 132 22 160 41 select 112 22 160 41
+1066 system font, Explorer, images 32, 300 x 120, 4 items: client 296 x 116 small spacing 128 x 33 view 0 0 196 71
+  item 0 at 0,0: bounds 0 2 62 34 icon 0 2 36 34 label 36 2 62 34 select 0 2 62 34
+  item 1 at 128,0: bounds 128 2 190 34 icon 128 2 164 34 label 164 2 190 34 select 128 2 190 34
+  item 2 at 0,33: bounds 0 35 70 67 icon 0 35 36 67 label 36 35 70 67 select 0 35 70 67
+  item 3 at 128,33: bounds 128 35 192 67 icon 128 35 164 67 label 164 35 192 67 select 128 35 192 67
+1066 Segoe UI 9, images 0, 300 x 120, 4 items: client 296 x 116 small spacing 96 x 19 view 0 0 232 44
+  item 0 at 0,0: bounds 2 2 28 21 icon 2 2 2 21 label 2 2 28 21 select 2 2 28 21
+  item 1 at 96,0: bounds 98 2 124 21 icon 98 2 98 21 label 98 2 124 21 select 98 2 124 21
+  item 2 at 192,0: bounds 194 2 228 21 icon 194 2 194 21 label 194 2 228 21 select 194 2 228 21
+  item 3 at 0,19: bounds 2 21 30 40 icon 2 21 2 40 label 2 21 30 40 select 2 21 30 40
+1066 Segoe UI 9, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 19 view 0 0 160 44
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 112,0: bounds 112 2 154 21 icon 112 2 128 21 label 128 2 154 21 select 112 2 154 21
+  item 2 at 0,19: bounds 0 21 50 40 icon 0 21 16 40 label 16 21 50 40 select 0 21 50 40
+  item 3 at 112,19: bounds 112 21 156 40 icon 112 21 128 40 label 128 21 156 40 select 112 21 156 40
+  hits at x 1: 0:-1/1 2:0/2 21:2/2 40:-1/1
+  hits at x 8: 0:-1/1 2:0/2 21:2/2 40:-1/1
+  hits at x 17: 0:-1/1 2:0/4 21:2/4 40:-1/1
+  hits at x 25: 0:-1/1 2:0/4 21:2/4 40:-1/1
+  hits at x 44: 0:-1/1 21:2/4 40:-1/1
+  hits at y 1: 0:-1/1
+  hits at y 10: 0:0/2 16:0/4 42:-1/1 112:1/2
+  hits at y 20: 0:0/2 16:0/4 42:-1/1 112:1/2
+1066 Segoe UI 9, images 32, 300 x 120, 4 items: client 296 x 116 small spacing 128 x 33 view 0 0 192 72
+  item 0 at 0,0: bounds 0 2 58 35 icon 0 2 32 35 label 32 2 58 35 select 0 2 58 35
+  item 1 at 128,0: bounds 128 2 186 35 icon 128 2 160 35 label 160 2 186 35 select 128 2 186 35
+  item 2 at 0,33: bounds 0 35 66 68 icon 0 35 32 68 label 32 35 66 68 select 0 35 66 68
+  item 3 at 128,33: bounds 128 35 188 68 icon 128 35 160 68 label 160 35 188 68 select 128 35 188 68
+1066 Segoe UI 9, Explorer, images 0, 300 x 120, 4 items: client 296 x 116 small spacing 96 x 20 view 0 0 234 45
+  item 0 at 0,0: bounds 0 2 30 21 icon 0 2 4 21 label 4 2 30 21 select 0 2 30 21
+  item 1 at 96,0: bounds 96 2 126 21 icon 96 2 100 21 label 100 2 126 21 select 96 2 126 21
+  item 2 at 192,0: bounds 192 2 230 21 icon 192 2 196 21 label 196 2 230 21 select 192 2 230 21
+  item 3 at 0,20: bounds 0 22 32 41 icon 0 22 4 41 label 4 22 32 41 select 0 22 32 41
+1066 Segoe UI 9, Explorer, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 20 view 0 0 164 45
+  item 0 at 0,0: bounds 0 2 46 21 icon 0 2 20 21 label 20 2 46 21 select 0 2 46 21
+  item 1 at 112,0: bounds 112 2 158 21 icon 112 2 132 21 label 132 2 158 21 select 112 2 158 21
+  item 2 at 0,20: bounds 0 22 54 41 icon 0 22 20 41 label 20 22 54 41 select 0 22 54 41
+  item 3 at 112,20: bounds 112 22 160 41 icon 112 22 132 41 label 132 22 160 41 select 112 22 160 41
+  hits at x 1: 0:-1/1 2:0/2 22:2/2 42:-1/1
+  hits at x 8: 0:-1/1 2:0/2 22:2/2 42:-1/1
+  hits at x 17: 0:-1/1 2:0/4 22:2/4 42:-1/1
+  hits at x 25: 0:-1/1 2:0/4 22:2/4 42:-1/1
+  hits at x 44: 0:-1/1 22:2/4 42:-1/1
+  hits at y 1: 0:-1/1
+  hits at y 10: 0:0/2 16:0/4 42:-1/1 112:1/2
+  hits at y 20: 0:0/2 16:0/4 42:-1/1 112:1/2
+1066 Segoe UI 9, Explorer, images 32, 300 x 120, 4 items: client 296 x 116 small spacing 128 x 33 view 0 0 196 71
+  item 0 at 0,0: bounds 0 2 62 34 icon 0 2 36 34 label 36 2 62 34 select 0 2 62 34
+  item 1 at 128,0: bounds 128 2 190 34 icon 128 2 164 34 label 164 2 190 34 select 128 2 190 34
+  item 2 at 0,33: bounds 0 35 70 67 icon 0 35 36 67 label 36 35 70 67 select 0 35 70 67
+  item 3 at 128,33: bounds 128 35 192 67 icon 128 35 164 67 label 164 35 192 67 select 128 35 192 67
+1066 Segoe UI 9, images 16, 130 x 70, 8 items: client 109 x 66 small spacing 112 x 19 view 0 0 55 158
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 0,19: bounds 0 21 42 40 icon 0 21 16 40 label 16 21 42 40 select 0 21 42 40
+  item 2 at 0,38: bounds 0 40 50 59 icon 0 40 16 59 label 16 40 50 59 select 0 40 50 59
+  item 3 at 0,57: bounds 0 59 44 78 icon 0 59 16 78 label 16 59 44 78 select 0 59 44 78
+  item 4 at 0,76: bounds 0 78 41 97 icon 0 78 16 97 label 16 78 41 97 select 0 78 41 97
+  item 5 at 0,95: bounds 0 97 34 116 icon 0 97 16 116 label 16 97 34 116 select 0 97 34 116
+  item 6 at 0,114: bounds 0 116 51 135 icon 0 116 16 135 label 16 116 51 135 select 0 116 51 135
+  item 7 at 0,133: bounds 0 135 47 154 icon 0 135 16 154 label 16 135 47 154 select 0 135 47 154
+  as made: style 50210142 client 109 x 66 SB_VERT 0..157 page 66 pos 0 origin 0,-2
+  after SB_LINEDOWN: style 50210142 client 109 x 66 SB_VERT 0..157 page 66 pos 21 origin 0,19
+  after LVM_SCROLL 0,30: style 50210142 client 109 x 66 SB_VERT 0..157 page 66 pos 51 origin 0,49
+  after LVM_ENSUREVISIBLE 7: style 50210142 client 109 x 66 SB_VERT 0..157 page 66 pos 88 origin 0,86
+1066 Segoe UI 9, Explorer, images 16, 130 x 70, 8 items: client 109 x 66 small spacing 112 x 20 view 0 0 59 165
+  item 0 at 0,0: bounds 0 2 46 21 icon 0 2 20 21 label 20 2 46 21 select 0 2 46 21
+  item 1 at 0,20: bounds 0 22 46 41 icon 0 22 20 41 label 20 22 46 41 select 0 22 46 41
+  item 2 at 0,40: bounds 0 42 54 61 icon 0 42 20 61 label 20 42 54 61 select 0 42 54 61
+  item 3 at 0,60: bounds 0 62 48 81 icon 0 62 20 81 label 20 62 48 81 select 0 62 48 81
+  item 4 at 0,80: bounds 0 82 45 101 icon 0 82 20 101 label 20 82 45 101 select 0 82 45 101
+  item 5 at 0,100: bounds 0 102 38 121 icon 0 102 20 121 label 20 102 38 121 select 0 102 38 121
+  item 6 at 0,120: bounds 0 122 55 141 icon 0 122 20 141 label 20 122 55 141 select 0 122 55 141
+  item 7 at 0,140: bounds 0 142 51 161 icon 0 142 20 161 label 20 142 51 161 select 0 142 51 161
+  as made: style 50210142 client 109 x 66 SB_VERT 0..164 page 66 pos 0 origin 0,-2
+  after SB_LINEDOWN: style 50210142 client 109 x 66 SB_VERT 0..164 page 66 pos 21 origin 0,19
+  after LVM_SCROLL 0,30: style 50210142 client 109 x 66 SB_VERT 0..164 page 66 pos 51 origin 0,49
+  after LVM_ENSUREVISIBLE 7: style 50210142 client 109 x 66 SB_VERT 0..164 page 66 pos 95 origin 0,93
+1066 no LVS_AUTOARRANGE, Segoe UI 9, images 16, 300 x 120, 6 items: client 296 x 116 small spacing 112 x 19 view 0 0 160 63
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 112,0: bounds 112 2 154 21 icon 112 2 128 21 label 128 2 154 21 select 112 2 154 21
+  item 2 at 0,19: bounds 0 21 50 40 icon 0 21 16 40 label 16 21 50 40 select 0 21 50 40
+  item 3 at 112,19: bounds 112 21 156 40 icon 112 21 128 40 label 128 21 156 40 select 112 21 156 40
+  item 4 at 0,38: bounds 0 40 41 59 icon 0 40 16 59 label 16 40 41 59 select 0 40 41 59
+  item 5 at 112,38: bounds 112 40 146 59 icon 112 40 128 59 label 128 40 146 59 select 112 40 146 59
+1066 then item 1 put at 40,50: client 296 x 116 small spacing 112 x 19 view 0 0 160 75
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 40,50: bounds 40 52 82 71 icon 40 52 56 71 label 56 52 82 71 select 40 52 82 71
+1066 then LVM_ARRANGE: client 296 x 116 small spacing 112 x 19 view 0 0 166 63
+  item 0 at 0,0: bounds 0 2 42 21 icon 0 2 16 21 label 16 2 42 21 select 0 2 42 21
+  item 1 at 0,38: bounds 0 40 42 59 icon 0 40 16 59 label 16 40 42 59 select 0 40 42 59
+  item 2 at 112,0: bounds 112 2 162 21 icon 112 2 128 21 label 128 2 162 21 select 112 2 162 21
+  item 3 at 0,19: bounds 0 21 44 40 icon 0 21 16 40 label 16 21 44 40 select 0 21 44 40
+  item 4 at 112,19: bounds 112 21 153 40 icon 112 21 128 40 label 128 21 153 40 select 112 21 153 40
+  item 5 at 112,38: bounds 112 40 146 59 icon 112 40 128 59 label 128 40 146 59 select 112 40 146 59
+1066 LVS_LIST, Segoe UI 9, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 17 view 0 0 112 85
+  item 0 at 0,0: bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 select 0 0 112 17
+  item 1 at 0,17: bounds 0 17 112 34 icon 0 17 16 34 label 16 17 112 34 select 0 17 112 34
+  item 2 at 0,34: bounds 0 34 112 51 icon 0 34 16 51 label 16 34 112 51 select 0 34 112 51
+  item 3 at 0,51: bounds 0 51 112 68 icon 0 51 16 68 label 16 51 112 68 select 0 51 112 68
+1066 LVS_REPORT, Segoe UI 9, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 19 view 0 0 112 76
+  item 0 at 4,24: bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 select 4 24 50 43
+  item 1 at 4,43: bounds 0 43 100 62 icon 4 43 20 62 label 20 43 100 62 select 4 43 50 62
+  item 2 at 4,62: bounds 0 62 100 81 icon 4 62 20 81 label 20 62 100 81 select 4 62 58 81
+  item 3 at 4,81: bounds 0 81 100 100 icon 4 81 20 100 label 20 81 100 100 select 4 81 52 100
+1066 LVS_LIST, Segoe UI 9, Explorer, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 17 view 0 0 112 85
+  item 0 at 0,0: bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 select 0 0 112 17
+  item 1 at 0,17: bounds 0 17 112 34 icon 0 17 16 34 label 16 17 112 34 select 0 17 112 34
+  item 2 at 0,34: bounds 0 34 112 51 icon 0 34 16 51 label 16 34 112 51 select 0 34 112 51
+  item 3 at 0,51: bounds 0 51 112 68 icon 0 51 16 68 label 16 51 112 68 select 0 51 112 68
+1066 LVS_REPORT, Segoe UI 9, Explorer, images 16, 300 x 120, 4 items: client 296 x 116 small spacing 112 x 19 view 0 0 112 76
+  item 0 at 4,24: bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 select 4 24 100 43
+  item 1 at 4,43: bounds 0 43 100 62 icon 4 43 20 62 label 20 43 100 62 select 4 43 100 62
+  item 2 at 4,62: bounds 0 62 100 81 icon 4 62 20 81 label 20 62 100 81 select 4 62 100 81
+  item 3 at 4,81: bounds 0 81 100 100 icon 4 81 20 100 label 20 81 100 100 select 4 81 100 100
+1066 round 2
+  default 0, images 0: tmHeight 15, C 19, bounds 2..21, rows 0 0 0 19
+  default 0, images 8: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  default 0, images 12: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  default 0, images 16: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  default 0, images 18: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  default 0, images 20: tmHeight 15, C 21, bounds 2..23, rows 0 0 21 21
+  default 0, images 24: tmHeight 15, C 25, bounds 2..27, rows 0 0 25 25
+  default 0, images 32: tmHeight 15, C 33, bounds 2..35, rows 0 0 33 33
+  default 0, images 48: tmHeight 15, C 49, bounds 2..51, rows 0 0 49 49
+  default 0, Explorer, images 0: tmHeight 15, C 19, bounds 2..20, rows 0 0 0 19
+  default 0, Explorer, images 8: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  default 0, Explorer, images 12: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  default 0, Explorer, images 16: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  default 0, Explorer, images 18: tmHeight 15, C 19, bounds 2..20, rows 0 0 19 19
+  default 0, Explorer, images 20: tmHeight 15, C 21, bounds 2..22, rows 0 0 21 21
+  default 0, Explorer, images 24: tmHeight 15, C 25, bounds 2..26, rows 0 0 25 25
+  default 0, Explorer, images 32: tmHeight 15, C 33, bounds 2..34, rows 0 0 33 33
+  default 0, Explorer, images 48: tmHeight 15, C 49, bounds 2..50, rows 0 0 49 49
+  Segoe UI -12, images 0: tmHeight 15, C 19, bounds 2..21, rows 0 0 0 19
+  Segoe UI -12, images 8: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  Segoe UI -12, images 12: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  Segoe UI -12, images 16: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  Segoe UI -12, images 18: tmHeight 15, C 19, bounds 2..21, rows 0 0 19 19
+  Segoe UI -12, images 20: tmHeight 15, C 21, bounds 2..23, rows 0 0 21 21
+  Segoe UI -12, images 24: tmHeight 15, C 25, bounds 2..27, rows 0 0 25 25
+  Segoe UI -12, images 32: tmHeight 15, C 33, bounds 2..35, rows 0 0 33 33
+  Segoe UI -12, images 48: tmHeight 15, C 49, bounds 2..51, rows 0 0 49 49
+  Segoe UI -12, Explorer, images 0: tmHeight 15, C 20, bounds 2..21, rows 0 0 0 19
+  Segoe UI -12, Explorer, images 8: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  Segoe UI -12, Explorer, images 12: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  Segoe UI -12, Explorer, images 16: tmHeight 15, C 20, bounds 2..21, rows 0 0 20 20
+  Segoe UI -12, Explorer, images 18: tmHeight 15, C 19, bounds 2..20, rows 0 0 19 19
+  Segoe UI -12, Explorer, images 20: tmHeight 15, C 21, bounds 2..22, rows 0 0 21 21
+  Segoe UI -12, Explorer, images 24: tmHeight 15, C 25, bounds 2..26, rows 0 0 25 25
+  Segoe UI -12, Explorer, images 32: tmHeight 15, C 33, bounds 2..34, rows 0 0 33 33
+  Segoe UI -12, Explorer, images 48: tmHeight 15, C 49, bounds 2..50, rows 0 0 49 49
+  Arial -9, images 0: tmHeight 12, C 16, bounds 2..18, rows 0 0 0 19
+  Arial -9, images 8: tmHeight 12, C 16, bounds 2..18, rows 0 0 19 19
+  Arial -9, images 12: tmHeight 12, C 16, bounds 2..18, rows 0 0 19 19
+  Arial -9, images 16: tmHeight 12, C 17, bounds 2..19, rows 0 0 19 19
+  Arial -9, images 18: tmHeight 12, C 19, bounds 2..21, rows 0 0 19 19
+  Arial -9, images 20: tmHeight 12, C 21, bounds 2..23, rows 0 0 21 21
+  Arial -9, images 24: tmHeight 12, C 25, bounds 2..27, rows 0 0 25 25
+  Arial -9, images 32: tmHeight 12, C 33, bounds 2..35, rows 0 0 33 33
+  Arial -9, images 48: tmHeight 12, C 49, bounds 2..51, rows 0 0 49 49
+  Arial -9, Explorer, images 0: tmHeight 12, C 17, bounds 2..18, rows 0 0 0 19
+  Arial -9, Explorer, images 8: tmHeight 12, C 17, bounds 2..18, rows 0 0 20 20
+  Arial -9, Explorer, images 12: tmHeight 12, C 17, bounds 2..18, rows 0 0 20 20
+  Arial -9, Explorer, images 16: tmHeight 12, C 17, bounds 2..18, rows 0 0 20 20
+  Arial -9, Explorer, images 18: tmHeight 12, C 19, bounds 2..20, rows 0 0 19 19
+  Arial -9, Explorer, images 20: tmHeight 12, C 21, bounds 2..22, rows 0 0 21 21
+  Arial -9, Explorer, images 24: tmHeight 12, C 25, bounds 2..26, rows 0 0 25 25
+  Arial -9, Explorer, images 32: tmHeight 12, C 33, bounds 2..34, rows 0 0 33 33
+  Arial -9, Explorer, images 48: tmHeight 12, C 49, bounds 2..50, rows 0 0 49 49
+  Arial -13, images 0: tmHeight 16, C 20, bounds 2..22, rows 0 0 0 19
+  Arial -13, images 8: tmHeight 16, C 20, bounds 2..22, rows 0 0 19 19
+  Arial -13, images 12: tmHeight 16, C 20, bounds 2..22, rows 0 0 19 19
+  Arial -13, images 16: tmHeight 16, C 20, bounds 2..22, rows 0 0 19 19
+  Arial -13, images 18: tmHeight 16, C 20, bounds 2..22, rows 0 0 19 19
+  Arial -13, images 20: tmHeight 16, C 21, bounds 2..23, rows 0 0 21 21
+  Arial -13, images 24: tmHeight 16, C 25, bounds 2..27, rows 0 0 25 25
+  Arial -13, images 32: tmHeight 16, C 33, bounds 2..35, rows 0 0 33 33
+  Arial -13, images 48: tmHeight 16, C 49, bounds 2..51, rows 0 0 49 49
+  Arial -13, Explorer, images 0: tmHeight 16, C 21, bounds 2..22, rows 0 0 0 19
+  Arial -13, Explorer, images 8: tmHeight 16, C 21, bounds 2..22, rows 0 0 20 20
+  Arial -13, Explorer, images 12: tmHeight 16, C 21, bounds 2..22, rows 0 0 20 20
+  Arial -13, Explorer, images 16: tmHeight 16, C 21, bounds 2..22, rows 0 0 20 20
+  Arial -13, Explorer, images 18: tmHeight 16, C 21, bounds 2..22, rows 0 0 19 19
+  Arial -13, Explorer, images 20: tmHeight 16, C 21, bounds 2..22, rows 0 0 21 21
+  Arial -13, Explorer, images 24: tmHeight 16, C 25, bounds 2..26, rows 0 0 25 25
+  Arial -13, Explorer, images 32: tmHeight 16, C 33, bounds 2..34, rows 0 0 33 33
+  Arial -13, Explorer, images 48: tmHeight 16, C 49, bounds 2..50, rows 0 0 49 49
+  Arial -16, images 0: tmHeight 18, C 22, bounds 2..24, rows 0 0 0 19
+  Arial -16, images 8: tmHeight 18, C 22, bounds 2..24, rows 0 0 19 19
+  Arial -16, images 12: tmHeight 18, C 22, bounds 2..24, rows 0 0 19 19
+  Arial -16, images 16: tmHeight 18, C 22, bounds 2..24, rows 0 0 19 19
+  Arial -16, images 18: tmHeight 18, C 22, bounds 2..24, rows 0 0 19 19
+  Arial -16, images 20: tmHeight 18, C 22, bounds 2..24, rows 0 0 21 21
+  Arial -16, images 24: tmHeight 18, C 25, bounds 2..27, rows 0 0 25 25
+  Arial -16, images 32: tmHeight 18, C 33, bounds 2..35, rows 0 0 33 33
+  Arial -16, images 48: tmHeight 18, C 49, bounds 2..51, rows 0 0 49 49
+  Arial -16, Explorer, images 0: tmHeight 18, C 23, bounds 2..24, rows 0 0 0 19
+  Arial -16, Explorer, images 8: tmHeight 18, C 23, bounds 2..24, rows 0 0 20 20
+  Arial -16, Explorer, images 12: tmHeight 18, C 23, bounds 2..24, rows 0 0 20 20
+  Arial -16, Explorer, images 16: tmHeight 18, C 23, bounds 2..24, rows 0 0 20 20
+  Arial -16, Explorer, images 18: tmHeight 18, C 23, bounds 2..24, rows 0 0 19 19
+  Arial -16, Explorer, images 20: tmHeight 18, C 23, bounds 2..24, rows 0 0 21 21
+  Arial -16, Explorer, images 24: tmHeight 18, C 25, bounds 2..26, rows 0 0 25 25
+  Arial -16, Explorer, images 32: tmHeight 18, C 33, bounds 2..34, rows 0 0 33 33
+  Arial -16, Explorer, images 48: tmHeight 18, C 49, bounds 2..50, rows 0 0 49 49
+  Arial -20, images 0: tmHeight 23, C 27, bounds 2..29, rows 0 0 0 19
+  Arial -20, images 8: tmHeight 23, C 27, bounds 2..29, rows 0 0 19 19
+  Arial -20, images 12: tmHeight 23, C 27, bounds 2..29, rows 0 0 19 19
+  Arial -20, images 16: tmHeight 23, C 27, bounds 2..29, rows 0 0 19 19
+  Arial -20, images 18: tmHeight 23, C 27, bounds 2..29, rows 0 0 19 19
+  Arial -20, images 20: tmHeight 23, C 27, bounds 2..29, rows 0 0 21 21
+  Arial -20, images 24: tmHeight 23, C 27, bounds 2..29, rows 0 0 25 25
+  Arial -20, images 32: tmHeight 23, C 33, bounds 2..35, rows 0 0 33 33
+  Arial -20, images 48: tmHeight 23, C 49, bounds 2..51, rows 0 0 49 49
+  Arial -20, Explorer, images 0: tmHeight 23, C 28, bounds 2..29, rows 0 0 0 19
+  Arial -20, Explorer, images 8: tmHeight 23, C 28, bounds 2..29, rows 0 0 20 20
+  Arial -20, Explorer, images 12: tmHeight 23, C 28, bounds 2..29, rows 0 0 20 20
+  Arial -20, Explorer, images 16: tmHeight 23, C 28, bounds 2..29, rows 0 0 20 20
+  Arial -20, Explorer, images 18: tmHeight 23, C 28, bounds 2..29, rows 0 0 19 19
+  Arial -20, Explorer, images 20: tmHeight 23, C 28, bounds 2..29, rows 0 0 21 21
+  Arial -20, Explorer, images 24: tmHeight 23, C 28, bounds 2..29, rows 0 0 25 25
+  Arial -20, Explorer, images 32: tmHeight 23, C 33, bounds 2..34, rows 0 0 33 33
+  Arial -20, Explorer, images 48: tmHeight 23, C 49, bounds 2..50, rows 0 0 49 49
+  Tahoma -11, images 0: tmHeight 13, C 17, bounds 2..19, rows 0 0 0 19
+  Tahoma -11, images 8: tmHeight 13, C 17, bounds 2..19, rows 0 0 19 19
+  Tahoma -11, images 12: tmHeight 13, C 17, bounds 2..19, rows 0 0 19 19
+  Tahoma -11, images 16: tmHeight 13, C 17, bounds 2..19, rows 0 0 19 19
+  Tahoma -11, images 18: tmHeight 13, C 19, bounds 2..21, rows 0 0 19 19
+  Tahoma -11, images 20: tmHeight 13, C 21, bounds 2..23, rows 0 0 21 21
+  Tahoma -11, images 24: tmHeight 13, C 25, bounds 2..27, rows 0 0 25 25
+  Tahoma -11, images 32: tmHeight 13, C 33, bounds 2..35, rows 0 0 33 33
+  Tahoma -11, images 48: tmHeight 13, C 49, bounds 2..51, rows 0 0 49 49
+  Tahoma -11, Explorer, images 0: tmHeight 13, C 18, bounds 2..19, rows 0 0 0 19
+  Tahoma -11, Explorer, images 8: tmHeight 13, C 18, bounds 2..19, rows 0 0 20 20
+  Tahoma -11, Explorer, images 12: tmHeight 13, C 18, bounds 2..19, rows 0 0 20 20
+  Tahoma -11, Explorer, images 16: tmHeight 13, C 17, bounds 2..18, rows 0 0 20 20
+  Tahoma -11, Explorer, images 18: tmHeight 13, C 19, bounds 2..20, rows 0 0 19 19
+  Tahoma -11, Explorer, images 20: tmHeight 13, C 21, bounds 2..22, rows 0 0 21 21
+  Tahoma -11, Explorer, images 24: tmHeight 13, C 25, bounds 2..26, rows 0 0 25 25
+  Tahoma -11, Explorer, images 32: tmHeight 13, C 33, bounds 2..34, rows 0 0 33 33
+  Tahoma -11, Explorer, images 48: tmHeight 13, C 49, bounds 2..50, rows 0 0 49 49
+  Segoe UI -24, images 0: tmHeight 32, C 36, bounds 2..38, rows 0 0 0 19
+  Segoe UI -24, images 8: tmHeight 32, C 36, bounds 2..38, rows 0 0 19 19
+  Segoe UI -24, images 12: tmHeight 32, C 36, bounds 2..38, rows 0 0 19 19
+  Segoe UI -24, images 16: tmHeight 32, C 36, bounds 2..38, rows 0 0 19 19
+  Segoe UI -24, images 18: tmHeight 32, C 36, bounds 2..38, rows 0 0 19 19
+  Segoe UI -24, images 20: tmHeight 32, C 36, bounds 2..38, rows 0 0 21 21
+  Segoe UI -24, images 24: tmHeight 32, C 36, bounds 2..38, rows 0 0 25 25
+  Segoe UI -24, images 32: tmHeight 32, C 36, bounds 2..38, rows 0 0 33 33
+  Segoe UI -24, images 48: tmHeight 32, C 49, bounds 2..51, rows 0 0 49 49
+  Segoe UI -24, Explorer, images 0: tmHeight 32, C 37, bounds 2..38, rows 0 0 0 19
+  Segoe UI -24, Explorer, images 8: tmHeight 32, C 37, bounds 2..38, rows 0 0 20 20
+  Segoe UI -24, Explorer, images 12: tmHeight 32, C 37, bounds 2..38, rows 0 0 20 20
+  Segoe UI -24, Explorer, images 16: tmHeight 32, C 37, bounds 2..38, rows 0 0 20 20
+  Segoe UI -24, Explorer, images 18: tmHeight 32, C 37, bounds 2..38, rows 0 0 19 19
+  Segoe UI -24, Explorer, images 20: tmHeight 32, C 37, bounds 2..38, rows 0 0 21 21
+  Segoe UI -24, Explorer, images 24: tmHeight 32, C 37, bounds 2..38, rows 0 0 25 25
+  Segoe UI -24, Explorer, images 32: tmHeight 32, C 37, bounds 2..38, rows 0 0 33 33
+  Segoe UI -24, Explorer, images 48: tmHeight 32, C 49, bounds 2..50, rows 0 0 49 49
+done

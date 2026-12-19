@@ -63,6 +63,7 @@ compare with it.
 | `nc1038.c` | WS_EX_LEFTSCROLLBAR (#1038): child windows (WS_VSCROLL, with WS_HSCROLL, with a sizing frame, with WS_BORDER) and a top-level WS_OVERLAPPEDWINDOW with WS_EX_LEFTSCROLLBAR alone and with WS_EX_LAYOUTRTL, WS_EX_RIGHT, WS_EX_RTLREADING and WS_EX_CLIENTEDGE: the window, the client area and where it starts, WM_NCCALCSIZE, GetScrollBarInfo's bars, WM_NCHITTEST and the screen's colour across the window and at its bottom corners; the style set and taken with SetWindowLong; an EDIT and a LISTBOX in a WS_EX_LAYOUTRTL parent | `crates/otw-win32-core/src/win32/testdata/nc1038-windows.txt`, replayed by `user::frame_tests::ws_ex_leftscrollbar_puts_the_vertical_bar_at_the_left_as_on_windows` |
 | `lv989.c` | a list view's icons left of or above 0 (#989), past lv977.c: LVM_GETORIGIN, the bars and LVM_GETVIEWRECT as LVM_SETITEMPOSITION32 puts an item at negative points and back (large and small icons, two sizes, LVS_NOLABELWRAP's wide label), LVM_ARRANGE with the origin left of 0 in views of four widths, and LVM_ARRANGE(LVA_SNAPTOGRID) of items moved off their cells (large icons, LVS_ALIGNLEFT, small icons, LVS_AUTOARRANGE) | `crates/otw-win32-comctl/src/win32/testdata/lv989-windows.txt` |
 | `lv1058.c` (and built with `/DLV_V6` as `lv1058v6.exe`) | a small-icon list view as WinForms makes one (#1058): LVS_SMALLICON, LVS_AUTOARRANGE, LVS_SHAREIMAGELISTS, a 3D border, a 16 x 16 image list, three items, seven widths from 140 to 360, the system font and Segoe UI 9, with and without the Explorer theme (LVM_GETITEMSPACING, each item's LVM_GETITEMPOSITION and bounds); what Shift+End, Shift+Home, Shift+Down and Shift+Right (WM_KEYDOWN with SetKeyboardState) and a Shift+click (SendInput) select from the selection mark in rows of two and three | `crates/otw-win32-comctl/src/win32/testdata/lv1058-windows.txt` (version 5) and `lv1058v6-windows.txt` (version 6) |
+| `lv1066.c` (and built with `/DLV_V6` as `lv1066v6.exe`) | version 6's small icons (#1066): LVS_SMALLICON lists with no images and images of 16 and 32, in the system font and Segoe UI 9, with and without the Explorer theme (LVM_GETITEMSPACING, LVM_GETVIEWRECT, each item's LVM_GETITEMPOSITION and its LVIR_BOUNDS, ICON, LABEL and SELECTBOUNDS); LVM_HITTEST across the first rows; a list too low for its items (SB_VERT, LVM_GETORIGIN, SB_LINEDOWN, LVM_SCROLL, LVM_ENSUREVISIBLE); no LVS_AUTOARRANGE with LVM_SETITEMPOSITION and LVM_ARRANGE; list and report views; round 2: the rows' pitch and bounds in fonts with cells of 12 to 32 and images of 0 to 48 | `crates/otw-win32-comctl/src/win32/testdata/lv1066-windows.txt` (version 5) and `lv1066v6-windows.txt` (version 6) |
 | `tree1037.c` (and built with `/DTREE_V6` as `tree1037v6.exe`) | when a tree view takes its horizontal scroll bar away (#1037): a 150 x 60 tree whose second label is made wider than it and then short again, then one of 25 more steps each in a tree of its own (another label, WM_SIZE, TVM_SETITEMHEIGHT, WM_SETFONT, TVM_SETINDENT, a collapse, an expand, an insert, deletes, TVM_SORTCHILDREN, TVM_ENSUREVISIBLE, TVM_SETIMAGELIST, a paint, TVM_SELECTITEM, scrolling, TVS_NOHSCROLL given and taken off), in the tree's own font and with the parent answering CDRF_NEWFONT with a 30-pixel Arial; a wide child collapsed away; a wide item added and deleted (the style's bars, the client area, SB_HORZ, the second label's rectangle) | `crates/otw-win32-comctl/src/win32/testdata/tree1037-windows.txt` (version 5) and `tree1037v6-windows.txt` (version 6) |
 | `tb1040.c` (and built with `/DTB_V6` as `tb1040v6.exe`) | toolbar buttons' sizes (#1040): TB_SETPADDING (20 x 10, 0 x 0, 3 x 2, 7 x 6, -1 x -1) then TB_SETBITMAPSIZE, buttons with and without labels and the standard images, TB_SETBUTTONSIZE, WM_SETFONT; TB_SETIMAGELIST with lists of 24 and 16 and 0 before and after buttons, BTNS_AUTOSIZE or not; the standard images added after TB_SETBITMAPSIZE 20 x 10, 8 x 8, 32 x 32, 16 x 16; where the first row of buttons is in six styles (TB_GETBUTTONSIZE, TB_GETPADDING, TB_GETITEMRECT) | `crates/otw-win32-comctl/src/win32/testdata/tb1040-windows.txt` (version 5) and `tb1040v6-windows.txt` (version 6) |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
@@ -1523,8 +1524,8 @@ Run 50547136013 (2026-12-19, Windows Server 2022 and 2025, a workflow
 of its own on branch `ci-1066w107`, each probe built as `cl /nologo /W3
 NAME.c user32.lib gdi32.lib comctl32.lib uxtheme.lib` and again with its
 version 6 define; Server 2022 the same but for a few text widths a pixel
-apart, Server 2025's output kept): `tree1037.c` for #1037. What it
-settled:
+apart, Server 2025's output kept; run 50548981909 the same with
+`lv1066.c`'s round 2): `tree1037.c` for #1037. What it settled:
 
 * A tree's horizontal bar goes by the widest row it has measured, not
   the widest it shows: a label made wider than the tree and short again,
@@ -1540,6 +1541,28 @@ settled:
   made wider than the tree brings no bar until then, nor do a paint,
   TVM_SELECTITEM, TVM_ENSUREVISIBLE, TVM_SORTCHILDREN or the scroll
   messages. Version 6 shows it at once.
+
+The same run and run 50548981909 (its round 2), `lv1066.c` for #1066
+(Server 2022 the same but for text widths):
+
+* Version 6's small icons are in rows of the font's cell (tmHeight) and
+  4, or the images and 1 where that is more: 19 for Segoe UI 9 (15) with
+  images of 16 or none, 33 with images of 32, 17 for Tahoma 8 (13) with
+  images of 16. Their bounds are 2 under the point and a row high; with
+  the Explorer theme they are the images alone where the images and 1
+  are at least the cell and 4, else the cell and 4, and the rows a pixel
+  more (Segoe UI 9: 20 apart, bounds 19, with images of 16; 19 and 18
+  with images of 18). The Explorer theme's image rectangle is 4 wider,
+  the label after it, though LVM_HITTEST finds the image and label as
+  without it, down to the next row; without images (and no Explorer)
+  everything is 2 right of the point. Version 5's rows are the cell or
+  the images, and 1.
+* The view reaches 4 past the bounds (LVM_GETVIEWRECT 0 0 160 44 for two
+  rows ending at 40; version 5 answers the client area while the items
+  fit); LVM_GETORIGIN is 2 above SB_VERT's position (0,-2 as made); a
+  line down is 21 pixels (version 5: 29); LVM_ENSUREVISIBLE puts the
+  item's bounds' bottom on the client's. List and report views keep
+  their rows of 17 and 19.
 
 The same run, `tb1040.c` for #1040 (Server 2022 and 2025 the same):
 
