@@ -1079,7 +1079,19 @@ impl FaceData {
     /// variable font's axes (none, or all 0: its default instance).
     pub fn outline_at(&self, glyph: u16, coords: &[f32]) -> Vec<Vec<(f32, f32, bool)>> {
         let mut contours = Vec::new();
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords);
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords, 0.0);
+        contours
+    }
+
+    /// The glyph's contours at `ppem` pixels per em in 64ths of a pixel,
+    /// as Windows' rasteriser scales a font without instructions (#966,
+    /// scripts/windows-oracle/selawik966.py): each point of a component
+    /// on its own to the nearest 64th, halves up, then the component's
+    /// transform and its offset, scaled and rounded the same way.
+    pub fn outline_in_64ths(&self, glyph: u16, ppem: i32) -> Vec<Vec<(f32, f32, bool)>> {
+        let mut contours = Vec::new();
+        let snap = ppem as f64 * 64.0 / (self.units_per_em as f64).max(1.0);
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, &self.coords, snap);
         contours
     }
 
@@ -1104,7 +1116,7 @@ impl FaceData {
     /// left and right ones' x, the top and bottom ones' y.
     fn phantom_deltas(&self, glyph: u16, coords: &[f32]) -> [f32; 4] {
         let mut contours = Vec::new();
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords)
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords, 0.0)
     }
 
     /// The glyph's vertical origin and advance height at `coords`: the
@@ -1173,8 +1185,11 @@ impl FaceData {
     }
 
     /// The glyph's contours, through `m`, into `out`; what `gvar` moves
-    /// its phantom points by (`phantom_deltas`).
-    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32]) -> [f32; 4] {
+    /// its phantom points by (`phantom_deltas`). `snap`: 0, in font
+    /// units; else the 64ths of a pixel in a unit, each point and offset
+    /// rounded to a whole 64th (`outline_in_64ths`).
+    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32], snap: f64) -> [f32; 4] {
+        let snapped = |v: f32| if snap > 0.0 { (v as f64 * snap + 0.5).floor() as f32 } else { v };
         let g = glyph as usize;
         let phantom = |d: &[(f32, f32)], at: usize| [d[at].0, d[at + 1].0, d[at + 2].1, d[at + 3].1];
         let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return [0.0; 4] };
@@ -1246,7 +1261,7 @@ impl FaceData {
             for end in ends {
                 let mut contour = Vec::new();
                 for i in first..=end.min(points.saturating_sub(1)) {
-                    let (x, y) = transform(placed[i].0, placed[i].1);
+                    let (x, y) = transform(snapped(placed[i].0), snapped(placed[i].1));
                     contour.push((x, y, flags[i] & 1 != 0));
                 }
                 first = end + 1;
@@ -1300,7 +1315,7 @@ impl FaceData {
                     None => (dx, dy),
                 };
                 // Only offsets (ARGS_ARE_XY_VALUES); point matching is rare.
-                let (dx, dy) = if flags & 2 != 0 { (dx, dy) } else { (0.0, 0.0) };
+                let (dx, dy) = if flags & 2 != 0 { (snapped(dx), snapped(dy)) } else { (0.0, 0.0) };
                 let inner = [
                     m[0] * c[0] + m[2] * c[1],
                     m[1] * c[0] + m[3] * c[1],
@@ -1309,7 +1324,7 @@ impl FaceData {
                     m[0] * dx + m[2] * dy + m[4],
                     m[1] * dx + m[3] * dy + m[5],
                 ];
-                self.outline_into(component, inner, out, depth + 1, coords);
+                self.outline_into(component, inner, out, depth + 1, coords, snap);
             }
             deltas.map_or([0.0; 4], |d| phantom(&d, components.len()))
         }

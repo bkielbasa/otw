@@ -428,6 +428,26 @@ impl Font {
         self.data.hinted_outline(self.ppem as i32, glyph, gray).filter(|outline| glyph != 0 || !outline.points.is_empty())
     }
 
+    /// An upright, unstretched glyph the font's instructions do not fit (a
+    /// font without them: Selawik) in 64ths of a pixel, as Windows'
+    /// rasteriser scales it: at the em rounded to a whole pixel even where
+    /// the cell height asked for makes it a fraction (Selawik at a cell of
+    /// 16 is 12.03 pixels per em for its widths, 12 for its outline), each
+    /// point to the nearest 64th, halves up, a composite's component by
+    /// component (`FaceData::outline_in_64ths`; #966,
+    /// scripts/windows-oracle/selawik966.py). None: drawn through the
+    /// font's matrix instead.
+    pub fn whole_em_outline(&self, glyph: u16) -> Option<Vec<Vec<(i32, i32, bool)>>> {
+        if self.x_scale != 1.0 || self.oblique || self.natural {
+            return None;
+        }
+        let contours = self.data.outline_in_64ths(glyph, (self.ppem + 0.5).floor() as i32);
+        if contours.is_empty() {
+            return None;
+        }
+        Some(contours.into_iter().map(|c| c.into_iter().map(|(x, y, on)| (x as i32, y as i32, on)).collect()).collect())
+    }
+
     /// `fitted_as` for how this font draws: smoothed or not.
     pub fn fitted(&self, glyph: u16) -> Option<Arc<crate::win32::tthint::Outline>> {
         self.fitted_as(glyph, self.parts() > 1)
@@ -471,6 +491,11 @@ impl Font {
             None => {
                 // A font without programs' dropout rule.
                 let rule = Some(0);
+                if let Some(contours) = self.whole_em_outline(glyph) {
+                    let levels = crate::win32::ttscan::smooth(&contours, rule, parts)?;
+                    let levels = if self.bold { levels.bolder() } else { levels };
+                    return Some(levels.clipped(-cell.1, cell.0));
+                }
                 let m = self.matrix(false);
                 let unit = |v: f32| (v * 64.0).round() as i32;
                 let contours = outline_or_box(self, glyph)
@@ -625,9 +650,11 @@ impl Font {
         let full = extra.map_or(base, |e| mul(e, base));
         // In 1/64 units, as rasterisers place points.
         let snap = |v: f32| (v * 64.0).round() / 64.0;
-        let mut contours: Vec<Vec<(f32, f32, bool)>> = match &fitted {
-            Some(outline) => fitted_contours(outline),
-            None => self
+        let whole = if fitted.is_none() && upright && fit { self.whole_em_outline(glyph) } else { None };
+        let mut contours: Vec<Vec<(f32, f32, bool)>> = match (&fitted, whole) {
+            (Some(outline), _) => fitted_contours(outline),
+            (None, Some(whole)) => whole.into_iter().map(|c| c.into_iter().map(|(x, y, on)| (x as f32 / 64.0, y as f32 / 64.0, on)).collect()).collect(),
+            (None, None) => self
                 .data
                 .outline(glyph)
                 .into_iter()

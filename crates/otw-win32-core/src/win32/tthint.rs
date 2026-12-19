@@ -16,7 +16,7 @@
 //! (its "compatible widths"), and ignores `gasp` for it.
 //!
 //! This is the interpreter as Windows' black-and-white rasteriser runs it
-//! (version 35 to GETINFO, moves along both axes, no ClearType
+//! (version 42 to GETINFO, moves along both axes, no ClearType
 //! exceptions), with the undocumented behaviour FreeType's authors
 //! recorded from Microsoft's (twilight points in MIRP, MSIRP and MIAP,
 //! IP with equal reference points, the cut-in only within a zone, ...).
@@ -34,6 +34,20 @@
 //! writes to the control values and the storage is there for the
 //! components after it and the composite's own program (`Carry`); and
 //! GETINFO tells a program that asks whether the glyph is smoothed.
+//!
+//! The arithmetic is Windows' as `tthint/testdata/tthint966-windows.txt`
+//! measured it (scripts/windows-oracle/tthint966.py, #966), where it is
+//! not FreeType's: a unit vector from two points is rounded to the
+//! nearest 2.14, SPVFS's and SFVFS's vectors are taken as given; a
+//! projection rounds each product on its own (halves up) before adding;
+//! a move along a freedom vector that is not the projection vector
+//! divides by their product with x biased (`div_x`) and y to the nearest,
+//! SHP's shift both to the nearest; a product of one (SFVTPV, too small a
+//! product) multiplies instead; IUP interpolates in font units with one
+//! rounded division; ALIGNPTS gives the first point the half rounded down.
+//! Still not Windows': ISECT, S45ROUND and a reserved SROUND period, and
+//! twilight points made along a slanted projection vector (#966's
+//! remaining probes, pinned in `windows_tests`).
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -100,32 +114,43 @@ fn div_fix(a: i32, b: i32) -> i32 {
     (if negative { -q } else { q }) as i32
 }
 
-/// a × b / 16384, rounded: a length by a 2.14 component.
+/// a × b / 16384, rounded, halves up (Windows: a projection of -1 on a
+/// vector of half a unit is 0, #966): a length by a 2.14 component.
 fn mul_fix14(a: i32, b: i32) -> i32 {
     let c = a as i64 * b as i64;
-    ((c + 0x2000 + (c >> 63)) >> 14) as i32
+    ((c + 0x2000) >> 14) as i32
 }
 
-/// The dot product of a vector and a 2.14 unit vector.
+/// The dot product of a vector and a 2.14 vector, as Windows takes it:
+/// each product rounded on its own, then added (#966: GC and MD along a
+/// slanted vector, `tthint/testdata/tthint966-windows.txt`).
 fn dot14(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
-    let c = ax as i64 * bx as i64 + ay as i64 * by as i64;
-    ((c + 0x2000 + (c >> 63)) >> 14) as i32
+    mul_fix14(ax, bx).wrapping_add(mul_fix14(ay, by))
 }
 
-/// The unit vector along (x, y), in 2.14 (None: no direction).
+/// a / b, rounded as Windows rounds a move's x: half of b added, then
+/// cut off towards zero, so that a negative quotient comes out a 64th
+/// short of the rounded one (#966).
+fn div_x(a: i64, b: i64) -> i32 {
+    if b == 0 {
+        return 0;
+    }
+    ((a + b.abs() / 2) / b) as i32
+}
+
+/// The unit vector along (x, y), in 2.14 rounded to the nearest (None:
+/// no direction).
 fn normalize(x: i32, y: i32) -> Option<Point> {
     if x == 0 && y == 0 {
         return None;
     }
     let (fx, fy) = (x as f64, y as f64);
     let length = sqrt(fx * fx + fy * fy);
-
-    // To 16.16 first, then a quarter of it, cut off: as FreeType.
     let unit = |v: f64| {
-        let scaled = v / length * 65536.0;
-        (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }) as i64
+        let scaled = v / length * 16384.0;
+        (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }) as i32
     };
-    Some(((unit(fx) / 4) as i32, (unit(fy) / 4) as i32))
+    Some((unit(fx), unit(fy)))
 }
 
 /// A square root without the platform's (the kernel has no libm).
@@ -297,11 +322,12 @@ impl<'a> Exec<'a> {
         } else if free.1 == 0x4000 {
             proj.1
         } else {
-            ((proj.0 as i64 * free.0 as i64 + proj.1 as i64 * free.1 as i64) >> 14) as i32
+            dot14(proj.0, proj.1, free.0, free.1)
         };
-        // Too small a product would throw points far away.
+        // Too small a product would throw points far away: a whole one
+        // instead, of the same sign (Windows, #966).
         if self.f_dot_p.abs() < 0x400 {
-            self.f_dot_p = 0x4000;
+            self.f_dot_p = if self.f_dot_p < 0 { -0x4000 } else { 0x4000 };
         }
     }
 
@@ -329,18 +355,43 @@ impl<'a> Exec<'a> {
         point < self.zones[zone].cur.len()
     }
 
+    /// How far a point goes in x and y along the freedom vector for its
+    /// projection to change by `distance`, as Windows works it out
+    /// (#966): where the product of the two vectors is one (SFVTPV, an
+    /// axis along itself, or a product too small, made one), the
+    /// distance times the freedom vector; else divided by the product, x
+    /// rounded as `div_x` and y to the nearest.
+    fn shift(&self, distance: i32) -> Point {
+        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        if f_dot_p == 0x4000 {
+            return (mul_fix14(distance, free.0), mul_fix14(distance, free.1));
+        }
+        (div_x(distance as i64 * free.0 as i64, f_dot_p as i64), mul_div(distance, free.1, f_dot_p))
+    }
+
+    /// The same for SHP's, SHC's and SHZ's shift by a reference point's
+    /// displacement: both x and y divided to the nearest (#966).
+    fn displacement_shift(&self, distance: i32) -> Point {
+        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        if f_dot_p == 0x4000 {
+            return (mul_fix14(distance, free.0), mul_fix14(distance, free.1));
+        }
+        (mul_div(distance, free.0, f_dot_p), mul_div(distance, free.1, f_dot_p))
+    }
+
     /// Move a point along the freedom vector so that its projection
     /// changes by `distance`.
     fn move_point(&mut self, zone: usize, point: usize, distance: i32) -> Result<(), Halt> {
-        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        let free = self.gs.free;
+        let (dx, dy) = self.shift(distance);
         let z = &mut self.zones[zone];
         let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
         if free.0 != 0 {
-            p.0 = p.0.wrapping_add(mul_div(distance, free.0, f_dot_p));
+            p.0 = p.0.wrapping_add(dx);
             *flags |= TOUCH_X;
         }
         if free.1 != 0 {
-            p.1 = p.1.wrapping_add(mul_div(distance, free.1, f_dot_p));
+            p.1 = p.1.wrapping_add(dy);
             *flags |= TOUCH_Y;
         }
         Ok(())
@@ -348,14 +399,10 @@ impl<'a> Exec<'a> {
 
     /// The same for the point's original position (twilight points).
     fn move_orig(&mut self, zone: usize, point: usize, distance: i32) -> Result<(), Halt> {
-        let (free, f_dot_p) = (self.gs.free, self.f_dot_p);
+        let (dx, dy) = self.shift(distance);
         let p = self.zones[zone].org.get_mut(point).ok_or(Skip)?;
-        if free.0 != 0 {
-            p.0 = p.0.wrapping_add(mul_div(distance, free.0, f_dot_p));
-        }
-        if free.1 != 0 {
-            p.1 = p.1.wrapping_add(mul_div(distance, free.1, f_dot_p));
-        }
+        p.0 = p.0.wrapping_add(dx);
+        p.1 = p.1.wrapping_add(dy);
         Ok(())
     }
 
@@ -519,7 +566,8 @@ impl<'a> Exec<'a> {
         let (zone, point) = if op & 1 != 0 { (self.gs.gep0, self.gs.rp1) } else { (self.gs.gep1, self.gs.rp2) };
         let (cur, org) = (self.cur(zone, point)?, self.org(zone, point)?);
         let d = self.project(cur.0.wrapping_sub(org.0), cur.1.wrapping_sub(org.1));
-        Ok((mul_div(d, self.gs.free.0, self.f_dot_p), mul_div(d, self.gs.free.1, self.f_dot_p), zone, point))
+        let (dx, dy) = self.displacement_shift(d);
+        Ok((dx, dy, zone, point))
     }
 
     fn run(&mut self, range: u8) -> Result<(), Halt> {
@@ -599,15 +647,15 @@ impl<'a> Exec<'a> {
                     self.compute_funcs();
                 }
                 // SPVFS, SFVFS
+                // (Windows takes the vector as it is: GPV gives back what
+                // SPVFS set, not a unit vector, #966.)
                 0x0A | 0x0B => {
                     let (y, x) = (self.pop() as i16 as i32, self.pop() as i16 as i32);
-                    if let Some(v) = normalize(x, y) {
-                        if op == 0x0A {
-                            self.gs.proj = v;
-                            self.gs.dual = v;
-                        } else {
-                            self.gs.free = v;
-                        }
+                    if op == 0x0A {
+                        self.gs.proj = (x, y);
+                        self.gs.dual = (x, y);
+                    } else {
+                        self.gs.free = (x, y);
                     }
                     self.compute_funcs();
                 }
@@ -618,9 +666,11 @@ impl<'a> Exec<'a> {
                     self.push(v.1)?;
                 }
                 // SFVTPV
+                // (The product of the two is then one, not the product
+                // worked out, which can be a 16384th either side, #966.)
                 0x0E => {
                     self.gs.free = self.gs.proj;
-                    self.compute_funcs();
+                    self.f_dot_p = 0x4000;
                 }
                 // ISECT
                 0x0F => {
@@ -751,9 +801,12 @@ impl<'a> Exec<'a> {
                 0x27 => {
                     let (p2, p1) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
                     let (a, b) = (self.cur(self.gs.gep0, p2)?, self.cur(self.gs.gep1, p1)?);
-                    let distance = self.project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)) / 2;
-                    self.move_point(self.gs.gep1, p1, distance)?;
-                    self.move_point(self.gs.gep0, p2, -distance)?;
+                    // Each goes half the way; the first the half rounded
+                    // down, the second the rest (Windows, #966).
+                    let distance = self.project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1));
+                    let half = distance >> 1;
+                    self.move_point(self.gs.gep1, p1, half)?;
+                    self.move_point(self.gs.gep0, p2, half.wrapping_sub(distance))?;
                 }
                 // UTP
                 0x29 => {
@@ -1290,12 +1343,20 @@ impl<'a> Exec<'a> {
                     }
                     self.compute_funcs();
                 }
-                // GETINFO: the rasteriser's version 35; not rotated, not
-                // stretched, no ClearType; with standard smoothing where
-                // the outline is fitted for it.
+                // GETINFO: Windows' rasteriser is version 42; it answers
+                // bit 10 and bit 11 (selectors 8 and 16) whatever the font
+                // (#966's probes); not rotated, not stretched, no
+                // ClearType; with standard smoothing where the outline is
+                // fitted for it.
                 0x88 => {
                     let selector = self.pop();
-                    let mut info = if selector & 1 != 0 { 35 } else { 0 };
+                    let mut info = if selector & 1 != 0 { 42 } else { 0 };
+                    if selector & 8 != 0 {
+                        info |= 0x400;
+                    }
+                    if selector & 16 != 0 {
+                        info |= 0x800;
+                    }
                     // Asked whether the glyph is smoothed: bit 12.
                     if selector & 32 != 0 && self.gray {
                         info |= 0x1000;
@@ -1545,7 +1606,6 @@ fn interpolate(orgs: &[i32], orus: &[i32], curs: &mut [i32], first: usize, last:
     let (org1, org2, cur1, cur2) = (orgs[ref1], orgs[ref2], curs[ref1], curs[ref2]);
     let (delta1, delta2) = (cur1.wrapping_sub(org1), cur2.wrapping_sub(org2));
     let flat = cur1 == cur2 || orus1 == orus2;
-    let mut scale = None;
     for i in first..=last {
         let x = orgs[i];
         curs[i] = if x <= org1 {
@@ -1555,8 +1615,9 @@ fn interpolate(orgs: &[i32], orus: &[i32], curs: &mut [i32], first: usize, last:
         } else if flat {
             cur1
         } else {
-            let scale = *scale.get_or_insert_with(|| div_fix(cur2.wrapping_sub(cur1), orus2.wrapping_sub(orus1)));
-            cur1.wrapping_add(mul_fix(orus[i].wrapping_sub(orus1), scale))
+            // Its share of the way in font units, at full precision
+            // (Windows: not through a 16.16 scale, #966).
+            cur1.wrapping_add(mul_div(orus[i].wrapping_sub(orus1), cur2.wrapping_sub(cur1), orus2.wrapping_sub(orus1)))
         };
     }
 }
@@ -1954,6 +2015,9 @@ impl Size {
 }
 
 #[cfg(test)]
+mod windows_tests;
+
+#[cfg(test)]
 mod tests {
     //! The interpreter on a font made here: one triangle, 1024 units wide
     //! of 2048 per em, whose program is the test's. Its points are 0 to
@@ -2207,6 +2271,12 @@ mod tests {
         assert_eq!((mul_fix(3, 0x8000), mul_fix(-3, 0x8000), mul_fix(1, 0x7FFF), mul_fix(-72, 28672)), (2, -1, 0, -31));
         assert_eq!((mul_div(7, 1, 2), mul_div(-7, 1, 2), mul_div_floor(-7, 1, 2)), (4, -4, -3));
         assert_eq!(div_fix(1, 3), 0x5555);
+        // A length by a 2.14 component: halves up (#966: -1 on a vector of
+        // half a unit is 0, -3 is -1).
+        assert_eq!((mul_fix14(1, 0x2000), mul_fix14(-1, 0x2000), mul_fix14(-3, 0x2000), mul_fix14(-5, 0x4000)), (1, 0, -1, -5));
+        // A move's x: biased by half the divisor, then cut off, so that a
+        // negative quotient comes out a 64th short of the nearest.
+        assert_eq!((div_x(41 * 16384, 16384), div_x(-690_360, 16384), div_x(-682_167, -16384), div_x(5, 0)), (41, -41, 41, 0));
         assert_eq!(normalize(3, 4), Some((0x2666, 0x3333)));
         assert_eq!(normalize(0, -5), Some((0, -0x4000)));
         assert_eq!(normalize(0, 0), None);

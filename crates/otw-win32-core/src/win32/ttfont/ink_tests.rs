@@ -23,10 +23,9 @@
 //! pixels of each character of DejaVu Sans at -16 with standard
 //! smoothing (#966).
 //!
-//! OTW's interpreter leaves about one glyph in eight a 64th of a pixel
-//! or two away from Windows' outline (#904's follow-up), and with it some
-//! pixels: each test holds how many glyphs differ, so that none is lost
-//! and a gain is seen.
+//! OTW's interpreter leaves every measured outline where Windows' does
+//! (#966); some pixels still differ, by the scan conversion: each test
+//! holds how many glyphs differ, so that none is lost and a gain is seen.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -187,8 +186,8 @@ impl Tally {
         }
     }
 
-    /// `known` of `checked` differ by the interpreter's last 64ths; not
-    /// one more, and where fewer do, the number here is brought down.
+    /// `known` of `checked` differ (by the scan conversion); not one
+    /// more, and where fewer do, the number here is brought down.
     fn holds(&self, checked: usize, known: usize) {
         hold(&[(self, checked, known)]);
     }
@@ -237,7 +236,7 @@ fn fitted_outlines_are_windows() {
             }
         }
     }
-    tally.holds(3 * 3 * 94, 81);
+    tally.holds(3 * 3 * 94, 0);
 }
 
 /// GetGlyphOutline(GGO_METRICS) and GetCharABCWidths: the black box of
@@ -259,9 +258,9 @@ fn black_boxes_are_windows() {
             }
         }
     }
-    // Without smoothing, all but ten of Selawik's (a font without
-    // instructions, at a fraction of a pixel per em).
-    hold(&[(&tallies[0], 17 * 16 * 95, 10), (&tallies[1], 17 * 16 * 95, 20)]);
+    // (Selawik's, a font without instructions, at a cell height too: its
+    // outline is at the whole em, #966, `selawik_is_drawn_at_the_whole_em`.)
+    hold(&[(&tallies[0], 17 * 16 * 95, 0), (&tallies[1], 17 * 16 * 95, 0)]);
 }
 
 /// GetGlyphOutline(GGO_BITMAP): the pixels of each glyph without
@@ -282,7 +281,7 @@ fn bitmaps_are_windows() {
             }
         }
     }
-    tally.holds(3 * 3 * 94, 28);
+    tally.holds(3 * 3 * 94, 27);
 }
 
 /// GetGlyphOutline(GGO_GRAY4_BITMAP) in a font with standard smoothing:
@@ -303,8 +302,9 @@ fn smoothed_levels_are_windows() {
             }
         }
     }
-    // (Most of them by one level of a pixel or two.)
-    tally.holds(3 * 3 * 94, 106);
+    // (Most of them by one level of a pixel or two: the outlines are
+    // Windows', the scan conversion is not yet.)
+    tally.holds(3 * 3 * 94, 65);
 }
 
 /// TextOut: the first and the last column a line's ink is in, without
@@ -377,10 +377,9 @@ fn smoothed_pixels_are_windows() {
             .collect();
         tally.add(ours == windows, || format!("U+{code:04X}\n  {}\n  Windows {}", ours.join("/"), windows.join("/")));
     }
-    // (Those whose levels differ by the interpreter's last 64ths, as in
-    // `smoothed_levels_are_windows`: a level up or down of a pixel or
-    // two.)
-    tally.holds(94, 22);
+    // (Those whose levels differ as in `smoothed_levels_are_windows`: a
+    // level up or down of a pixel or two.)
+    tally.holds(94, 7);
 }
 
 /// The darkness of each level of sixteen (#966).
@@ -394,4 +393,54 @@ fn a_smoothed_level_darkens_as_windows_does() {
         assert!((f64::from(darkness[usize::from(level)]) - about).abs() < 1.0, "{level}: {about}");
     }
     assert_eq!((smoothed_alpha(32, 64), smoothed_alpha(1, 4), smoothed_alpha(0, 0)), (128, 64, 0));
+}
+
+/// Selawik, a font without instructions, as Windows scales it (#966 part
+/// 2; scripts/windows-oracle/selawik966.py, run 50514062005, kept in
+/// `testdata/selawik966-windows.txt`: `o HEIGHT CODE` GGO_NATIVE's points
+/// in 64ths, `;` between contours, `q` after a spline's; `b HEIGHT 3 CODE`
+/// GGO_BITMAP's rows): at a cell height of 16 or 20 its em is 12 or 15
+/// pixels for the outline (12.03 and 15.04 for its widths), each point
+/// rounded to the nearest 64th, halves up, and a mirrored component
+/// (`)` is `(` turned over) scaled before it is turned.
+#[test]
+fn selawik_is_drawn_at_the_whole_em() {
+    let selawik = |height: i32, quality: u8| Font::realize(&State::default(), &logfont("Selawik", height, 400, false, quality)).filter(|f| f.face.win_family == "Selawik");
+    if selawik(16, 3).is_none() {
+        return;
+    }
+    let (mut outlines, mut bitmaps) = (Tally::default(), Tally::default());
+    for line in include_str!("testdata/selawik966-windows.txt").lines() {
+        let parts: Vec<&str> = line.split(' ').collect();
+        match parts[0] {
+            "o" => {
+                let (height, code) = (parts[1].parse().unwrap(), u32::from_str_radix(parts[2], 16).unwrap());
+                let font = selawik(height, 3).unwrap();
+                let ours: Vec<(i32, i32)> = font.whole_em_outline(font.glyph(code)).unwrap_or_default().into_iter().flatten().map(|(x, y, _)| (x, y)).collect();
+                // A contour's first point may be the middle of two off the
+                // curve (GGO_NATIVE starts on the curve): the others are
+                // the font's own.
+                let windows: Vec<(i32, i32)> = parts[3..]
+                    .join(" ")
+                    .split(" ; ")
+                    .flat_map(|contour| contour.split(' ').skip(1).filter_map(|p| p.split_once(',')).map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap())).collect::<Vec<_>>())
+                    .collect();
+                let missing: Vec<&(i32, i32)> = windows.iter().filter(|p| !ours.contains(p)).collect();
+                outlines.add(missing.is_empty(), || format!("Selawik at {height}: U+{code:04X} not ours: {missing:?}"));
+            }
+            "b" => {
+                let (height, code) = (parts[1].parse().unwrap(), u32::from_str_radix(parts[3], 16).unwrap());
+                let font = selawik(height, 3).unwrap();
+                let m = font.glyph_metrics_as(font.glyph(code), None, false, 1, true);
+                let (w, bytes) = (m.black.0 as usize, m.bitmap(GGO_BITMAP));
+                let pitch = w.div_ceil(32) * 4;
+                let ours: Vec<String> = bytes.chunks(pitch.max(1)).map(|row| row[..w.div_ceil(8)].iter().map(|b| format!("{b:02x}")).collect()).collect();
+                bitmaps.add(ours.join("/") == parts[4], || format!("Selawik at {height}: U+{code:04X} {}, Windows {}", ours.join("/"), parts[4]));
+            }
+            _ => {}
+        }
+    }
+    // (The outlines are all Windows'; 14 bitmaps still differ by a pixel
+    // or two of a curve, the scan conversion's: as `bitmaps_are_windows`.)
+    hold(&[(&outlines, 6 * 94, 0), (&bitmaps, 6 * 94, 14)]);
 }

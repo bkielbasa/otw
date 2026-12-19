@@ -94,6 +94,16 @@ jobs:
         shell: pwsh
         working-directory: scripts/windows-oracle
         run: python -X utf8 oemfit.py out/oemfit 437 850 852 866
+      - name: The TrueType interpreter's arithmetic and Selawik's outlines (#966)
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          python -m pip install fonttools
+          python -X utf8 tthint966.py out/tthint966.txt
+          python -X utf8 selawik966.py ..\..\fonts out/selawik966.txt
       - name: OTW's guest programs (#781)
         continue-on-error: true
         shell: pwsh
