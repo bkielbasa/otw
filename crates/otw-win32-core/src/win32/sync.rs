@@ -3540,6 +3540,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The first thread: the process goes on while it has others
             // (#594), and ends with the last one's code.
             let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, args[0]) } else { args[0] };
+            // The last thread's ExitThread ends the process as ExitProcess
+            // does: the C run-time's buffers are written (Windows: the
+            // stream's and stdout's text after the worker that ended last,
+            // probe999.c `end1019`, #1019). Not when it was ended from
+            // outside meanwhile.
+            if !memory.stopping() {
+                crate::win32::ucrt::flush_streams(ctx);
+                crate::win32::ucrt::flush_stderr();
+            }
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "TerminateThread" => {

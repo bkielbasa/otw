@@ -53,6 +53,36 @@ pub struct StreamBuffer {
     pub cr_read: bool,
 }
 
+/// Where a standard stream's descriptor goes (#1019).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StdTarget {
+    /// A file or a pipe.
+    File,
+    /// A character device: the console, NUL (`_isatty`).
+    Console,
+    /// OTW's log, in place of a console the process has not got: what
+    /// is written there goes on as it comes.
+    Log,
+}
+
+/// Whether standard stream `fd` (0 stdin, 1 stdout, 2 stderr) keeps its
+/// bytes in `buffer`, as Windows' run-times do (ucrtbase.dll and
+/// msvcrt.dll, Windows Server 2025 and 2022: probe999.c `std1019`, run
+/// 50516063300, `testdata/probe1019-std-*.txt`). On a file or a pipe
+/// stdin and stdout have the run-time's 4096 bytes (stdin's fills read
+/// that much: a file's position 4096 after one fgetc), stderr none in
+/// the UCRT but MSVCRT's has them too; on the console each call's text
+/// goes at once. setvbuf's buffer holds on any of them (the console's
+/// too); `_IONBF` makes a stream for reading fill two bytes at a time.
+pub fn standard_buffered(fd: i32, target: StdTarget, msvcrt: bool, buffer: &StreamBuffer) -> bool {
+    match target {
+        StdTarget::Log => false,
+        // (Its reads are the console's lines.)
+        StdTarget::Console => fd != 0 && buffer.size.is_some(),
+        StdTarget::File => fd != 2 || msvcrt || buffer.size.is_some(),
+    }
+}
+
 /// What setvbuf makes of its mode and size: (unbuffered, size), or None
 /// for EINVAL (a mode that is none of the three; a size under 2 or over
 /// INT_MAX). A size is rounded down to an even one; `_IOLBF` is

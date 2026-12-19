@@ -5,6 +5,8 @@
  *     probe999.exe crt ucrtbase > probe999-crt-ucrtbase.txt
  *     probe999.exe crt msvcrt > probe999-crt-msvcrt.txt
  *     probe999.exe outline > probe999-outline.txt
+ *     probe999.exe std1019 ucrtbase > probe1019-std-ucrtbase.txt
+ *     probe999.exe std1019 msvcrt > probe1019-std-msvcrt.txt
  *
  * `crt DLL`: the stream functions are looked up in DLL (ucrtbase or
  * msvcrt) with GetProcAddress, as crtlocale.c does. Lines:
@@ -25,6 +27,26 @@
  *       to a stream of its own and "out\n" to the DLL's stdout (a file)
  *       and then ended by HOW
  *
+ * `std1019 DLL` (#1019): the standard streams' buffers. Lines:
+ *   std1019 stream=out|err target=file|pipe|console vbuf=V => ...
+ *       a child whose stdout or stderr is a file, a pipe or a console of
+ *       its own (the other standard handles NUL), after setvbuf as V says
+ *       (default: none; nbf _IONBF; fbf100 _IOFBF 100; lbf100 _IOLBF
+ *       100): _isatty, then fputc 'a', fputs "bc\n", fwrite of 5000 'x',
+ *       WriteFile "W" on the same handle, fputs "d", fflush, fputs "e",
+ *       each followed by how much had reached the target (a file's size,
+ *       the bytes waiting in the pipe, the console's characters that are
+ *       not spaces); after the child ended, the target's final size, its
+ *       last bytes and where the W is
+ *   std1019 stream=in target=file|pipe vbuf=default|nbf => fgetc, then
+ *       the handle's position (file) or the bytes left in the pipe, the
+ *       same after fgets, from 5000 bytes of "line\r\n"
+ *   end1019 how=HOW => file=HEX out=HEX: as `exit` lines, the process
+ *       ended by FreeLibrary of the DLL and TerminateProcess,
+ *       ExitThread of the first thread while a worker goes on (the
+ *       worker last), a worker that wrote to both and ended before
+ *       TerminateProcess, and the same before ExitProcess
+ *
  * `outline`: SPI_SETDRAGFULLWINDOWS FALSE, the move/size loop of a
  * WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300, driven by SendInput
  * from a second thread: at each WM_MOVING and WM_SIZING, at
@@ -36,6 +58,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 /* ── crt ─────────────────────────────────────────────────────────────── */
 
@@ -63,6 +86,8 @@ static void (__cdecl *p__exit)(int);
 static FILEP *(__cdecl *p_acrt_iob)(unsigned);
 static char *(__cdecl *p_iob_func)(void);
 static void *(__cdecl *p_set_iph)(void *);
+static int (__cdecl *p_isatty)(int);
+static char *(__cdecl *p_fgets)(char *, int, FILEP *);
 
 static const char *TMP = "PROBE999.TMP";
 static char dll_name[64];
@@ -108,6 +133,8 @@ static void load(const char *name) {
     p_acrt_iob = get("__acrt_iob_func");
     p_iob_func = get("__iob_func");
     p_set_iph = get("_set_invalid_parameter_handler");
+    p_isatty = get("_isatty");
+    p_fgets = get("fgets");
     if (p_set_iph)
         p_set_iph((void *)iph);
 }
@@ -438,6 +465,363 @@ static int child(const char *how) {
     return 3;
 }
 
+/* ── std1019: the standard streams' buffers (#1019) ─────────────────── */
+
+/* The child's log: lines written with WriteFile to PROBE1019.LOG, which
+ * the parent prints after it. */
+static HANDLE log1019 = INVALID_HANDLE_VALUE;
+static void say(const char *fmt, ...) {
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    DWORD done;
+    if (n > 0)
+        WriteFile(log1019, line, (DWORD)n, &done, 0);
+}
+
+static FILEP *std_stream(unsigned i) {
+    return p_acrt_iob ? p_acrt_iob(i) : (FILEP *)(p_iob_func() + i * (2 * sizeof(void *) + 4 * sizeof(int) + 2 * sizeof(void *)));
+}
+
+/* What reached the target so far: a file's size (another handle), the
+ * bytes waiting in a pipe (its read end, inherited), the characters
+ * that are not spaces in the console's screen buffer. */
+static const char *target1019;
+static HANDLE pipe_read1019;
+static long long arrived(void) {
+    if (!strcmp(target1019, "file")) {
+        HANDLE h = CreateFileA("PROBE1019.OUT", 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
+        LARGE_INTEGER size;
+        size.QuadPart = -2;
+        GetFileSizeEx(h, &size);
+        CloseHandle(h);
+        return size.QuadPart;
+    }
+    if (!strcmp(target1019, "pipe")) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(pipe_read1019, 0, 0, 0, &avail, 0))
+            return -1000 - (long long)GetLastError();
+        return avail;
+    }
+    HANDLE con = CreateFileA("CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    long long count = 0;
+    if (GetConsoleScreenBufferInfo(con, &info)) {
+        static char cells[1 << 20];
+        DWORD n = (DWORD)info.dwSize.X * info.dwSize.Y, got = 0;
+        if (n > sizeof cells)
+            n = sizeof cells;
+        COORD at = {0, 0};
+        ReadConsoleOutputCharacterA(con, cells, n, at, &got);
+        for (DWORD i = 0; i < got; i++)
+            count += cells[i] != ' ';
+    } else {
+        count = -1000 - (long long)GetLastError();
+    }
+    CloseHandle(con);
+    return count;
+}
+
+/* `probe999.exe stdchild DLL STREAM TARGET VBUF [PIPEREAD]`: STREAM out,
+ * err or in; the steps and what had arrived after each. */
+static int std_child(const char *which, const char *target, const char *vbuf, const char *piperead) {
+    log1019 = CreateFileA("PROBE1019.LOG", GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, 0, 0);
+    target1019 = target;
+    if (piperead)
+        pipe_read1019 = (HANDLE)(uintptr_t)_strtoui64(piperead, 0, 16);
+    unsigned index = !strcmp(which, "in") ? 0 : !strcmp(which, "out") ? 1 : 2;
+    FILEP *s = std_stream(index);
+    say(" isatty=%d", p_isatty(index));
+    if (!strcmp(vbuf, "nbf"))
+        say(" setvbuf=%d", p_setvbuf(s, 0, 0x0004, 0));
+    else if (!strcmp(vbuf, "fbf100"))
+        say(" setvbuf=%d", p_setvbuf(s, 0, 0x0000, 100));
+    else if (!strcmp(vbuf, "lbf100"))
+        say(" setvbuf=%d", p_setvbuf(s, 0, 0x0040, 100));
+    if (index == 0) {
+        HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+        say(" fgetc=%d", p_fgetc(s));
+        if (!strcmp(target, "file"))
+            say(" pos=%lu", SetFilePointer(in, 0, 0, FILE_CURRENT));
+        else {
+            DWORD avail = 0;
+            PeekNamedPipe(in, 0, 0, 0, &avail, 0);
+            say(" left=%lu", avail);
+        }
+        char line[64] = {0};
+        p_fgets(line, sizeof line, s);
+        say(" fgets=%u", (unsigned)strlen(line));
+        if (!strcmp(target, "file"))
+            say(" pos=%lu", SetFilePointer(in, 0, 0, FILE_CURRENT));
+        else {
+            DWORD avail = 0;
+            PeekNamedPipe(in, 0, 0, 0, &avail, 0);
+            say(" left=%lu", avail);
+        }
+        return 3;
+    }
+    HANDLE h = GetStdHandle(index == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    DWORD done;
+    say(" start=%lld", arrived());
+    p_fputc('a', s);
+    say(" fputc=%lld", arrived());
+    p_fputs("bc\n", s);
+    say(" fputs=%lld", arrived());
+    static char xs[5000];
+    memset(xs, 'x', sizeof xs);
+    p_fwrite(xs, 1, sizeof xs, s);
+    say(" fwrite5000=%lld", arrived());
+    WriteFile(h, "W", 1, &done, 0);
+    say(" WriteFile=%lld", arrived());
+    p_fputs("d", s);
+    say(" d=%lld", arrived());
+    p_fflush(s);
+    say(" fflush=%lld", arrived());
+    p_fputs("e", s);
+    say(" e=%lld", arrived());
+    return 3;
+}
+
+/* `probe999.exe endchild DLL HOW`: a stream on a file and stdout (a
+ * file) written, then the process ends as HOW says. */
+static FILEP *end_file;
+static DWORD WINAPI end_sleeper(void *arg) {
+    (void)arg;
+    Sleep(500);
+    return 0;
+}
+static DWORD WINAPI end_writer(void *arg) {
+    (void)arg;
+    p_fputs("thr\n", end_file);
+    p_fputs("thr\n", std_stream(1));
+    return 0;
+}
+static int end_child(const char *how) {
+    end_file = p_fopen(TMP, "w");
+    p_fputs("abc\n", end_file);
+    p_fputs("out\n", std_stream(1));
+    if (!strcmp(how, "FreeLibrary-Terminate")) {
+        char name[64];
+        snprintf(name, sizeof name, "%s.dll", dll_name);
+        FreeLibrary(dll);
+        log1019 = CreateFileA("PROBE1019.LOG", GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, 0, 0);
+        say(" loaded=%d", GetModuleHandleA(name) != 0);
+        CloseHandle(log1019);
+        TerminateProcess(GetCurrentProcess(), 3);
+    }
+    if (!strcmp(how, "ExitThread-worker-last")) {
+        CloseHandle(CreateThread(0, 0, end_sleeper, 0, 0, 0));
+        ExitThread(3);
+    }
+    if (!strcmp(how, "ExitThread-not-last")) {
+        HANDLE t = CreateThread(0, 0, end_writer, 0, 0, 0);
+        WaitForSingleObject(t, INFINITE);
+        TerminateProcess(GetCurrentProcess(), 3);
+    }
+    if (!strcmp(how, "worker-ExitProcess")) {
+        HANDLE t = CreateThread(0, 0, end_writer, 0, 0, 0);
+        WaitForSingleObject(t, INFINITE);
+        ExitProcess(3);
+    }
+    return 3;
+}
+
+static void print_hex_tail(const char *name, const unsigned char *b, DWORD n) {
+    printf(" %s=%lu", name, n);
+    DWORD from = n > 24 ? n - 24 : 0;
+    printf(" tail=");
+    for (DWORD j = from; j < n; j++)
+        printf("%02x", b[j]);
+    for (DWORD j = 0; j < n; j++)
+        if (b[j] == 'W') {
+            printf(" W@%lu", j);
+            break;
+        }
+}
+
+static void print_log(void) {
+    HANDLE h = CreateFileA("PROBE1019.LOG", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+    char text[4096];
+    DWORD n = 0;
+    if (h != INVALID_HANDLE_VALUE) {
+        ReadFile(h, text, sizeof text - 1, &n, 0);
+        CloseHandle(h);
+    }
+    text[n] = 0;
+    printf("%s", text);
+}
+
+static unsigned char got1019[1 << 16];
+
+static void std_cases(const char *self) {
+    static const char *WHICH[] = {"out", "err"};
+    static const char *TARGETS[] = {"file", "pipe", "console"};
+    static const char *VBUFS[] = {"default", "nbf", "fbf100", "lbf100"};
+    SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
+    HANDLE nul = CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, 0);
+    for (int w = 0; w < 2; w++)
+        for (int t = 0; t < 3; t++)
+            for (int v = 0; v < 4; v++) {
+                DeleteFileA("PROBE1019.OUT");
+                DeleteFileA("PROBE1019.LOG");
+                HANDLE target = 0, rd = 0;
+                if (t == 0)
+                    target = CreateFileA("PROBE1019.OUT", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, 0, 0);
+                else if (t == 1)
+                    CreatePipe(&rd, &target, &sa, 1 << 16);
+                STARTUPINFOA si;
+                memset(&si, 0, sizeof si);
+                si.cb = sizeof si;
+                DWORD flags = CREATE_NO_WINDOW;
+                if (t < 2) {
+                    si.dwFlags = STARTF_USESTDHANDLES;
+                    si.hStdInput = nul;
+                    si.hStdOutput = w == 0 ? target : nul;
+                    si.hStdError = w == 1 ? target : nul;
+                } else {
+                    flags = CREATE_NEW_CONSOLE;
+                    si.dwFlags = STARTF_USESHOWWINDOW;
+                    si.wShowWindow = SW_HIDE;
+                }
+                char cmd[512];
+                snprintf(cmd, sizeof cmd, "\"%s\" stdchild %s %s %s %s %llx", self, dll_name, WHICH[w], TARGETS[t], VBUFS[v], (unsigned long long)(uintptr_t)rd);
+                PROCESS_INFORMATION pi;
+                printf("std1019 stream=%s target=%s vbuf=%s =>", WHICH[w], TARGETS[t], VBUFS[v]);
+                if (!CreateProcessA(0, cmd, 0, 0, TRUE, flags, 0, 0, &si, &pi)) {
+                    printf(" CreateProcess %lu\n", GetLastError());
+                    if (target)
+                        CloseHandle(target);
+                    if (rd)
+                        CloseHandle(rd);
+                    continue;
+                }
+                WaitForSingleObject(pi.hProcess, 30000);
+                DWORD code = 0;
+                GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+                print_log();
+                printf(" code=%lu", code);
+                DWORD n = 0;
+                if (t == 0) {
+                    CloseHandle(target);
+                    HANDLE h = CreateFileA("PROBE1019.OUT", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+                    ReadFile(h, got1019, sizeof got1019, &n, 0);
+                    CloseHandle(h);
+                    print_hex_tail("final", got1019, n);
+                } else if (t == 1) {
+                    CloseHandle(target);
+                    DWORD part;
+                    while (n < sizeof got1019 && ReadFile(rd, got1019 + n, sizeof got1019 - n, &part, 0) && part)
+                        n += part;
+                    CloseHandle(rd);
+                    print_hex_tail("final", got1019, n);
+                }
+                printf("\n");
+                fflush(stdout);
+            }
+    /* stdin from a file and from a pipe of 5000 bytes ("line\r\n"...). */
+    static char lines[5000];
+    for (int i = 0; i < 5000; i++)
+        lines[i] = "line\r\n"[i % 6];
+    for (int t = 0; t < 2; t++)
+        for (int v = 0; v < 2; v++) {
+            HANDLE in = 0, wr = 0;
+            DWORD done;
+            if (t == 0) {
+                HANDLE h = CreateFileA("PROBE1019.IN", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+                WriteFile(h, lines, sizeof lines, &done, 0);
+                CloseHandle(h);
+                in = CreateFileA("PROBE1019.IN", GENERIC_READ, FILE_SHARE_READ, &sa, OPEN_EXISTING, 0, 0);
+            } else {
+                CreatePipe(&in, &wr, &sa, 1 << 16);
+                SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);
+                WriteFile(wr, lines, sizeof lines, &done, 0);
+            }
+            STARTUPINFOA si;
+            memset(&si, 0, sizeof si);
+            si.cb = sizeof si;
+            si.dwFlags = STARTF_USESTDHANDLES;
+            si.hStdInput = in;
+            si.hStdOutput = nul;
+            si.hStdError = nul;
+            char cmd[512];
+            snprintf(cmd, sizeof cmd, "\"%s\" stdchild %s in %s %s", self, dll_name, t ? "pipe" : "file", v ? "nbf" : "default");
+            PROCESS_INFORMATION pi;
+            printf("std1019 stream=in target=%s vbuf=%s =>", t ? "pipe" : "file", v ? "nbf" : "default");
+            if (CreateProcessA(0, cmd, 0, 0, TRUE, CREATE_NO_WINDOW, 0, 0, &si, &pi)) {
+                WaitForSingleObject(pi.hProcess, 30000);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+                print_log();
+            } else {
+                printf(" CreateProcess %lu", GetLastError());
+            }
+            printf("\n");
+            CloseHandle(in);
+            if (wr)
+                CloseHandle(wr);
+        }
+    DeleteFileA("PROBE1019.IN");
+    /* How the process ends: the file stream's and stdout's buffers. */
+    static const char *HOWS[] = {"FreeLibrary-Terminate", "ExitThread-worker-last", "ExitThread-not-last", "worker-ExitProcess"};
+    for (int i = 0; i < 4; i++) {
+        DeleteFileA(TMP);
+        DeleteFileA("PROBE1019.OUT");
+        DeleteFileA("PROBE1019.LOG");
+        HANDLE out = CreateFileA("PROBE1019.OUT", GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, 0);
+        STARTUPINFOA si;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = out;
+        si.hStdError = nul;
+        si.hStdInput = nul;
+        char cmd[512];
+        snprintf(cmd, sizeof cmd, "\"%s\" endchild %s %s", self, dll_name, HOWS[i]);
+        PROCESS_INFORMATION pi;
+        printf("end1019 how=%s =>", HOWS[i]);
+        if (!CreateProcessA(0, cmd, 0, 0, TRUE, CREATE_NO_WINDOW, 0, 0, &si, &pi)) {
+            printf(" CreateProcess %lu\n", GetLastError());
+            CloseHandle(out);
+            continue;
+        }
+        CloseHandle(out);
+        WaitForSingleObject(pi.hProcess, 30000);
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        print_log();
+        printf(" code=%lu", code);
+        static const char *FILES[] = {"PROBE999.TMP", "PROBE1019.OUT"};
+        for (int k = 0; k < 2; k++) {
+            unsigned char bytes[64];
+            DWORD n = 0;
+            HANDLE h = CreateFileA(FILES[k], GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, 0, 0);
+            if (h != INVALID_HANDLE_VALUE) {
+                ReadFile(h, bytes, sizeof bytes, &n, 0);
+                CloseHandle(h);
+            }
+            printf(" %s=", k ? "out" : "file");
+            if (h == INVALID_HANDLE_VALUE)
+                printf("none");
+            else if (!n)
+                printf("-");
+            for (DWORD j = 0; j < n; j++)
+                printf("%02x", bytes[j]);
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    DeleteFileA(TMP);
+    DeleteFileA("PROBE1019.OUT");
+    DeleteFileA("PROBE1019.LOG");
+    CloseHandle(nul);
+}
+
 /* ── outline ─────────────────────────────────────────────────────────── */
 
 static HWND top;
@@ -692,6 +1076,14 @@ int main(int argc, char **argv) {
         load(argv[2]);
         return child(argv[3]);
     }
+    if (argc > 5 && !strcmp(argv[1], "stdchild")) {
+        load(argv[2]);
+        return std_child(argv[3], argv[4], argv[5], argc > 6 ? argv[6] : 0);
+    }
+    if (argc > 3 && !strcmp(argv[1], "endchild")) {
+        load(argv[2]);
+        return end_child(argv[3]);
+    }
     setvbuf(stdout, NULL, _IOFBF, 1 << 16);
     CloseHandle(CreateThread(0, 0, watchdog, 0, 0, 0));
     if (argc > 2 && !strcmp(argv[1], "crt")) {
@@ -716,6 +1108,10 @@ int main(int argc, char **argv) {
         exit_cases(argv[0]);
         DeleteFileA(TMP);
         DeleteFileA("PROBE999.OUT");
+    } else if (argc > 2 && !strcmp(argv[1], "std1019")) {
+        load(argv[2]);
+        printf("probe999 std1019 %s\n", argv[2]);
+        std_cases(argv[0]);
     } else if (argc > 1 && !strcmp(argv[1], "outline")) {
         outline();
     }

@@ -386,7 +386,7 @@ pub(crate) fn msvcrt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 
     for index in 0..3u32 {
         let file = base + index * size;
         let _ = memory.write_u32(file + file_at, index);
-        state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, ..Stream::default() }));
+        state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, msvcrt: true, ..Stream::default() }));
     }
     state(ctx, |s| s.statics.insert("msvcrt_iob".into(), base));
     base

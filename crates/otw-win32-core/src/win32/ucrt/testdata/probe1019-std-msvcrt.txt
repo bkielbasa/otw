@@ -1,0 +1,40 @@
+# The standard streams' buffers (#1019): the output of
+# scripts/windows-oracle/probe999.c run as `probe999.exe std1019 msvcrt`, x64,
+# Windows Server 2025 10.0.26100 and Server 2022 10.0.20348 the same,
+# GitHub Actions run https://github.com/bkielbasa/otw/actions/runs/50516063300.
+# Replayed by ucrt::streambuf_tests (the std1019 lines; the end1019 ones by
+# the_last_threads_exit_writes_the_buffers).
+probe999 std1019 msvcrt
+std1019 stream=out target=file vbuf=default => isatty=0 start=0 fputc=0 fputs=0 fwrite5000=4097 WriteFile=4098 d=4098 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787878787878786465 W@4097
+std1019 stream=out target=file vbuf=nbf => isatty=0 setvbuf=0 start=0 fputc=1 fputs=5 fwrite5000=5005 WriteFile=5006 d=5007 fflush=5007 e=5008 code=3 final=5008 tail=787878787878787878787878787878787878787878576465 W@5005
+std1019 stream=out target=file vbuf=fbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=out target=file vbuf=lbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=out target=pipe vbuf=default => isatty=0 start=0 fputc=0 fputs=0 fwrite5000=4097 WriteFile=4098 d=4098 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787878787878786465 W@4097
+std1019 stream=out target=pipe vbuf=nbf => isatty=0 setvbuf=0 start=0 fputc=1 fputs=5 fwrite5000=5005 WriteFile=5006 d=5007 fflush=5007 e=5008 code=3 final=5008 tail=787878787878787878787878787878787878787878576465 W@5005
+std1019 stream=out target=pipe vbuf=fbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=out target=pipe vbuf=lbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=out target=console vbuf=default => isatty=64 start=0 fputc=1 fputs=3 fwrite5000=5003 WriteFile=5004 d=5005 fflush=5005 e=5006 code=3
+std1019 stream=out target=console vbuf=nbf => isatty=64 setvbuf=0 start=0 fputc=1 fputs=3 fwrite5000=5003 WriteFile=5004 d=5005 fflush=5005 e=5006 code=3
+std1019 stream=out target=console vbuf=fbf100 => isatty=64 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=4999 WriteFile=5000 d=5000 fflush=5005 e=5005 code=3
+std1019 stream=out target=console vbuf=lbf100 => isatty=64 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=4999 WriteFile=5000 d=5000 fflush=5005 e=5005 code=3
+std1019 stream=err target=file vbuf=default => isatty=0 start=0 fputc=0 fputs=0 fwrite5000=4097 WriteFile=4098 d=4098 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787878787878786465 W@4097
+std1019 stream=err target=file vbuf=nbf => isatty=0 setvbuf=0 start=0 fputc=1 fputs=5 fwrite5000=5005 WriteFile=5006 d=5007 fflush=5007 e=5008 code=3 final=5008 tail=787878787878787878787878787878787878787878576465 W@5005
+std1019 stream=err target=file vbuf=fbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=err target=file vbuf=lbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=err target=pipe vbuf=default => isatty=0 start=0 fputc=0 fputs=0 fwrite5000=4097 WriteFile=4098 d=4098 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787878787878786465 W@4097
+std1019 stream=err target=pipe vbuf=nbf => isatty=0 setvbuf=0 start=0 fputc=1 fputs=5 fwrite5000=5005 WriteFile=5006 d=5007 fflush=5007 e=5008 code=3 final=5008 tail=787878787878787878787878787878787878787878576465 W@5005
+std1019 stream=err target=pipe vbuf=fbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=err target=pipe vbuf=lbf100 => isatty=0 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=5001 WriteFile=5002 d=5002 fflush=5007 e=5007 code=3 final=5008 tail=787878787878787878787878787878787857787878786465 W@5001
+std1019 stream=err target=console vbuf=default => isatty=64 start=0 fputc=1 fputs=3 fwrite5000=5003 WriteFile=5004 d=5005 fflush=5005 e=5006 code=3
+std1019 stream=err target=console vbuf=nbf => isatty=64 setvbuf=0 start=0 fputc=1 fputs=3 fwrite5000=5003 WriteFile=5004 d=5005 fflush=5005 e=5006 code=3
+std1019 stream=err target=console vbuf=fbf100 => isatty=64 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=4999 WriteFile=5000 d=5000 fflush=5005 e=5005 code=3
+std1019 stream=err target=console vbuf=lbf100 => isatty=64 setvbuf=0 start=0 fputc=0 fputs=0 fwrite5000=4999 WriteFile=5000 d=5000 fflush=5005 e=5005 code=3
+std1019 stream=in target=file vbuf=default => isatty=0 fgetc=108 pos=4096 fgets=4 pos=4096
+std1019 stream=in target=file vbuf=nbf => isatty=0 setvbuf=0 fgetc=108 pos=2 fgets=4 pos=6
+std1019 stream=in target=pipe vbuf=default => isatty=0 fgetc=108 left=904 fgets=4 left=904
+std1019 stream=in target=pipe vbuf=nbf => isatty=0 setvbuf=0 fgetc=108 left=4998 fgets=4 left=4994
+end1019 how=FreeLibrary-Terminate => loaded=0 code=3 file=6162630d0a out=6f75740d0a
+end1019 how=ExitThread-worker-last => code=0 file=6162630d0a out=6f75740d0a
+end1019 how=ExitThread-not-last => code=3 file=- out=-
+end1019 how=worker-ExitProcess => code=3 file=6162630d0a7468720d0a out=6f75740d0a7468720d0a
+done

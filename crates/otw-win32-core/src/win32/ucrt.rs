@@ -66,6 +66,9 @@ struct Stream {
     eof: bool,
     error: bool,
     pushed: Vec<u8>,
+    /// One of MSVCRT.DLL's standard streams (`__iob_func`), whose stderr
+    /// on a file or pipe is buffered as its stdout is (#1019).
+    msvcrt: bool,
 }
 
 /// What a descriptor's reads and writes do to its bytes (#942): its
@@ -1902,11 +1905,48 @@ pub(crate) fn forget_log_stream(ctx: &ApiContext) {
     ctx.shared.borrow().heap.set_log_stream(0);
 }
 
-/// Whether stream `stream` has a buffer (#999): one on a file of the
-/// process's own (not a standard stream, a pipe or the console, whose
-/// writes OTW passes on as they come).
-fn buffered(ctx: &ApiContext, stream: &Stream) -> bool {
-    stream.fd > 2 && matches!(fd_of(ctx, stream.fd), Some(Fd::File(handle)) if ctx.shared.borrow().files.contains_key(&handle))
+/// Whether stream `file` has a buffer (#999): one on a file of the
+/// process's own (not a pipe or the console, whose writes OTW passes on
+/// as they come), and a standard stream as `streambuf::standard_buffered`
+/// says by where its descriptor goes (#1019).
+fn buffered(ctx: &ApiContext, file: u64, stream: &Stream) -> bool {
+    if (0..=2).contains(&stream.fd) {
+        let Some(target) = std_target(ctx, stream.fd) else { return false };
+        return with_buffer(ctx, file, |b| streambuf::standard_buffered(stream.fd, target, stream.msvcrt, b));
+    }
+    matches!(fd_of(ctx, stream.fd), Some(Fd::File(handle)) if ctx.shared.borrow().files.contains_key(&handle))
+}
+
+/// Where standard descriptor `fd` goes (#1019): a file or a pipe, a
+/// character device (the console, NUL), or OTW's log in place of a
+/// console the process has not got.
+fn std_target(ctx: &ApiContext, fd: i32) -> Option<streambuf::StdTarget> {
+    use crate::win32::console;
+    Some(match fd_of(ctx, fd)? {
+        Fd::Std(n) => {
+            let handle = [console::STD_INPUT, console::STD_OUTPUT, console::STD_ERROR][n.min(2) as usize];
+            if console::is_console(ctx, handle) {
+                streambuf::StdTarget::Console
+            } else {
+                streambuf::StdTarget::Log
+            }
+        }
+        Fd::File(handle) if console::is_console(ctx, handle) || crt::is_null_handle(ctx, handle) => streambuf::StdTarget::Console,
+        Fd::File(_) => streambuf::StdTarget::File,
+    })
+}
+
+/// `_isatty`: whether descriptor `fd` is a character device, as the
+/// run-time's answer (64, its `FDEV` bit; Windows Server 2025 and 2022,
+/// probe999.c `std1019`): the console (OTW's log stands for one), NUL;
+/// not a file or a pipe, whichever descriptor it is (#1019).
+fn isatty(ctx: &ApiContext, fd: i32) -> u64 {
+    let device = match fd_of(ctx, fd) {
+        Some(Fd::Std(_)) => true,
+        Some(Fd::File(handle)) => crate::win32::console::is_console(ctx, handle) || crt::is_null_handle(ctx, handle),
+        None => false,
+    };
+    if device { 64 } else { 0 }
 }
 
 /// Stream `file`'s buffer, changed by `f`.
@@ -1952,7 +1992,7 @@ fn drop_read_ahead(ctx: &ApiContext, file: u64) {
 
 fn stream_write(ctx: &ApiContext, file: u64, bytes: &[u8]) -> Option<usize> {
     let stream = stream(ctx, file)?;
-    let direct = !buffered(ctx, &stream) || fd_mode(ctx, stream.fd).unicode() || with_buffer(ctx, file, |b| b.unbuffered);
+    let direct = !buffered(ctx, file, &stream) || fd_mode(ctx, stream.fd).unicode() || with_buffer(ctx, file, |b| b.unbuffered);
     if direct {
         if !flush_stream(ctx, file) {
             return None;
@@ -2024,7 +2064,7 @@ fn buffered_read(ctx: &ApiContext, file: u64, fd: i32, out: &mut Vec<u8>, length
 
 fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
     let Some(stream) = stream(ctx, file) else { return Vec::new() };
-    if buffered(ctx, &stream) {
+    if buffered(ctx, file, &stream) {
         let mut pushed = stream.pushed.clone();
         let mut out: Vec<u8> = Vec::new();
         while out.len() < length {
@@ -2092,7 +2132,7 @@ fn stream_seek(ctx: &ApiContext, file: u64, offset: i64, whence: u32) -> Option<
     flush_stream(ctx, file);
     let (offset, whence) = if whence != 1 {
         (offset, whence)
-    } else if buffered(ctx, &stream) {
+    } else if buffered(ctx, file, &stream) {
         (stream_tell(ctx, file)? as i64 + offset, 0)
     } else {
         (offset - stream.pushed.len() as i64, 1)
@@ -2113,7 +2153,7 @@ fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
     let position = crt::seek_file(ctx, handle, 0, 1)?;
     // (As the run-time's _lseek: a Ctrl+Z read no longer ends the file.)
     fd_positioned(ctx, stream.fd);
-    if buffered(ctx, &stream) {
+    if buffered(ctx, file, &stream) {
         let text = fd_mode(ctx, stream.fd) == textmode::Mode::Text;
         let buffer = state(ctx, |s| s.buffers.get(&(file as u32)).cloned()).unwrap_or_default();
         let position = if buffer.write.is_empty() {
@@ -3886,7 +3926,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             _ => signed(-1),
         },
         "_chsize" => ok(0),
-        "_isatty" => ok(u64::from((0..=2).contains(&(p(0) as i32)))),
+        "_isatty" => ok(isatty(ctx, p(0) as i32)),
         "_dup" => match fd_of(ctx, p(0) as i32) {
             Some(fd) => {
                 let copy = new_fd(ctx, fd);
