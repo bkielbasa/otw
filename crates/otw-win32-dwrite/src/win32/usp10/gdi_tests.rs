@@ -2740,10 +2740,9 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
         }
         drop(send);
         // The caret with the selection at each place (the 90 wide edit
-        // scrolls its text sideways on the way, by Windows' rule, which
-        // OTW has not: #965).
+        // scrolls its text sideways on the way: #965).
         core_user::set_focus(&ctx, &mut memory, hwnd);
-        if edit.kind != "narrow" {
+        {
             let carets: Vec<i32> = (0..=n)
                 .map(|i| {
                     core_user::send(&ctx, &mut memory, hwnd, 0xB1, i as u32, i as u32); // EM_SETSEL
@@ -2756,12 +2755,11 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
                 wrong.push(format!("{what}: the caret {carets:?}, Windows {:?}", edit.numbers("caret")));
             }
         }
-        // The selection's background: its first and last column.
+        // The selection's background: its first and last column (after
+        // the probe's EM_SETSEL(0, 0) for the ink, which scrolls back).
+        core_user::send(&ctx, &mut memory, hwnd, 0xB1, 0, 0);
         for line in edit.lines.iter().filter(|line| line.0 == "sel") {
             let v: Vec<i32> = line.1.split_whitespace().map(|n| n.parse().unwrap()).collect();
-            if edit.kind == "narrow" && v[1] as usize == n {
-                continue;
-            }
             core_user::send(&ctx, &mut memory, hwnd, 0xB1, v[0] as u32, v[1] as u32);
             let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
             let bitmap = gdi(&ctx, &mut memory, "CreateBitmap", &[width as u32, height as u32, 1, 32, 0]);
@@ -2954,4 +2952,139 @@ fn drawtext_shapes_its_line_with_neutrals_merged() {
     let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.starts_with("\"Ty\u{2019}\" items"));
     assert!(other.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(known.len(), 2);
+}
+
+/// A single-line edit scrolls sideways as Windows' does (#965): Windows
+/// Server 2025 and 2022 (run 50497184524, scripts/windows-oracle/
+/// text964.c's `scroll` lines in `testdata/text964-windows.txt`), DejaVu
+/// Sans at 16, edits 24 to 200 wide with a border and without, centred
+/// and right-aligned, three texts longer than they are: with the
+/// selection put at each place along the text with EM_SETSEL, forwards,
+/// backwards and to the end and back, where the text starts
+/// (EM_POSFROMCHAR of its first character) and where the caret is.
+#[test]
+fn a_single_line_edit_scrolls_sideways_as_windows_does() {
+    use crate::win32::user as core_user;
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let (_, mut memory) = crate::win32::nt6::testing::x86();
+    let ctx = ApiContext {
+        builtin: std::rc::Rc::new([("OTW_EditProc".to_string(), 0x7000_0100)].into_iter().collect()),
+        procs: std::rc::Rc::new([(0x7000_0100, "OTW_EditProc".to_string())].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    let top = 0x100;
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: top, width: 700, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    core_user::ensure_surface(&mut ctx.shared.borrow_mut(), top);
+    let mut logfont = vec![0u8; 60];
+    logfont[..4].copy_from_slice(&(-16i32).to_le_bytes());
+    logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
+    logfont[28..39].copy_from_slice(b"DejaVu Sans");
+    let _ = memory.write_bytes(0x200, &logfont);
+    let font = gdi(&ctx, &mut memory, "CreateFontIndirectA", &[0x200]);
+    let lines: Vec<&str> = include_str!("testdata/text964-windows.txt").lines().skip_while(|line| !line.starts_with("scroll ")).take_while(|line| !line.starts_with("wrap ")).collect();
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for block in lines.chunks(4) {
+        let head = block[0];
+        let mut words = head.splitn(4, ' ').skip(1);
+        let (kind, width) = (words.next().unwrap(), words.next().unwrap().parse::<i32>().unwrap());
+        let rest = words.next().unwrap();
+        let (text, rect) = rest[1..].split_once("\" rect ").unwrap();
+        let style = match kind {
+            "single" => 0x80 | 0x0080_0000,
+            "plain" => 0x80,
+            "right" => 0x80 | 0x2 | 0x0080_0000,
+            "center" => 0x80 | 0x1 | 0x0080_0000,
+            other => panic!("{other}"),
+        };
+        let params = core_user::CreateParams { class: "Edit".into(), style: 0x5000_0100 | style, parent: top, x: 10, y: 10, width, height: 26, wide: true, title_wide: Some(w(text)), ..Default::default() };
+        let hwnd = core_user::create_window(&ctx, &mut memory, params);
+        core_user::send(&ctx, &mut memory, hwnd, 0x30, font, 1); // WM_SETFONT
+        core_user::set_focus(&ctx, &mut memory, hwnd);
+        core_user::send(&ctx, &mut memory, hwnd, 0xB2, 0, 0x900); // EM_GETRECT
+        let ours_rect: Vec<String> = (0..4).map(|k| (memory.read_u32(0x900 + k * 4).unwrap() as i32).to_string()).collect();
+        let what = format!("{kind} {width} {text:?}");
+        if ours_rect.join(",") != rect {
+            wrong.push(format!("{what}: rect {}, Windows {rect}", ours_rect.join(",")));
+        }
+        for line in &block[1..] {
+            let (name, places) = line.split_once(' ').unwrap();
+            for place in places.split(' ') {
+                let (i, rest) = place.split_once(':').unwrap();
+                let i: u32 = i.parse().unwrap();
+                core_user::send(&ctx, &mut memory, hwnd, 0xB1, i, i); // EM_SETSEL
+                let first = core_user::send(&ctx, &mut memory, hwnd, 0xD6, 0, 0) as u16 as i16 as i32; // EM_POSFROMCHAR
+                let caret = ctx.shared.borrow().gui.caret.1;
+                let ours = format!("{first},{caret}");
+                if ours != rest {
+                    wrong.push(format!("{what} {name} at {i}: {ours}, Windows {rest}"));
+                }
+                checked += 1;
+            }
+        }
+        core_user::destroy_window(&ctx, &mut memory, hwnd);
+    }
+    assert!(checked > 10_000, "{checked}");
+    // (The edits 30 wide with no border keep their margins on Windows,
+    // which OTW drops: #986.)
+    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.starts_with("plain 30 "));
+    let configs: std::collections::BTreeSet<&str> = other.iter().map(|line| line.split('"').next().unwrap()).collect();
+    assert!(other.is_empty(), "{} of {checked} in {configs:?}:\n{}", other.len(), other.iter().take(40).map(|line| line.as_str()).collect::<Vec<_>>().join("\n"));
+    assert_eq!(known.len(), 374);
+}
+
+/// A multiline edit wraps its kerned lines as Windows' does (#965):
+/// Windows Server 2025 and 2022 (run 50497184524, text964.c's `wrap`
+/// lines in `testdata/text964-windows.txt`), DejaVu Sans at 16, edits 40
+/// to 319 wide with a border and five texts, kerned ("To To To", "AV AV",
+/// "WAVE Toy fi ffl Ty.") and not: EM_GETRECT, EM_GETLINECOUNT and each
+/// line's EM_LINEINDEX.
+#[test]
+fn a_multiline_edit_wraps_its_kerned_lines_as_windows_does() {
+    use crate::win32::user as core_user;
+    if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
+        return;
+    }
+    let (_, mut memory) = crate::win32::nt6::testing::x86();
+    let ctx = ApiContext {
+        builtin: std::rc::Rc::new([("OTW_EditProc".to_string(), 0x7000_0100)].into_iter().collect()),
+        procs: std::rc::Rc::new([(0x7000_0100, "OTW_EditProc".to_string())].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    let top = 0x100;
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: top, width: 700, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    core_user::ensure_surface(&mut ctx.shared.borrow_mut(), top);
+    let mut logfont = vec![0u8; 60];
+    logfont[..4].copy_from_slice(&(-16i32).to_le_bytes());
+    logfont[16..20].copy_from_slice(&400i32.to_le_bytes());
+    logfont[28..39].copy_from_slice(b"DejaVu Sans");
+    let _ = memory.write_bytes(0x200, &logfont);
+    let font = gdi(&ctx, &mut memory, "CreateFontIndirectA", &[0x200]);
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for line in include_str!("testdata/text964-windows.txt").lines().filter(|line| line.starts_with("wrap ")) {
+        let (width, rest) = line[5..].split_once(' ').unwrap();
+        let width: i32 = width.parse().unwrap();
+        let (text, rest) = rest[1..].split_once("\" rect ").unwrap();
+        let (rect, lines) = rest.split_once(" lines ").unwrap();
+        let params = core_user::CreateParams { class: "Edit".into(), style: 0x5000_0000 | 0x4 | 0x0080_0000, parent: top, x: 10, y: 10, width, height: 200, wide: true, title_wide: Some(w(text)), ..Default::default() };
+        let hwnd = core_user::create_window(&ctx, &mut memory, params);
+        core_user::send(&ctx, &mut memory, hwnd, 0x30, font, 1); // WM_SETFONT
+        core_user::send(&ctx, &mut memory, hwnd, 0xB2, 0, 0x900); // EM_GETRECT
+        let ours_rect: Vec<String> = (0..4).map(|k| (memory.read_u32(0x900 + k * 4).unwrap() as i32).to_string()).collect();
+        let count = core_user::send(&ctx, &mut memory, hwnd, 0xBA, 0, 0); // EM_GETLINECOUNT
+        let mut ours = vec![count.to_string()];
+        ours.extend((0..count).map(|k| core_user::send(&ctx, &mut memory, hwnd, 0xBB, k, 0).to_string())); // EM_LINEINDEX
+        if ours_rect.join(",") != rect || ours.join(" ") != lines {
+            wrong.push(format!("{width} {text:?}: rect {} lines {}, Windows {rect} lines {lines}", ours_rect.join(","), ours.join(" ")));
+        }
+        checked += 1;
+        core_user::destroy_window(&ctx, &mut memory, hwnd);
+    }
+    assert_eq!(checked, 5 * 94);
+    assert!(wrong.is_empty(), "{} of {checked}:\n{}", wrong.len(), wrong.iter().take(30).cloned().collect::<Vec<_>>().join("\n"));
 }

@@ -702,6 +702,9 @@ pub struct ControlState {
     pub caret: usize,
     pub anchor: usize,
     pub scroll_line: i32,
+    /// EDIT: how far a single-line edit's text is scrolled sideways, in
+    /// pixels (`controls::edit_scroll_to_caret`, #965).
+    pub scroll_x: i32,
     /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
     /// WM_SETFONT font's); None: none.
     pub margins: Option<(i32, i32)>,

@@ -2219,7 +2219,22 @@ fn edit_lines_in(font: &EditFont, w: &crate::win32::GuestWindow) -> Vec<(usize, 
     let wraps = w.style & 0x80 == 0 && w.style & 0x0010_0000 == 0;
     let width = wraps.then(|| client_size(w).0 - left - right);
     let units = edit_units(w);
-    wrap_lines(&w.text, width, |index| font.unit_advance(&units, index))
+    if width.is_none() {
+        return wrap_lines(&w.text, width, |index| font.unit_advance(&units, index));
+    }
+    // Each paragraph as Uniscribe places it, kerned (#965: Windows wraps
+    // "To To To" in DejaVu Sans at 16, 58 wide kerned and 67 not, in a
+    // rectangle 59 wide and not in one 56 wide; run 50497184524,
+    // text964.c's `wrap` lines): a unit's advance is how far it moves
+    // the caret.
+    let mut advances: Vec<i32> = (0..units.len()).map(|index| font.unit_advance(&units, index)).collect();
+    for (start, end) in edit_lines(&w.text) {
+        let Some(placed) = units.get(start..end).and_then(|line| font.placed(line)) else { continue };
+        for index in start..end {
+            advances[index] = placed.x(index + 1 - start) - placed.x(index - start);
+        }
+    }
+    wrap_lines(&w.text, width, |index| advances.get(index).copied().unwrap_or(0))
 }
 
 /// Where an edit control's text lies: its lines, the font, the shown
@@ -2243,6 +2258,8 @@ struct EditLayout {
     /// a single-line field scrolled sideways).
     align: u32,
     room: i32,
+    /// The formatting rectangle's left and width in the client area.
+    rect: (i32, i32),
     /// WS_EX_RTLREADING: the paragraph is right to left.
     rtl_reading: bool,
     /// The rows laid out so far (`row`).
@@ -2289,19 +2306,41 @@ impl EditLayout {
         let (cw, ch) = client_size(w);
         let (left, right) = edit_margins(w);
         let y = edit_text_top(w, ch, font.height);
-        let caret = w.control.caret.min(display.len());
-        let mut layout = Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x: left, y, align: edit_align(w.style, w.ex_style), room: cw - left - right, rtl_reading: w.ex_style & 0x2000 != 0, rows: Default::default() };
+        let mut layout = Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x: left, y, align: edit_align(w.style, w.ex_style), room: cw - left - right, rect: (left, cw - left - right), rtl_reading: w.ex_style & 0x2000 != 0, rows: Default::default() };
         if !multiline {
-            // A single-line field scrolls sideways to keep the caret in
-            // view.
-            let caret_x = layout.reach(0, 0, caret);
-            let room = cw - left - right - 2;
-            if caret_x > room {
-                layout.x -= caret_x - room;
+            // A single-line field scrolled sideways (`edit_scroll_to_caret`),
+            // never further than its text's end at the rectangle's right.
+            let scrolled = w.control.scroll_x.min(layout.row_width(0) - layout.room).max(0);
+            if scrolled > 0 {
+                layout.x -= scrolled;
                 layout.room = 0;
             }
         }
         layout
+    }
+
+    /// A single-line edit's sideways scroll with its caret at `caret`,
+    /// from `scrolled` (Windows Server 2025 and 2022, #965: run
+    /// 50497184524, scripts/windows-oracle/text964.c's `scroll` lines,
+    /// edits 24 to 200 wide, with and without a border, centred and right
+    /// aligned, the caret moved along with EM_SETSEL each way and to and
+    /// fro): a caret past the formatting rectangle's right edge scrolls
+    /// the text to put it at three quarters of the rectangle's width from
+    /// the client area's left, one before its left edge at a quarter (in
+    /// a rectangle from 7 to 83, 57 and 19), and the text never further
+    /// than its end at the right edge nor back past its start.
+    fn scrolled_to(&self, caret: usize, scrolled: i32) -> i32 {
+        let (left, room) = self.rect;
+        let reach = self.reach(0, 0, caret);
+        let x = left + reach - scrolled;
+        let scrolled = if x > left + room {
+            left + reach - room * 3 / 4
+        } else if x < left {
+            left + reach - room / 4
+        } else {
+            scrolled
+        };
+        scrolled.min(self.row_width(0) - room).max(0)
     }
 
     /// Where line `row` starts: the text's left edge, or with ES_RIGHT
@@ -2642,6 +2681,7 @@ pub(crate) fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
         w.control.caret = 0;
         w.control.anchor = 0;
         w.control.scroll_line = 0;
+        w.control.scroll_x = 0;
         set_edit_units(w, units);
     }
     drop(shared);
@@ -2704,12 +2744,19 @@ fn edit_replace(
     }
 }
 
+/// Scrolls an edit to show its caret: a multiline edit by lines, a
+/// single-line one sideways (`EditLayout::scrolled_to`).
 fn edit_scroll_to_caret(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     let Some(w) = shared.gui.window(hwnd) else {
         return;
     };
     if w.style & 0x4 == 0 {
+        let layout = EditLayout::of(&shared, w);
+        let scrolled = layout.scrolled_to(w.control.caret.min(w.text.len()), w.control.scroll_x.max(0));
+        if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.control.scroll_x = scrolled;
+        }
         return;
     }
     let font = edit_font(&shared, w);
@@ -3218,6 +3265,10 @@ fn edit_window_proc(
                 };
                 w.control.anchor = start;
                 w.control.caret = end;
+            }
+            // (A single-line edit scrolls its caret into view, #965.)
+            if !multiline {
+                edit_scroll_to_caret(ctx, hwnd);
             }
             redraw(ctx, hwnd);
             0
