@@ -1686,4 +1686,10 @@ fn the_mirror_guests_run_pieces_are_windows() {
     }
     gdi(&ctx, &mut memory, "ExtTextOutW", &[dc, 10, 4, 0, 0, FIVE, n, 0x680]);
     assert_eq!(g_profile(&bits(&ctx, bitmap)), "150 aa1111aa00000000000099");
+    // "System mirrored ExtTextOutW "Hi:" with 20s at 10: 146 4400aa1111aa00000000000099":
+    // the colon, placed right to left, at the right end of its cell.
+    white(&mut memory);
+    let n = put_wide(&mut memory, FIVE, "Hi:");
+    gdi(&ctx, &mut memory, "ExtTextOutW", &[dc, 10, 4, 0, 0, FIVE, n, 0x680]);
+    assert_eq!(g_profile(&bits(&ctx, bitmap)), "146 4400aa1111aa00000000000099");
 }

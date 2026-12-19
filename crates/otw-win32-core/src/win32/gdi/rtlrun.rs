@@ -261,6 +261,37 @@ pub fn paragraph(mirrored: bool, rtl_reading: bool, units: &[u16]) -> bool {
     }
 }
 
+/// lpDx's cells in visual order (`per` bytes each: the advance, and
+/// with ETO_PDY a dy after it), changed so that a character placed
+/// right to left (`widths`: its advance; None for one placed left to
+/// right) is drawn at the right end of its cell, not the left: its cell
+/// becomes its advance and the cell before it takes the rest. What the
+/// first cell gave up is returned: the run is that much shorter at its
+/// left on the screen.
+///
+/// Windows Server 2022 and 2025 (the MIRROR guest, run 50324295889,
+/// #843): "Hi:" with cells of 20 at 10 on a mirrored DC 200 wide has
+/// its colon, 4 wide, at 146 of the cell 130..150, then H at 150 and i
+/// at 170.
+fn right_align_cells(cells: &mut [u8], per: usize, widths: &[Option<i32>]) -> i32 {
+    let get = |cells: &[u8], k: usize| i32::from_le_bytes(cells[k * per..k * per + 4].try_into().unwrap());
+    let set = |cells: &mut [u8], k: usize, value: i32| cells[k * per..k * per + 4].copy_from_slice(&value.to_le_bytes());
+    let mut moved = 0;
+    for (k, width) in widths.iter().enumerate() {
+        let Some(width) = *width else { continue };
+        let extra = get(cells, k) - width;
+        set(cells, k, width);
+        if k == 0 {
+            moved = extra;
+        } else {
+            let before = get(cells, k - 1);
+            set(cells, k - 1, before + extra);
+        }
+    }
+    moved
+}
+
+const TA_UPDATECP: u32 = 0x1;
 const ETO_GLYPH_INDEX: u32 = 0x10;
 const ETO_RTLREADING: u32 = 0x80;
 const ETO_IGNORELANGUAGE: u32 = 0x1000;
@@ -293,10 +324,10 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
         return None;
     }
     let (options, text_va, length, dx_va) = if ext { (args[3], args[5], args[6], args[7]) } else { (0, args[3], args[4], 0) };
-    let (mirrored, align) = {
+    let (mirrored, align, font) = {
         let shared = ctx.shared.borrow();
         let dc = shared.gdi.dcs.get(&args[0])?;
-        (dc.attrs.mirrored(), dc.attrs.text_align)
+        (dc.attrs.mirrored(), dc.attrs.text_align, dc.attrs.font)
     };
     let reading = options & ETO_RTLREADING != 0 || align & TA_RTLREADING != 0;
     if !right_to_left(mirrored, reading) || options & (ETO_GLYPH_INDEX | ETO_IGNORELANGUAGE) != 0 || length == 0 || length > 8192 {
@@ -328,9 +359,17 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     }
     // lpDx: each character's cell goes with it (ETO_PDY's pairs too).
     let per = if options & ETO_PDY != 0 { 8 } else { 4 };
+    let mut moved = 0;
     let dx = if dx_va != 0 {
         let cells = memory.read_bytes(dx_va, length * per)?;
-        order.iter().flat_map(|&(at, _)| cells[at * per..(at + 1) * per].to_vec()).collect()
+        let mut cells: Vec<u8> = order.iter().flat_map(|&(at, _)| cells[at * per..(at + 1) * per].to_vec()).collect();
+        // (With TA_UPDATECP the position moves by the cells as given.)
+        if align & TA_UPDATECP == 0 {
+            let levels = levels(&units);
+            let widths: Vec<Option<i32>> = order.iter().map(|&(at, unit)| (levels[at] == 1).then(|| crate::win32::ttfont::font_text_width(ctx, font, &[unit]))).collect();
+            moved = right_align_cells(&mut cells, per, &widths);
+        }
+        cells
     } else {
         Vec::new()
     };
@@ -349,6 +388,14 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
         rewritten.args[5] = scratch;
         if dx_va != 0 {
             rewritten.args[7] = scratch + text_size;
+        }
+        // The run is `moved` shorter at its left on the screen: with
+        // TA_LEFT that is where it ends anyway; a right-aligned or
+        // centred run is put back.
+        match align & 6 {
+            2 => rewritten.args[1] = rewritten.args[1].wrapping_sub(moved as u32),
+            6 => rewritten.args[1] = rewritten.args[1].wrapping_sub((moved / 2) as u32),
+            _ => {}
         }
     } else {
         rewritten.args[3] = scratch;
@@ -396,6 +443,29 @@ mod tests {
         let order = visual(&units).unwrap();
         assert_eq!(order.iter().map(|&(at, _)| at).collect::<Vec<_>>(), [3, 1, 2, 0]);
         assert_eq!(visual(&"Hi".encode_utf16().collect::<Vec<_>>()), None, "drawn as it is");
+    }
+
+    /// #843: a character placed right to left is at the right end of
+    /// its lpDx cell. ":Hi" in cells of 20, the colon 4 wide: the colon's
+    /// cell is 4 and the run 16 shorter at its left (Windows: the colon
+    /// at 146 of 130..150); "...L": each full stop at its cell's right.
+    #[test]
+    fn a_right_to_left_character_is_at_the_right_of_its_cell() {
+        let bytes = |cells: &[i32]| cells.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>();
+        let mut cells = bytes(&[20, 20, 20]);
+        assert_eq!(right_align_cells(&mut cells, 4, &[Some(4), None, None]), 16);
+        assert_eq!(cells, bytes(&[4, 20, 20]));
+        let mut cells = bytes(&[20, 20, 20, 20]);
+        assert_eq!(right_align_cells(&mut cells, 4, &[Some(4), Some(4), Some(4), None]), 16);
+        assert_eq!(cells, bytes(&[20, 20, 4, 20]), "each at 16 of its cell: 16, 36, 56, then L at 60");
+        // Left-to-right characters alone: as given.
+        let mut cells = bytes(&[20, 20]);
+        assert_eq!(right_align_cells(&mut cells, 4, &[None, None]), 0);
+        assert_eq!(cells, bytes(&[20, 20]));
+        // ETO_PDY's pairs: the dy stays.
+        let mut cells = bytes(&[20, 7, 20, 9]);
+        assert_eq!(right_align_cells(&mut cells, 8, &[None, Some(5)]), 0);
+        assert_eq!(cells, bytes(&[35, 7, 5, 9]));
     }
 
     #[test]
