@@ -525,10 +525,13 @@ pub struct GdiState {
     /// Backing surfaces of top-level windows, keyed by HWND.
     pub surfaces: HashMap<u32, Surface>,
     /// The screen DC's surface (GetDC(NULL), CreateDC("DISPLAY")): the
-    /// screen as shown where a call last read from that DC
-    /// ([`read_screen`], #919, #956). What a program draws on the screen
-    /// DC goes here and is not shown.
+    /// screen as shown where a call last read from that DC or drew on it
+    /// ([`read_screen`], #919, #956).
     pub screen: Surface,
+    /// What the program drew on the screen DC, over the screen as shown
+    /// (#955): the desktop puts it over what it shows, the headless
+    /// runner over its screenshots.
+    pub ink: screen::ScreenInk,
     /// How the host gives the screen as shown (every program's windows
     /// and the desktop, without the pointer), for reading from the screen
     /// DC: it makes the surface the screen's size and fills the rows
@@ -1048,6 +1051,7 @@ impl Default for GdiState {
             next: DYNAMIC_BASE,
             surfaces: HashMap::new(),
             screen: Surface::new(1, 1, 24),
+            ink: screen::ScreenInk::default(),
             shown: None,
             layers: HashMap::new(),
             emf: HashMap::new(),
@@ -1512,12 +1516,16 @@ fn read_screen(shared: &mut SharedState, hdc: u32, (x, y, w, h): (i32, i32, i32,
 }
 
 /// The screen DC's surface becomes the screen as shown inside `area` (in
-/// the screen's pixels): from the host (whole rows) or, in the headless
-/// runner, composed (#956).
+/// the screen's pixels), what the program drew on it over it: from the
+/// host (whole rows) or, in the headless runner, composed (#956).
 fn refresh_screen(shared: &mut SharedState, area: Rect) {
     let mut surface = std::mem::replace(&mut shared.gdi.screen, Surface::new(0, 0, 24));
     match shared.gdi.shown {
-        Some(read) => read(&mut surface, area.top..area.bottom),
+        Some(read) => {
+            read(&mut surface, area.top..area.bottom);
+            let rows = Rect::new(0, area.top, surface.width, area.bottom);
+            shared.gdi.ink.show(&mut surface, rows);
+        }
         None => {
             let (w, h) = shared.gui.screen;
             if (surface.width, surface.height, surface.bits_per_pixel) != (w, h, 24) {
@@ -1527,6 +1535,29 @@ fn refresh_screen(shared: &mut SharedState, area: Rect) {
         }
     }
     shared.gdi.screen = surface;
+}
+
+/// A call is about to draw on DC `hdc`: when it is the screen's, its
+/// surface becomes the whole screen as shown (what it draws may read it:
+/// R2_XORPEN, PATINVERT), and the copy returned is what [`drawn_on_screen`]
+/// tells the drawing by (#955).
+fn draw_on_screen(shared: &mut SharedState, hdc: u32) -> Option<Surface> {
+    if !is_screen_dc(shared, hdc) {
+        return None;
+    }
+    refresh_screen(shared, Rect::new(0, 0, i32::MAX, i32::MAX));
+    Some(shared.gdi.screen.clone())
+}
+
+/// A call drew on the screen DC, which was `before`: what it changed
+/// shows over the screen (#955).
+fn drawn_on_screen(shared: &mut SharedState, before: Option<Surface>) {
+    let Some(before) = before else { return };
+    let serial = shared.gdi.ink.serial();
+    shared.gdi.ink.record(&before, &shared.gdi.screen);
+    if shared.gdi.ink.serial() != serial {
+        shared.gui.mark_layer_dirty();
+    }
 }
 
 /// Show a frame another process drew for its window `hosted`, a child of
@@ -1622,7 +1653,7 @@ pub fn system_region(shared: &SharedState, hdc: u32) -> Option<Region> {
             Some(clip)
         }
         DcTarget::Memory => Some(Region::from_rect(shared.gdi.bitmap_surface(dc.attrs.bitmap)?.bounds())),
-        DcTarget::Screen => Some(Region::from_rect(shared.gdi.screen.bounds())),
+        DcTarget::Screen => Some(Region::from_rect(Rect::new(0, 0, shared.gui.screen.0, shared.gui.screen.1))),
         DcTarget::Info => None,
     }
 }
@@ -1654,7 +1685,8 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         DcTarget::Screen => (
             SurfaceKey::Screen,
             (0, 0),
-            Region::from_rect(gdi.screen.bounds()),
+            // (The screen's: its surface is 1 x 1 until first read.)
+            Region::from_rect(gdi.screen.bounds().intersect(&Rect::new(0, 0, shared.gui.screen.0, shared.gui.screen.1))),
         ),
         DcTarget::Info => return None,
     };
@@ -2611,11 +2643,25 @@ pub fn with_dc<R>(
     hdc: u32,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
 ) -> Option<R> {
+    with_dc_as(ctx, memory, hdc, true, draw)
+}
+
+/// [`with_dc`] for a call that only reads the DC's pixels (`draws`
+/// false): on the screen DC, what it reads is the caller's to bring up to
+/// date ([`read_screen`]), and nothing it does is drawn there.
+fn with_dc_as<R>(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    draws: bool,
+    draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
+) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     // (A drawing call may read what is there too: a GL window's layer
     // goes into the surface first.)
     flatten_for_dc(shared, hdc, false);
+    let before = if draws { draw_on_screen(shared, hdc) } else { None };
     let resolved = resolve(shared, hdc)?;
     if let Some(handle) = resolved.dib {
         sync_in(memory, shared, handle);
@@ -2630,6 +2676,7 @@ pub fn with_dc<R>(
         draw(&mut target, &resolved.ctx)
     };
     put_surface(shared, resolved.key, surface);
+    drawn_on_screen(shared, before);
     if let Some(handle) = resolved.dib {
         sync_out(memory, shared, handle);
     }
@@ -5428,7 +5475,7 @@ pub fn dispatch(
         "GetPixel" => {
             let mut result = u32::MAX;
             read_screen(&mut ctx.shared.borrow_mut(), args[0], (a(1), a(2), 1, 1), 0);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_as(ctx, memory, args[0], false, |target, dctx| {
                 let (x, y) = dctx.pt(a(1), a(2));
                 if target.clip.contains(x, y) {
                     if let Some(pixel) = target.surface.get(x, y) {
@@ -6653,6 +6700,7 @@ fn with_two_surfaces(
         flatten_for_dc(shared, src_dc, true);
         read_screen(shared, src_dc, src, 2);
     }
+    let before = draw_on_screen(shared, hdc);
     let Some(dst) = resolve(shared, hdc) else {
         return false;
     };
@@ -6702,6 +6750,7 @@ fn with_two_surfaces(
     if let Some((source, info, true)) = source_surface {
         put_back_surface(shared, info.key, source);
     }
+    drawn_on_screen(shared, before);
     if let Some(handle) = dst.dib {
         sync_out(memory, shared, handle);
     }

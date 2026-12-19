@@ -176,6 +176,8 @@ struct Kept {
     view: otw_vm::win32::published::View,
     tasks: Vec<Task>,
     shots: Vec<Shot>,
+    /// What it drew on the screen DC (#955).
+    ink: otw_vm::win32::gdi::screen::ScreenInk,
 }
 
 impl Kept {
@@ -1198,6 +1200,10 @@ impl Desktop {
         let copies = &mut self.copies;
         let kept = &mut self.kept;
         let mut shots: Vec<Shot> = Vec::new();
+        // What the programs drew on the screen DC, back to front (#955):
+        // over everything, the taskbar too, until what is under it
+        // changes.
+        let mut inks: Vec<otw_vm::win32::gdi::screen::ScreenInk> = Vec::new();
         // When a caret drawn in this frame blinks next (#630; only of the
         // programs looked at now, not of those drawn as they were).
         let mut caret_due: Option<u64> = None;
@@ -1226,6 +1232,9 @@ impl Desktop {
                         views.push(view);
                         tasks.extend(its_tasks);
                         shots.extend(its_shots);
+                        if !last.ink.is_empty() {
+                            inks.push(last.ink.clone());
+                        }
                         copies.keep(r.id);
                     }
                     continue;
@@ -1302,8 +1311,13 @@ impl Desktop {
                         hung,
                     });
                 }
+                // (Its rows shared, not copied.)
+                let ink = shared.gdi.ink.clone();
                 drop(shared);
-                kept.insert(r.id, Kept { view: view.clone(), tasks: its_tasks.clone(), shots: its_shots.clone() });
+                if !ink.is_empty() {
+                    inks.push(ink.clone());
+                }
+                kept.insert(r.id, Kept { view: view.clone(), tasks: its_tasks.clone(), shots: its_shots.clone(), ink });
                 views.push(view);
                 tasks.extend(its_tasks);
                 shots.extend(its_shots);
@@ -1385,6 +1399,10 @@ impl Desktop {
         }
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
+        for ink in &inks {
+            let whole = self.frame.bounds();
+            ink.show(&mut self.frame, whole);
+        }
         // The text box caret as this frame shows it, to blink (#647).
         self.shell_caret = self.shell.caret_frame(&self.frame);
         self.tasks = tasks;

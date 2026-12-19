@@ -6536,6 +6536,18 @@ pub fn begin_paint(
         client: true,
         paint: Some(paint_region),
     });
+    // What the program drew on the screen DC goes where the window
+    // repaints, as on Windows (#955).
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if !shared.gdi.ink.is_empty() {
+            if let Some(region) = crate::win32::gdi::system_region(&shared, hdc) {
+                if shared.gdi.ink.forget(&region) {
+                    shared.gui.mark_layer_dirty();
+                }
+            }
+        }
+    }
     let erased = if erase {
         send(ctx, memory, hwnd, WM_ERASEBKGND, hdc, 0) != 0
     } else {
@@ -8060,7 +8072,8 @@ pub fn write_screenshot(ctx: &ApiContext, path: &str) {
 /// All visible top-level windows of a program composed on a teal
 /// desktop, as the desktop does: each with its OpenGL or DirectComposition
 /// layer (#214, #266), inside its window region (#259), and those that
-/// show what is behind them blended over it (#288).
+/// show what is behind them blended over it (#288); what it drew on the
+/// screen DC over them (#955).
 pub fn screen_of(shared: &SharedState) -> Surface {
     let (w, h) = shared.gui.screen;
     let mut screen = Surface::new(w, h, 24);
