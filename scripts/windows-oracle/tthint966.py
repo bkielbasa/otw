@@ -280,6 +280,56 @@ def second_round():
         pts = [(0, 0), (rng.randint(-600, 600), rng.randint(-600, 600))]
         code = asm([rng.randrange(256)], "SROUND" if i % 2 else "S45ROUND", [0], "SRP0", [1], "MDRP_" + rng.choice(["04", "0C"]))
         probe(f"r{i}", 32, pts, code)
+    fourth_round()
+
+
+def fourth_round():
+    """#1034's probes, each family along one number: the super roundings
+    of many distances in one glyph (`R`: S45ROUND, `Q`: the reserved
+    period of both), and ISECT of lines whose crossing is known (`X`)."""
+    def rounded(name, op, selector, xs):
+        # Point 0 at the origin; every other point's distance from it
+        # along x, rounded.
+        pts = [(0, 0)] + [(x, 0) for x in xs]
+        code = asm([selector], op, [0], "SRP0")
+        for i in range(len(xs)):
+            code += asm([i + 1], "MDRP_04")
+        probe(name, 32, pts, code)
+
+    sweep = [7 + 21 * j for j in range(60)] + [-(9 + 47 * j) for j in range(12)]
+    for period in range(3):
+        for phase in range(4):
+            # (Threshold 4: none, a distance goes down to the period.)
+            rounded(f"R{period}{phase}", "S45ROUND", period << 6 | phase << 4 | 4, sweep)
+    for threshold in range(16):
+        rounded(f"Rt{threshold}", "S45ROUND", 0x40 | threshold, list(range(400, 500, 2)))
+        rounded(f"Rs{threshold}", "SROUND", 0x40 | threshold, list(range(400, 500, 2)))
+    for op in ("S45ROUND", "SROUND"):
+        for phase in range(4):
+            for threshold in (4, 8, 0):
+                rounded(f"Q{op[1]}{phase}{threshold}", op, 0xC0 | phase << 4 | threshold, list(range(-600, 601, 40)) + [1, 2, 3, 5, 9, 17, 33, 65, 129])
+
+    def crossed(name, a0, a1, b0, b1):
+        probe(name, 32, [a0, a1, b0, b1, (700, 700)], asm([4, 0, 1, 2, 3], "ISECT"))
+
+    for i, s in enumerate((1, 2, 3, 4, 6, 8, 12, 16, 24, 32)):
+        # The same crossing, (64, 32), of lines `s` times as long.
+        crossed(f"Xa{i}", (64 - 16 * s, 32), (64 + 16 * s, 32), (64, 32 - 16 * s), (64, 32 + 16 * s))
+        crossed(f"Xb{i}", (64 - 16 * s, 32 - 16 * s), (64 + 16 * s, 32 + 16 * s), (64 - 16 * s, 32 + 16 * s), (64 + 16 * s, 32 - 16 * s))
+        crossed(f"Xc{i}", (64, 32), (64 + 16 * s, 32 + 8 * s), (64 + 3 * s, 32 - 5 * s), (64 - 6 * s, 32 + 10 * s))
+        crossed(f"Xd{i}", (64 - 20 * s, 32 - 10 * s), (64 - 4 * s, 32 - 2 * s), (64 + 9 * s, 32 - 15 * s), (64 + 3 * s, 32 - 5 * s))
+        # From the origin, a crossing `s` 64ths along x.
+        crossed(f"Xe{i}", (0, 0), (8, 0), (s, -8), (s, 8))
+        crossed(f"Xf{i}", (0, 0), (8, 8), (s, 0), (0, s))
+    for d in range(1, 13):
+        # Nearly parallel: the second line `d` 64ths steeper over 600.
+        crossed(f"Xp{d}", (0, 0), (600, 100), (0, 10), (600, 100 + 10 - d))
+        crossed(f"Xq{d}", (0, 0), (100, 600), (10, 0), (100 + 10 - d, 600))
+        # One line along x, the other with a slope of 1 in `d`.
+        crossed(f"Xs{d}", (-300, 0), (300, 0), (0, -37), (37 * d, 37 * 3))
+    for i in range(12):
+        # A line and the same line: no crossing.
+        crossed(f"Xn{i}", (0, 0), (100 + i, 50), (10, 5 + i % 2), (110 + i, 55 + i % 2))
 
 
 def font_path(path):

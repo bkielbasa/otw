@@ -45,9 +45,15 @@
 //! SHP's shift both to the nearest; a product of one (SFVTPV, too small a
 //! product) multiplies instead; IUP interpolates in font units with one
 //! rounded division; ALIGNPTS gives the first point the half rounded down.
-//! Still not Windows': ISECT, S45ROUND and a reserved SROUND period, and
-//! twilight points made along a slanted projection vector (#966's
-//! remaining probes, pinned in `windows_tests`).
+//! SROUND and S45ROUND take the phase and the threshold as whole 64ths
+//! of the period's nearest whole 64th; S45ROUND's period is 0x2D47 of
+//! 2.14 pixels (not 0x2D41, the nearest to half the square root of two)
+//! kept to 256ths of a 64th, and the reserved period is 999 (64ths for
+//! SROUND, 256ths of one for S45ROUND) (#1034).
+//! Still not Windows': ISECT's arithmetic (lines that are not parallel
+//! are crossed, however nearly; the lost 64ths are not found), and
+//! twilight points made along a slanted projection vector (#966's and
+//! #1034's remaining probes, pinned in `windows_tests`).
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -440,45 +446,22 @@ impl<'a> Exec<'a> {
             3 => d & -64,
             // Up to grid.
             4 => d.wrapping_add(63) & -64,
-            // Super rounding.
-            6 => {
-                let v = (d.wrapping_sub(self.phase).wrapping_add(self.threshold)) & -self.period.max(1);
-                let v = v.wrapping_add(self.phase);
-                return if positive {
-                    if v < 0 {
-                        self.phase
-                    } else {
-                        v
-                    }
+            // Super rounding: SROUND's period is whole 64ths, a power of
+            // two or the reserved one, and the distance is masked with
+            // it; S45ROUND's is in 256ths of a 64th and divides. A
+            // result on the other side of zero becomes the phase, but
+            // not for a distance of zero.
+            6 | 7 => {
+                let lowered = d.wrapping_sub(self.phase).wrapping_add(self.threshold);
+                let value = if state == 6 {
+                    (lowered & -(self.period >> 8).max(1)).wrapping_add(self.phase)
                 } else {
-                    // FreeType computes the negative case from the same
-                    // terms: -((threshold - phase - distance) & -period) - phase.
-                    let v = -((self.threshold.wrapping_sub(self.phase).wrapping_sub(distance)) & -self.period.max(1));
-                    let v = v.wrapping_sub(self.phase);
-                    if v > 0 {
-                        -self.phase
-                    } else {
-                        v
-                    }
+                    let period = self.period.max(1) as i64;
+                    let steps = (lowered as i64 * 256).div_euclid(period);
+                    ((steps * period + self.phase as i64 * 256 + 128) >> 8) as i32
                 };
-            }
-            7 => {
-                let period = self.period.max(1);
-                return if positive {
-                    let v = (distance.wrapping_sub(self.phase).wrapping_add(self.threshold)) / period * period + self.phase;
-                    if v < 0 {
-                        self.phase
-                    } else {
-                        v
-                    }
-                } else {
-                    let v = -((self.threshold.wrapping_sub(self.phase).wrapping_sub(distance)) / period * period) - self.phase;
-                    if v > 0 {
-                        -self.phase
-                    } else {
-                        v
-                    }
-                };
+                let value = if value < 0 && d != 0 { self.phase } else { value };
+                return if positive { value } else { value.wrapping_neg() };
             }
             // Off.
             _ => return distance,
@@ -498,23 +481,24 @@ impl<'a> Exec<'a> {
         self.round_with(self.gs.round_state, distance)
     }
 
-    fn set_super_round(&mut self, grid_period: i32, selector: i32) {
+    /// SROUND's and S45ROUND's state from their selector, as measured
+    /// on Windows (#1034): the period in 256ths of a 64th (half, one or
+    /// two pixels; of S45ROUND's diagonal 0x2D47 of 2.14 for one, and
+    /// its half cut off; 999 for the reserved period, which SROUND
+    /// takes for 999 64ths), and the phase and the threshold as parts
+    /// of the period in whole 64ths, each to the nearest, halves up.
+    fn set_super_round(&mut self, diagonal: bool, selector: i32) {
+        let grid = if diagonal { 0x2D47 } else { 0x4000 };
         self.period = match selector & 0xC0 {
-            0 => grid_period / 2,
-            0x40 => grid_period,
-            0x80 => grid_period * 2,
-            _ => grid_period,
+            0 => grid >> 1,
+            0x40 => grid,
+            0x80 => grid * 2,
+            _ if diagonal => 999,
+            _ => 999 << 8,
         };
-        self.phase = match selector & 0x30 {
-            0 => 0,
-            0x10 => self.period / 4,
-            0x20 => self.period / 2,
-            _ => self.period * 3 / 4,
-        };
-        self.threshold = if selector & 0x0F == 0 { self.period - 1 } else { ((selector & 0x0F) - 4) * self.period / 8 };
-        self.period >>= 8;
-        self.phase >>= 8;
-        self.threshold >>= 8;
+        let whole = (self.period + 128) >> 8;
+        self.phase = (whole * ((selector >> 4) & 3) + 2) >> 2;
+        self.threshold = if selector & 0x0F == 0 { whole - 1 } else { (whole * ((selector & 0x0F) - 4) + 4) >> 3 };
     }
 
     /// The length of the instruction at `ip`, its pushed bytes included.
@@ -685,12 +669,13 @@ impl<'a> Exec<'a> {
                     let (dax, day) = (pa1.0.wrapping_sub(pa0.0), pa1.1.wrapping_sub(pa0.1));
                     let (dx, dy) = (pb0.0.wrapping_sub(pa0.0), pb0.1.wrapping_sub(pa0.1));
                     let discriminant = mul_div(dax, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(day, dbx, 0x40));
-                    let dot = mul_div(dax, dbx, 0x40).wrapping_add(mul_div(day, dby, 0x40));
-                    let at = if 19 * (discriminant as i64).abs() > (dot as i64).abs() {
+                    // (Windows crosses lines however nearly parallel:
+                    // `Xp`, `Xq` and `x4` of the probes.)
+                    let at = if discriminant != 0 {
                         let value = mul_div(dx, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(dy, dbx, 0x40));
                         (pa0.0.wrapping_add(mul_div(value, dax, discriminant)), pa0.1.wrapping_add(mul_div(value, day, discriminant)))
                     } else {
-                        // Nearly parallel: the middle of the four.
+                        // Parallel: the middle of the four.
                         (
                             ((pa0.0 as i64 + pa1.0 as i64 + pb0.0 as i64 + pb1.0 as i64) / 4) as i32,
                             ((pa0.1 as i64 + pa1.1 as i64 + pb0.1 as i64 + pb1.1 as i64) / 4) as i32,
@@ -1245,7 +1230,7 @@ impl<'a> Exec<'a> {
                 // SROUND, S45ROUND
                 0x76 | 0x77 => {
                     let selector = self.pop();
-                    self.set_super_round(if op == 0x76 { 0x4000 } else { 0x2D41 }, selector);
+                    self.set_super_round(op == 0x77, selector);
                     self.gs.round_state = if op == 0x76 { 6 } else { 7 };
                 }
                 // JROT, JROF
@@ -1765,7 +1750,7 @@ impl Size {
             range: GLYPH,
             ip: 0,
             calls: Vec::new(),
-            period: 64,
+            period: 64 << 8,
             phase: 0,
             threshold: 0,
             f_dot_p: 0x4000,
