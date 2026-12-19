@@ -35,8 +35,13 @@ const CALLBACK: u32 = 0x0040_2000;
 const RESULT: u32 = 0x9000;
 const MSG: u32 = 0xA000;
 /// A time limit that passes for each window of a thread that does not
-/// look, and one that does not pass.
-const SHORT: u32 = 4;
+/// look, and one that does not pass. Both are longer than any real wait
+/// of a loaded host: the time passes on the test thread's own clock
+/// (`clock::pass`), SHORT once each round the sender waits in
+/// ([`World::waited`]). (With a real 4 ms, a test thread kept off the CPU
+/// that long gave up on a window whose thread did look: "QP: not at
+/// all", #993.)
+const SHORT: u32 = 30_000;
 const LONG: u32 = 600_000;
 
 /// sendmsg.c's windows, in its order. The sender's process: S on its
@@ -370,8 +375,11 @@ impl World {
     /// A call the sender waits in, made again (the other threads looking
     /// meanwhile, those that do) until it has come back: what it returned
     /// and the last error. `free` lets the busy thread look after a
-    /// while, as the real one's time of not looking ended.
-    fn waited(&mut self, name: &'static str, args: &[u64], free: bool) -> (u64, u32) {
+    /// while, as the real one's time of not looking ended. `step`
+    /// milliseconds pass after each round, when the threads that look
+    /// have answered: a window of one of them never waits longer than a
+    /// round, whatever the host does meanwhile (#993).
+    fn waited(&mut self, name: &'static str, args: &[u64], free: bool, step: u32) -> (u64, u32) {
         let mut error = 0xDEAD;
         let busy = self.busy;
         let _ = self.p.bytes.write_bytes(RESULT, &0xBADu64.to_le_bytes());
@@ -390,9 +398,19 @@ impl World {
                 self.hung = false;
             }
             self.others_look();
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            crate::win32::clock::pass(u64::from(step));
         }
         unreachable!()
+    }
+
+    /// The time that passes each round of a call with the time limit
+    /// `ms`: SHORT runs out in one round, LONG never.
+    fn step(ms: u32) -> u32 {
+        if ms == SHORT {
+            SHORT
+        } else {
+            0
+        }
     }
 
     fn result(&mut self) -> u64 {
@@ -408,7 +426,7 @@ impl World {
     /// sendmsg.c's `bsend`: SendMessage to `to`.
     fn send(&mut self, name: &str, to: u32, shown: &str, after: bool) {
         self.line(format!("{name}: SendMessage({shown})"));
-        let (value, error) = self.waited("SendMessageW", &[u64::from(to), u64::from(BMSG), 0, 0], true);
+        let (value, error) = self.waited("SendMessageW", &[u64::from(to), u64::from(BMSG), 0, 0], true, 0);
         self.line(format!("{name}: returned {}, error {error}", hex(value)));
         self.line(format!("{name}: as it returned:"));
         self.report();
@@ -428,7 +446,7 @@ impl World {
     fn timed(&mut self, name: &str, flags: u32, shown_ms: u32, ms: u32, after: bool) {
         self.line(format!("{name}: SendMessageTimeout(HWND_BROADCAST) {} {shown_ms} ms", flag_names(flags)));
         let free = flags & SMTO_NOTIMEOUTIFNOTHUNG != 0 && !self.hung;
-        let (value, error) = self.waited("SendMessageTimeoutW", &[0xFFFF, u64::from(BMSG), 0, 0, u64::from(flags), u64::from(ms), u64::from(RESULT)], free);
+        let (value, error) = self.waited("SendMessageTimeoutW", &[0xFFFF, u64::from(BMSG), 0, 0, u64::from(flags), u64::from(ms), u64::from(RESULT)], free, Self::step(ms));
         let result = self.result();
         self.line(format!("{name}: returned {value}, error {error}, result {}", hex(result)));
         self.line(format!("{name}: as it returned:"));
@@ -442,7 +460,7 @@ impl World {
     fn direct(&mut self, name: &str, slot: usize, flags: u32, ms: u32) {
         self.line(format!("{name}, to {} alone: SendMessageTimeout {} 300 ms", NAMES[slot], flag_names(flags)));
         let hwnd = self.p.all[slot];
-        let (value, error) = self.waited("SendMessageTimeoutW", &[u64::from(hwnd), u64::from(BMSG), 0, 0, u64::from(flags), u64::from(ms), u64::from(RESULT)], false);
+        let (value, error) = self.waited("SendMessageTimeoutW", &[u64::from(hwnd), u64::from(BMSG), 0, 0, u64::from(flags), u64::from(ms), u64::from(RESULT)], false, Self::step(ms));
         let result = self.result();
         self.line(format!("{name}, to {} alone: returned {value}, error {error}, result {}", NAMES[slot], hex(result)));
         self.p.board.borrow_mut().seen.clear();
