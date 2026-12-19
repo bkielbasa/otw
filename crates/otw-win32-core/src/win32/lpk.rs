@@ -832,12 +832,26 @@ impl Line {
     /// that ends the line. Each glyph's share goes to its cluster's
     /// logical width (its first code unit's) too.
     pub fn justify(&mut self, units: &[u16], target: i32) {
+        self.justify_how(units, target, false);
+    }
+
+    /// `justify` for GCP_KASHIDA in a font with no kashida glyph: the
+    /// width shared as ScriptJustify with iMinKashida 0 shares it, the
+    /// Arabic letters counted in the blanks' limit (#946, run
+    /// 50498365137: DejaVu Sans without U+0640, "ab beh beh beh cd" 88
+    /// wider is 19 20 44 24 7 7 44 19 15 as SSA_FIT makes it, where
+    /// GCP_JUSTIFY alone gives the spaces 47).
+    pub fn justify_without_kashida(&mut self, units: &[u16], target: i32) {
+        self.justify_how(units, target, true);
+    }
+
+    fn justify_how(&mut self, units: &[u16], target: i32, arabic: bool) {
         let extra = target - self.width();
         if extra <= 0 || self.glyphs.is_empty() {
             return;
         }
         let kinds = self.justify_kinds(units);
-        let wider = justified(&kinds, &[], &self.advances, extra);
+        let wider = if arabic { justified_kashida(&kinds, &[], &self.diacritics, &self.advances, extra, 0) } else { justified(&kinds, &[], &self.advances, extra) };
         for (g, (&new, old)) in wider.iter().zip(self.advances.iter_mut()).enumerate() {
             if let Some(w) = self.owners.get(g).and_then(|&o| self.widths.get_mut(o)) {
                 *w += new - *old;
@@ -1380,6 +1394,33 @@ mod tests {
         }
         assert_eq!((returned, stuck_lines), (1338, 235));
         assert!(classed > 1000, "{classed}");
+    }
+
+    /// GCP_KASHIDA and SSA_FIT in a font with Arabic letters and no
+    /// kashida glyph (#946: DejaVu Sans without U+0640, run 50498365137;
+    /// `testdata/nokashida946-windows.txt`): no kashida, the width to
+    /// the blanks (and Latin letters) as GCP_JUSTIFY gives it, a word
+    /// alone not widened at all.
+    #[test]
+    fn a_font_without_a_kashida_widens_as_on_windows() {
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for line in include_str!("testdata/nokashida946-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (classes, dx, more) = (field("; classes "), field("; dx "), field("; +")[0]);
+            let kinds: Vec<u8> = classes.iter().map(|&c| c as u8).collect();
+            let shaped = Line { glyphs: dx.iter().map(|_| LinkedGlyph { font: 0, glyph: 1, visible: true }).collect(), advances: dx.clone(), kinds: kinds.clone(), ..Line::default() };
+            let mut gcp = shaped.clone();
+            gcp.justify_without_kashida(&[], shaped.width() + more);
+            let gcp = gcp.advances;
+            let fit = justified_kashida(&kinds, &[], &[], &dx, more, 0);
+            checked += 1;
+            if gcp != field("; gcp dx ") || fit != field("; fit ") {
+                wrong.push(format!("{line} | OTW gcp {gcp:?} fit {fit:?}"));
+            }
+        }
+        assert_eq!(checked, 168);
+        assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     /// A diacritic with a class of its own before a letter that takes

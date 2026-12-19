@@ -1341,16 +1341,21 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     let text = &units[..count];
     // GCP_KASHIDA (with GCP_GLYPHSHAPE; without it the line is widened
     // as without GCP_KASHIDA, measured): kashida glyphs at the line's
-    // kashida points when it is to be a kashida wider or more; else,
-    // and with a font that has no kashida glyph, GCP_JUSTIFY's spaces.
+    // kashida points when it is to be a kashida wider or more; else
+    // GCP_JUSTIFY's spaces; with a font that has no kashida glyph,
+    // ScriptJustify's sharing with no kashida.
     let mut stretch = None;
     if flags & GCP_JUSTIFY != 0 && flags & GCP_MAXEXTENT != 0 && max_extent >= 0 {
-        let kashida = truetype.as_ref().filter(|_| flags & GCP_KASHIDA != 0 && flags & GCP_GLYPHSHAPE != 0).and_then(|(font, _)| {
+        let kashidas = truetype.as_ref().filter(|_| flags & GCP_KASHIDA != 0 && flags & GCP_GLYPHSHAPE != 0);
+        let kashida = kashidas.and_then(|(font, _)| {
             let glyph = font.glyph(0x640);
             (glyph != 0).then(|| (glyph, font.advance(glyph)))
         });
         stretch = kashida.and_then(|k| Some((placed.line.kashida_stretch(&placed.logical, max_extent, k.1)?, k)));
-        if stretch.is_none() {
+        if kashidas.is_some() && kashida.is_none() {
+            // (A font with no kashida glyph: as SSA_FIT, #946.)
+            placed.line.justify_without_kashida(&placed.logical, max_extent);
+        } else if stretch.is_none() {
             placed.line.justify(&placed.logical, max_extent);
         }
     }
