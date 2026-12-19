@@ -18,7 +18,9 @@
  *   fread case=NAME mode=M size=N z=Z ask=K => one fread of K bytes:
  *       what it gave, ftell, the position
  *   write case=NAME mode=M => ... disk=N: the file's size as another
- *       handle sees it at that point
+ *       handle sees it at that point (MSVC evaluates printf's arguments
+ *       right to left: a disk= printed beside a call's answer is the
+ *       size before that call)
  *   exit how=HOW => file=HEX out=HEX: a child process that wrote "abc\n"
  *       to a stream of its own and "out\n" to the DLL's stdout (a file)
  *       and then ended by HOW

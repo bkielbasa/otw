@@ -1,0 +1,96 @@
+# A C run-time stream's buffer (#999): the output of
+# scripts/windows-oracle/probe999.c run as `probe999.exe crt ucrtbase`, x64,
+# Windows Server 2025 10.0.26100 and Server 2022 10.0.20348 the same,
+# GitHub Actions run https://github.com/bkielbasa/otw/actions/runs/50509892105.
+# (MSVC evaluates printf's arguments right to left: a `disk=` printed
+# beside a call's answer is the file's size before that call.)
+# Replayed by ucrt::streambuf_tests.
+probe999 crt ucrtbase
+read case=small mode=r size=17 z=14 => at1=3/17 count=13 feof=1 end=17/17 fseek=0 then=17/17 next=-1,-1,-1 after=17/17
+read case=plain mode=r size=10000 z=-1 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=5555/8192 count=9000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100 mode=r size=10000 z=100 => at1=3585/4096 at100=4107/8192 at4000=8440/10000 at4096=8546/10000 at5000=9551/10000 count=5403 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4095 mode=r size=10000 z=4095 => at1=1/4096 at100=111/4096 at4000=4445/8192 at4096=4552/8192 at5000=5556/8192 count=8999 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4096 mode=r size=10000 z=4096 => at1=1/4096 at100=111/4096 count=3687 feof=1 end=8192/8192 fseek=0 then=8192/8192 next=112,113,114 after=8195/8704
+read case=z5000 mode=r size=10000 z=5000 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=8746/10000 count=6127 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z9000 mode=r size=10000 z=9000 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=5555/8192 count=8100 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100-vbuf100 mode=r size=10000 z=100 => setvbuf=0 at1=1/100 count=90 feof=1 end=200/200 fseek=0 then=200/200 next=117,118,119 after=203/300
+read case=z100-nobuf mode=r size=10000 z=100 => setvbuf=0 at1=1/2 count=90 feof=1 end=102/102 fseek=0 then=102/102 next=109,110,111 after=105/106
+fread case=plain mode=r size=10000 z=-1 ask=5000 => got=5000 tell=5555/8192 got2=4000 tell2=10000/10000
+fread case=z100 mode=r size=10000 z=100 ask=5000 => got=90 tell=4096/4096 got2=5000 tell2=9652/10000
+fread case=z5000 mode=r size=10000 z=5000 ask=3000 => got=3000 tell=3333/4096 got2=1500 tell2=8192/8192
+read case=plain mode=rb size=10000 z=-1 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100 mode=rb size=10000 z=100 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4095 mode=rb size=10000 z=4095 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4096 mode=rb size=10000 z=4096 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z5000 mode=rb size=10000 z=5000 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z9000 mode=rb size=10000 z=9000 => at1=1/4096 at100=100/4096 at4000=4000/4096 at4096=4096/4096 at5000=5000/8192 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100-vbuf100 mode=rb size=10000 z=100 => setvbuf=0 at1=1/100 at100=100/100 at4000=4000/4000 at4096=4096/4100 at5000=5000/5000 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100-nobuf mode=rb size=10000 z=100 => setvbuf=0 at1=1/2 at100=100/100 at4000=4000/4000 at4096=4096/4096 at5000=5000/5000 count=10000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+fread case=plain mode=rb size=10000 z=-1 ask=5000 => got=5000 tell=5000/8192 got2=5000 tell2=10000/10000
+fread case=z100 mode=rb size=10000 z=100 ask=5000 => got=5000 tell=5000/8192 got2=5000 tell2=10000/10000
+fread case=z5000 mode=rb size=10000 z=5000 ask=3000 => got=3000 tell=3000/4096 got2=3000 tell2=6000/8192
+read case=plain mode=r+ size=10000 z=-1 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=5555/8192 count=9000 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100 mode=r+ size=10000 z=100 => at1=3585/4096 at100=4107/8192 at4000=8441/10000 at4096=8547/10000 at5000=9552/10000 count=5403 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4095 mode=r+ size=10000 z=4095 => at1=1/4096 at100=111/4096 at4000=4445/8192 at4096=4552/8192 at5000=5556/8192 count=8999 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z4096 mode=r+ size=10000 z=4096 => at1=1/4096 at100=111/4096 count=3687 feof=1 end=8192/8192 fseek=0 then=8192/8192 next=112,113,114 after=8195/10000
+read case=z5000 mode=r+ size=10000 z=5000 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=8747/10000 count=6127 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z9000 mode=r+ size=10000 z=9000 => at1=1/4096 at100=111/4096 at4000=4444/8192 at4096=4551/8192 at5000=5555/8192 count=8100 feof=1 end=10000/10000 fseek=0 then=10000/10000 next=-1,-1,-1 after=10000/10000
+read case=z100-vbuf100 mode=r+ size=10000 z=100 => setvbuf=0 at1=1/100 count=90 feof=1 end=200/200 fseek=0 then=200/200 next=117,118,119 after=203/300
+read case=z100-nobuf mode=r+ size=10000 z=100 => setvbuf=0 at1=1/2 count=90 feof=1 end=102/102 fseek=0 then=102/102 next=109,110,111 after=105/106
+fread case=plain mode=r+ size=10000 z=-1 ask=5000 => got=5000 tell=5555/8192 got2=4000 tell2=10000/10000
+fread case=z100 mode=r+ size=10000 z=100 ask=5000 => got=90 tell=4096/4096 got2=5000 tell2=9652/10000
+fread case=z5000 mode=r+ size=10000 z=5000 ask=3000 => got=3000 tell=3333/4096 got2=1500 tell2=8192/8192
+write case=fputs mode=w => ret=0 disk=0 ftell=5 disk=0 fflush=0 disk=0 fclose=0 disk=5
+write case=fill mode=w => 1:disk=0 512:disk=0 4095:disk=0 4096:disk=0 4097:disk=4505 8191:disk=4505 8192:disk=4505 8193:disk=9011 12289:disk=13516 closed:disk=13517
+write case=fwrite-big mode=w => ret=9000 disk=0 ftell=9001 closed:disk=9001
+write case=nobuf mode=w => setvbuf=0 ret=0 disk=0
+write case=fbf100 mode=w => setvbuf=0 99:disk=0 100:disk=0 101:disk=110 250:disk=220
+write case=own100 mode=w => setvbuf=0 100:disk=0 101:disk=110
+write case=lbf mode=w => setvbuf=0 ret=0 disk=0
+write case=fbf-size0 mode=w => invalid-parameter setvbuf=-1 errno=22 600:disk=0 5000:disk=4505
+write case=fbf-size1 mode=w => invalid-parameter setvbuf=-1 errno=22 600:disk=0 5000:disk=4505
+write case=fbf-size2 mode=w => setvbuf=0 errno=0 600:disk=657 5000:disk=5497
+write case=fbf-size3 mode=w => setvbuf=0 errno=0 600:disk=657 5000:disk=5497
+write case=fbf-size511 mode=w => setvbuf=0 errno=0 600:disk=561 5000:disk=5049
+write case=fbf-size512 mode=w => setvbuf=0 errno=0 600:disk=563 5000:disk=5068
+write case=fbf-size513 mode=w => setvbuf=0 errno=0 600:disk=563 5000:disk=5068
+write case=fbf-size4096 mode=w => setvbuf=0 errno=0 600:disk=0 5000:disk=4505
+write case=fbf-size70000 mode=w => setvbuf=0 errno=0 600:disk=0 5000:disk=0
+write case=bad-mode mode=w => invalid-parameter setvbuf=-1 errno=22
+write case=late mode=w => disk=0 setvbuf=0 errno=0 disk=3 ret=0 disk=3 closed:disk=5
+write case=setbuf-null mode=w => ret=0 disk=0
+write case=setbuf mode=w => 511:disk=0 512:disk=0 513:disk=563
+write case=fseek mode=w => fseek=0 disk=0 fseek0=0 disk=5
+write case=flushall mode=w => flushall=4 disk=0 fflush-null=0 disk=5
+write case=w+read mode=w+ => disk=5 fseek0=0 disk=0 fgetc=97 tell=1/5
+write case=fputs mode=wb => ret=0 disk=0 ftell=4 disk=0 fflush=0 disk=0 fclose=0 disk=4
+write case=fill mode=wb => 1:disk=0 512:disk=0 4095:disk=0 4096:disk=0 4097:disk=4096 8191:disk=4096 8192:disk=4096 8193:disk=8192 12289:disk=12288 closed:disk=12289
+write case=fwrite-big mode=wb => ret=9000 disk=0 ftell=9001 closed:disk=9001
+write case=nobuf mode=wb => setvbuf=0 ret=0 disk=0
+write case=fbf100 mode=wb => setvbuf=0 99:disk=0 100:disk=0 101:disk=100 250:disk=200
+write case=own100 mode=wb => setvbuf=0 100:disk=0 101:disk=100
+write case=lbf mode=wb => setvbuf=0 ret=0 disk=0
+write case=fbf-size0 mode=wb => invalid-parameter setvbuf=-1 errno=22 600:disk=0 5000:disk=4096
+write case=fbf-size1 mode=wb => invalid-parameter setvbuf=-1 errno=22 600:disk=0 5000:disk=4096
+write case=fbf-size2 mode=wb => setvbuf=0 errno=0 600:disk=598 5000:disk=4998
+write case=fbf-size3 mode=wb => setvbuf=0 errno=0 600:disk=598 5000:disk=4998
+write case=fbf-size511 mode=wb => setvbuf=0 errno=0 600:disk=510 5000:disk=4590
+write case=fbf-size512 mode=wb => setvbuf=0 errno=0 600:disk=512 5000:disk=4608
+write case=fbf-size513 mode=wb => setvbuf=0 errno=0 600:disk=512 5000:disk=4608
+write case=fbf-size4096 mode=wb => setvbuf=0 errno=0 600:disk=0 5000:disk=4096
+write case=fbf-size70000 mode=wb => setvbuf=0 errno=0 600:disk=0 5000:disk=0
+write case=bad-mode mode=wb => invalid-parameter setvbuf=-1 errno=22
+write case=late mode=wb => disk=0 setvbuf=0 errno=0 disk=3 ret=0 disk=3 closed:disk=5
+write case=setbuf-null mode=wb => ret=0 disk=0
+write case=setbuf mode=wb => 511:disk=0 512:disk=0 513:disk=512
+write case=fseek mode=wb => fseek=0 disk=0 fseek0=0 disk=4
+write case=flushall mode=wb => flushall=4 disk=0 fflush-null=0 disk=4
+write case=w+read mode=wb+ => disk=4 fseek0=0 disk=0 fgetc=97 tell=1/4
+exit how=exit => code=3 file=6162630d0a out=6f75740d0a
+exit how=_exit => code=3 file=6162630d0a out=6f75740d0a
+exit how=ExitProcess => code=3 file=6162630d0a out=6f75740d0a
+exit how=TerminateProcess => code=3 file=- out=-
+exit how=FreeLibrary => code=3 file=6162630d0a out=6f75740d0a
+exit how=ExitThread => code=3 file=6162630d0a out=6f75740d0a
+exit how=return => code=3 file=6162630d0a out=6f75740d0a
+done

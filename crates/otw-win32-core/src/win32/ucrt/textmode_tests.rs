@@ -62,7 +62,6 @@ struct Replay {
     dll: Dll,
     drive: std::path::PathBuf,
     checked: usize,
-    skipped: usize,
     failures: Vec<String>,
 }
 
@@ -83,7 +82,7 @@ impl Replay {
         };
         let drive = crate::win32::crt::TestDir::drive(name).kept();
         let m = Memory { x86: dll == Dll::Msvcrt32, ..Memory::default() };
-        let mut replay = Self { ctx: ApiContext::default(), m, dll, drive, checked: 0, skipped: 0, failures: Vec::new() };
+        let mut replay = Self { ctx: ApiContext::default(), m, dll, drive, checked: 0, failures: Vec::new() };
         replay.m.write_bytes(PATH, b"C:\\CRTLOCALE.TMP\0").unwrap();
         replay
     }
@@ -395,11 +394,6 @@ impl Replay {
             Some((mode, src)) => (mode, Some(unhex(src))),
             None => (rest, None),
         };
-        if let Some(reason) = left_out(case, mode) {
-            let _ = reason;
-            self.skipped += 1;
-            return;
-        }
         let got = match self.run(case, mode, src) {
             Ok(got) | Err(got) => got,
         };
@@ -411,19 +405,6 @@ impl Replay {
         if got != want {
             self.failures.push(format!("{line}\n    OTW:{got}"));
         }
-    }
-}
-
-/// Lines OTW does not hold, each with why: a stream's buffer (#999).
-fn left_out(case: &str, mode: &str) -> Option<&'static str> {
-    match (case, mode) {
-        // Windows' stream wrote "a\nb\n" at fclose, when its descriptor
-        // was text again; OTW's streams have no buffer of their own.
-        ("setmode-buffered", _) => Some("the stream's buffer written after the mode changed back"),
-        // A Ctrl+Z ends the text, but Windows' stream had read the file
-        // to its end into its buffer, and ftell says so (17, OTW 14).
-        ("read-text", "r" | "rt" | "r+") => Some("ftell after a Ctrl+Z: the stream's buffer"),
-        _ => None,
     }
 }
 
@@ -449,14 +430,14 @@ fn report(replay: &Replay) {
 fn the_ucrts_streams_translate_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-streams-ucrtbase.txt"), Dll::Ucrt);
     report(&done);
-    assert_eq!((done.checked, done.skipped), (77, 4));
+    assert_eq!(done.checked, 81);
 }
 
 #[test]
 fn msvcrts_streams_translate_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-streams-msvcrt.txt"), Dll::Msvcrt64);
     report(&done);
-    assert_eq!((done.checked, done.skipped), (77, 4));
+    assert_eq!(done.checked, 81);
 }
 
 /// 32-bit MSVCRT.DLL's streams, its own `fopen`, `fwrite`, `fputs` and
@@ -465,7 +446,7 @@ fn msvcrts_streams_translate_as_on_windows() {
 fn msvcrt32s_streams_translate_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-streams-msvcrt.txt"), Dll::Msvcrt32);
     report(&done);
-    assert_eq!((done.checked, done.skipped), (77, 4));
+    assert_eq!(done.checked, 81);
 }
 
 /// The text read of a file whose Ctrl+Z the probe's ftell could not

@@ -28,6 +28,9 @@ mod locale_tests;
 mod process;
 mod stat;
 pub mod runtime;
+mod streambuf;
+#[cfg(test)]
+mod streambuf_tests;
 mod textmode;
 #[cfg(test)]
 mod textmode_tests;
@@ -88,6 +91,8 @@ pub struct State {
     statics: HashMap<String, u32>,
     atexit: Vec<u64>,
     streams: HashMap<u32, Stream>,
+    /// The streams' buffers (#999), by stream; one not here is empty.
+    buffers: HashMap<u32, streambuf::StreamBuffer>,
     fds: HashMap<i32, Fd>,
     /// The descriptors' translation modes (#942); one not here is text.
     fd_text: HashMap<i32, FdText>,
@@ -1843,8 +1848,18 @@ fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
     let _ = memory.write_bytes(file, &[0u8; 0x60]);
     // _file at the C library's offset, for code that peeks.
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
-    state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
+    state(ctx, |s| {
+        s.streams.insert(file, Stream { fd, ..Stream::default() });
+        s.buffers.remove(&file);
+    });
     file
+}
+
+/// A stream opened with `mode` ("r", "w+b", ...): its buffer knows
+/// whether it is for reading alone (#999).
+fn stream_opened(ctx: &ApiContext, file: u64, mode: &[u8]) {
+    let read_only = mode.first() == Some(&b'r') && !mode.contains(&b'+');
+    with_buffer(ctx, file, |b| *b = streambuf::StreamBuffer { read_only, ..Default::default() });
 }
 
 fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
@@ -1887,17 +1902,146 @@ pub(crate) fn forget_log_stream(ctx: &ApiContext) {
     ctx.shared.borrow().heap.set_log_stream(0);
 }
 
+/// Whether stream `stream` has a buffer (#999): one on a file of the
+/// process's own (not a standard stream, a pipe or the console, whose
+/// writes OTW passes on as they come).
+fn buffered(ctx: &ApiContext, stream: &Stream) -> bool {
+    stream.fd > 2 && matches!(fd_of(ctx, stream.fd), Some(Fd::File(handle)) if ctx.shared.borrow().files.contains_key(&handle))
+}
+
+/// Stream `file`'s buffer, changed by `f`.
+fn with_buffer<R>(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut streambuf::StreamBuffer) -> R) -> R {
+    state(ctx, |s| f(s.buffers.entry(file as u32).or_default()))
+}
+
+/// Write what waits in stream `file`'s buffer to its descriptor, in the
+/// mode the descriptor has now (#999: Windows' `fputs("a\n")`,
+/// `_setmode(_O_BINARY)`, `fputs("b\n")`, `_setmode(_O_TEXT)`,
+/// `fclose` writes both with CR LF). Whether it all went.
+fn flush_stream(ctx: &ApiContext, file: u64) -> bool {
+    let waiting = with_buffer(ctx, file, |b| core::mem::take(&mut b.write));
+    if waiting.is_empty() {
+        return true;
+    }
+    let Some(stream) = stream(ctx, file) else { return false };
+    if fd_write(ctx, stream.fd, &waiting) == Some(waiting.len()) {
+        return true;
+    }
+    update_stream(ctx, file, |s| s.error = true);
+    false
+}
+
+/// Write every stream's buffer (fflush(NULL), _flushall, and the
+/// process's end: exit, _exit and ExitProcess write them on Windows,
+/// TerminateProcess not, #999).
+pub(crate) fn flush_streams(ctx: &ApiContext) {
+    let mut files: Vec<u32> = state(ctx, |s| s.buffers.iter().filter(|(_, b)| !b.write.is_empty()).map(|(&va, _)| va).collect());
+    files.sort_unstable();
+    for file in files {
+        flush_stream(ctx, u64::from(file));
+    }
+}
+
+/// A write to a stream that has read ahead (one for update written to
+/// without fseek): the descriptor back where the program is first.
+fn drop_read_ahead(ctx: &ApiContext, file: u64) {
+    if with_buffer(ctx, file, |b| b.left()) > 0 {
+        stream_seek(ctx, file, 0, 1);
+    }
+}
+
 fn stream_write(ctx: &ApiContext, file: u64, bytes: &[u8]) -> Option<usize> {
     let stream = stream(ctx, file)?;
-    let written = fd_write(ctx, stream.fd, bytes);
-    if written.is_none() {
-        update_stream(ctx, file, |s| s.error = true);
+    let direct = !buffered(ctx, &stream) || fd_mode(ctx, stream.fd).unicode() || with_buffer(ctx, file, |b| b.unbuffered);
+    if direct {
+        if !flush_stream(ctx, file) {
+            return None;
+        }
+        drop_read_ahead(ctx, file);
+        let written = fd_write(ctx, stream.fd, bytes);
+        if written.is_none() {
+            update_stream(ctx, file, |s| s.error = true);
+        }
+        return written;
     }
-    written
+    drop_read_ahead(ctx, file);
+    for out in with_buffer(ctx, file, |b| b.plan_write(bytes)) {
+        let (streambuf::Out::Flush(part) | streambuf::Out::Direct(part)) = out;
+        if fd_write(ctx, stream.fd, &part) != Some(part.len()) {
+            update_stream(ctx, file, |s| s.error = true);
+            return None;
+        }
+    }
+    Some(bytes.len())
+}
+
+/// Fill stream `file`'s buffer from descriptor `fd`: whether any text
+/// came. In text mode a Ctrl+Z ends the fill's text (the descriptor has
+/// read past it all the same); the next fill goes on from there unless
+/// the descriptor stopped there for good (a read that begins with one,
+/// or one after the Ctrl+Z before the descriptor is positioned).
+fn fill_buffer(ctx: &ApiContext, file: u64, fd: i32) -> bool {
+    let size = with_buffer(ctx, file, |b| b.fill_size());
+    let translated = fd_mode(ctx, fd) == textmode::Mode::Text;
+    let (text, raw) = if translated {
+        fd_read_text(ctx, fd, size).unwrap_or_default()
+    } else {
+        let raw = fd_read_raw(ctx, fd, size).unwrap_or_default();
+        (raw.clone(), raw)
+    };
+    let ended = translated && state(ctx, |s| s.fd_text.get(&fd).is_some_and(|t| t.ended));
+    let came = !text.is_empty();
+    with_buffer(ctx, file, |b| b.filled(text, raw.last() == Some(&b'\r'), ended, translated));
+    came
+}
+
+/// A read from a stream with a buffer (#999), as Windows' fread: what is
+/// left of the last fill, then as many whole buffers as are asked
+/// straight from the descriptor, then from a fill.
+fn buffered_read(ctx: &ApiContext, file: u64, fd: i32, out: &mut Vec<u8>, length: usize) -> bool {
+    flush_stream(ctx, file);
+    while out.len() < length {
+        let need = length - out.len();
+        let (left, size) = with_buffer(ctx, file, |b| (b.left(), b.fill_size()));
+        if left > 0 {
+            out.extend_from_slice(with_buffer(ctx, file, |b| b.take(need).to_vec()).as_slice());
+            continue;
+        }
+        if need >= size {
+            let more = fd_read(ctx, fd, need - need % size).unwrap_or_default();
+            if more.is_empty() {
+                return false;
+            }
+            out.extend_from_slice(&more);
+            continue;
+        }
+        if !fill_buffer(ctx, file, fd) {
+            return false;
+        }
+    }
+    true
 }
 
 fn stream_read(ctx: &ApiContext, file: u64, length: usize) -> Vec<u8> {
     let Some(stream) = stream(ctx, file) else { return Vec::new() };
+    if buffered(ctx, &stream) {
+        let mut pushed = stream.pushed.clone();
+        let mut out: Vec<u8> = Vec::new();
+        while out.len() < length {
+            match pushed.pop() {
+                Some(b) => out.push(b),
+                None => break,
+            }
+        }
+        let whole = buffered_read(ctx, file, stream.fd, &mut out, length);
+        update_stream(ctx, file, |s| {
+            s.pushed = pushed;
+            if !whole {
+                s.eof = true;
+            }
+        });
+        return out;
+    }
     let mut out: Vec<u8> = Vec::new();
     let mut pushed = stream.pushed.clone();
     while out.len() < length {
@@ -1942,10 +2086,20 @@ fn is_pipe(ctx: &ApiContext, fd: i32) -> bool {
 
 fn stream_seek(ctx: &ApiContext, file: u64, offset: i64, whence: u32) -> Option<u64> {
     let stream = stream(ctx, file)?;
-    let adjust = if whence == 1 { -(stream.pushed.len() as i64) } else { 0 };
     let Fd::File(handle) = fd_of(ctx, stream.fd)? else { return None };
-    let position = crt::seek_file(ctx, handle, offset + adjust, whence)?;
+    // (What waits is written first; from where the program is, its
+    // position as ftell works it out, #999.)
+    flush_stream(ctx, file);
+    let (offset, whence) = if whence != 1 {
+        (offset, whence)
+    } else if buffered(ctx, &stream) {
+        (stream_tell(ctx, file)? as i64 + offset, 0)
+    } else {
+        (offset - stream.pushed.len() as i64, 1)
+    };
+    let position = crt::seek_file(ctx, handle, offset, whence)?;
     fd_positioned(ctx, stream.fd);
+    with_buffer(ctx, file, |b| b.positioned());
     update_stream(ctx, file, |s| {
         s.pushed.clear();
         s.eof = false;
@@ -1957,6 +2111,19 @@ fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
     let stream = stream(ctx, file)?;
     let Fd::File(handle) = fd_of(ctx, stream.fd)? else { return Some(0) };
     let position = crt::seek_file(ctx, handle, 0, 1)?;
+    // (As the run-time's _lseek: a Ctrl+Z read no longer ends the file.)
+    fd_positioned(ctx, stream.fd);
+    if buffered(ctx, &stream) {
+        let text = fd_mode(ctx, stream.fd) == textmode::Mode::Text;
+        let buffer = state(ctx, |s| s.buffers.get(&(file as u32)).cloned()).unwrap_or_default();
+        let position = if buffer.write.is_empty() {
+            let end = crt::file_size(ctx, handle).unwrap_or(position);
+            buffer.read_position(position, end, text)
+        } else {
+            buffer.write_position(position, text)
+        };
+        return Some(position.saturating_sub(stream.pushed.len() as u64));
+    }
     Some(position.saturating_sub(stream.pushed.len() as u64))
 }
 
@@ -2734,12 +2901,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_cexit" => {
             run_atexit(ctx, memory);
+            flush_streams(ctx);
             ok(0)
         }
         "exit" | "_exit" => {
             if name == "exit" {
                 run_atexit(ctx, memory);
             }
+            // (The streams' buffers too, for _exit as well: on Windows
+            // the run-time's DLL writes them as the process ends, #999.)
+            flush_streams(ctx);
             flush_stderr();
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
@@ -3919,6 +4090,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if name.ends_with("freopen") {
                 forget_log_stream(ctx);
                 if let Some(old) = stream(ctx, arg(2)) {
+                    flush_stream(ctx, arg(2));
                     close_fd(ctx, old.fd);
                 }
             }
@@ -3928,12 +4100,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     if let Some(ccs) = asked.ccs {
                         unicode_start(ctx, fd, flags, ccs);
                     }
-                    if name.ends_with("freopen") {
+                    let file = if name.ends_with("freopen") {
                         update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
-                        ok(arg(2))
+                        arg(2)
                     } else {
-                        ok(new_stream(ctx, memory, fd) as u64)
-                    }
+                        u64::from(new_stream(ctx, memory, fd))
+                    };
+                    stream_opened(ctx, file, &mode);
+                    ok(file)
                 }
                 Err(error) => {
                     set_dos_error(ctx, memory, error);
@@ -3943,23 +4117,67 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_fdopen" => {
             let fd = p(0) as i32;
-            if let Some(mode) = textmode::open_mode(&cstr(memory, arg(1))).and_then(|asked| asked.mode) {
+            let mode = cstr(memory, arg(1));
+            if let Some(mode) = textmode::open_mode(&mode).and_then(|asked| asked.mode) {
                 set_fd_mode(ctx, fd, mode);
             }
-            ok(new_stream(ctx, memory, fd) as u64)
+            let file = u64::from(new_stream(ctx, memory, fd));
+            stream_opened(ctx, file, &mode);
+            ok(file)
         }
-        "fclose" => match state(ctx, |s| s.streams.remove(&p(0))) {
-            Some(stream) => {
-                forget_log_stream(ctx);
-                if stream.fd > 2 {
-                    close_fd(ctx, stream.fd);
+        "fclose" => {
+            // (What waits is written first, #999.)
+            let written = state(ctx, |s| s.streams.contains_key(&p(0))) && flush_stream(ctx, arg(0));
+            match state(ctx, |s| {
+                s.buffers.remove(&p(0));
+                s.streams.remove(&p(0))
+            }) {
+                Some(stream) => {
+                    forget_log_stream(ctx);
+                    if stream.fd > 2 {
+                        close_fd(ctx, stream.fd);
+                    }
+                    release(ctx, p(0));
+                    if written {
+                        ok(0)
+                    } else {
+                        signed(-1)
+                    }
                 }
-                release(ctx, p(0));
-                ok(0)
+                None => signed(-1),
             }
-            None => signed(-1),
-        },
-        "fflush" | "setvbuf" | "setbuf" => ok(0),
+        }
+        "fflush" => {
+            if arg(0) == 0 {
+                flush_streams(ctx);
+                return ok(0);
+            }
+            if flush_stream(ctx, arg(0)) {
+                ok(0)
+            } else {
+                signed(-1)
+            }
+        }
+        // setvbuf(stream, buffer, mode, size): OTW keeps the buffer itself
+        // whatever the program gives (#999).
+        "setvbuf" | "setbuf" => {
+            let asked = if name == "setbuf" {
+                Some(if arg(1) == 0 { (true, 0) } else { (false, 512) })
+            } else {
+                streambuf::setvbuf_mode(p(2), arg(3))
+            };
+            let Some((unbuffered, size)) = asked else {
+                set_errno(ctx, memory, EINVAL);
+                return signed(-1);
+            };
+            // (Windows writes what waits first.)
+            flush_stream(ctx, arg(0));
+            with_buffer(ctx, arg(0), |b| {
+                b.unbuffered = unbuffered;
+                b.size = (!unbuffered).then_some(size);
+            });
+            ok(0)
+        }
         "fwrite" => {
             let length = arg(1).saturating_mul(arg(2)) as usize;
             if length == 0 {

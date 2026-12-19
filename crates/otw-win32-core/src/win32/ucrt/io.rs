@@ -137,7 +137,25 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             });
             ok(0)
         }
-        "_fflush_nolock" | "_flushall" => ok(0),
+        "_fflush_nolock" => {
+            if arg(0) == 0 {
+                flush_streams(ctx);
+                return ok(0);
+            }
+            if flush_stream(ctx, arg(0)) {
+                ok(0)
+            } else {
+                signed(-1)
+            }
+        }
+        // Every stream's buffer written (#999); how many streams are open,
+        // the standard three among them (Windows: 4 with one file open).
+        "_flushall" => {
+            flush_streams(ctx);
+            let standard: Vec<u32> = (0..3).filter_map(|i| state(ctx, |s| s.statics.get(&format!("iob{i}")).copied())).collect();
+            let others = state(ctx, |s| s.streams.keys().filter(|va| !standard.contains(va)).count());
+            ok(3 + others as u64)
+        }
         "_fcloseall" => {
             // The streams the program opened (not the standard three).
             let standard: Vec<u32> = (0..3).filter_map(|i| state(ctx, |s| s.statics.get(&format!("iob{i}")).copied())).collect();
@@ -145,7 +163,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 s.streams.iter().filter(|(va, st)| st.fd > 2 && !standard.contains(va)).map(|(&va, st)| (va, st.fd)).collect()
             });
             for (va, fd) in &open {
-                state(ctx, |s| s.streams.remove(va));
+                flush_stream(ctx, u64::from(*va));
+                state(ctx, |s| {
+                    s.buffers.remove(va);
+                    s.streams.remove(va)
+                });
                 close_fd(ctx, *fd);
             }
             ok(open.len() as u64)

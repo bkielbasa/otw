@@ -148,7 +148,8 @@ fn ucrt_stream(name: &str) -> bool {
         name,
         "fopen" | "fclose" | "fflush" | "clearerr" | "fseek" | "ftell" | "rewind" | "fgetpos" | "fsetpos" | "fread"
             | "fwrite" | "fgets" | "fgetc" | "fputs" | "fputc" | "_fileno" | "_fdopen" | "_open_osfhandle"
-            | "_get_osfhandle" | "_isatty" | "_close" | "_read" | "_write" | "_lseek" | "__p__fmode"
+            | "_get_osfhandle" | "_isatty" | "_close" | "_read" | "_write" | "_lseek" | "__p__fmode" | "setvbuf"
+            | "setbuf" | "_flushall" | "_fcloseall"
     )
 }
 

@@ -4063,12 +4063,11 @@ mod msvcrt20 {
                 }
             }
 
-            "exit" | "_exit" => ApiOutcome {
-                wide: None,
-                value: 0,
-                arg_count: 0,
-                exit_code: Some(args[0]),
-            },
+            "exit" | "_exit" => {
+                // (MSVCRT's streams are the UCRT's: their buffers, #999.)
+                ucrt::flush_streams(ctx);
+                ApiOutcome { wide: None, value: 0, arg_count: 0, exit_code: Some(args[0]) }
+            }
 
             "abs" => ApiOutcome::cdecl((args[0] as i32).unsigned_abs()),
             "rand" => {
@@ -4555,6 +4554,9 @@ mod kernel32_base {
                 registry::flush();
                 crate::win32::security::object_acl::flush();
                 if name == "ExitProcess" {
+                    // (The C run-time's stream buffers: written as its
+                    // DLL is told the process ends, #999.)
+                    ucrt::flush_streams(ctx);
                     ucrt::flush_stderr();
                 }
                 ApiOutcome {
