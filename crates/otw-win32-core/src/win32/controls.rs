@@ -4454,8 +4454,10 @@ fn listbox_proc(
             0
         }
         WM_ERASEBKGND => 1,
-        // (A combo box's list never takes the activation, #861.)
+        // (A combo box's list never takes the activation, #861; nor
+        // the wheel, which its combo hands it while it is dropped, #941.)
         user::WM_MOUSEACTIVATE if combo_of(ctx, hwnd) != 0 => 3, // MA_NOACTIVATE
+        0x020A if combo_of(ctx, hwnd) != 0 => 0,
         // What Windows' combo sends its list (#861, runs 50367855888 and
         // 50479193008). 0x01AE: follow the pointer, which the list
         // captures (wParam: its button is down). 0x01AF: stop; a drop
@@ -5055,6 +5057,69 @@ fn ensure_combo_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         }
     }
     sync_combo_list_font(ctx, hwnd);
+    // An owner-drawn combo asks its parent how high its field is, and
+    // a fixed one how high its rows are (#941).
+    if style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) != 0 {
+        let field = combo_measure(ctx, memory, hwnd, -1, combo_field_height(ctx, hwnd), 0);
+        if field > 0 && field != combo_field_height(ctx, hwnd) {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.field_height = field;
+            }
+            fit_combo_to_field(ctx, memory, hwnd);
+        }
+        if style & CBS_OWNERDRAWFIXED != 0 {
+            let rows = combo_measure(ctx, memory, hwnd, 0, combo_list_item_height(ctx, hwnd), 0);
+            set_combo_rows(ctx, memory, hwnd, rows);
+        }
+    }
+}
+
+const CBS_OWNERDRAWFIXED: u32 = 0x10;
+const CBS_OWNERDRAWVARIABLE: u32 = 0x20;
+
+/// WM_MEASUREITEM to an owner-drawn combo box's parent, as Windows asks
+/// it (#941: scripts/windows-oracle/combo861.c, run 50479193008, and
+/// user940.c, run 50496517569): CtlType ODT_COMBOBOX, the combo's id,
+/// `item` (-1: its field, as it is made; a fixed one's rows then, item
+/// 0 here, whatever Windows leaves there; a variable one's each item as
+/// it is added) and the height it would have (its field: the font's
+/// cell and 2, 18 in the System font; its rows: the font's cell, 16).
+/// The height the parent leaves.
+fn combo_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, item: i32, height: i32, data: u32) -> i32 {
+    let Some((parent, id, width)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id, w.width)) else { return height };
+    let at = user::scratch(ctx, 32);
+    if at == 0 || parent == 0 {
+        user::free_scratch(ctx, at);
+        return height;
+    }
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
+    for (index, value) in [3, id, item as u32, width as u32, height as u32, data].into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+    send(ctx, memory, parent, WM_MEASUREITEM, id, at);
+    let answered = view.get32(memory, 4) as i32;
+    user::free_scratch(ctx, at);
+    answered
+}
+
+const WM_MEASUREITEM: u32 = 0x002C;
+
+/// A combo box's rows `height` high from now on (CB_SETITEMHEIGHT 0,
+/// WM_MEASUREITEM's answer); nothing for none.
+fn set_combo_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, height: i32) {
+    if !(1..32768).contains(&height) {
+        return;
+    }
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.control.row_height = height;
+    }
+    sync_combo_list_font(ctx, hwnd);
+    place_combo_list(ctx, memory, hwnd);
+}
+
+/// A combo box's kind: CBS_SIMPLE, CBS_DROPDOWN or CBS_DROPDOWNLIST.
+fn style_kind(ctx: &ApiContext, hwnd: u32) -> u32 {
+    window_style(ctx, hwnd) & 3
 }
 
 /// The text of a combo box's selected item (empty: none), whole (#677).
@@ -5260,6 +5325,9 @@ fn combo_list_font(ctx: &ApiContext, hwnd: u32) -> Option<(u32, crate::win32::tt
 /// (#546); a raster face's rows are the list box's 14 or the face's
 /// height if higher (the System font's 16, #549).
 fn combo_list_item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    if let Some(set) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.control.row_height).filter(|&h| h > 0) {
+        return set;
+    }
     combo_list_font(ctx, hwnd).map_or_else(|| LB_ITEM_HEIGHT.max(control_face(ctx, hwnd).height), |(_, font)| font.text_metrics().height.max(1))
 }
 
@@ -5547,6 +5615,13 @@ fn combo_proc(
             return combo_select(ctx, memory, hwnd, wparam);
         }
         let result = part_send(ctx, memory, list, lb, wparam, lparam);
+        // An item added to a variable owner-drawn combo: its parent is
+        // asked how high it is (#941). (OTW's rows are one height: the
+        // last answer's.)
+        if matches!(lb, 0x0180 | 0x0181) && result != u32::MAX && window_style(ctx, hwnd) & CBS_OWNERDRAWVARIABLE != 0 {
+            let rows = combo_measure(ctx, memory, hwnd, result as i32, combo_list_item_height(ctx, hwnd), lparam);
+            set_combo_rows(ctx, memory, hwnd, rows);
+        }
         match lb {
             // CB_RESETCONTENT: the field is empty too.
             0x0184 => combo_show_selected(ctx, memory, hwnd),
@@ -5855,7 +5930,31 @@ fn combo_proc(
             }
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        0x0141 | 0x0142 | 0x0153 | 0x0155 => 1,
+        // CB_SETITEMHEIGHT of the rows (#941).
+        0x0153 => {
+            set_combo_rows(ctx, memory, hwnd, lparam as i32);
+            1
+        }
+        0x0141 | 0x0142 | 0x0155 => 1,
+        // The wheel (#941, user940.c, run 50496517569): over a closed
+        // combo it is the Down or Up key (an item a notch), sent to its
+        // edit or itself; a dropped one hands it to its list, which does
+        // nothing with it.
+        0x020A if style_kind(ctx, hwnd) != CBS_SIMPLE => {
+            if dropped {
+                if list != hwnd {
+                    part_send(ctx, memory, list, 0x020A, wparam, lparam);
+                }
+                return 0;
+            }
+            let delta = (wparam >> 16) as u16 as i16 as i32;
+            let notches = if delta == 0 { 0 } else { (delta.abs() / 120).max(1) };
+            let key = if delta < 0 { 0x28 } else { 0x26 };
+            for _ in 0..notches {
+                send(ctx, memory, if edit != 0 { edit } else { hwnd }, WM_KEYDOWN, key, 0);
+            }
+            0
+        }
         // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's (#569).
         0x0154 => if wparam as i32 == -1 { combo_field_height(ctx, hwnd) as u32 } else { combo_list_item_height(ctx, hwnd) as u32 },
         // CB_SHOWDROPDOWN, CB_GETDROPPEDSTATE.

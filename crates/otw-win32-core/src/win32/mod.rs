@@ -735,6 +735,10 @@ pub struct ControlState {
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).
     pub field_height: i32,
+    /// COMBOBOX: its rows' height (CB_SETITEMHEIGHT 0, or what an
+    /// owner-drawn combo's parent answered WM_MEASUREITEM; 0: its
+    /// font's), #941.
+    pub row_height: i32,
     /// COMBOBOX: its list window (class ComboLBox, GetComboBoxInfo's
     /// hwndList), which holds its items and selection, and its edit
     /// control (hwndItem; 0: a CBS_DROPDOWNLIST has none), made with the

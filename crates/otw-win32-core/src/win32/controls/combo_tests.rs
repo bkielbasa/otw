@@ -98,6 +98,9 @@ pub(super) struct Program<'a> {
     /// Whether the procedure over the combo box itself prints (the
     /// second probe's does: scripts/windows-oracle/combo861.c).
     pub combo_log: bool,
+    /// What the window answers WM_MEASUREITEM (None: DefWindowProc's,
+    /// the height it was given).
+    pub measure: Option<u32>,
 }
 
 impl GuestMemory for Program<'_> {
@@ -117,6 +120,17 @@ impl GuestMemory for Program<'_> {
             TOP_PROC => {
                 if msg == WM_COMMAND {
                     self.log.push(format!("the window: WM_COMMAND id {} code {}", wparam & 0xFFFF, wparam >> 16));
+                }
+                // WM_MEASUREITEM: CtlType, CtlID, itemID, itemWidth,
+                // itemHeight (#941).
+                if msg == 0x002C {
+                    let field = |memory: &mut Sparse, at: u32| memory.read_u32(lparam + at).unwrap_or(0);
+                    let fields = [0, 4, 8, 16].map(|at| field(&mut self.memory, at));
+                    self.log.push(format!("the window: WM_MEASUREITEM type {} id {} item {}, height {}", fields[0], fields[1], fields[2] as i32, fields[3]));
+                    if let Some(height) = self.measure {
+                        self.memory.write_u32(lparam + 16, height);
+                        return Some(1);
+                    }
                 }
                 // WM_DRAWITEM: CtlType, CtlID, itemID, itemState, hwndItem.
                 if msg == 0x002B {
@@ -180,7 +194,7 @@ pub(super) fn context() -> ApiContext {
 }
 
 pub(super) fn program(ctx: &ApiContext) -> Program<'_> {
-    Program { ctx, memory: Sparse::new(4), log: Vec::new(), combo_log: false }
+    Program { ctx, memory: Sparse::new(4), log: Vec::new(), combo_log: false, measure: None }
 }
 
 /// The probe's combo box of `style`, its list and edit subclassed:
@@ -1293,4 +1307,81 @@ fn a_list_boxs_caret_is_as_on_windows() {
     assert_eq!(send(&ctx, &mut program, list, 0x019E, 2, 0), 0);
     assert!(lines.contains(&"   LB_GETCURSEL -1; LB_SETCARETINDEX 2 to the list returns 0:"));
     assert_eq!(state(&mut program), (-1, 2), "CB_GETCURSEL -1, LB_GETCARETINDEX 2");
+}
+
+/// #941: an owner-drawn combo box asks its parent WM_MEASUREITEM as it
+/// is made: its field (item -1, 18 high in the System font), then a
+/// fixed one its rows (16), a variable one each item as it is added; it
+/// is as high as the parent says. user940.c's lines (the parent leaves
+/// what it is given).
+#[test]
+fn an_owner_drawn_combo_box_asks_its_parent_how_high_it_is() {
+    let lines: Vec<&str> = USER940.lines().skip_while(|line| *line != " owner-drawn (the parent leaves the height it is given):").skip(1).take_while(|line| line.starts_with("  ")).collect();
+    let ctx = context();
+    let mut program = program(&ctx);
+    let mut here = Vec::new();
+    for (name, style, items) in [("CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS made:", 3 | 0x10 | 0x200, 0), ("CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS made, two items added:", 3 | 0x20 | 0x200, 2)] {
+        here.push(format!("  {name}"));
+        program.log.clear();
+        let params = CreateParams { class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | style, x: 10, y: 150, width: 150, height: 120, parent: TOP, menu: 40, wide: true, ..Default::default() };
+        let combo = user::create_window(&ctx, &mut program, params);
+        for i in 0..items {
+            send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+        }
+        here.extend(program.log.drain(..).filter(|line| line.contains("WM_MEASUREITEM")).map(|line| format!("  {line}")));
+        let (field, rows) = (send(&ctx, &mut program, combo, 0x0154, u32::MAX, 0), send(&ctx, &mut program, combo, 0x0154, 0, 0));
+        here.push(format!("   CB_GETITEMHEIGHT -1 {field}, 0 {rows}"));
+    }
+    assert_eq!(here, lines);
+}
+
+/// #941: the wheel, as user940.c's "the wheel" lines say: over a closed
+/// combo each notch is its Down key (sent to its edit, or to itself),
+/// which chooses the next item; a dropped combo hands the wheel to its
+/// list, which neither scrolls nor chooses.
+#[test]
+fn the_wheel_over_a_combo_box_is_as_on_windows() {
+    let lines: Vec<&str> = USER940.lines().skip_while(|line| *line != " the wheel (WM_MOUSEWHEEL -120 sent):").skip(1).take_while(|line| line.starts_with("  ")).collect();
+    for (kind, style) in [("CBS_DROPDOWNLIST", 3), ("CBS_DROPDOWN", 2)] {
+        let ctx = context();
+        let mut program = program(&ctx);
+        let (combo, edit, list) = combo(&mut program, style);
+        for i in 0..40 {
+            send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+        }
+        send(&ctx, &mut program, combo, 0x014E, 0, 0);
+        set_focus(&ctx, &mut program, combo);
+        let focus = ctx.shared.borrow().gui.focus_hwnd;
+        let state = |program: &mut Program<'_>| (send(&ctx, program, combo, 0x0157, 0, 0), send(&ctx, program, combo, 0x0147, 0, 0) as i32, send(&ctx, program, list, 0x018E, 0, 0) as i32);
+        let windows = |step: &str| {
+            let at = lines.iter().position(|line| *line == format!("  {kind}, made 120 high, 40 items, CB_SETCURSEL 0:")).unwrap();
+            let rest = &lines[at + 1..];
+            let at = rest.iter().position(|line| line.starts_with(&format!("   {step}"))).unwrap_or_else(|| panic!("{kind}: {step}"));
+            let so = rest[at + 1..].iter().find(|line| line.starts_with("   so: ")).unwrap();
+            let number = |name: &str| so.split(name).nth(1).unwrap().split(',').next().unwrap().trim().parse::<i32>().unwrap();
+            (number("dropped ") as u32, number("CB_GETCURSEL "), number("LB_GETTOPINDEX "))
+        };
+        let wheel = |program: &mut Program<'_>, to: u32, delta: i16| {
+            send(&ctx, program, to, 0x020A, u32::from(delta as u16) << 16, 0);
+        };
+        let _ = edit;
+        for (step, to, delta, times) in [
+            ("closed, to the focus window", focus, -120, 1),
+            ("closed, to the combo box", combo, -120, 1),
+            ("CB_SHOWDROPDOWN TRUE", 0, 0, 0),
+            ("dropped, to the focus window (", focus, -120, 1),
+            ("dropped, to the focus window, +120", focus, 120, 1),
+            ("dropped, to the combo box", combo, -120, 1),
+            ("dropped, to the list:", list, -120, 1),
+            ("dropped, to the list, three times", list, -120, 3),
+        ] {
+            if times == 0 {
+                send(&ctx, &mut program, combo, 0x014F, 1, 0);
+            }
+            for _ in 0..times {
+                wheel(&mut program, to, delta);
+            }
+            assert_eq!(state(&mut program), windows(step), "{kind}: {step}");
+        }
+    }
 }

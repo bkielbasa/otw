@@ -215,6 +215,7 @@ pub const SYSTEM_INFO: Layout = Layout::new(&[W, W, D, P, P, P, D, D, D, W, W]);
 pub const MEMORY_BASIC_INFORMATION: Layout = Layout::new(&[P, P, D, P, D, D, D]);
 pub const PROCESS_INFORMATION: Layout = Layout::new(&[P, P, D, D]);
 pub const DRAWITEMSTRUCT: Layout = Layout::new(&[D, D, D, D, D, P, P, A(4), P]);
+pub const MEASUREITEMSTRUCT: Layout = Layout::new(&[D, D, D, D, D, P]);
 pub const MSGBOXPARAMS: Layout = Layout::sized(&[D, P, P, P, P, D, P, P, P, D]);
 pub const SHELLEXECUTEINFO: Layout = Layout::sized(&[D, D, P, P, P, P, P, D, P, P, P, P, D, P, P]);
 pub const OPENFILENAME: Layout = Layout::sized(&[
@@ -1169,6 +1170,7 @@ mod tests {
             (MEMORY_BASIC_INFORMATION, 28, 48),
             (PROCESS_INFORMATION, 16, 24),
             (DRAWITEMSTRUCT, 48, 64),
+            (MEASUREITEMSTRUCT, 24, 32),
             (OPENFILENAME, 88, 152),
             (NMTOOLBAR, 60, 96),
         ] {
