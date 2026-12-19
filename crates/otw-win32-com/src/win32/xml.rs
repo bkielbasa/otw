@@ -42,11 +42,14 @@ pub struct Node {
     pub parent: Option<usize>,
     pub children: Vec<usize>,
     pub attributes: Vec<usize>,
+    /// An element written with an end tag (`<a></a>`), which an empty one
+    /// keeps when written out, as MSXML does (`<a/>` otherwise).
+    pub end_tag: bool,
 }
 
 impl Node {
     fn new(kind: Kind, name: &str, value: &str) -> Self {
-        Self { kind, name: name.into(), value: value.into(), parent: None, children: Vec::new(), attributes: Vec::new() }
+        Self { kind, name: name.into(), value: value.into(), parent: None, children: Vec::new(), attributes: Vec::new(), end_tag: false }
     }
 }
 
@@ -286,6 +289,7 @@ impl Document {
                         break;
                     }
                     if parser.eat(">") {
+                        doc.nodes[element].end_tag = true;
                         open.push(element);
                         break;
                     }
@@ -452,7 +456,7 @@ impl Document {
                 for &a in &n.attributes {
                     out.push_str(&format!(" {}=\"{}\"", self.nodes[a].name, escape(&self.nodes[a].value, true)));
                 }
-                if n.children.is_empty() {
+                if n.children.is_empty() && !n.end_tag {
                     out.push_str("/>");
                 } else {
                     out.push('>');
@@ -938,6 +942,18 @@ mod tests {
         // The comment is kept; whitespace between elements is not.
         assert_eq!(doc.nodes[doc.nodes[root].children[0]].kind, Kind::Comment);
         assert_eq!(doc.nodes[root].children.len(), 5);
+    }
+
+    #[test]
+    fn an_empty_element_is_written_back_as_it_was_read() {
+        // MSXML's and Windows.Data.Xml.Dom's (measured, dom1014.cpp):
+        // `<a></a>` stays so, `<a/>` and a new element are `<a/>`.
+        let mut doc = Document::parse_str("<t><a id=\"1\"></a><b/></t>").unwrap();
+        let root = doc.root().unwrap();
+        assert_eq!(doc.xml(root), "<t><a id=\"1\"></a><b/></t>");
+        let made = doc.add(Kind::Element, "c", "");
+        doc.append(root, made);
+        assert_eq!(doc.xml(root), "<t><a id=\"1\"></a><b/><c/></t>");
     }
 
     #[test]

@@ -30,9 +30,12 @@
 //! without an id are `ERROR_NOT_FOUND`. A document whose element is not
 //! `<toast>` makes a toast whose `Show` succeeds and shows nothing.
 //!
-//! Not here (yet): editing a document through the DOM (`IXmlDocument`'s
-//! methods answer `E_NOTIMPL`; `GetTemplateContent`'s documents can be
-//! read back but not filled in, #1014), pictures (#1015), activating a
+//! A document is edited through the DOM (`dom`, #1014): the classic
+//! samples fill a template in with `GetElementsByTagName`,
+//! `CreateTextNode`, `AppendChild`, `SetAttribute` and a node's
+//! `NodeValue`.
+//!
+//! Not here (yet): pictures (#1015), activating a
 //! program that has quit (its `ToastActivatorCLSID`), ids from Start-menu
 //! shortcuts, inputs and scheduled toasts (#1016).
 //!
@@ -112,9 +115,25 @@ enum Face {
     ActivatedArgs,
     DismissedArgs,
     FailedArgs,
+    // The DOM's (`dom`).
+    Node,
+    Selector,
+    Element,
+    Attribute,
+    Text,
+    CharData,
+    Comment,
+    NodeList,
+    NamedMap,
+    /// `IVectorView<IXmlNode>`, `IIterable<IXmlNode>`, `IIterator<IXmlNode>`.
+    View,
+    Iterable,
+    Iterator,
+    /// `IPropertyValue` of a boxed string (a node's value).
+    Boxed,
 }
 
-const FACES: [Face; 16] = [
+const FACES: [Face; 29] = [
     Face::ManagerActivation,
     Face::Statics,
     Face::Statics2,
@@ -131,6 +150,19 @@ const FACES: [Face; 16] = [
     Face::ActivatedArgs,
     Face::DismissedArgs,
     Face::FailedArgs,
+    Face::Node,
+    Face::Selector,
+    Face::Element,
+    Face::Attribute,
+    Face::Text,
+    Face::CharData,
+    Face::Comment,
+    Face::NodeList,
+    Face::NamedMap,
+    Face::View,
+    Face::Iterable,
+    Face::Iterator,
+    Face::Boxed,
 ];
 
 const INSPECTABLE: [&str; 6] = ["QueryInterface", "AddRef", "Release", "GetIids", "GetRuntimeClassName", "GetTrustLevel"];
@@ -191,8 +223,121 @@ fn methods(face: Face) -> &'static [(&'static str, usize)] {
         Face::ActivatedArgs => &[("get_Arguments", 2)],
         Face::DismissedArgs => &[("get_Reason", 2)],
         Face::FailedArgs => &[("get_ErrorCode", 2)],
+        Face::Node => &[
+            ("get_NodeValue", 2),
+            ("put_NodeValue", 2),
+            ("get_NodeType", 2),
+            ("get_NodeName", 2),
+            ("get_ParentNode", 2),
+            ("get_ChildNodes", 2),
+            ("get_FirstChild", 2),
+            ("get_LastChild", 2),
+            ("get_PreviousSibling", 2),
+            ("get_NextSibling", 2),
+            ("get_Attributes", 2),
+            ("HasChildNodes", 2),
+            ("get_OwnerDocument", 2),
+            ("InsertBefore", 4),
+            ("ReplaceChild", 4),
+            ("RemoveChild", 3),
+            ("AppendChild", 3),
+            ("CloneNode", 3),
+            ("get_NamespaceUri", 2),
+            ("get_LocalName", 2),
+            ("get_Prefix", 2),
+            ("Normalize", 1),
+            ("put_Prefix", 2),
+        ],
+        Face::Selector => &[("SelectSingleNode", 3), ("SelectNodes", 3), ("SelectSingleNodeNS", 4), ("SelectNodesNS", 4)],
+        Face::Element => &[
+            ("get_TagName", 2),
+            ("GetAttribute", 3),
+            ("SetAttribute", 3),
+            ("RemoveAttribute", 2),
+            ("GetAttributeNode", 3),
+            ("SetAttributeNode", 3),
+            ("RemoveAttributeNode", 3),
+            ("GetElementsByTagName", 3),
+            ("SetAttributeNS", 4),
+            ("GetAttributeNS", 4),
+            ("RemoveAttributeNS", 3),
+            ("SetAttributeNodeNS", 3),
+            ("GetAttributeNodeNS", 4),
+        ],
+        Face::Attribute => &[("get_Name", 2), ("get_Specified", 2), ("get_Value", 2), ("put_Value", 2)],
+        Face::Text => &[("SplitText", 3)],
+        Face::CharData => &[
+            ("get_Data", 2),
+            ("put_Data", 2),
+            ("get_Length", 2),
+            ("SubstringData", 4),
+            ("AppendData", 2),
+            ("InsertData", 3),
+            ("DeleteData", 3),
+            ("ReplaceData", 4),
+        ],
+        Face::Comment => &[],
+        Face::NodeList => &[("get_Length", 2), ("Item", 3)],
+        Face::NamedMap => &[
+            ("get_Length", 2),
+            ("Item", 3),
+            ("GetNamedItem", 3),
+            ("SetNamedItem", 3),
+            ("RemoveNamedItem", 3),
+            ("GetNamedItemNS", 4),
+            ("RemoveNamedItemNS", 4),
+            ("SetNamedItemNS", 3),
+        ],
+        Face::View => &[("GetAt", 3), ("get_Size", 2), ("IndexOf", 4), ("GetMany", 5)],
+        Face::Iterable => &[("First", 2)],
+        Face::Iterator => &[("get_Current", 2), ("get_HasCurrent", 2), ("MoveNext", 2), ("GetMany", 4)],
+        Face::Boxed => &BOXED,
     }
 }
+
+/// `IPropertyValue`'s methods (measured, vtbl1014.py): the scalar
+/// getters take one place, the arrays' two.
+const BOXED: [(&str, usize); 39] = [
+    ("get_Type", 2),
+    ("get_IsNumericScalar", 2),
+    ("GetUInt8", 2),
+    ("GetInt16", 2),
+    ("GetUInt16", 2),
+    ("GetInt32", 2),
+    ("GetUInt32", 2),
+    ("GetInt64", 2),
+    ("GetUInt64", 2),
+    ("GetSingle", 2),
+    ("GetDouble", 2),
+    ("GetChar16", 2),
+    ("GetBoolean", 2),
+    ("GetString", 2),
+    ("GetGuid", 2),
+    ("GetDateTime", 2),
+    ("GetTimeSpan", 2),
+    ("GetPoint", 2),
+    ("GetSize", 2),
+    ("GetRect", 2),
+    ("GetUInt8Array", 3),
+    ("GetInt16Array", 3),
+    ("GetUInt16Array", 3),
+    ("GetInt32Array", 3),
+    ("GetUInt32Array", 3),
+    ("GetInt64Array", 3),
+    ("GetUInt64Array", 3),
+    ("GetSingleArray", 3),
+    ("GetDoubleArray", 3),
+    ("GetChar16Array", 3),
+    ("GetBooleanArray", 3),
+    ("GetStringArray", 3),
+    ("GetInspectableArray", 3),
+    ("GetGuidArray", 3),
+    ("GetDateTimeArray", 3),
+    ("GetTimeSpanArray", 3),
+    ("GetPointArray", 3),
+    ("GetSizeArray", 3),
+    ("GetRectArray", 3),
+];
 
 /// The IID an interface answers to.
 fn iid(face: Face) -> &'static str {
@@ -211,6 +356,19 @@ fn iid(face: Face) -> &'static str {
         Face::ActivatedArgs => "e3bf92f3-c197-436f-8265-0625824f8dac",
         Face::DismissedArgs => "3f89d935-d9cb-4538-a0f0-ffe7659938f8",
         Face::FailedArgs => "35176862-cfd4-44f8-ad64-f500fd896c3b",
+        Face::Node => "1c741d59-2122-47d5-a856-83f3d4214875",
+        Face::Selector => "63dbba8b-d0db-4fe1-b745-f9433afdc25b",
+        Face::Element => "2dfb8a1f-6b10-4ef8-9f83-efcce8faec37",
+        Face::Attribute => "ac144aa4-b4f1-4db6-b206-8a22c308db0a",
+        Face::Text => "f931a4cb-308d-4760-a1d5-43b67450ac7e",
+        Face::CharData => "132e42ab-4e36-4df6-b1c8-0ce62fd88b26",
+        Face::Comment => "bca474d5-b61f-4611-9cac-2e92e3476d47",
+        Face::NodeList => "8c60ad77-83a4-4ec1-9c54-7ba429e13da6",
+        Face::NamedMap => "b3a69eb0-aab0-4b82-a6fa-b1453f7c021b",
+        Face::View => "139d959e-e7b5-5cb6-a596-4b544478da9b",
+        Face::Iterable => "f1146ffc-8c92-56e8-93f1-711f86722633",
+        Face::Iterator => "3833a35e-2c61-56bd-b093-3694165f8898",
+        Face::Boxed => "4bd682dd-7554-40e9-9a9b-82654ede7e62",
     }
 }
 
@@ -227,6 +385,13 @@ enum Class {
     Activated,
     Dismissed,
     Failed,
+    /// A node of a document (not the document's own: that is the
+    /// document), by what it is.
+    Node(xml::Kind),
+    NodeList,
+    NamedMap,
+    Iterator,
+    Boxed,
 }
 
 impl Class {
@@ -239,7 +404,17 @@ impl Class {
             Class::DocumentFactory => (&[Face::DocumentActivation], true),
             Class::Notifier => (&[Face::Notifier], false),
             Class::Notification => (&[Face::Notification, Face::Notification2], true),
-            Class::Document => (&[Face::Document, Face::DocumentIO, Face::Serializer], true),
+            Class::Document => (&[Face::Document, Face::DocumentIO, Face::Serializer, Face::Node, Face::Selector], true),
+            // What each answers, measured (dom1014.cpp).
+            Class::Node(xml::Kind::Element) => (&[Face::Node, Face::Serializer, Face::Selector, Face::Element], true),
+            Class::Node(xml::Kind::Attribute) => (&[Face::Node, Face::Serializer, Face::Selector, Face::Attribute], true),
+            Class::Node(xml::Kind::Text | xml::Kind::CData) => (&[Face::Node, Face::Serializer, Face::Selector, Face::Text, Face::CharData], true),
+            Class::Node(xml::Kind::Comment) => (&[Face::Node, Face::Serializer, Face::Selector, Face::CharData, Face::Comment], true),
+            Class::Node(_) => (&[Face::Node, Face::Serializer, Face::Selector], true),
+            Class::NodeList => (&[Face::NodeList, Face::View, Face::Iterable], true),
+            Class::NamedMap => (&[Face::NamedMap, Face::View, Face::Iterable], true),
+            Class::Iterator => (&[Face::Iterator], true),
+            Class::Boxed => (&[Face::Boxed], true),
             Class::History => (&[Face::History], false),
             Class::Activated => (&[Face::ActivatedArgs], true),
             Class::Dismissed => (&[Face::DismissedArgs], true),
@@ -257,6 +432,16 @@ impl Class {
             Class::Activated => Some("Windows.UI.Notifications.ToastActivatedEventArgs"),
             Class::Dismissed => Some("Windows.UI.Notifications.ToastDismissedEventArgs"),
             Class::Failed => Some("Windows.UI.Notifications.ToastFailedEventArgs"),
+            Class::Node(xml::Kind::Element) => Some("Windows.Data.Xml.Dom.XmlElement"),
+            Class::Node(xml::Kind::Attribute) => Some("Windows.Data.Xml.Dom.XmlAttribute"),
+            Class::Node(xml::Kind::Text) => Some("Windows.Data.Xml.Dom.XmlText"),
+            Class::Node(xml::Kind::CData) => Some("Windows.Data.Xml.Dom.XmlCDataSection"),
+            Class::Node(xml::Kind::Comment) => Some("Windows.Data.Xml.Dom.XmlComment"),
+            Class::Node(_) => Some("Windows.Data.Xml.Dom.XmlProcessingInstruction"),
+            Class::NodeList => Some("Windows.Data.Xml.Dom.XmlNodeList"),
+            Class::NamedMap => Some("Windows.Data.Xml.Dom.XmlNamedNodeMap"),
+            Class::Iterator => Some("Windows.Foundation.Collections.IIterator`1<Windows.Data.Xml.Dom.IXmlNode>"),
+            Class::Boxed => Some("Windows.Foundation.IReference`1<String>"),
             _ => None,
         }
     }
@@ -325,12 +510,6 @@ struct Notification {
     posted: Posted,
 }
 
-#[derive(Clone, Debug, Default)]
-struct XmlDoc {
-    doc: Option<Document>,
-    /// A template's text, which GetXml gives back as it is.
-    text: Option<String>,
-}
 
 #[derive(Default, Debug)]
 pub struct State {
@@ -341,7 +520,16 @@ pub struct State {
     classes: HashMap<u32, Class>,
     notifiers: HashMap<u32, String>,
     notifications: HashMap<u32, Notification>,
-    documents: HashMap<u32, XmlDoc>,
+    /// Each XmlDocument's tree (its own node is node 0).
+    documents: HashMap<u32, Document>,
+    /// The DOM's objects (`dom`): a node's document and index, and the
+    /// node's object (one per node); a list's document and what it
+    /// holds; an iterator's list and place; a boxed string.
+    nodes: HashMap<u32, (u32, usize)>,
+    node_objects: HashMap<(u32, usize), u32>,
+    lists: HashMap<u32, (u32, dom::ListOf)>,
+    iterators: HashMap<u32, (u32, u32)>,
+    boxed: HashMap<u32, String>,
     /// An event's arguments object: the text (Arguments) or the number
     /// (Reason, ErrorCode).
     args: HashMap<u32, (String, u32)>,
@@ -599,8 +787,8 @@ fn notification_of(ctx: &ApiContext, pointer: u32) -> Option<u32> {
 /// A new XmlDocument object (with `text` loaded, a template's).
 fn new_document(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Option<String>) -> u32 {
     let va = new_object(ctx, memory, Class::Document);
-    let doc = text.as_deref().and_then(|t| Document::parse_str(t).ok());
-    state(ctx, |s| s.documents.insert(va, XmlDoc { doc, text }));
+    let doc = text.as_deref().and_then(|t| Document::parse_str(t).ok()).unwrap_or_default();
+    state(ctx, |s| s.documents.insert(va, doc));
     va
 }
 
@@ -632,6 +820,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     // A 64-bit token is one argument; a 32-bit caller's two slots.
     let token_arg = |i: usize| if memory.ptr_size() == 8 { arg(i) } else { arg(i) | (arg(i + 1) << 32) };
+    if dom::is_dom(face) && !matches!(method, "QueryInterface" | "AddRef" | "Release" | "GetIids" | "GetRuntimeClassName" | "GetTrustLevel") {
+        return dom::call(ctx, memory, object, face, method, a, count);
+    }
     match method {
         "QueryInterface" => {
             let wanted = memory.read_bytes(p(1), 16).unwrap_or_default();
@@ -845,27 +1036,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let text = text_arg(memory, arg(1));
             match load_xml(&text) {
                 Ok(doc) => {
-                    state(ctx, |s| s.documents.insert(object, XmlDoc { doc: Some(doc), text: None }));
+                    // A new tree: the old one's nodes are no longer its.
+                    state(ctx, |s| {
+                        s.documents.insert(object, doc);
+                        s.nodes.retain(|_, n| n.0 != object);
+                        s.node_objects.retain(|k, _| k.0 != object);
+                    });
                     ok(S_OK)
                 }
                 Err(error) => ok(error),
             }
-        }
-        "GetXml" | "get_InnerText" => {
-            let text = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<State>()
-                .documents
-                .get(&object)
-                .map(|d| match (&d.text, &d.doc) {
-                    (Some(text), _) if method == "GetXml" => text.clone(),
-                    (_, Some(doc)) => doc.root().map(|r| if method == "GetXml" { doc.xml(r) } else { doc.text(r) }).unwrap_or_default(),
-                    _ => String::new(),
-                })
-                .unwrap_or_default();
-            ok(put_hstring(ctx, memory, p(1), &text))
         }
         // ── An event's arguments ──
         "get_Arguments" => {
@@ -877,13 +1057,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(p(1), value);
             ok(S_OK)
         }
-        // The DOM's other methods (and SaveToFileAsync, put_InnerText):
-        // a result's place (their last argument) is left null.
+        // SaveToFileAsync: its operation's place is left null.
         _ => {
-            let gives = ["get_", "Create", "Get", "ImportNode", "SaveToFileAsync"].iter().any(|s| method.starts_with(s));
-            let last = methods(face).iter().find(|m| m.0 == method).map_or(0, |m| m.1 - 1);
-            if gives && last > 0 {
-                put_ptr(memory, p(last), 0);
+            if method == "SaveToFileAsync" {
+                put_ptr(memory, p(2), 0);
             }
             ok(E_NOTIMPL)
         }
@@ -903,8 +1080,8 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, app_id: &st
     }
     let toast = {
         let s = ctx.shared.borrow();
-        let doc = s.ext.get::<State>().documents.get(&n.document).and_then(|d| d.doc.clone());
-        doc.and_then(|d| toast_of(&d, object, app_id))
+        let doc = s.ext.get::<State>().documents.get(&n.document);
+        doc.and_then(|d| toast_of(d, object, app_id))
     };
     // Not a toast's document: nothing shows (and nothing is heard).
     if let Some(mut toast) = toast {
@@ -990,6 +1167,8 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         }
     }
 }
+
+mod dom;
 
 #[cfg(test)]
 mod tests;
