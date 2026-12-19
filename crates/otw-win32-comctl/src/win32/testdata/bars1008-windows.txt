@@ -1,0 +1,111 @@
+bars1008: comctl32 5; a WS_OVERLAPPEDWINDOW 420 x 340, client 404 x 301
+toolbars (CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE, three buttons without BTNS_AUTOSIZE)
+  toolbar, no labels
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    button 2: 46,2..69,24
+  toolbar, labels
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 38
+    button 2: 92,2..138,40
+  toolbar, TBSTYLE_LIST, labels
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 66 x 22
+    button 2: 132,2..198,24
+  toolbar, labels, standard images
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_ADDBITMAP IDB_STD_SMALL_COLOR: image list yes 16 x 16; TB_GETBUTTONSIZE 23 x 22
+    after the buttons: image list yes 16 x 16; TB_GETBUTTONSIZE 46 x 38
+    button 2: 92,2..138,40
+  toolbar, TBSTYLE_LIST, labels, standard images
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after TB_ADDBITMAP IDB_STD_SMALL_COLOR: image list yes 16 x 16; TB_GETBUTTONSIZE 27 x 22
+    after the buttons: image list yes 16 x 16; TB_GETBUTTONSIZE 66 x 22
+    button 2: 132,2..198,24
+  toolbar, no labels, standard images
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_ADDBITMAP IDB_STD_SMALL_COLOR: image list yes 16 x 16; TB_GETBUTTONSIZE 23 x 22
+    after the buttons: image list yes 16 x 16; TB_GETBUTTONSIZE 23 x 22
+    button 2: 46,2..69,24
+  toolbar, labels, bitmaps 0 x 0
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 23
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 23
+    button 2: 92,2..138,25
+  toolbar, TBSTYLE_LIST, labels, bitmaps 0 x 0
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 28 x 7
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 51 x 21
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 51 x 21
+    button 2: 102,2..153,23
+  toolbar, no labels, bitmaps 0 x 0
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    button 2: 16,2..24,9
+  toolbar, labels, bitmaps 16 x 15
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 21
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 37
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 37
+    button 2: 92,2..138,39
+  toolbar, TBSTYLE_LIST, labels, bitmaps 16 x 15
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 43 x 21
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 66 x 21
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 66 x 21
+    button 2: 132,2..198,23
+  toolbar, labels, bitmaps 16 x 16
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 38
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 38
+    button 2: 92,2..138,40
+  toolbar, labels, bitmaps 20 x 10
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 16
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 32
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 32
+    button 2: 92,2..138,34
+  toolbar, TBSTYLE_LIST, labels, bitmaps 20 x 10
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 47 x 16
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 70 x 21
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 70 x 21
+    button 2: 140,2..210,23
+  toolbar, labels, bitmaps 20 x 30
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 36
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 52
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 46 x 52
+    button 2: 92,2..138,54
+  toolbar, TBSTYLE_LIST, labels, bitmaps 20 x 30
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 47 x 36
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 70 x 36
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 70 x 36
+    button 2: 140,2..210,38
+  toolbar, no labels, bitmaps 20 x 10
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 16
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 16
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 27 x 16
+    button 2: 54,2..81,18
+  toolbar, no labels, bitmaps 1 x 1
+    made: image list none -1 x -1; TB_GETBUTTONSIZE 23 x 22
+    after TB_SETBITMAPSIZE: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    after the buttons: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    after TB_SETBITMAPSIZE again: image list none -1 x -1; TB_GETBUTTONSIZE 8 x 7
+    button 2: 16,2..24,9
+status bars
+  status bar, no grip in a WS_OVERLAPPEDWINDOW: style 50000000; client 404 x 22; SB_GETRECT 0 0 2 386 22; two parts: SB_GETRECT 1 102 2 386 22
+  status bar, SBARS_SIZEGRIP in a WS_OVERLAPPEDWINDOW: style 50000100; client 404 x 22; SB_GETRECT 0 0 2 386 22; two parts: SB_GETRECT 1 102 2 386 22
+  status bar, no grip, CCS_TOP, in a WS_OVERLAPPEDWINDOW: style 50000001; client 404 x 22; SB_GETRECT 0 0 2 404 22; two parts: SB_GETRECT 1 102 2 404 22
+  status bar, no grip, CCS_NOPARENTALIGN, in a WS_OVERLAPPEDWINDOW: style 50000008; client 0 x 22; SB_GETRECT 0 0 2 0 22; two parts: SB_GETRECT 1 0 2 0 22
+  status bar, no grip in a WS_POPUP | WS_THICKFRAME: style 50000000; client 286 x 22; SB_GETRECT 0 0 2 268 22; two parts: SB_GETRECT 1 102 2 268 22
+  status bar, no grip in a WS_POPUP | WS_CAPTION: style 50000000; client 284 x 22; SB_GETRECT 0 0 2 284 22; two parts: SB_GETRECT 1 102 2 284 22
+  status bar, no grip in a WS_CHILD of a WS_OVERLAPPEDWINDOW: style 50000000; client 300 x 22; SB_GETRECT 0 0 2 300 22; two parts: SB_GETRECT 1 102 2 300 22
+  status bar, no grip in a WS_OVERLAPPEDWINDOW without WS_THICKFRAME: style 50000000; client 404 x 22; SB_GETRECT 0 0 2 404 22; two parts: SB_GETRECT 1 102 2 404 22
+  status bar made without WS_THICKFRAME, the parent sizable afterwards: style 50000000; SB_GETRECT 0 0 2 404 22

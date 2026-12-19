@@ -52,6 +52,7 @@ compare with it.
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
 | `lv977.c` | a list view's icon views past lvicon927.c (#977, #975, #978), comctl32 version 5, the system font: when items added take their places (a batch, one at a time after LVM_GETITEMRECT, LVM_GETITEMCOUNT, LVM_GETVIEWRECT, LVM_GETORIGIN, UpdateWindow or the message loop), LVM_GETITEMPOSITION in each view by image list, LVM_SETITEMPOSITION and LVM_SETITEMPOSITION32 in six styles and LVM_ARRANGE after them, items added after one was moved, large icons' labels that break into lines at three spacings (focused and not, with LVS_NOLABELWRAP), and LVM_ENSUREVISIBLE | `crates/otw-win32-comctl/src/win32/testdata/lv977-windows.txt` |
 | `bars985.c` | what the MIRROR guest's "leftovers" left unexplained (#985), comctl32 version 5: the font a toolbar, a status bar and a rebar have before WM_SETFONT and its metrics, TBSTYLE_LIST and other toolbars' TB_GETITEMRECT and TB_GETBUTTONSIZE without and with images and DEFAULT_GUI_FONT, status bars' heights and SB_GETRECT in several parents and fonts, RB_HITTEST along every row of rebars with and without grippers, labels, RBBS_CHILDEDGE and RBS_BANDBORDERS (and RB_GETBANDBORDERS, the children's places), the WM_MEASUREITEM owner-drawn list boxes send, SendInput's absolute moves | `crates/otw-win32-comctl/src/win32/testdata/bars985-windows.txt` (the rebar lines replayed in `rebar.rs`; the others in the tests of `commctrl.rs` and `crates/otw-win32-core/src/win32/controls.rs` that cite its run) |
+| `bars1008.c` | what bars985.c left open (#1008), comctl32 version 5: a toolbar's TB_GETBUTTONSIZE as made, after TB_SETBITMAPSIZE (0 x 0, 1 x 1, 16 x 15, 16 x 16, 20 x 10, 20 x 30), after the standard small images (and their image list's size) and after labelled or unlabelled buttons, list and not; status bars' SB_GETRECT and style in parents with and without WS_THICKFRAME, CCS_TOP, CCS_NOPARENTALIGN, a parent made sizable afterwards | `crates/otw-win32-comctl/src/win32/testdata/bars1008-windows.txt` (replayed in the tests of `commctrl.rs` that cite its run) |
 | `lv989.c` | a list view's icons left of or above 0 (#989), past lv977.c: LVM_GETORIGIN, the bars and LVM_GETVIEWRECT as LVM_SETITEMPOSITION32 puts an item at negative points and back (large and small icons, two sizes, LVS_NOLABELWRAP's wide label), LVM_ARRANGE with the origin left of 0 in views of four widths, and LVM_ARRANGE(LVA_SNAPTOGRID) of items moved off their cells (large icons, LVS_ALIGNLEFT, small icons, LVS_AUTOARRANGE) | `crates/otw-win32-comctl/src/win32/testdata/lv989-windows.txt` |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
 | `user940.c` (built twice: plain, and with `/DV6` for comctl32 6's manifest as `user940v6.exe`, run as `user940v6.exe combo`) | who is told the mouse capture moved (#940): SetCapture of another window, of the same one and of none, ReleaseCapture, a hidden or disabled window's capture, a popup menu, the keyboard and mouse move/size loops and scroll bars held (SendInput); a list box's caret in single- and multiple-selection lists and a combo's list (#939); how high a combo box's list drops for the height it was made with, CB_GETMINVISIBLE and CB_SETMINVISIBLE (#938), the list window's parent and owner, an owner-drawn combo's WM_MEASUREITEM, the wheel sent and typed to a closed and a dropped combo (#941); the styles CreateWindowEx and SetWindowLong add (#953); WM_GETMINMAXINFO in a sizing drag, the keyboard Size and maximizing with seven answers (#954) | `crates/otw-win32-core/src/win32/testdata/user940-windows.txt` and `user940-v6-windows.txt` (Server 2025) |
@@ -1107,6 +1108,35 @@ a status bar's SB_GETRECT keeping 18 for the grip in a sizable parent
 even without SBARS_SIZEGRIP; a band without RBBS_CHILDEDGE as high as
 its child (20, not 24), its child's right edge 4 before the band's end
 or its chevron.
+
+Run 50509578644 (2026-12-19, Windows Server 2025 and 2022, a workflow of
+its own on branch `ci-1008`: `cl /nologo /W3 bars1008.c user32.lib
+gdi32.lib comctl32.lib`; both printed the same): #1008, with the rows of
+bars985.c above. What it settled:
+
+* A toolbar's bitmaps are 16 x 16 until TB_SETBITMAPSIZE (the
+  documentation's 16 x 15 is not what it lays out by: labelled buttons
+  are 38 high, 37 after TB_SETBITMAPSIZE 16 x 15); the standard small
+  images' list is 16 x 16 too. TB_SETBITMAPSIZE makes a side of 0 1,
+  and before there are labels sets the buttons to the bitmaps and 7, 6,
+  smaller too (0 x 0 and 1 x 1: 8 x 7; 20 x 10: 27 x 16). That 1 is the
+  "1 wider" bars985.c saw: a TBSTYLE_LIST button size of 2 x 2, the
+  bitmap's 1, the label and 7.
+* Under the image (not TBSTYLE_LIST) a BTNS_AUTOSIZE button is the
+  padding, 2 x 2 and its label wide, with an image or without.
+* A status bar's last part ends 18 short of its right with
+  SBARS_SIZEGRIP, and without it when its parent had WS_THICKFRAME as
+  it was made (not under CCS_TOP; not a grandparent's; WS_THICKFRAME
+  given later does not count); the style is not changed.
+* (bars985.c's rows) A rebar band is its child and 2 x 2 high with
+  RBBS_CHILDEDGE, its child's height without, the child at its top;
+  the child ends 4 before the band's end or its chevron;
+  RB_GETBANDBORDERS without RBS_BANDBORDERS is the header's width and
+  0, 0, 0.
+
+Not explained: a TBSTYLE_LIST toolbar's button size before it has
+labels (27 x 22 as made, the bitmap's width and 27 after
+TB_SETBITMAPSIZE).
 
 Run 50504499585 (2026-12-19, Windows Server 2025 and 2022, a workflow
 of its own on branch `ci-989`: `cl /nologo /W3 lv989.c user32.lib

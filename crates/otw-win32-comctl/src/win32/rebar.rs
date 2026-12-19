@@ -88,6 +88,8 @@ const RBBS_FIXEDBMP: u32 = 0x20;
 /// The band's child grows to fill a taller row (cyChild, cyMaxChild,
 /// cyIntegral).
 const RBBS_VARIABLEHEIGHT: u32 = 0x40;
+/// An edge above and below the child: the band is 2 x 2 higher than it.
+const RBBS_CHILDEDGE: u32 = 0x4;
 const RBBS_GRIPPERALWAYS: u32 = 0x80;
 const RBBS_NOGRIPPER: u32 = 0x100;
 /// A chevron when the band is narrower than cxIdeal.
@@ -503,9 +505,21 @@ fn header(rebar: &Rebar, band: &Band) -> Header {
 }
 
 /// How far a band's child is from the band's left edge: past the header,
-/// and never nearer than the border.
-fn lead(header: &Header) -> i32 {
-    header.width.max(BORDER)
+/// and with RBBS_CHILDEDGE never nearer than the border. Windows Server
+/// 2022 and 2025, comctl32 version 5 (#1008; bars985.c, run 50504366329):
+/// a band with RBBS_NOGRIPPER, no label and no RBBS_CHILDEDGE has its
+/// child at its left edge.
+fn lead(band: &Band, header: &Header) -> i32 {
+    if band.style & RBBS_CHILDEDGE != 0 { header.width.max(BORDER) } else { header.width }
+}
+
+/// The room above and below a band's child: RBBS_CHILDEDGE's edges, 2
+/// each, else none (Wine's REBARSPACE). Windows Server 2022 and 2025,
+/// comctl32 version 5 (#1008; bars985.c, run 50504366329): children 20
+/// high make bands 24 high with RBBS_CHILDEDGE (the child at 2), 20
+/// without (at 0).
+fn child_space(band: &Band) -> i32 {
+    if band.style & RBBS_CHILDEDGE != 0 { 2 * BORDER } else { 0 }
 }
 
 /// A laid-out band: its index, rectangle in the bar's window, header,
@@ -524,7 +538,7 @@ fn sep_width(rebar: &Rebar) -> i32 {
 
 /// A band's height: its child's with the border, or its header's.
 fn band_height(band: &Band, header: &Header) -> i32 {
-    (band.child_height() + 2 * BORDER).max(header.height)
+    (band.child_height() + child_space(band)).max(header.height)
 }
 
 /// A band's smallest width (Wine's cxMinBand): cxMinChild, the header
@@ -1055,7 +1069,7 @@ fn parts(rebar: &Rebar, placed: &Placed) -> Parts {
     let band = &rebar.bands[placed.index];
     let r = placed.rect;
     let h = &placed.header;
-    let lead = lead(h);
+    let lead = lead(band, h);
     if !rebar.vertical() {
         let (gripper, x) = if h.gripper {
             let g = Rect::new(r.left + PRE_GRIPPER, r.top + 2, r.left + PRE_GRIPPER + GRIPPER_WIDTH, r.bottom - 2);
@@ -1075,7 +1089,11 @@ fn parts(rebar: &Rebar, placed: &Placed) -> Parts {
         let mut child = if band.child != 0 {
             let height = band.child_height();
             let top = r.top + (r.height() - height) / 2;
-            Rect::new(r.left + lead, top, (r.right - BORDER).max(r.left + lead), top + height)
+            // It ends 4 before the band's end (Wine's REBAR_POST_CHILD):
+            // Windows Server 2022 and 2025, comctl32 version 5 (#1008;
+            // bars985.c, run 50504366329): band 152..380's child ends at
+            // 376.
+            Rect::new(r.left + lead, top, (r.right - POST_CHILD).max(r.left + lead), top + height)
         } else {
             Rect::new(r.left + h.width, r.top, r.right, r.bottom)
         };
@@ -1086,8 +1104,9 @@ fn parts(rebar: &Rebar, placed: &Placed) -> Parts {
             // (RB_HITTEST, RBN_CHEVRONPUSHED's rc 138 0 150 24), mirrored
             // or not (the MIRROR guest's "leftovers", run 50497192720,
             // #845).
+            // The child ends 4 before it (#1008: band 0..150's at 134).
             let c = Rect::new(r.right - CHEVRON_PLACE, r.top, r.right, r.bottom);
-            child.right = child.right.min(c.left);
+            child.right = child.right.min(c.left - POST_CHILD).max(child.left);
             chevron = Some(c);
         }
         Parts { gripper, image, text, child, chevron }
@@ -1301,7 +1320,7 @@ fn size_to_height(rebar: &mut Rebar, height: i32) -> bool {
         let mut new = 0;
         for &i in bands {
             let band = &mut rebar.bands[i];
-            let wanted = round_child_height(band, old - 2 * BORDER + extra);
+            let wanted = round_child_height(band, old - child_space(band) + extra);
             if band.child != 0 && band.style & RBBS_VARIABLEHEIGHT != 0 && wanted != band.cy_child {
                 band.cy_child = wanted;
                 band.min_height = band_height(band, &band.measured);
@@ -2249,15 +2268,17 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
                 old
             })
         }
-        // RB_GETBANDBORDERS (index, RECT*): the space around the child,
-        // the header's on the left; with RBS_BANDBORDERS cxHeader + 4 on
-        // the left, 1 above and below, as Windows (Wine's
-        // REBAR_GetBandBorders).
+        // RB_GETBANDBORDERS (index, RECT*): the header's width on the
+        // left; with RBS_BANDBORDERS cxHeader + 4 on the left, 1 above
+        // and below, as Windows (Wine's REBAR_GetBandBorders).
         0x0422 => {
             let borders = with_rebar(ctx, hwnd, |r| {
                 r.bands.get(wparam as usize).map(|b| {
                     let header = header(r, b);
-                    if r.style & RBS_BANDBORDERS != 0 { Rect::new(header.width + 4, 1, 0, 1) } else { Rect::new(lead(&header), BORDER, BORDER, BORDER) }
+                    // Without RBS_BANDBORDERS the header's width and 0
+                    // (#1008; bars985.c, run 50504366329: "borders 9 0 0
+                    // 0" for a gripper and RBBS_CHILDEDGE).
+                    if r.style & RBS_BANDBORDERS != 0 { Rect::new(header.width + 4, 1, 0, 1) } else { Rect::new(header.width, 0, 0, 0) }
                 })
             });
             let Some(borders) = borders else { return 0 };
@@ -2472,8 +2493,10 @@ mod tests {
         (ctx, memory, hwnd)
     }
 
-    /// RB_INSERTBANDW of a band: (style, label, child, cxMinChild, cyMinChild).
+    /// RB_INSERTBANDW of a band: (style, label, child, cxMinChild,
+    /// cyMinChild); RBBS_CHILDEDGE besides `style` (#1008: `add`).
     fn insert(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, style: u32, text: &str, child: u32, min: (u32, u32)) {
+        let style = RBBS_CHILDEDGE | style;
         let units: Vec<u16> = text.encode_utf16().collect();
         crate::win32::unicode::write_wide(memory, 0x2_2000, &units, true);
         let info = 0x2_1000;
@@ -2516,7 +2539,7 @@ mod tests {
         let (ctx, mut memory, hwnd) = bar();
         let abc = width_of(&ctx, "ABC");
         insert(&ctx, &mut memory, hwnd, 0, "ABC", 0, (15, 20));
-        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (4 + abc + 4, 0), "a lone band: no gripper");
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (4 + abc + 4, RBBS_CHILDEDGE), "a lone band: no gripper");
         insert(&ctx, &mut memory, hwnd, 0, "", 0, (0, 0));
         assert_eq!(header_of(&ctx, &mut memory, hwnd, 0).0, 9 + abc + 4, "a gripper once there are two");
         assert_eq!(header_of(&ctx, &mut memory, hwnd, 1).0, 9, "a gripper alone");
@@ -2550,7 +2573,7 @@ mod tests {
         v.set(&mut memory, 1, RBBIM_HEADERSIZE);
         v.set(&mut memory, 19, 50);
         rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 0, info);
-        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (50, RBBS_FIXEDHEADER));
+        assert_eq!(header_of(&ctx, &mut memory, hwnd, 0), (50, RBBS_FIXEDHEADER | RBBS_CHILDEDGE));
     }
 
     /// #731: the child is placed after the header, RB_GETBANDBORDERS
@@ -2572,7 +2595,7 @@ mod tests {
         v.set(&mut memory, 5, 0x2_2000);
         rebar_proc(&ctx, &mut memory, hwnd, 0x040B, 0, info);
         let header = 4 + width_of(&ctx, label) + 4;
-        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((header, 400 - header - BORDER)));
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((header, 400 - header - POST_CHILD)));
         rebar_proc(&ctx, &mut memory, hwnd, 0x0422, 0, 0x2_5000);
         assert_eq!(memory.read_u32(0x2_5000), Some(header as u32), "RB_GETBANDBORDERS");
         rebar_proc(&ctx, &mut memory, hwnd, 0x0409, 0, 0x2_5000);
@@ -2593,7 +2616,7 @@ mod tests {
         let mut rebar = Rebar::default();
         for text in ["Zażółć 😀 漢字", ""] {
             let units: Vec<u16> = text.encode_utf16().collect();
-            rebar.bands.push(Band { text_width: LabelFont::default().width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, ..Band::new() });
+            rebar.bands.push(Band { text_width: LabelFont::default().width(&ctx, &units), text: units, min_cy: 22, min_cx: 50, style: RBBS_CHILDEDGE, ..Band::new() });
         }
         let placed = place(&rebar, 400);
         let face = crate::win32::gfx::pick_face(13, false);
@@ -2879,7 +2902,7 @@ mod tests {
     fn bands(style: u32, sizes: &[(i32, i32, u32)]) -> Rebar {
         let mut rebar = Rebar { style, ..Rebar::default() };
         for &(min_cx, min_cy, band_style) in sizes {
-            rebar.bands.push(Band { min_cx, min_cy, style: band_style | RBBS_FIXEDSIZE, ..Band::new() });
+            rebar.bands.push(Band { min_cx, min_cy, style: band_style | RBBS_FIXEDSIZE | RBBS_CHILDEDGE, ..Band::new() });
         }
         rebar
     }
@@ -2999,7 +3022,7 @@ mod tests {
         assert_eq!(crate::win32::gdi::read_rect(&mut memory, 0x2_5000).map(|r| r.left), Some(104));
         assert_eq!(rebar_proc(&ctx, &mut memory, hwnd, 0x041B, 0, 0), 34 + 34, "rows of the tallest's height, none between");
         rebar_proc(&ctx, &mut memory, hwnd, 0x0422, 0, 0x2_5000);
-        assert_eq!(memory.read_u32(0x2_5000), Some(BORDER as u32), "RB_GETBANDBORDERS' left as before");
+        assert_eq!(memory.read_u32(0x2_5000), Some(0), "RB_GETBANDBORDERS: no header, 0 (#1008)");
         let s = erase(&mut memory);
         assert_eq!([at(&s, 104, 10), at(&s, 105, 10), at(&s, 50, 24), at(&s, 50, 25)], [face; 4], "no lines");
     }
@@ -3158,7 +3181,15 @@ mod tests {
     /// RB_INSERTBANDW of a band: its style, label, child, cxMinChild and
     /// cyMinChild, cx, cxIdeal, wID; the full REBARBANDINFO.
     #[allow(clippy::too_many_arguments)]
+    /// RB_INSERTBANDW of a band with RBBS_CHILDEDGE and `style`, as most
+    /// programs make them (#1008: without it a band is only as high as
+    /// its child; `add_styled` for that).
     fn add(ctx: &ApiContext, p: &mut Recorder, hwnd: u32, style: u32, text: &str, child: u32, min: (u32, u32), cx: u32, ideal: u32, id: u32) {
+        add_styled(ctx, p, hwnd, RBBS_CHILDEDGE | style, text, child, min, cx, ideal, id);
+    }
+
+    /// RB_INSERTBANDW of a band of `style` alone.
+    fn add_styled(ctx: &ApiContext, p: &mut Recorder, hwnd: u32, style: u32, text: &str, child: u32, min: (u32, u32), cx: u32, ideal: u32, id: u32) {
         let units: Vec<u16> = text.encode_utf16().collect();
         crate::win32::unicode::write_wide(p, 0x2_2000, &units, true);
         let info = 0x2_1000;
@@ -3262,11 +3293,11 @@ mod tests {
         add(&ctx, &mut p, hwnd, 0, "", 0, (50, 20), 200, 0, 1);
         add(&ctx, &mut p, hwnd, 0, "", child, (50, 20), 0, 0, 2);
         let x = |ctx: &ApiContext| ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)).unwrap();
-        assert_eq!(x(&ctx), (337 + 9, 400 - 337 - 9 - BORDER));
+        assert_eq!(x(&ctx), (337 + 9, 400 - 337 - 9 - POST_CHILD));
         mouse(&ctx, &mut p, hwnd, WM_LBUTTONDOWN, (340, 10));
         mouse(&ctx, &mut p, hwnd, WM_MOUSEMOVE, (240, 10));
         mouse(&ctx, &mut p, hwnd, WM_LBUTTONUP, (240, 10));
-        assert_eq!(x(&ctx), (237 + 9, 400 - 237 - 9 - BORDER));
+        assert_eq!(x(&ctx), (237 + 9, 400 - 237 - 9 - POST_CHILD));
     }
 
     /// #791, as Wine's REBAR_HandleUDDrag: a band dragged out of its row
@@ -3417,11 +3448,11 @@ mod tests {
         assert_eq!(hit(&mut p, 12, 10), (RBHT_CAPTION, 0, 0));
         assert_eq!(hit(&mut p, label + 10, 10), (RBHT_CLIENT, 0, 0), "past the header");
         assert_eq!(hit(&mut p, 350, 12), (RBHT_CLIENT, 1, 1));
-        // The child from 309 to 398, cut at the chevron: the band's last
-        // 12 columns, its whole height (Windows').
+        // The child from 309, cut 4 before the chevron (#1008): the
+        // band's last 12 columns, its whole height (Windows').
         assert_eq!(hit(&mut p, 392, 12), (RBHT_CHEVRON, 1, 1));
         assert_eq!(hit(&mut p, 399, 1), (RBHT_CHEVRON, 1, 1));
-        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((309, 388 - 309)));
+        assert_eq!(ctx.shared.borrow().gui.window(child).map(|w| (w.x, w.width)), Some((309, 388 - 4 - 309)));
         assert_eq!(hit(&mut p, 500, 10), (RBHT_NOWHERE, -1, -1), "outside");
         assert_eq!(hit(&mut p, 10, 27), (RBHT_NOWHERE, -1, -1), "below the bar's 24 pixels");
         mouse(&ctx, &mut p, hwnd, WM_LBUTTONDOWN, (392, 12));
@@ -3446,12 +3477,13 @@ mod tests {
     #[test]
     fn rb_hittest_answers_along_the_bands_as_windows_does() {
         const ORACLE: &str = include_str!("testdata/bars985-windows.txt");
-        const RBBS_CHILDEDGE: u32 = 0x4;
-        let cases: [(&str, u32, u32, &str); 4] = [
+        let cases: [(&str, u32, u32, &str); 6] = [
             ("RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE", RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, ""),
+            ("RBS_BANDBORDERS, RBBS_GRIPPERALWAYS", RBS_BANDBORDERS, RBBS_GRIPPERALWAYS, ""),
             ("RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE", 0, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, ""),
             ("RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, text \"Ab\"", RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, "Ab"),
             ("RBS_BANDBORDERS, RBBS_NOGRIPPER | RBBS_CHILDEDGE, text \"Ab\"", RBS_BANDBORDERS, RBBS_NOGRIPPER | RBBS_CHILDEDGE, "Ab"),
+            ("RBS_BANDBORDERS, RBBS_NOGRIPPER", RBS_BANDBORDERS, RBBS_NOGRIPPER, ""),
         ];
         let mut checked = 0;
         for (name, bar_style, band_style, text) in cases {
@@ -3465,9 +3497,28 @@ mod tests {
             }
             for i in 0..2u32 {
                 ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x900 + i, parent: hwnd, style: 0x4000_0000, width: 60, height: 20, visible: true, class: "Button".into(), ..Default::default() });
-                add(&ctx, &mut p, hwnd, band_style | if i == 0 { RBBS_USECHEVRON } else { 0 }, text, 0x900 + i, (40, 20), 150, if i == 0 { 300 } else { 0 }, 7 + i);
+                add_styled(&ctx, &mut p, hwnd, band_style | if i == 0 { RBBS_USECHEVRON } else { 0 }, text, 0x900 + i, (40, 20), 150, if i == 0 { 300 } else { 0 }, 7 + i);
             }
             let head = format!("  rebar, {name}:");
+            // #1008: each band's rectangle (RB_GETRECT), RB_GETBANDBORDERS
+            // and its child's rectangle: "band 0 rect 0 0 150 24 borders
+            // 13 1 0 1 child 9 2 134 22; band 1 ...; client 380 x 26".
+            let summary = ORACLE.lines().find_map(|l| l.strip_prefix(&head)).unwrap();
+            let numbers: Vec<i32> = summary.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect();
+            for i in 0..2usize {
+                let w = &numbers[i * 13..i * 13 + 13];
+                assert_eq!(w[0] as usize, i);
+                assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x0409, i as u32, 0x2_5000), 1, "RB_GETRECT");
+                let band = crate::win32::gdi::read_rect(&mut p, 0x2_5000).unwrap();
+                rebar_proc(&ctx, &mut p, hwnd, 0x0422, i as u32, 0x2_5000);
+                let borders = crate::win32::gdi::read_rect(&mut p, 0x2_5000).unwrap();
+                let child = ctx.shared.borrow().gui.window(0x900 + i as u32).map(|c| Rect::new(c.x, c.y, c.x + c.width, c.y + c.height)).unwrap();
+                assert_eq!(
+                    (band, borders, child),
+                    (Rect::new(w[1], w[2], w[3], w[4]), Rect::new(w[5], w[6], w[7], w[8]), Rect::new(w[9], w[10], w[11], w[12])),
+                    "{name}: band {i}'s rectangle, borders and child"
+                );
+            }
             let lines: Vec<&str> = ORACLE.lines().skip_while(|l| !l.starts_with(&head)).skip(1).take_while(|l| l.starts_with("    RB_HITTEST")).collect();
             assert_eq!(lines.len(), 11, "{name}");
             for line in lines {
@@ -3488,7 +3539,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert!(checked >= 22, "{checked}");
+        assert!(checked >= 44, "{checked}");
     }
 
     /// #791, as Wine's REBAR_SetCursor: over a gripper the sizing arrow
@@ -3728,7 +3779,7 @@ mod tests {
         let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
         add(&ctx, &mut p, hwnd, 0, "", 0, (200, 20), 0, 0, 1);
         add(&ctx, &mut p, hwnd, 0, "", 0, (250, 20), 0, 0, 2);
-        assert_eq!(p.breaks, [(1, 2, 0x040A, 0, 1)], "RB_INSERTBANDW broke the row");
+        assert_eq!(p.breaks, [(1, 2, 0x040A, RBBS_CHILDEDGE, 1)], "RB_INSERTBANDW broke the row");
         assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 2);
         rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
         assert_eq!(p.breaks.len(), 1, "the break is there already");
@@ -3738,11 +3789,11 @@ mod tests {
         assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 1);
         ctx.shared.borrow_mut().gui.window_mut(0x800).unwrap().width = 400;
         rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
-        assert_eq!(p.breaks.last(), Some(&(1, 2, user::WM_SIZE, 0, 1)));
+        assert_eq!(p.breaks.last(), Some(&(1, 2, user::WM_SIZE, RBBS_CHILDEDGE, 1)));
         // Refused: the third band stays in the second row, shrunk.
         p.refuse = vec![3];
         add(&ctx, &mut p, hwnd, 0, "", 0, (200, 20), 0, 0, 3);
-        assert_eq!(p.breaks.last(), Some(&(2, 3, 0x040A, 0, 1)));
+        assert_eq!(p.breaks.last(), Some(&(2, 3, 0x040A, RBBS_CHILDEDGE, 1)));
         assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x040D, 0, 0), 2);
         assert_eq!(with_rebar(&ctx, hwnd, |r| (r.bands[1].row, r.bands[2].row)), (1, 1));
         // RBBS_BREAK's row is the program's: nothing asked.

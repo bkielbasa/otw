@@ -495,7 +495,12 @@ impl Default for Toolbar {
             disabled_list: 0,
             own_list: 0,
             button_size: (23, 22),
-            bitmap_size: (16, 15),
+            // 16 x 16, not the 16 x 15 the documentation names: Windows
+            // Server 2022 and 2025, comctl32 version 5 (#1008;
+            // `scripts/windows-oracle/bars1008.c`, run 50509578644): a
+            // labelled toolbar with no bitmap size given has buttons 38
+            // high (16, 6, 1 and a line of 15), one given 16 x 15 37.
+            bitmap_size: (16, 16),
             ex_style: 0,
             parent: 0,
             pressed: None,
@@ -598,7 +603,7 @@ struct Metrics {
 
 impl Default for Metrics {
     fn default() -> Self {
-        Self { list: false, bitmap: (16, 15), images: 0, font: LabelFont::default(), text_height: label_face().height }
+        Self { list: false, bitmap: (16, 16), images: 0, font: LabelFont::default(), text_height: label_face().height }
     }
 }
 
@@ -875,9 +880,14 @@ fn button_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
     if button.cx != 0 {
         return button.cx;
     }
-    // A BTNS_AUTOSIZE button showing a label is as wide as it.
+    // A BTNS_AUTOSIZE button showing a label is as wide as it; under
+    // the image (not TBSTYLE_LIST) the label keeps its edges whether
+    // or not the button has an image. Windows Server 2022 and 2025,
+    // comctl32 version 5 (#1008; bars985.c, run 50504366329): with the
+    // standard images "First" (22 in Segoe UI 9) is 33 wide, 7, 2 x 2
+    // and 22.
     let width = if button.style & BTNS_AUTOSIZE != 0 && shows_label(toolbar, button) {
-        let valid_image = (button.image >= 0 && (button.image as usize) < m.images) || button.image == I_IMAGECALLBACK;
+        let valid_image = m.list && ((button.image >= 0 && (button.image as usize) < m.images) || button.image == I_IMAGECALLBACK);
         let image_room = (button.image != I_IMAGENONE).then_some(LIST_GAP);
         measure_button_with(m, string_size(toolbar, button, m), valid_image, m.images > 0, image_room).0
     } else {
@@ -2211,9 +2221,19 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     // -1 keeps that side; the buttons are measured again.
                     t.bitmap_size = (if size.0 == 0xFFFF { t.bitmap_size.0 } else { size.0.max(1) }, if size.1 == 0xFFFF { t.bitmap_size.1 } else { size.1.max(1) });
                 } else {
-                    t.bitmap_size = size;
-                    if t.button_size.0 < size.0 + 7 || t.button_size.1 < size.1 + 6 {
-                        t.button_size = (size.0 + 7, size.1 + 7);
+                    // A side of 0 is 1, and the buttons are the images
+                    // and their padding, smaller too. Windows Server 2022
+                    // and 2025, comctl32 version 5 (#1008; bars1008.c, run
+                    // 50509578644): 0 x 0 and 1 x 1 make buttons 8 x 7,
+                    // 20 x 10 27 x 16, from the 23 x 22 a toolbar starts
+                    // with; a TBSTYLE_LIST toolbar's labels laid out
+                    // later are 1 wider for the 1.
+                    // The same size again changes nothing (#730: the
+                    // button size TB_SETBUTTONSIZE gave stays).
+                    let size = (size.0.max(1), size.1.max(1));
+                    if size != t.bitmap_size {
+                        t.bitmap_size = size;
+                        t.button_size = (size.0 + 7, size.1 + 6);
                     }
                 }
             });
@@ -2494,6 +2514,9 @@ pub struct StatusBar {
     texts: HashMap<u32, (Vec<u16>, u32)>,
     simple: bool,
     simple_text: Vec<u16>,
+    /// Its parts leave room for a size grip without SBARS_SIZEGRIP:
+    /// made in a WS_THICKFRAME parent, not CCS_TOP (`grip_room`).
+    sizable_parent: bool,
 }
 
 fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) -> R) -> R {
@@ -2501,9 +2524,24 @@ fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) ->
     f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().status_bars.entry(hwnd).or_default())
 }
 
+/// How much a status bar's last part leaves at its right for the size
+/// grip: 18 with SBARS_SIZEGRIP, and without it when the bar was made in
+/// a parent with WS_THICKFRAME (not CCS_TOP). Windows Server 2022 and
+/// 2025, comctl32 version 5 (#1008; bars985.c, run 50504366329, and
+/// bars1008.c, run 50509578644): SB_GETRECT's right is 386 in a client
+/// 404 wide, SBARS_SIZEGRIP or not, in a WS_OVERLAPPEDWINDOW and a
+/// WS_POPUP | WS_THICKFRAME (268 of 286); 404 under CCS_TOP, in a
+/// WS_POPUP, a WS_POPUP | WS_CAPTION, a WS_CHILD of a sizable window, a
+/// window that had no WS_THICKFRAME when the bar was made (and has it
+/// now); the bar's style does not change.
+fn grip_room(style: u32, sizable_parent: bool) -> i32 {
+    if style & SBARS_SIZEGRIP != 0 || sizable_parent { 18 } else { 0 }
+}
+
 fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
     let (width, height) = client(ctx, hwnd);
-    let grip = if style_of(ctx, hwnd) & SBARS_SIZEGRIP != 0 { 14 } else { 0 };
+    let style = style_of(ctx, hwnd);
+    let grip = grip_room(style, with_status(ctx, hwnd, |s| s.sizable_parent));
     with_status(ctx, hwnd, |status| {
         if status.simple || status.parts.is_empty() {
             return vec![Rect::new(0, 2, width - grip, height)];
@@ -2714,6 +2752,12 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             // (CreateWindowEx(STATUSCLASSNAME, "Ready", ...) shows
             // "Ready" on Windows: the MIRROR guest's run 50470740686).
             give_bar_font(ctx, hwnd);
+            let sizable_parent = {
+                let shared = ctx.shared.borrow();
+                let (parent, style) = shared.gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.style));
+                shared.gui.window(parent).is_some_and(|p| p.style & user::WS_THICKFRAME != 0) && style & 3 != CCS_TOP
+            };
+            with_status(ctx, hwnd, |s| s.sizable_parent = sizable_parent);
             let title = ctx.shared.borrow().gui.window(hwnd).map(|w| unicode::title_units(&w.title)).unwrap_or_default();
             if !title.is_empty() {
                 with_status(ctx, hwnd, |s| {
@@ -3442,7 +3486,7 @@ mod tests {
             add_buttons(&ctx, &mut memory, hwnd, &[(-2, 701, BTNS_SHOWTEXT | BTNS_AUTOSIZE, NAME), (-2, 702, BTNS_SHOWTEXT | BTNS_AUTOSIZE, "Open")]);
             let (long, short) = (width_of(&ctx, NAME), width_of(&ctx, "Open"));
             assert!(long > short && short > 0);
-            let height = 15.max(13) + PAD.1;
+            let height = 16.max(13) + PAD.1;
             assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + long + PAD.0, height), "{ptr}: TB_GETBUTTONSIZE");
             let first = item_rect(&ctx, &mut memory, hwnd, 0);
             // (2 down: #985.)
@@ -3469,16 +3513,16 @@ mod tests {
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (23, 22), "the default");
         let _ = memory.write_bytes(0x2_1000, b"One\0Two\0\0");
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x41C, 0, 0x2_1000), 0, "TB_ADDSTRINGA");
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 15 + PAD.1 + 1 + 13), "a line's room");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 16 + PAD.1 + 1 + 13), "a line's room");
         add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "A rather long label"), (1, 2, 0, "B")]);
         let long = width_of(&ctx, "A rather long label");
-        let size = (PAD.0 + long, 15 + PAD.1 + 1 + 13);
+        let size = (PAD.0 + long, 16 + PAD.1 + 1 + 13);
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), size);
         assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(size.0, 2, 2 * size.0, 2 + size.1), "as wide as the widest, 2 down (#985)");
         // TB_SETBUTTONSIZE may crop the text again; never below the image
         // and its padding.
         toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 3 | 3 << 16);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (16 + 7, 15 + 6));
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (16 + 7, 16 + 6));
     }
 
     /// #730: TBSTYLE_EX_MIXEDBUTTONS shows only BTNS_SHOWTEXT labels; a
@@ -3521,7 +3565,7 @@ mod tests {
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0xFFFF | 0xFFFF << 16);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 0, 0), 1, "TB_SETMAXTEXTROWS");
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43D, 0, 0), 0, "TB_GETTEXTROWS");
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 15 + PAD.1), "the image and its padding");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + 16, 16 + PAD.1), "the image and its padding");
     }
 
     /// #730: a toolbar of images alone keeps the sizes it was given:
@@ -3577,7 +3621,7 @@ mod tests {
         let under = Metrics { images: 1, ..Metrics::default() };
         let rect = Rect::new(0, 0, 50, 36);
         let r = text_rect(&toolbar, &under, &button, rect);
-        assert_eq!(r, Rect::new(EDGE, PAD.1 / 2 + 15 + 1, 50 - EDGE, 36));
+        assert_eq!(r, Rect::new(EDGE, PAD.1 / 2 + 16 + 1, 50 - EDGE, 36));
         assert_eq!(text_origin(&under, r, 10), (EDGE + (46 - 10) / 2, r.top));
         assert_eq!(image_origin(&toolbar, &under, &button, rect, (16, 15)), ((50 - 16) / 2, PAD.1 / 2));
         let pressed = Button { state: TBSTATE_ENABLED | TBSTATE_PRESSED, ..button.clone() };
@@ -4331,7 +4375,7 @@ mod tests {
         let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
         add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "Properties"), (1, 2, 0, "Go")]);
         let small = size_of_buttons(&ctx, &mut memory, hwnd);
-        assert_eq!(small, (PAD.0 + width_of(&ctx, "Properties"), 15 + PAD.1 + 1 + 13));
+        assert_eq!(small, (PAD.0 + width_of(&ctx, "Properties"), 16 + PAD.1 + 1 + 13));
         let big = font(&ctx, "MS Sans Serif", -24);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, big, 1), 0);
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), big, "WM_GETFONT");
@@ -4340,7 +4384,7 @@ mod tests {
         let units: Vec<u16> = "Properties".encode_utf16().collect();
         let wide = crate::win32::ttfont::FaceLine::new(&ctx, face, &units).width(face);
         assert!(wide > small.0 - PAD.0);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + wide, 15 + PAD.1 + 1 + face.height));
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (PAD.0 + wide, 16 + PAD.1 + 1 + face.height));
         let m = metrics(&ctx, hwnd);
         assert_eq!(m.text_height, face.height);
         let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
@@ -4555,10 +4599,10 @@ mod tests {
         add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, 0, "Open the selected file"), (1, 2, 0, "Go")]);
         let cap = PAD.0 + width_of(&ctx, "Open the selected");
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, (cap as u32) << 16);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 15 + PAD.1 + 1 + 13), "one line, cut");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 16 + PAD.1 + 1 + 13), "one line, cut");
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43C, 2, 0), 1, "TB_SETMAXTEXTROWS");
         assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x43D, 0, 0), 2);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 15 + PAD.1 + 1 + 2 * 13), "two lines");
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (cap, 16 + PAD.1 + 1 + 2 * 13), "two lines");
         let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
         let m = metrics(&ctx, hwnd);
         let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
@@ -4569,7 +4613,7 @@ mod tests {
         assert_eq!(labels[1].as_ref().unwrap().lines.len(), 1);
         // Labels that fit stay on one line: the buttons one line tall.
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43B, 0, 0xFFFF | 0xFFFF << 16);
-        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).1, 15 + PAD.1 + 1 + 13);
+        assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd).1, 16 + PAD.1 + 1 + 13);
     }
 
     /// #918: TB_HITTEST answers a button's index, a negative for a
@@ -4762,5 +4806,250 @@ mod tests {
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.width, w.height)), Some((301 - (line + 7), 404, line + 7)));
         status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font(&ctx, "MS Shell Dlg", -11), 1);
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height), Some(20), "DEFAULT_GUI_FONT");
+    }
+
+    // ── #1008: what else bars985.c found ─────────────────────────────
+
+    /// A toolbar as `scripts/windows-oracle/bars985.c` makes it: a child
+    /// 300 x 40 at 10,150 (CCS_NOPARENTALIGN | CCS_NORESIZE and `style`),
+    /// WM_NCCREATE and WM_CREATE, `font` given (0: none), TB_SETBITMAPSIZE
+    /// 0 x 0 if `bitmap0`, the standard small images if `standard`, and
+    /// "First", "Second" (BTNS_AUTOSIZE) and "Ab" (not). Its client height,
+    /// TB_GETBUTTONSIZE and the three TB_GETITEMRECTs.
+    fn bars985_toolbar(style: u32, bitmap0: bool, font: impl Fn(&ApiContext) -> u32, standard: bool) -> (i32, (i32, i32), Vec<Rect>) {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let hwnd = 0x700;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x300, width: 420, height: 340, visible: true, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow {
+                hwnd,
+                parent: 0x300,
+                class: "ToolbarWindow32".into(),
+                style: user::WS_CHILD | CCS_NOPARENTALIGN | CCS_NORESIZE | style,
+                x: 10,
+                y: 150,
+                width: 300,
+                height: 40,
+                visible: true,
+                ..Default::default()
+            });
+        }
+        toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        let given = font(&ctx);
+        if given != 0 {
+            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, given, 0);
+        }
+        if bitmap0 {
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, 0);
+        }
+        if standard {
+            // HINST_COMMCTRL, IDB_STD_SMALL_COLOR
+            for (at, value) in [(0x2_6000, u32::MAX), (0x2_6004, u32::MAX), (0x2_6008, 0), (0x2_600C, 0)] {
+                memory.write_u32(at, value).unwrap();
+            }
+            assert_eq!(toolbar_proc(&ctx, &mut memory, hwnd, 0x413, 15, 0x2_6000), 0, "TB_ADDBITMAP");
+        }
+        let image = |i: i32| if standard { i } else { I_IMAGENONE };
+        add_buttons(&ctx, &mut memory, hwnd, &[(image(0), 1, BTNS_AUTOSIZE, "First"), (image(1), 2, BTNS_AUTOSIZE, "Second"), (image(2), 3, 0, "Ab")]);
+        let rects = (0..3).map(|i| item_rect(&ctx, &mut memory, hwnd, i)).collect();
+        (client(&ctx, hwnd).1, size_of_buttons(&ctx, &mut memory, hwnd), rects)
+    }
+
+    /// #1008: a toolbar's buttons as Windows Server 2022 and 2025 size
+    /// them, comctl32 version 5 (`scripts/windows-oracle/bars985.c`, run
+    /// 50504366329, kept as `testdata/bars985-windows.txt`), every
+    /// toolbar of that run replayed. In the bar's own font, Segoe UI 9,
+    /// Windows' lines are 15 high and OTW's Selawik's 16 (as Windows'
+    /// Selawik's), so there the heights are 1 more; in DEFAULT_GUI_FONT
+    /// they are Windows' own.
+    #[test]
+    fn a_toolbars_buttons_are_as_windows_sizes_them() {
+        const ORACLE: &str = include_str!("testdata/bars985-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let mut checked = 0;
+        let mut failed = Vec::new();
+        for line in ORACLE.lines().filter_map(|l| l.strip_prefix("  toolbar, ")) {
+            let (name, rest) = line.split_once(": window ").unwrap();
+            let gui = name.ends_with("DEFAULT_GUI_FONT");
+            let style = [("TBSTYLE_LIST", TBSTYLE_LIST), ("TBSTYLE_FLAT", TBSTYLE_FLAT), ("CCS_NODIVIDER", CCS_NODIVIDER)].iter().filter(|(n, _)| name.split(", ").next().unwrap().split(" | ").any(|p| p == *n)).fold(0, |s, (_, v)| s | v);
+            let shell = |ctx: &ApiContext| if gui { font(ctx, "MS Shell Dlg", -11) } else { 0 };
+            let (client_height, size, rects) = bars985_toolbar(style, name.contains("bitmaps 0 x 0"), shell, name.contains("standard images"));
+            // (A TBSTYLE_LIST button's height is the larger of the line
+            // and the image, 16: the same in both fonts.)
+            let taller = if gui || (style & TBSTYLE_LIST != 0 && !name.contains("bitmaps 0 x 0")) {
+                0
+            } else {
+                let ctx = ApiContext::default();
+                let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+                if !has_selawik(&ctx, segoe) {
+                    eprintln!("skipping {name}: Segoe UI is not Selawik here");
+                    continue;
+                }
+                LabelFont::of(&ctx, segoe).height() - 15
+            };
+            let (head, items) = rest.split_once("; TB_GETITEMRECT").unwrap();
+            let w = numbers(head);
+            // 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6
+            // Without CCS_NODIVIDER Windows' divider is non-client (a
+            // client 38 high) and OTW's in the client area: only the
+            // buttons' columns and heights are compared there.
+            let divider = style & CCS_NODIVIDER == 0;
+            let mut bad = Vec::new();
+            if !divider && client_height != w[5] { bad.push(format!("client {client_height} want {}", w[5])); }
+            if size != (w[6], w[7] + taller) { bad.push(format!("size {size:?} want {:?}", (w[6], w[7] + taller))); }
+            let windows: Vec<Rect> = items.split_whitespace().map(|item| {
+                let n = numbers(item.split_once(':').unwrap().1);
+                Rect::new(n[0], n[1], n[2], n[3] + taller)
+            }).collect();
+            let columns = |r: &[Rect]| r.iter().map(|r| (r.left, r.right, if divider { r.height() } else { r.top })).collect::<Vec<_>>();
+            if columns(&rects) != columns(&windows) || (!divider && rects != windows) { bad.push(format!("rects {rects:?} want {windows:?}")); }
+            if !bad.is_empty() { failed.push(format!("{name}: {}", bad.join("; "))); }
+            checked += 1;
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+        assert!(checked >= 3, "{checked}");
+    }
+
+    /// #1008: a toolbar's bitmap size and the buttons' size it makes, step
+    /// by step, as Windows Server 2022 and 2025 have them, comctl32
+    /// version 5 (`scripts/windows-oracle/bars1008.c`, run 50509578644,
+    /// kept as `testdata/bars1008-windows.txt`; both images the same):
+    /// the bitmaps are 16 x 16 until told otherwise (the standard small
+    /// images too), a side of 0 is 1, TB_SETBITMAPSIZE without labels
+    /// makes the buttons the images and 7, 6. Labels in Segoe UI 9: a line
+    /// of 15 there, Selawik's 16 here, so a line under the image is 1
+    /// higher here, and a TBSTYLE_LIST button by as much as the line
+    /// passes the image. A TBSTYLE_LIST toolbar's size before it has
+    /// labels is left out (27 wide as made, the image and 27 after
+    /// TB_SETBITMAPSIZE: not done).
+    #[test]
+    fn a_toolbars_bitmap_size_sizes_its_buttons_as_on_windows() {
+        const ORACLE: &str = include_str!("testdata/bars1008-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let ctx = ApiContext::default();
+        let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+        if !has_selawik(&ctx, segoe) {
+            eprintln!("skipping: Segoe UI is not Selawik here");
+            return;
+        }
+        let line = LabelFont::of(&ctx, segoe).height();
+        let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("toolbars")).skip(1).peekable();
+        let mut failed = Vec::new();
+        let mut checked = 0;
+        while let Some(name) = lines.next_if(|l| l.starts_with("  toolbar, ")).map(|l| l.trim_start_matches("  toolbar, ")) {
+            let list = name.starts_with("TBSTYLE_LIST");
+            let labels = !name.contains("no labels");
+            let standard = name.contains("standard images");
+            let set = name.split_once("bitmaps ").map(|(_, size)| {
+                let n = numbers(size);
+                (n[0], n[1])
+            });
+            let bitmap = set.map_or((16, 16), |(w, h)| (w.max(1), h.max(1)));
+            // How much higher OTW's buttons are for its line of 16.
+            let taller = match (labels, list) {
+                (false, _) => 0,
+                (true, false) => line - 15,
+                (true, true) => bitmap.1.max(line) - bitmap.1.max(15),
+            };
+            let (c, mut memory, hwnd) = labelled_toolbar(8, if list { TBSTYLE_LIST } else { 0 });
+            let ctx = c;
+            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
+            toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+            let mut steps = Vec::new();
+            steps.push(("made", size_of_buttons(&ctx, &mut memory, hwnd)));
+            let lparam = |(w, h): (i32, i32)| w as u32 | (h as u32) << 16;
+            if let Some(size) = set {
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, lparam(size));
+                steps.push(("after TB_SETBITMAPSIZE", size_of_buttons(&ctx, &mut memory, hwnd)));
+            }
+            if standard {
+                for (at, value) in [(0x2_6000, u32::MAX), (0x2_6004, u32::MAX), (0x2_6008, 0), (0x2_600C, 0)] {
+                    memory.write_u32(at, value).unwrap();
+                }
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x413, 15, 0x2_6000);
+                steps.push(("after TB_ADDBITMAP IDB_STD_SMALL_COLOR", size_of_buttons(&ctx, &mut memory, hwnd)));
+            }
+            let image = |i: i32| if standard { i } else { I_IMAGENONE };
+            let texts = if labels { ["First", "Second", "Ab"] } else { [""; 3] };
+            add_buttons(&ctx, &mut memory, hwnd, &[(image(0), 1, 0, texts[0]), (image(1), 2, 0, texts[1]), (image(2), 3, 0, texts[2])]);
+            steps.push(("after the buttons", size_of_buttons(&ctx, &mut memory, hwnd)));
+            if let Some(size) = set {
+                toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, lparam(size));
+                steps.push(("after TB_SETBITMAPSIZE again", size_of_buttons(&ctx, &mut memory, hwnd)));
+            }
+            let labelled_yet = |step: &str| labels && (step.starts_with("after the buttons") || step.ends_with("again"));
+            for (step, ours) in steps {
+                let windows = lines.next().unwrap();
+                assert!(windows.trim_start().starts_with(step), "{name}: {step} / {windows}");
+                if list && !labelled_yet(step) {
+                    continue;
+                }
+                let n = numbers(windows.rsplit_once("TB_GETBUTTONSIZE").unwrap().1);
+                let want = (n[0], n[1] + if labelled_yet(step) { taller } else { 0 });
+                if ours != want {
+                    failed.push(format!("{name}, {step}: {ours:?}, Windows {want:?}"));
+                }
+                checked += 1;
+            }
+            let windows = numbers(lines.next().unwrap().trim_start().strip_prefix("button 2:").unwrap());
+            let ours = item_rect(&ctx, &mut memory, hwnd, 2);
+            let want = Rect::new(windows[0], windows[1], windows[2], windows[3] + taller);
+            if ours != want {
+                failed.push(format!("{name}, button 2: {ours:?}, Windows {want:?}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+        assert!(checked >= 30, "{checked}");
+    }
+
+    /// #1008: where a status bar's last part ends, replayed from Windows
+    /// Server 2025, comctl32 version 5 (`scripts/windows-oracle/bars1008.c`,
+    /// run 50509578644, kept as `testdata/bars1008-windows.txt`; Server
+    /// 2022 the same): 18 short of the bar's right with SBARS_SIZEGRIP or
+    /// in a parent that was sizable when it was made, not under CCS_TOP;
+    /// part 1 of two (100, -1) from 102.
+    #[test]
+    fn a_status_bar_leaves_room_for_a_grip_as_windows_does() {
+        const ORACLE: &str = include_str!("testdata/bars1008-windows.txt");
+        const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let cases: [(&str, u32, u32, i32); 6] = [
+            ("no grip in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, 0, 404),
+            ("SBARS_SIZEGRIP in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, SBARS_SIZEGRIP, 404),
+            ("no grip, CCS_TOP, in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, CCS_TOP, 404),
+            ("no grip in a WS_POPUP | WS_THICKFRAME", user::WS_POPUP | user::WS_THICKFRAME, 0, 286),
+            ("no grip in a WS_POPUP | WS_CAPTION", user::WS_POPUP | 0x00C0_0000, 0, 284),
+            ("no grip in a WS_CHILD of a WS_OVERLAPPEDWINDOW", user::WS_CHILD, 0, 300),
+        ];
+        for (name, parent_style, style, width) in cases {
+            let line = ORACLE.lines().find_map(|l| l.strip_prefix(&format!("  status bar, {name}: "))).unwrap();
+            let windows = numbers(line.split_once("SB_GETRECT 0").unwrap().1);
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+            let (parent, hwnd) = (0x300, 0x400);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, style: parent_style, width, height: 200, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD | style, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+            }
+            status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+            let height = ctx.shared.borrow().gui.window(hwnd).unwrap().height;
+            assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40A, 0, 0x2_0000), 1, "{name}: SB_GETRECT");
+            let rect = gdi::read_rect(&mut memory, 0x2_0000).unwrap();
+            assert_eq!(rect, Rect::new(windows[0], windows[1], windows[2], height), "{name}");
+            for (at, value) in [(0x2_1000, 100u32), (0x2_1004, u32::MAX)] {
+                memory.write_u32(at, value).unwrap();
+            }
+            status_proc(&ctx, &mut memory, hwnd, 0x404, 2, 0x2_1000); // SB_SETPARTS
+            status_proc(&ctx, &mut memory, hwnd, 0x40A, 1, 0x2_0000);
+            assert_eq!(gdi::read_rect(&mut memory, 0x2_0000).unwrap(), Rect::new(windows[5], windows[6], windows[7], height), "{name}: part 1");
+        }
+        // Made before the parent was sizable: no room.
+        let line = ORACLE.lines().find(|l| l.contains("made without WS_THICKFRAME, the parent sizable afterwards")).unwrap();
+        assert!(line.ends_with("SB_GETRECT 0 0 2 404 22"), "{line}");
+        assert_eq!((grip_room(0, false), grip_room(SBARS_SIZEGRIP, false), grip_room(0, true)), (0, 18, 18));
     }
 }

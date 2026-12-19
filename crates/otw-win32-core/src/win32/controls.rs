@@ -11408,6 +11408,14 @@ mod tests {
         assert_eq!(made(LBS_OWNERDRAWFIXED, 0), (vec![asked], 16, vec![0, 16, 150, 32]), "left alone");
         assert_eq!(made(0, 18), (vec![], 16, vec![0, 16, 150, 32]), "not owner-drawn");
         assert_eq!(made(LBS_OWNERDRAWFIXED | LBS_COMBOBOX, 18).0, vec![], "a combo box's list");
+        // #1008 (bars985.c, run 50504366329; #997 made it so): an
+        // LBS_OWNERDRAWVARIABLE list asks nothing as it is made and asks
+        // for each item as it is added (item 0, then 1, height 16; its
+        // width and data are whatever the caller had there), keeping each
+        // answer: "LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36".
+        let (asked, height, rect) = made(LBS_OWNERDRAWVARIABLE, 18);
+        assert_eq!(asked.iter().map(|(w, f)| (*w, f[0], f[1], f[2], f[4])).collect::<Vec<_>>(), [(90, ODT_LISTBOX, 90, 0, 16), (90, ODT_LISTBOX, 90, 1, 16)]);
+        assert_eq!((height, rect), (18, vec![0, 18, 150, 36]));
     }
 
     #[test]
