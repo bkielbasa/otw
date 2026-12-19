@@ -967,8 +967,41 @@ fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
+/// How far down the first row of buttons is: 2, a flat toolbar's 0
+/// under CCS_NODIVIDER (without it OTW keeps the divider's 2 pixels in
+/// the client area). Windows Server 2022 and 2025, comctl32 version 5
+/// (#985; `scripts/windows-oracle/bars985.c`, run 50504366329, and
+/// tabs917.c, run 50482346371): a CCS_NODIVIDER toolbar's buttons are at
+/// 2, a TBSTYLE_FLAT one's at 0; without CCS_NODIVIDER the divider is
+/// non-client (a client 38 high in a window of 40) and the buttons at 2
+/// and 0 below it.
 fn toolbar_top(ctx: &ApiContext, hwnd: u32) -> i32 {
-    if style_of(ctx, hwnd) & CCS_NODIVIDER != 0 { 0 } else { 2 }
+    top_margin(style_of(ctx, hwnd))
+}
+
+fn top_margin(style: u32) -> i32 {
+    if style & CCS_NODIVIDER != 0 && style & TBSTYLE_FLAT != 0 { 0 } else { 2 }
+}
+
+/// The font a toolbar, a status bar and a rebar have before WM_SETFONT
+/// (WM_GETFONT answers it): the icon title and status font, Segoe UI 9
+/// (12 pixels, lines 15 high; OTW's stand-in, Selawik, has lines of 16,
+/// as on Windows). Windows Server 2022 and 2025, comctl32
+/// version 5 (#985; bars985.c, run 50504366329): all three answer
+/// WM_GETFONT with "Segoe UI" -12, and size themselves by it: a
+/// TBSTYLE_LIST button "First" 33 x 21 (its label 22 and 11), a status
+/// bar 22 high.
+pub(crate) fn give_bar_font(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let font = crate::win32::controls::command_link_fonts(ctx).1;
+    let mut shared = ctx.shared.borrow_mut();
+    match shared.gui.window_mut(hwnd) {
+        Some(w) if w.font == 0 => {
+            w.font = font;
+            font
+        }
+        Some(w) => w.font,
+        None => 0,
+    }
 }
 
 fn rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
@@ -1876,9 +1909,12 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         0x0001 => {
-            // WM_CREATE: the owner is the parent.
+            // WM_CREATE: the owner is the parent; the labels' font the
+            // bars' own (#985).
             let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
             with_toolbar(ctx, hwnd, |t| t.parent = parent);
+            give_bar_font(ctx, hwnd);
+            measure_labels(ctx, hwnd);
             0
         }
         0x0002 => {
@@ -2500,7 +2536,9 @@ fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// How high a status bar is: the GUI face's 20, and as much as its font
 /// needs: a line and 7 in comctl32 version 5, a line and 4 in version 6
 /// (#885; Windows, LABELS guests, run 50394543470: in DejaVu Sans 16, a
-/// line of 19, the bar is 26 high and 23).
+/// line of 19, the bar is 26 high and 23). Version 5 again (#985;
+/// bars985.c, run 50504366329): in its own font, Segoe UI 9 (lines of
+/// 15), 22; in DEFAULT_GUI_FONT (13) 20, in the System font (16) 23.
 fn status_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     let line = LabelFont::of_window(ctx, hwnd).height();
     STATUS_HEIGHT.max(line + if ctx.shared.borrow().uxtheme.themed { 4 } else { 7 })
@@ -2675,6 +2713,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             // The name it is made with is its first part's text
             // (CreateWindowEx(STATUSCLASSNAME, "Ready", ...) shows
             // "Ready" on Windows: the MIRROR guest's run 50470740686).
+            give_bar_font(ctx, hwnd);
             let title = ctx.shared.borrow().gui.window(hwnd).map(|w| unicode::title_units(&w.title)).unwrap_or_default();
             if !title.is_empty() {
                 with_status(ctx, hwnd, |s| {
@@ -3406,8 +3445,9 @@ mod tests {
             let height = 15.max(13) + PAD.1;
             assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (2 * EDGE + 16 + long + PAD.0, height), "{ptr}: TB_GETBUTTONSIZE");
             let first = item_rect(&ctx, &mut memory, hwnd, 0);
-            assert_eq!(first, Rect::new(0, 0, 2 * EDGE + long + PAD.0, height));
-            assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(first.right, 0, first.right + 2 * EDGE + short + PAD.0, height));
+            // (2 down: #985.)
+            assert_eq!(first, Rect::new(0, 2, 2 * EDGE + long + PAD.0, 2 + height));
+            assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(first.right, 2, first.right + 2 * EDGE + short + PAD.0, 2 + height));
             // TBIF_SIZE gives the width as laid out.
             let info = 0x2_4000;
             let view = crate::win32::x64::View::new(&memory, &TBBUTTONINFO, info);
@@ -3434,7 +3474,7 @@ mod tests {
         let long = width_of(&ctx, "A rather long label");
         let size = (PAD.0 + long, 15 + PAD.1 + 1 + 13);
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), size);
-        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(size.0, 0, 2 * size.0, size.1), "as wide as the widest");
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1), Rect::new(size.0, 2, 2 * size.0, 2 + size.1), "as wide as the widest, 2 down (#985)");
         // TB_SETBUTTONSIZE may crop the text again; never below the image
         // and its padding.
         toolbar_proc(&ctx, &mut memory, hwnd, 0x41F, 0, 3 | 3 << 16);
@@ -3499,7 +3539,7 @@ mod tests {
         toolbar_proc(&ctx, &mut memory, hwnd, 0x430, 0, 0);
         add_buttons(&ctx, &mut memory, hwnd, &[(2, 3, 0, "")]);
         assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), (30, 28));
-        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0), Rect::new(0, 0, 30, 28), "BTNS_AUTOSIZE without a label");
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0), Rect::new(0, 2, 30, 30), "BTNS_AUTOSIZE without a label, 2 down (#985)");
         let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
         let m = metrics(&ctx, hwnd);
         assert_eq!(image_origin(&toolbar, &m, &toolbar.buttons[1], Rect::new(30, 0, 60, 28), (16, 16)), (37, 6), "centred");
@@ -4608,5 +4648,119 @@ mod tests {
             assert_eq!(hit(second.right + 30, first.top + 8), -3, "{ptr}");
             assert_eq!(hit(-1, first.top + 8), -3, "{ptr}");
         }
+    }
+
+    // ── #985: the bars' own font; a toolbar's top margin ─────────────
+
+    /// Whether "Segoe UI" is Selawik here (the fonts folder).
+    fn has_selawik(ctx: &ApiContext, handle: u32) -> bool {
+        crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).is_some_and(|f| f.face.win_family == "Selawik")
+    }
+
+    /// A toolbar made as the MIRROR guest's "leftovers" makes it (#985):
+    /// a child 300 x 28 of a window, CCS_NOPARENTALIGN | CCS_NORESIZE and
+    /// `style`, through WM_NCCREATE and WM_CREATE, TB_SETBITMAPSIZE 0 x 0
+    /// (with `font` given first, 0: none), buttons "First" and "Second"
+    /// (I_IMAGENONE, BTNS_AUTOSIZE). Their rectangles and WM_GETFONT.
+    fn leftover_toolbar(style: u32, font: impl Fn(&ApiContext) -> u32) -> (Option<(Rect, Rect)>, u32, u32) {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let hwnd = 0x700;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x300, width: 420, height: 340, visible: true, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow {
+                hwnd,
+                parent: 0x300,
+                class: "ToolbarWindow32".into(),
+                style: user::WS_CHILD | CCS_NOPARENTALIGN | CCS_NORESIZE | style,
+                width: 300,
+                height: 28,
+                visible: true,
+                ..Default::default()
+            });
+        }
+        toolbar_proc(&ctx, &mut memory, hwnd, user::WM_NCCREATE, 0, 0);
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+        let got = toolbar_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0);
+        let given = font(&ctx);
+        if given != 0 {
+            toolbar_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, given, 0);
+        }
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x420, 0, 0); // TB_SETBITMAPSIZE 0 x 0
+        add_buttons(&ctx, &mut memory, hwnd, &[(I_IMAGENONE, 1, BTNS_AUTOSIZE, "First"), (I_IMAGENONE, 2, BTNS_AUTOSIZE, "Second")]);
+        let rects = has_selawik(&ctx, segoe).then(|| (item_rect(&ctx, &mut memory, hwnd, 0), item_rect(&ctx, &mut memory, hwnd, 1)));
+        (rects, got, segoe)
+    }
+
+    /// #985: a toolbar has a font before WM_SETFONT, Segoe UI 9, which
+    /// WM_GETFONT answers and its labels are measured in; its rows of
+    /// buttons start 2 down, a TBSTYLE_FLAT one's at 0, CCS_NODIVIDER or
+    /// not. Windows Server 2022 and 2025, comctl32 version 5: the MIRROR
+    /// guest's "leftovers" (runs 50496433591, 50497192720: "the
+    /// toolbar's TB_GETITEMRECT 0: 0 2 33 23") and
+    /// `scripts/windows-oracle/bars985.c` (run 50504366329: WM_GETFONT
+    /// "Segoe UI" -12, lines of 15, "First" 22 and "Second" 39 wide;
+    /// "TBSTYLE_LIST | CCS_NODIVIDER, bitmaps 0 x 0, no images" 0,2..33,23
+    /// 33,2..83,23; with TBSTYLE_FLAT 0,0..33,21; in DEFAULT_GUI_FONT
+    /// 0,2..30,21 30,2..78,21).
+    #[test]
+    fn a_toolbar_is_in_segoe_ui_9_and_its_buttons_are_2_down() {
+        let none = |_: &ApiContext| 0;
+        let (rects, got, segoe) = leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER, none);
+        assert!(segoe != 0 && got == segoe, "WM_GETFONT: the bars' font");
+        let Some(rects) = rects else {
+            eprintln!("skipping: Segoe UI is not Selawik here");
+            return;
+        };
+        // Windows' Segoe UI has lines of 15, OTW's stand-in Selawik of
+        // 16 (as Windows has Selawik: fontadv-windows.txt, "h -12 tm 16"):
+        // the buttons are a line and 6 high, 21 there, 22 here; their
+        // widths are the same.
+        let line = {
+            let ctx = ApiContext::default();
+            let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+            LabelFont::of(&ctx, segoe).height()
+        };
+        assert_eq!(line, 16, "Selawik -12");
+        let h = line + 6;
+        assert_eq!(rects, (Rect::new(0, 2, 33, 2 + h), Rect::new(33, 2, 83, 2 + h)));
+        assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER | TBSTYLE_FLAT, none).0, Some((Rect::new(0, 0, 33, h), Rect::new(33, 0, 83, h))), "flat");
+        let gui = |ctx: &ApiContext| font(ctx, "MS Shell Dlg", -11);
+        assert_eq!(leftover_toolbar(TBSTYLE_LIST | CCS_NODIVIDER, gui).0, Some((Rect::new(0, 2, 30, 21), Rect::new(30, 2, 78, 21))), "DEFAULT_GUI_FONT");
+        assert_eq!((top_margin(CCS_NODIVIDER), top_margin(CCS_NODIVIDER | TBSTYLE_FLAT), top_margin(0), top_margin(TBSTYLE_FLAT)), (2, 0, 2, 2));
+    }
+
+    /// #985: a status bar's own font is Segoe UI 9 too, and in it the bar
+    /// is a line of 15 and 7 high: 22, with or without SBARS_SIZEGRIP.
+    /// Windows Server 2022 and 2025, comctl32 version 5 (the MIRROR
+    /// guest's "leftovers", run 50497192720: "a status bar with
+    /// SBARS_SIZEGRIP: ... 22 high"; bars985.c, run 50504366329: 22 in a
+    /// WS_OVERLAPPEDWINDOW and in a WS_POPUP, 20 in DEFAULT_GUI_FONT).
+    #[test]
+    fn a_status_bar_is_in_segoe_ui_9_and_22_high() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (parent, hwnd) = (0x300, 0x400);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 404, height: 301, visible: true, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD | SBARS_SIZEGRIP, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+        }
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0), 0);
+        let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), segoe, "WM_GETFONT");
+        if !has_selawik(&ctx, segoe) {
+            eprintln!("skipping: Segoe UI is not Selawik here");
+            return;
+        }
+        // A line and 7: Windows' Segoe UI's 15 make 22, OTW's Selawik's
+        // 16 (Windows' too) 23.
+        let line = LabelFont::of(&ctx, segoe).height();
+        assert_eq!(line, 16, "Selawik -12");
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.width, w.height)), Some((301 - (line + 7), 404, line + 7)));
+        status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font(&ctx, "MS Shell Dlg", -11), 1);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height), Some(20), "DEFAULT_GUI_FONT");
     }
 }

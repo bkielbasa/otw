@@ -3821,6 +3821,39 @@ fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     answered
 }
 
+/// An LBS_OWNERDRAWFIXED list box (not a combo box's list) asks its
+/// parent how high its rows are as it is made, and keeps the answer
+/// whatever font it is given after. Windows Server 2022 and 2025 (#985;
+/// `scripts/windows-oracle/bars985.c`, run 50504366329): WM_MEASUREITEM
+/// with wParam the id, CtlType ODT_LISTBOX, CtlID the id, itemID 0 (2022
+/// leaves something else there), itemWidth 0, itemHeight the row's
+/// height it would have (16, the System font's) and itemData 0, before
+/// CreateWindowEx returns; an answer of 18 puts item 1 at 18..36, one
+/// left alone keeps 16. (An LBS_OWNERDRAWVARIABLE one asks of each item
+/// as it is added instead: not done here.)
+fn list_measure_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some((parent, id, height)) = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == LBS_OWNERDRAWFIXED && w.style & LBS_COMBOBOX == 0 && w.control.combo_of == 0).map(|w| (w.parent, w.id, lb_item_height(w))) else {
+        return;
+    };
+    let at = user::scratch(ctx, 32);
+    if at == 0 || parent == 0 {
+        user::free_scratch(ctx, at);
+        return;
+    }
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
+    for (index, value) in [ODT_LISTBOX, id, 0, 0, height as u32, 0].into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+    send(ctx, memory, parent, WM_MEASUREITEM, id, at);
+    let answered = view.get32(memory, 4) as i32;
+    user::free_scratch(ctx, at);
+    if (1..=255).contains(&answered) {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.item_height = answered;
+        }
+    }
+}
+
 /// A list box made with WS_VSCROLL shows its scroll bar only while its
 /// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
 /// bar's range is the items, its page the rows that show.
@@ -4644,6 +4677,7 @@ fn listbox_proc(
                 w.control.selected = -1;
                 w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0;
             }
+            list_measure_rows(ctx, memory, hwnd);
             fit_list_scroll_bar(ctx, memory, hwnd);
             0
         }
@@ -11200,6 +11234,10 @@ mod tests {
     struct DrawItems {
         memory: Sparse,
         drawn: Vec<([u32; 5], (i32, i32, i32, i32), u32)>,
+        /// Each WM_MEASUREITEM: wParam and the MEASUREITEMSTRUCT's six
+        /// fields; `answer` its itemHeight (0: left alone).
+        measured: Vec<(u32, [u32; 6])>,
+        answer: u32,
     }
 
     impl GuestMemory for DrawItems {
@@ -11219,8 +11257,60 @@ mod tests {
                 let at = |i: usize| u32::from_le_bytes(d[i * 4..i * 4 + 4].try_into().unwrap());
                 self.drawn.push(([at(0), at(1), at(2), at(3), at(4)], (at(7) as i32, at(8) as i32, at(9) as i32, at(10) as i32), at(11)));
             }
+            if args[1] == WM_MEASUREITEM {
+                let d = self.memory.read_bytes(args[3], 24).unwrap();
+                let at = |i: usize| u32::from_le_bytes(d[i * 4..i * 4 + 4].try_into().unwrap());
+                self.measured.push((args[2], [at(0), at(1), at(2), at(3), at(4), at(5)]));
+                if self.answer != 0 {
+                    self.memory.write_u32(args[3] + 16, self.answer).unwrap();
+                }
+                return Some(1);
+            }
             Some(0)
         }
+    }
+
+    /// #985: an LBS_OWNERDRAWFIXED list box asks its parent how high its
+    /// rows are as it is made (WM_CREATE), as Windows Server 2022 and
+    /// 2025 do (`scripts/windows-oracle/bars985.c`, run 50504366329:
+    /// "WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0
+    /// itemHeight 16 itemData 0"), and keeps the answer: the MIRROR
+    /// guest's "leftovers" list box answered 18 and its item 1's
+    /// WM_DRAWITEM rcItem was 0 18 148 36 (runs 50496433591 and
+    /// 50497192720). Left alone it stays 16; a fixed list in a combo box
+    /// and a list that is not owner-drawn ask nothing.
+    #[test]
+    fn an_owner_drawn_fixed_list_box_asks_its_parent_for_its_row_height_as_it_is_made() {
+        let made = |style: u32, answer: u32| {
+            let ctx = ApiContext::default();
+            let mut program = DrawItems { answer, ..Default::default() };
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                hwnd: 0x30,
+                parent: 0x20,
+                id: 90,
+                class: "ListBox".into(),
+                style: WS_CHILD | 0x40 | style, // LBS_HASSTRINGS
+                width: 150,
+                height: 60,
+                visible: true,
+                ..Default::default()
+            });
+            listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+            for (address, text) in [(0x1000, &b"one\0"[..]), (0x1010, b"two\0")] {
+                program.memory.write_bytes(address, text).unwrap();
+                listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, address); // LB_ADDSTRING
+            }
+            let height = listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0); // LB_GETITEMHEIGHT
+            listbox_proc(&ctx, &mut program, 0x30, 0x0198, 1, 0x2000); // LB_GETITEMRECT
+            let rect: Vec<i32> = (0..4).map(|i| program.memory.read_u32(0x2000 + i * 4).unwrap() as i32).collect();
+            (program.measured, height, rect)
+        };
+        let asked = (90, [ODT_LISTBOX, 90, 0, 0, 16, 0]);
+        assert_eq!(made(LBS_OWNERDRAWFIXED, 18), (vec![asked], 18, vec![0, 18, 150, 36]));
+        assert_eq!(made(LBS_OWNERDRAWFIXED, 0), (vec![asked], 16, vec![0, 16, 150, 32]), "left alone");
+        assert_eq!(made(0, 18), (vec![], 16, vec![0, 16, 150, 32]), "not owner-drawn");
+        assert_eq!(made(LBS_OWNERDRAWFIXED | LBS_COMBOBOX, 18).0, vec![], "a combo box's list");
     }
 
     #[test]

@@ -1,0 +1,155 @@
+bars985: comctl32 5; a WS_OVERLAPPEDWINDOW 420 x 340, client 404 x 301
+fonts
+  SPI_GETICONTITLELOGFONT: "Segoe UI" lfHeight -12 weight 400; tmHeight 15 ascent 12 descent 3 ext.leading 0 ave 6; First 22x15 (DrawText 22) Second 39x15 (DrawText 39) Ready 32x15 (DrawText 32) Ab 15x15 (DrawText 15)
+  lfStatusFont: "Segoe UI" lfHeight -12 weight 400; tmHeight 15 ascent 12 descent 3 ext.leading 0 ave 6; First 22x15 (DrawText 22) Second 39x15 (DrawText 39) Ready 32x15 (DrawText 32) Ab 15x15 (DrawText 15)
+  DEFAULT_GUI_FONT: "MS Shell Dlg" lfHeight -11 weight 400; tmHeight 13 ascent 11 descent 2 ext.leading 0 ave 5; First 19x13 (DrawText 19) Second 37x13 (DrawText 37) Ready 31x13 (DrawText 31) Ab 13x13 (DrawText 13)
+  SYSTEM_FONT: "System" lfHeight 16 weight 700; tmHeight 16 ascent 13 descent 3 ext.leading 0 ave 7; First 29x16 (DrawText 29) Second 48x16 (DrawText 48) Ready 42x16 (DrawText 42) Ab 16x16 (DrawText 16)
+  a toolbar's WM_GETFONT: "Segoe UI" lfHeight -12 weight 400; tmHeight 15 ascent 12 descent 3 ext.leading 0 ave 6; First 22x15 (DrawText 22) Second 39x15 (DrawText 39) Ready 32x15 (DrawText 32) Ab 15x15 (DrawText 15)
+  a status bar's WM_GETFONT: "Segoe UI" lfHeight -12 weight 400; tmHeight 15 ascent 12 descent 3 ext.leading 0 ave 6; First 22x15 (DrawText 22) Second 39x15 (DrawText 39) Ready 32x15 (DrawText 32) Ab 15x15 (DrawText 15)
+  a rebar's WM_GETFONT: "Segoe UI" lfHeight -12 weight 400; tmHeight 15 ascent 12 descent 3 ext.leading 0 ave 6; First 22x15 (DrawText 22) Second 39x15 (DrawText 39) Ready 32x15 (DrawText 32) Ab 15x15 (DrawText 15)
+  SM_CXSCREEN 1024 SM_CYSCREEN 768 SM_CYBORDER 1 SM_CXVSCROLL 17 SM_CYHSCROLL 17 SM_CYCAPTION 23 SM_CYMENU 20
+toolbars (300 x 40, CCS_NOPARENTALIGN | CCS_NORESIZE; buttons "First" and "Second" BTNS_AUTOSIZE, "Ab" not)
+  toolbar, TBSTYLE_LIST | CCS_NODIVIDER, bitmaps 0 x 0, no images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..33,23 1:33,2..83,23 2:83,2..134,23
+  toolbar, TBSTYLE_LIST, bitmaps 0 x 0, no images: window 10,150..310,190 client 300 x 38; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..33,23 1:33,2..83,23 2:83,2..134,23
+  toolbar, TBSTYLE_LIST | TBSTYLE_FLAT | CCS_NODIVIDER, bitmaps 0 x 0, no images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,0..33,21 1:33,0..83,21 2:83,0..134,21
+  toolbar, TBSTYLE_LIST | TBSTYLE_FLAT, bitmaps 0 x 0, no images: window 10,150..310,190 client 300 x 38; TB_GETBUTTONSIZE 51 x 21; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,0..33,21 1:33,0..83,21 2:83,0..134,21
+  toolbar, TBSTYLE_LIST | CCS_NODIVIDER, no images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 66 x 22; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..33,24 1:33,2..83,24 2:83,2..149,24
+  toolbar, CCS_NODIVIDER, no images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 46 x 38; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..33,40 1:33,2..83,40 2:83,2..129,40
+  toolbar, TBSTYLE_LIST | CCS_NODIVIDER, standard images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 66 x 22; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..53,24 1:53,2..123,24 2:123,2..189,24
+  toolbar, CCS_NODIVIDER, standard images: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 46 x 38; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..33,40 1:33,2..83,40 2:83,2..129,40
+  toolbar, TBSTYLE_LIST | CCS_NODIVIDER, bitmaps 0 x 0, no images, DEFAULT_GUI_FONT: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 49 x 19; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..30,21 1:30,2..78,21 2:78,2..127,21
+  toolbar, TBSTYLE_LIST | CCS_NODIVIDER, standard images, DEFAULT_GUI_FONT: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 64 x 22; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..50,24 1:50,2..118,24 2:118,2..182,24
+  toolbar, CCS_NODIVIDER, standard images, DEFAULT_GUI_FONT: window 10,150..310,190 client 300 x 40; TB_GETBUTTONSIZE 44 x 36; TB_GETPADDING 7,6; TB_GETITEMRECT 0:0,2..30,38 1:30,2..78,38 2:78,2..122,38
+status bars
+  status bar, SBARS_SIZEGRIP in a WS_OVERLAPPEDWINDOW: 22 high, client 404 x 22 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 386 22
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, no grip in a WS_OVERLAPPEDWINDOW: 22 high, client 404 x 22 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 386 22
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, SBARS_SIZEGRIP in a WS_POPUP: 22 high, client 300 x 22 (parent's client 300 x 200); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 282 22
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, no grip in a WS_POPUP: 22 high, client 300 x 22 (parent's client 300 x 200); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 300 22
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, SBARS_SIZEGRIP, DEFAULT_GUI_FONT: 20 high, client 404 x 20 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 386 20
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, no grip, DEFAULT_GUI_FONT: 20 high, client 404 x 20 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 386 20
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, no grip, SYSTEM_FONT: 23 high, client 404 x 23 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 386 23
+    after SB_SETMINHEIGHT 30: 32 high
+  status bar, CCS_TOP: 22 high, client 404 x 22 (parent's client 404 x 301); SB_GETBORDERS 0 2 2; SB_GETRECT 0 0 2 404 22
+    after SB_SETMINHEIGHT 30: 32 high
+rebars (380 x 26 at 10,190, CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE; two bands 150 wide, children 40 x 20 at least, the first RBBS_USECHEVRON with cxIdeal 300)
+  rebar, RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE: band 0 rect 0 0 150 24 borders 13 1 0 1 child 9 2 134 22; band 1 rect 152 0 380 24 borders 13 1 0 1 child 161 2 376 22; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+  rebar, RBS_BANDBORDERS, RBBS_GRIPPERALWAYS: band 0 rect 0 0 150 20 borders 13 1 0 1 child 9 0 134 20; band 1 rect 152 0 380 20 borders 13 1 0 1 child 161 0 376 20; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+  rebar, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE: band 0 rect 0 0 150 24 borders 9 0 0 0 child 9 2 134 22; band 1 rect 150 0 380 24 borders 9 0 0 0 child 159 2 376 22; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 138:8,0 150:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1 0:4,0 6:2,0 10:3,0 151:4,1 156:2,1 160:3,1 381:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+  rebar, RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, text "Ab": band 0 rect 0 0 150 24 borders 32 1 0 1 child 28 2 134 22; band 1 rect 152 0 380 24 borders 32 1 0 1 child 180 2 376 22; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1 0:4,0 6:2,0 29:3,0 151:1,-1 152:4,1 158:2,1 181:3,1 381:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+  rebar, RBS_BANDBORDERS, RBBS_NOGRIPPER | RBBS_CHILDEDGE, text "Ab": band 0 rect 0 0 150 24 borders 27 1 0 1 child 23 2 134 22; band 1 rect 152 0 380 24 borders 27 1 0 1 child 175 2 376 22; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1 0:2,0 24:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1 0:2,0 24:3,0 151:1,-1 152:2,1 176:3,1 381:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+  rebar, RBS_BANDBORDERS, RBBS_NOGRIPPER: band 0 rect 0 0 150 20 borders 4 1 0 1 child 0 0 134 20; band 1 rect 152 0 380 20 borders 4 1 0 1 child 152 0 376 20; client 380 x 26
+    RB_HITTEST along x at y -1 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 0 (x:flags,band): -2:1,-1 0:2,0 1:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 153:3,1 381:1,-1
+    RB_HITTEST along x at y 1 (x:flags,band): -2:1,-1 0:2,0 1:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 153:3,1 381:1,-1
+    RB_HITTEST along x at y 2 (x:flags,band): -2:1,-1 0:2,0 1:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 153:3,1 381:1,-1
+    RB_HITTEST along x at y 3 (x:flags,band): -2:1,-1 0:2,0 1:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 153:3,1 381:1,-1
+    RB_HITTEST along x at y 12 (x:flags,band): -2:1,-1 0:2,0 1:3,0 138:8,0 150:3,0 151:1,-1 152:2,1 153:3,1 381:1,-1
+    RB_HITTEST along x at y 21 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 22 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 23 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 24 (x:flags,band): -2:1,-1
+    RB_HITTEST along x at y 25 (x:flags,band): -2:1,-1
+owner-drawn list boxes (150 x 60, WS_BORDER)
+  list box, LBS_OWNERDRAWFIXED, the parent answering 18:
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0 itemHeight 16 itemData 0
+    (made)
+    (two added)
+    LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36
+  list box, LBS_OWNERDRAWFIXED, the parent answering 0:
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0 itemHeight 16 itemData 0
+    (made)
+    (two added)
+    LB_GETITEMHEIGHT 0: 16; LB_GETITEMRECT 1: 0 16 148 32
+  list box, LBS_OWNERDRAWFIXED | WS_VSCROLL, the parent answering 18:
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0 itemHeight 16 itemData 0
+    (made)
+    (two added)
+    LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36
+  list box, LBS_OWNERDRAWFIXED, DEFAULT_GUI_FONT given after, the parent answering 18:
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0 itemHeight 16 itemData 0
+    (made)
+    (WM_SETFONT)
+    (two added)
+    LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36
+  list box, LBS_OWNERDRAWVARIABLE, the parent answering 18:
+    (made)
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 1179402580 itemHeight 16 itemData 3490794464
+    WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 1 itemWidth 1179402580 itemHeight 16 itemData 3490794472
+    (two added)
+    LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36
+  list box, not owner-drawn, the parent answering 18:
+    (made)
+    (two added)
+    LB_GETITEMHEIGHT 0: 16; LB_GETITEMRECT 1: 0 16 148 32
+SendInput, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, dx = (x * 65536 + cx - 1) / cx (cx, cy: SM_CXSCREEN, SM_CYSCREEN)
+  to 348,381 (dx 22272 dy 32512): GetCursorPos 348,381
+  to 350,381 (dx 22400 dy 32512): GetCursorPos 350,381
+  to 0,0 (dx 0 dy 0): GetCursorPos 0,0
+  to 1,1 (dx 64 dy 86): GetCursorPos 1,1
+  to 100,200 (dx 6400 dy 17067): GetCursorPos 100,200
+  to 1023,767 (dx 65472 dy 65451): GetCursorPos 1023,767
+  dx 32768 dy 32768: GetCursorPos 512,384
+  dx 65535 dy 65535: GetCursorPos 1023,767
+  dx 65536 dy 65536: GetCursorPos 1023,767
+  dx 16384 dy 49152: GetCursorPos 256,576

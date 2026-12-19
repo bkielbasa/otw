@@ -1357,7 +1357,40 @@ fn auto_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, needs_la
 /// What is at a client point (Wine's REBAR_InternalHitTest): the band
 /// and its part (RBHT_GRABBER, RBHT_CAPTION for its image or label,
 /// RBHT_CLIENT, RBHT_CHEVRON), RBHT_NOWHERE and no band elsewhere.
+///
+/// A horizontal bar as Windows Server 2022 and 2025 answer, comctl32
+/// version 5 (#985; `scripts/windows-oracle/bars985.c`, run 50504366329,
+/// and the MIRROR guest's "leftovers", run 50497192720): a band's
+/// rectangle counts its right and bottom edges too (band 0..150 of a bar
+/// 24 high answers along x 150 and along y 24, and the last band along
+/// the column past the bar), the band before winning a shared column;
+/// across its whole height the gripper is from its left to the
+/// gripper's right edge (0-5, the gripper drawn at 2-4), the caption
+/// from there to the header's end, that edge too (6-9 for a header of
+/// 9, a band without gripper or label 0 alone), then the child's part,
+/// the chevron's 12 columns (138-149, not along the bottom edge) cut
+/// out of it.
 fn hit_test(rebar: &Rebar, client: (i32, i32), (x, y): (i32, i32)) -> (u32, Option<usize>) {
+    if !rebar.vertical() {
+        for placed in placed(rebar) {
+            let r = placed.rect;
+            if !(r.left <= x && x <= r.right && r.top <= y && y <= r.bottom) {
+                continue;
+            }
+            let p = parts(rebar, &placed);
+            let flags = if p.gripper.is_some_and(|g| x <= g.right) {
+                RBHT_GRABBER
+            } else if x <= r.left + placed.header.width {
+                RBHT_CAPTION
+            } else if p.chevron.is_some_and(|c| c.left <= x && x < c.right && c.top <= y && y < c.bottom) {
+                RBHT_CHEVRON
+            } else {
+                RBHT_CLIENT
+            };
+            return (flags, Some(placed.index));
+        }
+        return (RBHT_NOWHERE, None);
+    }
     if x < 0 || y < 0 || x >= client.0 || y >= client.1 {
         return (RBHT_NOWHERE, None);
     }
@@ -2232,6 +2265,15 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             1
         }
         0x0400..=0x04FF => 0,
+        // WM_CREATE: the labels' font is the bars' own, Segoe UI 9, which
+        // WM_GETFONT answers (#985, `commctrl::give_bar_font`).
+        0x0001 => {
+            let font = crate::win32::commctrl::give_bar_font(ctx, hwnd);
+            let font = LabelFont::of(ctx, font);
+            with_rebar(ctx, hwnd, |r| r.given = font);
+            relabel(ctx, hwnd);
+            0
+        }
         // WM_SETFONT (REBAR_SetFont, #750): the bands' labels measured
         // again in the font (0: the default), the headers and the bar's
         // height following; WM_GETFONT gives it back (DefWindowProc).
@@ -3389,6 +3431,64 @@ mod tests {
         with_rebar(&ctx, hwnd, |r| r.bands[1].ideal = 50);
         rebar_proc(&ctx, &mut p, hwnd, user::WM_SIZE, 0, 0);
         assert_eq!(hit(&mut p, 392, 12).0, RBHT_CLIENT);
+    }
+
+    /// #985: RB_HITTEST along every row of a bar as Windows Server 2025
+    /// answers it, comctl32 version 5 (`scripts/windows-oracle/bars985.c`,
+    /// run 50504366329, kept as `testdata/bars985-windows.txt`; Server
+    /// 2022 the same): the MIRROR guest's "leftovers" bar (380 x 26, two
+    /// bands 150 wide with RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, children
+    /// 40 x 20 at least, the first RBBS_USECHEVRON and 300 ideally: "0:4,0
+    /// 6:2,0 10:3,0 138:8,0 150:3,0 151:1,-1 152:4,1 158:2,1 162:3,1"),
+    /// without RBS_BANDBORDERS, with the label "Ab" (in the bar's own
+    /// font, Segoe UI 9: 15 wide) with and without a gripper. The bar is
+    /// made through WM_CREATE, which gives it that font.
+    #[test]
+    fn rb_hittest_answers_along_the_bands_as_windows_does() {
+        const ORACLE: &str = include_str!("testdata/bars985-windows.txt");
+        const RBBS_CHILDEDGE: u32 = 0x4;
+        let cases: [(&str, u32, u32, &str); 4] = [
+            ("RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE", RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, ""),
+            ("RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE", 0, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, ""),
+            ("RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, text \"Ab\"", RBS_BANDBORDERS, RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE, "Ab"),
+            ("RBS_BANDBORDERS, RBBS_NOGRIPPER | RBBS_CHILDEDGE, text \"Ab\"", RBS_BANDBORDERS, RBBS_NOGRIPPER | RBBS_CHILDEDGE, "Ab"),
+        ];
+        let mut checked = 0;
+        for (name, bar_style, band_style, text) in cases {
+            let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE | bar_style, (10, 190), (380, 26));
+            rebar_proc(&ctx, &mut p, hwnd, 0x0001, 0, 0);
+            let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+            assert_eq!(rebar_proc(&ctx, &mut p, hwnd, 0x0031, 0, 0), segoe, "WM_GETFONT: the bars' font");
+            if !text.is_empty() && !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), segoe).is_some_and(|f| f.face.win_family == "Selawik") {
+                eprintln!("skipping {name}: Segoe UI is not Selawik here");
+                continue;
+            }
+            for i in 0..2u32 {
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x900 + i, parent: hwnd, style: 0x4000_0000, width: 60, height: 20, visible: true, class: "Button".into(), ..Default::default() });
+                add(&ctx, &mut p, hwnd, band_style | if i == 0 { RBBS_USECHEVRON } else { 0 }, text, 0x900 + i, (40, 20), 150, if i == 0 { 300 } else { 0 }, 7 + i);
+            }
+            let head = format!("  rebar, {name}:");
+            let lines: Vec<&str> = ORACLE.lines().skip_while(|l| !l.starts_with(&head)).skip(1).take_while(|l| l.starts_with("    RB_HITTEST")).collect();
+            assert_eq!(lines.len(), 11, "{name}");
+            for line in lines {
+                let rest = line.trim_start().strip_prefix("RB_HITTEST along x at y ").unwrap();
+                let (y, windows) = rest.split_once(" (x:flags,band):").unwrap();
+                let y: i32 = y.parse().unwrap();
+                let mut ours = String::new();
+                let mut last = (u32::MAX, i32::MIN);
+                for x in -2..382 {
+                    let (flags, band) = hit_at(&ctx, hwnd, (x, y));
+                    let now = (flags, band.map_or(-1, |b| b as i32));
+                    if now != last {
+                        ours += &format!(" {x}:{:x},{}", now.0, now.1);
+                        last = now;
+                    }
+                }
+                assert_eq!(ours, windows, "{name}, y {y}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 22, "{checked}");
     }
 
     /// #791, as Wine's REBAR_SetCursor: over a gripper the sizing arrow
