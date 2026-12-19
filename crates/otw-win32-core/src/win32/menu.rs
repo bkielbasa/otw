@@ -11,7 +11,7 @@ use crate::{
     win32::gfx::Rect,
     win32::user::{
         self, ensure_surface, frame_width, has_menu_bar, make_long, send, with_painter,
-        Painter, ResName, CAPTION_HEIGHT, MENU_HEIGHT, WM_COMMAND, WS_CAPTION, WS_POPUP,
+        Painter, ResName, CAPTION_HEIGHT, WM_COMMAND, WS_CAPTION, WS_POPUP,
     },
     win32::{
         read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory, GuestMenu, GuestWindow,
@@ -531,39 +531,97 @@ fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
 
 // ── Layout and rendering ─────────────────────────────────────────────────
 
+/// MF_MENUBARBREAK and MF_MENUBREAK: the item starts a new row of a
+/// menu bar. MF_HELP (MFT_RIGHTJUSTIFY): it and the items after it are
+/// at the bar's right.
+const MF_MENUBARBREAK: u32 = 0x20;
+const MF_MENUBREAK: u32 = 0x40;
+const MF_HELP: u32 = 0x4000;
+
+/// A row of a menu bar: SM_CYMENUSIZE. The bar is its rows and a line
+/// under them (SM_CYMENU for one row).
+pub const BAR_ROW: i32 = user::MENU_BUTTON;
+
+/// Where a menu bar's items are in a bar `width` wide, each given by its
+/// width and flags: their rectangles from the bar's top left corner, and
+/// the rows they take.
+///
+/// As Windows lays them out (#897: Server 2022 and 2025, run
+/// 50468784227, testdata/wrap897-windows.txt): left to right, an item
+/// that would end past the bar's right edge starting the next row (rows
+/// of 19, SM_CYMENUSIZE), as does one with MF_MENUBREAK or
+/// MF_MENUBARBREAK; the first item with MF_HELP and those after it that
+/// are in the last row are moved to the bar's right edge. (With such an
+/// item in a row before the last, Windows also moves that item by
+/// itself, to no place that makes sense: left of the bar in one
+/// measurement. Not followed.)
+pub fn bar_layout(items: &[(i32, u32)], width: i32) -> (Vec<Rect>, i32) {
+    let (mut x, mut row) = (0, 0);
+    let mut rects = Vec::with_capacity(items.len());
+    for (index, &(item, flags)) in items.iter().enumerate() {
+        if index > 0 && (flags & (MF_MENUBREAK | MF_MENUBARBREAK) != 0 || x + item > width) {
+            x = 0;
+            row += 1;
+        }
+        rects.push(Rect::new(x, row * BAR_ROW, x + item, (row + 1) * BAR_ROW));
+        x += item;
+    }
+    if let Some(first) = items.iter().position(|item| item.1 & MF_HELP != 0) {
+        let last_row = row * BAR_ROW;
+        let by = width - x;
+        for rect in rects.iter_mut().skip(first).filter(|rect| rect.top == last_row && by > 0) {
+            *rect = rect.offset(by, 0);
+        }
+    }
+    (rects, if items.is_empty() { 0 } else { row + 1 })
+}
+
+/// The menu bar items of `window` in its own coordinates (from its top
+/// left corner), and the rows they take; nothing without a menu bar.
+/// Right to left in a mirrored window (#811).
+pub fn bar_item_rects(shared: &crate::win32::SharedState, window: &crate::win32::GuestWindow) -> (Vec<Rect>, i32) {
+    if !has_menu_bar(window) {
+        return (Vec::new(), 0);
+    }
+    let Some(menu) = shared.gui.menus.get(&window.menu) else {
+        return (Vec::new(), 0);
+    };
+    let frame = frame_width(window.style, window.ex_style);
+    let top = frame + if window.style & WS_CAPTION == WS_CAPTION { CAPTION_HEIGHT } else { 0 };
+    let width = window.width - 2 * frame;
+    let items: Vec<(i32, u32)> = bar_widths(shared, &menu.items).into_iter().zip(&menu.items).map(|(width, item)| (width, item.flags)).collect();
+    let (rects, rows) = bar_layout(&items, width);
+    let rtl = user::rtl::mirrored(window);
+    let placed = rects.into_iter().map(|rect| if rtl { Rect::new(width - rect.right, rect.top, width - rect.left, rect.bottom) } else { rect }.offset(frame, top)).collect();
+    (placed, rows)
+}
+
+/// Lay a window's menu bar out for its width and keep the rows it takes
+/// beyond the first, which its client area starts under (#897). Done
+/// when the window is made or sized, its frame changes (SetMenu) and at
+/// DrawMenuBar, as on Windows: items added to a bar wrap it, and move
+/// the client area, only then. Whether the rows changed.
+pub fn sync_bar_rows(shared: &mut crate::win32::SharedState, hwnd: u32) -> bool {
+    let rows = bar_rows(shared, hwnd);
+    let Some(window) = shared.gui.window_mut(hwnd) else { return false };
+    core::mem::replace(&mut window.menu_rows, rows) != rows
+}
+
+/// The rows `hwnd`'s menu bar would take beyond the first, laid out now.
+fn bar_rows(shared: &crate::win32::SharedState, hwnd: u32) -> i32 {
+    shared.gui.window(hwnd).map_or(0, |window| (bar_item_rects(shared, window).1 - 1).max(0))
+}
+
 /// Screen rectangles of the menu bar items of `hwnd`.
 pub fn bar_rects(shared: &crate::win32::SharedState, hwnd: u32) -> Vec<Rect> {
     let gui = &shared.gui;
     let Some(window) = gui.window(hwnd) else {
         return Vec::new();
     };
-    if !has_menu_bar(window) {
-        return Vec::new();
-    }
-    let Some(menu) = gui.menus.get(&window.menu) else {
-        return Vec::new();
-    };
     let (wx, wy) = user::window_screen_origin(gui, hwnd);
-    let frame = frame_width(window.style, window.ex_style);
-    let mut y = frame;
-    if window.style & WS_CAPTION == WS_CAPTION {
-        y += CAPTION_HEIGHT;
-    }
-    let mut x = frame;
-    // (Right to left in a mirrored window, #811.)
-    let rtl = user::rtl::mirrored(window);
-    let window_width = window.width;
-    bar_widths(shared, &menu.items)
-        .into_iter()
-        .map(|width| {
-            let left = if rtl { window_width - x - width } else { x };
-            // (A row of the bar but its bottom line: 31..50 under a
-            // caption that ends at 31 on Windows, #883.)
-            let rect = Rect::new(wx + left, wy + y, wx + left + width, wy + y + MENU_HEIGHT - 1);
-            x += width;
-            rect
-        })
-        .collect()
+    // (A row of the bar but its bottom line: 31..50 under a caption that
+    // ends at 31 on Windows, #883.)
+    bar_item_rects(shared, window).0.into_iter().map(|rect| rect.offset(wx, wy)).collect()
 }
 
 struct PopupLayout {
@@ -2272,6 +2330,17 @@ pub fn dispatch(
             ok(1)
         }
         "DrawMenuBar" => {
+            // The bar is laid out again: changed items that wrap it into
+            // more or fewer rows move the client area now (WM_NCCALCSIZE,
+            // WM_WINDOWPOSCHANGED with SWP_FRAMECHANGED, WM_SIZE), not
+            // when they were changed (#897, run 50468784227).
+            let wraps = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(args[0]).is_some_and(|window| window.menu_rows != bar_rows(&shared, args[0]))
+            };
+            if wraps {
+                user::set_window_pos(ctx, memory, args[0], 0, 0, 0, 0, 0, 0x1 | 0x2 | 0x4 | 0x10 | 0x20);
+            }
             let mut shared = ctx.shared.borrow_mut();
             if let Some(window) = shared.gui.window_mut(args[0]) {
                 window.nc_dirty = true;
@@ -2807,7 +2876,11 @@ mod tracking {
     /// ('f': File opened; 0: the bar alone), then these keys. The first
     /// entry is the menu as it opened. Also the system menu's handle.
     fn bar_walk(rtl: bool, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32, i32)>>, u32) {
-        let ctx = framed(rtl);
+        walk_bar(framed(rtl), ch, keys)
+    }
+
+    /// The same of a window made already.
+    fn walk_bar(ctx: ApiContext, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32, i32)>>, u32) {
         let pending = keys.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None, given: None })).collect();
         let mut owner = Owner { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), selected: (0, 0), idles: Vec::new(), flags: 0, seen: Vec::new(), end_at: Some(2 * keys.len() + 1), pending };
         key_menu(&ctx, &mut owner, 0x10, ch);
@@ -2893,6 +2966,129 @@ mod tracking {
         assert_eq!(walk[2], (vec![], 0, BAR, 0x90));
         assert_eq!(walk[3], (vec![], 1, BAR, 0x90));
         assert_eq!(walk[4], (vec![EDIT], 703, EDIT, 0x80));
+    }
+
+    /// #897 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227 of scripts/windows-oracle/wrap897.c, kept as
+    /// testdata/wrap897-windows.txt): every menu bar Windows laid out
+    /// there, laid out here from its items' widths. A bar of 9 in
+    /// windows from 400 wide (two rows) to 136 (five), under four
+    /// frames; a bar of 6 with MF_MENUBREAK or MF_MENUBARBREAK on its
+    /// fourth (a row from there on) and with MF_HELP on its last or
+    /// its fourth (from there on at the bar's right, those in the last
+    /// row). An item goes to the next row when it would end past the
+    /// bar's right edge; rows are 19 high; the client area starts a
+    /// pixel under the last.
+    #[test]
+    fn a_menu_bar_wraps_where_windows_wraps_it() {
+        const ORACLE: &str = include_str!("testdata/wrap897-windows.txt");
+        let section: Vec<&str> = ORACLE.lines().skip_while(|l| !l.starts_with("a menu bar that wraps")).take_while(|l| !l.starts_with("a list view")).collect();
+        let numbers = |text: &str| text.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|word| word.parse::<i32>().ok()).collect::<Vec<i32>>();
+        let (mut flags, mut laid_out, mut wrapped) = ((usize::MAX, 0), 0, 0);
+        for line in section {
+            match line.trim() {
+                "the fourth of 6 with MF_MENUBREAK" => flags = (3, MF_MENUBREAK),
+                "the fourth of 6 with MF_MENUBARBREAK" => flags = (3, MF_MENUBARBREAK),
+                "the last of 6 with MF_HELP (right-justified)" => flags = (5, MF_HELP),
+                "the fourth of 6 with MF_HELP" => flags = (3, MF_HELP),
+                "other frames, each 150 wide with the bar of 9:" => flags = (usize::MAX, 0),
+                _ => {}
+            }
+            let Some((head, items)) = line.split_once("; items 0: ") else { continue };
+            // "window W x H, client W x H at X,Y; the bar L T R B".
+            let head = numbers(head.split_once(": window ").unwrap().1);
+            let (width, client_top) = (head[0], head[5]);
+            // Each item: its index (but the first's) and its rectangle.
+            let items = numbers(&format!("0: {items}"));
+            let windows: Vec<Rect> = items.chunks_exact(5).map(|item| Rect::new(item[1], item[2], item[3], item[4])).collect();
+            let (frame, top) = (windows[0].left, windows[0].top);
+            let given: Vec<(i32, u32)> = windows.iter().enumerate().map(|(index, rect)| (rect.width(), if index == flags.0 { flags.1 } else { 0 })).collect();
+            let (rects, rows) = bar_layout(&given, width - 2 * frame);
+            for (index, (rect, windows)) in rects.iter().zip(&windows).enumerate() {
+                // (An MF_HELP item in a row before the last, in the
+                // window 130 wide: Windows puts it left of the bar.)
+                if windows.left < frame {
+                    assert_eq!((index, flags, width), (3, (3, MF_HELP), 136), "{line}");
+                    continue;
+                }
+                assert_eq!(rect.offset(frame, top), *windows, "item {index} of {line}");
+            }
+            assert_eq!(rows, (windows.iter().map(|r| r.bottom).max().unwrap() - top) / BAR_ROW, "{line}");
+            // The client area under the rows the window was last laid
+            // out for (an item appended or removed: not before
+            // DrawMenuBar; WS_EX_CLIENTEDGE: its edge under them).
+            let stale = line.contains("the bar -300");
+            if !stale {
+                assert_eq!(client_top, top + rows * BAR_ROW + 1 + if line.contains("WS_EX_CLIENTEDGE") { 2 } else { 0 }, "{line}");
+            }
+            laid_out += 1;
+            wrapped += usize::from(rows > 1);
+        }
+        assert!(laid_out >= 30 && wrapped >= 25, "{laid_out} bars, {wrapped} wrapped");
+        // No items, and one wider than the bar: a row of its own.
+        assert_eq!(bar_layout(&[], 100), (vec![], 0));
+        assert_eq!(bar_layout(&[(150, 0), (150, 0)], 100), (vec![Rect::new(0, 0, 150, 19), Rect::new(0, 19, 150, 38)], 2));
+        assert_eq!(bar_layout(&[(50, 0), (50, 0)], 100).1, 1, "as wide as the bar: it fits");
+    }
+
+    /// #897: a window whose menu bar is too narrow for its items. Its
+    /// third item is in a second row, 19 under the first; the window's
+    /// client area is 19 lower and that much less high; GetMenuItemRect
+    /// and GetMenuBarInfo say the rows (the bar: from the first row's
+    /// top to the last's bottom, as wide as the window inside its
+    /// frame); the keys go through the items in their order, row after
+    /// row, then the system menu; a popup opens under its item's row.
+    /// The rows are laid out when the window is (`sync_bar_rows`).
+    #[test]
+    fn a_window_too_narrow_for_its_menu_bar_has_it_in_rows() {
+        const OBJID_MENU: u32 = 0xFFFF_FFFD;
+        let narrow = |rtl: bool| {
+            let ctx = framed(rtl);
+            let one_row = bar_rects(&ctx.shared.borrow(), 0x10);
+            assert!(one_row.iter().all(|r| r.top == one_row[0].top));
+            // As wide as File and Edit and all of View but a pixel.
+            let width = 2 * 4 + one_row.iter().map(Rect::width).sum::<i32>() - 1;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.window_mut(0x10).unwrap().width = width;
+                assert!(sync_bar_rows(&mut shared, 0x10), "the rows changed");
+                assert!(!sync_bar_rows(&mut shared, 0x10));
+            }
+            (ctx, one_row, width)
+        };
+        let (ctx, one_row, width) = narrow(false);
+        let top = 120 + 4 + CAPTION_HEIGHT;
+        {
+            let shared = ctx.shared.borrow();
+            let rects = bar_rects(&shared, 0x10);
+            assert_eq!(rects[..2], one_row[..2], "File and Edit where they were");
+            assert_eq!(rects[2], Rect::sized(120 + 4, top + 19, one_row[2].width(), 19), "View under File");
+            let window = shared.gui.window(0x10).unwrap();
+            assert_eq!(window.menu_rows, 1, "a row beyond the first");
+            assert_eq!(user::nc_insets(window), (4, 4 + CAPTION_HEIGHT + user::MENU_HEIGHT + 19, 4, 4));
+            assert_eq!(user::client_size(window), (width - 8, 200 - 8 - CAPTION_HEIGHT - user::MENU_HEIGHT - 19));
+            assert_eq!(item_rect(&shared, 0x10, BAR, 2), Some(rects[2]), "GetMenuItemRect");
+            let whole = bar_info(&shared, 0x10, OBJID_MENU, 0).unwrap();
+            assert_eq!(whole.rect, Rect::new(120 + 4, top, 120 + width - 4, top + 2 * 19), "GetMenuBarInfo: both rows");
+            assert_eq!(bar_info(&shared, 0x10, OBJID_MENU, 3).unwrap().rect, rects[2]);
+        }
+        // The keys: File, Edit, View (in the second row), the system
+        // menu, File; and back.
+        let (walk, _, sys) = walk_bar(ctx, 0, &[RIGHT, RIGHT, RIGHT, RIGHT, LEFT, LEFT]);
+        let seen: Vec<(u32, u32)> = walk.iter().map(|step| (step.1, step.2)).collect();
+        assert_eq!(seen, [(0, BAR), (1, BAR), (2, BAR), (0, sys), (0, BAR), (0, sys), (2, BAR)]);
+        // View's popup: under the second row, at View's left.
+        let (ctx, ..) = narrow(false);
+        let (walk, places, _) = walk_bar(ctx, 'v' as u32, &[]);
+        assert_eq!(walk[0], (vec![VIEW], 704, VIEW, 0x80));
+        assert_eq!((places[0][0].0, places[0][0].2), (120 + 4, top + 2 * 19 + 1));
+        // A mirrored window's rows run from its right.
+        let (ctx, one_row, width) = narrow(true);
+        let shared = ctx.shared.borrow();
+        let rects = bar_rects(&shared, 0x10);
+        assert_eq!(rects[0].right, 120 + width - 4, "File at the right");
+        assert_eq!(rects[1].right, rects[0].left);
+        assert_eq!(rects[2], Rect::sized(120 + width - 4 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
     }
 
     /// The ring itself; a window with no system menu goes round its

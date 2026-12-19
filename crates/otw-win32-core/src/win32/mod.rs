@@ -651,6 +651,10 @@ pub struct GuestWindow {
     /// until the window sets it), which a list view scrolls to (#898).
     /// None: not dragged, nTrackPos is the position.
     pub scroll_track: [Option<i32>; 2],
+    /// The rows of its menu bar beyond the first: a bar too narrow for
+    /// its items wraps (#897). Laid out when the window is sized, its
+    /// menu is set and at DrawMenuBar (`menu::sync_bar_rows`).
+    pub menu_rows: i32,
     pub font: u32,
     pub maximized: bool,
     pub minimized: bool,

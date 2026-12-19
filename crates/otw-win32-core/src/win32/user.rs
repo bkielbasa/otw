@@ -336,7 +336,20 @@ pub fn nc_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
     if let Some(insets) = window.nc_override {
         return insets;
     }
-    nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window))
+    standard_insets(window)
+}
+
+/// The standard frame's insets of a window: its styles', and the rows of
+/// its menu bar beyond the first, 19 each (#897: a bar of three rows
+/// under a caption that ends at 31 puts the client area at 89; Windows
+/// Server 2022 and 2025, run 50468784227). AdjustWindowRectEx knows of
+/// one row only, there as here.
+pub fn standard_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
+    let mut insets = nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window));
+    if has_menu_bar(window) {
+        insets.1 += window.menu_rows * MENU_BUTTON;
+    }
+    insets
 }
 
 /// Ask a 64-bit program's window for its client area (WM_NCCALCSIZE with
@@ -384,7 +397,7 @@ pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let insets = (rect[0], rect[1], width - rect[2], height - rect[3]);
     let mut shared = ctx.shared.borrow_mut();
     if let Some(window) = shared.gui.window_mut(hwnd) {
-        let standard = nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window));
+        let standard = standard_insets(window);
         let chosen = (insets != standard).then_some(insets);
         if window.nc_override != chosen {
             window.nc_override = chosen;
@@ -823,8 +836,10 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
         }
         top += caption;
     }
+    // (All its rows and the line under them, between the frames, where
+    // there is no item too, #897.)
     if has_menu_bar(window) {
-        if y < top + MENU_HEIGHT {
+        if y < top + MENU_HEIGHT + window.menu_rows * MENU_BUTTON {
             return HTMENU;
         }
     }
@@ -1499,6 +1514,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     // The menu bar's labels, laid out before painting: whole, what the
     // menu's face lacks in linked fonts (#771).
     let menu_lines = crate::win32::menu::bar_lines(shared, &menu_items);
+    let (menu_rects, _) = crate::win32::menu::bar_item_rects(shared, &window);
     let hot = shared
         .gui
         .menu_bar_hot
@@ -1604,31 +1620,36 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             y += caption;
         }
         if has_menu_bar(&window) {
-            let bar = Rect::new(frame, y, w - frame, y + MENU_HEIGHT);
+            // Its rows (#897: a bar too narrow for its items wraps) and
+            // the line under them.
+            let height = MENU_HEIGHT + window.menu_rows * MENU_BUTTON;
+            // (A window too low for them: as far as its bottom frame.)
+            let bar = Rect::new(frame, y, w - frame, (y + height).min(h - frame));
             p.fill(bar, sys_color(4));
-            let mut next_x = frame + crate::win32::menu::BAR_ITEM_PAD / 2;
             let face = crate::win32::menu::menu_face();
-            for (index, (item, label)) in menu_items.iter().zip(&menu_lines).enumerate() {
-                let pad = crate::win32::menu::BAR_ITEM_PAD;
-                let width = label.width + pad;
+            for (index, ((item, label), item_rect)) in menu_items.iter().zip(&menu_lines).zip(&menu_rects).enumerate() {
+                // (Items changed since the bar was laid out, in a row it
+                // does not have yet: at DrawMenuBar.)
+                if item_rect.bottom > bar.bottom - 1 {
+                    continue;
+                }
                 // (Right to left in a mirrored window, #811.)
-                let item_left = near(next_x - pad / 2, width);
-                let item_rect = Rect::new(item_left, y, item_left + width, y + MENU_HEIGHT - 1);
-                let x = item_left + pad / 2;
+                let x = item_rect.left + crate::win32::menu::BAR_ITEM_PAD / 2;
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
-                    crate::win32::theme::rounded(p, item_rect, 2, crate::win32::theme::MENU_HOT);
+                    crate::win32::theme::rounded(p, *item_rect, 2, crate::win32::theme::MENU_HOT);
                     sys_color(7)
                 } else if disabled {
                     crate::win32::theme::TEXT_DISABLED
                 } else {
                     sys_color(7)
                 };
-                crate::win32::menu::draw_menu_line(p, face, x, y + 3, label, color);
-                next_x += width;
+                crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + 3, label, color);
             }
-            p.hline(frame, w - frame, y + MENU_HEIGHT - 1, crate::win32::theme::BORDER);
-            y += MENU_HEIGHT;
+            if y + height <= h - frame {
+                p.hline(frame, w - frame, y + height - 1, crate::win32::theme::BORDER);
+            }
+            y = bar.bottom;
         }
         let edge_rect = Rect::new(frame, y, w - frame, h - frame);
         if window.ex_style & WS_EX_CLIENTEDGE != 0 {
@@ -4084,6 +4105,8 @@ pub fn create_window(
         }
         if !child {
             ensure_surface(&mut shared, hwnd);
+            // (A menu bar too narrow for its items: its rows, #897.)
+            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
         }
         hwnd
     };
@@ -5568,6 +5591,7 @@ pub fn set_window_pos(
     const SWP_SHOWWINDOW: u32 = 0x40;
     const SWP_HIDEWINDOW: u32 = 0x80;
     let visible_chain_before = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
+    let insets_before = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -5627,6 +5651,10 @@ pub fn set_window_pos(
             if sized || flags & SWP_FRAMECHANGED != 0 {
                 window.nc_dirty = true;
             }
+        }
+        // (Its menu bar wraps into the rows its new width leaves it, #897.)
+        if !child && (sized || flags & SWP_FRAMECHANGED != 0) {
+            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
         }
         if flags & SWP_NOZORDER == 0 {
             if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
@@ -5706,7 +5734,21 @@ pub fn set_window_pos(
     // not shown by this: SWP_NOREDRAW is added, 0x001c for a MoveWindow.
     // #882, run 50393678413.)
     let unseen = !shown && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
-    write_wp(memory, (device.left, device.top, device.width(), device.height()), changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized));
+    // (A menu bar that wraps into more or fewer rows moves the client
+    // area and changes its size, in a window that did neither: 0x0037
+    // for DrawMenuBar's SWP_FRAMECHANGED, 0x0006 for a window made wider.
+    // #897, run 50468784227.)
+    let insets = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
+    let mut told = changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized);
+    if let (Some(before), Some(now)) = (insets_before, insets) {
+        if before != now {
+            told &= !0x800;
+        }
+        if (before.0, before.1) != (now.0, now.1) {
+            told &= !0x1000;
+        }
+    }
+    write_wp(memory, (device.left, device.top, device.width(), device.height()), told);
     if sized || flags & SWP_FRAMECHANGED != 0 {
         calc_nc_size(ctx, memory, hwnd);
     }
@@ -5776,7 +5818,7 @@ pub fn def_window_proc(
             if wparam != 0 && lparam != 0 {
                 let standard = {
                     let shared = ctx.shared.borrow();
-                    shared.gui.window(hwnd).map(|w| nc_insets_for(scroll_style(w), w.ex_style, has_menu_bar(w)))
+                    shared.gui.window(hwnd).map(standard_insets)
                 };
                 if let (Some((l, t, r, b)), Some(rect)) = (standard, memory.read_bytes(lparam, 16)) {
                     let v: Vec<i32> = rect.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
@@ -14893,6 +14935,134 @@ mod tests {
             }
             assert_eq!(scroll_track_pos(&ctx, 0x20, 1), if follows { second } else { 0 });
         }
+    }
+
+    /// #897 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227 of scripts/windows-oracle/wrap897.c): a window's menu
+    /// bar wraps into the rows its width leaves it, as the window is
+    /// sized: the client area starts under the last row (at 89 under
+    /// three rows from 31) and is that much less high (0 in a window too
+    /// low for them); WM_NCHITTEST says HTMENU over all the rows and
+    /// the line under them, between the frames, and no further down
+    /// than the window's bottom frame. Items appended or removed wrap
+    /// the bar only at DrawMenuBar, which then tells the window
+    /// (WM_WINDOWPOSCHANGED 0x0037, WM_SIZE); it tells nothing when the
+    /// rows stay.
+    #[test]
+    fn a_windows_menu_bar_wraps_as_it_is_sized_and_at_draw_menu_bar() {
+        const ORACLE: &str = include_str!("testdata/wrap897-windows.txt");
+        for line in [
+            "  as made: window 200 x 200, client 184 x 103 at 8,89; the bar 8 31 192 88;",
+            "  WM_NCHITTEST along y = 88: 0..8=10 8..192=5 192..200=11\n",
+            "  WM_NCHITTEST along y = 89: 0..8=10 8..192=1 192..200=11\n",
+            "  WM_NCHITTEST along x = 180: 0..8=12 8..30=20 30..31=2 31..89=5 89..192=1 192..200=15\n",
+            "   WM_WINDOWPOSCHANGED flags 0006\n   WM_SIZE 384 x 122\n  400 wide: window 400 x 200, client 384 x 122 at 8,70;",
+            "  200 x 60: window 200 x 60, client 184 x 0 at 8,89; the bar 8 31 192 88;",
+            "  WM_NCHITTEST along x = 20: 0..8=12 8..30=3 30..31=2 31..52=5 52..60=15\n",
+            "  after AppendMenu: window 200 x 200, client 184 x 103 at 8,89;",
+            "  (DrawMenuBar)\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 84\n  after DrawMenuBar: window 200 x 200, client 184 x 84 at 8,108; the bar 8 31 192 107;",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let ctx = ApiContext::default();
+        let mut program = order_program(&ctx, FRAME_WINDOW);
+        let item = |label: &str| crate::win32::MenuItem { id: 1, text: label.encode_utf16().collect(), ..Default::default() };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let items = ["&File", "&Edit", "&View", "&Window", "&Help", "&Tools", "&Options", "&Language", "&Settings"].map(item).to_vec();
+            shared.gui.menus.insert(0x500, crate::win32::GuestMenu { items, popup: false });
+            let w = shared.gui.window_mut(0x20).unwrap();
+            (w.menu, w.visible, w.x, w.y) = (0x500, true, 300, 200);
+            w.style |= WS_VISIBLE;
+        }
+        let sized = |program: &mut OrderProgram, width: i32, height: i32| {
+            program.seen.clear();
+            // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+            assert!(set_window_pos(&ctx, program, 0x20, 0, 0, 0, width, height, 0x2 | 0x4 | 0x10));
+        };
+        // (Rows, where the client area starts down, its size.)
+        let state = || {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(0x20).unwrap();
+            (w.menu_rows + 1, nc_insets(w).1, client_size(w))
+        };
+        let rects = || crate::win32::menu::bar_rects(&ctx.shared.borrow(), 0x20);
+        let (frame, top) = (4, 4 + CAPTION_HEIGHT);
+        sized(&mut program, 2000, 200);
+        assert_eq!(state(), (1, top + MENU_HEIGHT, (1992, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
+        let widths: Vec<(i32, u32)> = rects().iter().map(|r| (r.width(), 0)).collect();
+        let mut most = 1;
+        for width in [400, 250, 200, 172, 150, 136, 100] {
+            let before = state().0;
+            sized(&mut program, width, 200);
+            let (laid, rows) = crate::win32::menu::bar_layout(&widths, width - 2 * frame);
+            assert_eq!(state(), (rows, top + rows * 19 + 1, (width - 8, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)), "{width} wide");
+            let on_screen: Vec<Rect> = laid.iter().map(|r| r.offset(300 + frame, 200 + top)).collect();
+            assert_eq!(rects(), on_screen, "{width} wide");
+            // The window is told its client area's new size, and that
+            // it moved when the rows changed.
+            let told = program.seen.iter().find(|m| m.1 == WM_WINDOWPOSCHANGED).map(|m| m.2);
+            assert_eq!(told, Some(if rows == before { 0x1016 } else { 0x0016 }), "{width} wide: {rows} rows from {before}");
+            assert!(program.seen.contains(&(0x20, WM_SIZE, 0)), "{width} wide");
+            most = most.max(rows);
+        }
+        assert!(most >= 4, "{most} rows in the narrowest");
+        // WM_NCHITTEST: the rows and the line under them are the menu
+        // bar, between the frames; the client area is under them.
+        let rows = state().0;
+        let hit = |x: i32, y: i32| nc_hit_test(ctx.shared.borrow().gui.window(0x20).unwrap(), x, y);
+        let bottom = top + rows * 19 + 1;
+        for y in [top, top + 19, bottom - 2, bottom - 1] {
+            assert!((frame..100 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
+        }
+        assert!((frame..100 - frame).all(|x| hit(x, bottom) == HTCLIENT));
+        assert_eq!(hit(50, top - 1), HTCAPTION);
+        // The bar is drawn in its rows: the last row's label, and the
+        // line under it.
+        {
+            let last = rects().last().unwrap().offset(-300, -200);
+            let mut shared = ctx.shared.borrow_mut();
+            paint_nc(&mut shared, 0x20);
+            let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+            assert_eq!(last.bottom, bottom - 1);
+            let ground = surface.get(last.left + 1, last.top + 1);
+            assert!((last.left..last.right).any(|x| (last.top..last.bottom).any(|y| surface.get(x, y) != ground)), "the label");
+            let line = surface.get(frame, bottom - 1);
+            assert_ne!(line, ground);
+            assert!((frame..100 - frame).all(|x| surface.get(x, bottom - 1) == line), "the line under the rows");
+        }
+        // A window too low for its rows: no client area, and the bar as
+        // far as its bottom frame.
+        sized(&mut program, 100, 60);
+        assert_eq!(state(), (rows, bottom, (92, 0)));
+        assert_eq!((hit(20, top), hit(20, 60 - frame - 1), hit(20, 60 - 1)), (HTMENU, HTMENU, HTBOTTOM));
+        // Items appended: the bar's rows stay until DrawMenuBar.
+        let api = |program: &mut OrderProgram, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, program, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        sized(&mut program, 200, 200);
+        let rows = state().0;
+        program.seen.clear();
+        assert_eq!(api(&mut program, "DrawMenuBar", &[0x20]), 1);
+        assert_eq!(program.seen, [], "the rows stay: nothing told");
+        ctx.shared.borrow_mut().gui.menus.get_mut(&0x500).unwrap().items.push(item("&Wide tenth item, wider than the window"));
+        assert_eq!(state().0, rows, "not yet");
+        assert_eq!(rects()[9].top, 200 + top + rows * 19, "though GetMenuItemRect says its row");
+        assert_eq!(api(&mut program, "DrawMenuBar", &[0x20]), 1);
+        assert_eq!(state(), (rows + 1, top + (rows + 1) * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - (rows + 1) * 19 - 1)));
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
+        // Items removed: one row again, at DrawMenuBar.
+        ctx.shared.borrow_mut().gui.menus.get_mut(&0x500).unwrap().items.truncate(3);
+        assert_eq!(state().0, rows + 1);
+        api(&mut program, "DrawMenuBar", &[0x20]);
+        assert_eq!(state(), (1, top + MENU_HEIGHT, (192, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
+        // No menu: no rows. The bar of ten again: its rows (SetMenu).
+        let items = ctx.shared.borrow().gui.menus[&0x500].items.clone();
+        ctx.shared.borrow_mut().gui.menus.insert(0x501, crate::win32::GuestMenu { items: [items.clone(), items.clone(), items].concat(), popup: false });
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0]), 1);
+        assert_eq!(state(), (1, top, (192, 200 - 8 - CAPTION_HEIGHT)));
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
+        let rows = state().0;
+        assert!(rows > 1);
+        assert_eq!(state(), (rows, top + rows * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)));
     }
 
     /// "the window" 0x10 (a WS_POPUP, on show, active, with the focus)
