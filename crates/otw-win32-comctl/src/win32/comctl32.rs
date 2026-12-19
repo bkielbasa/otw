@@ -1232,8 +1232,16 @@ const LVS_REPORT: u32 = 1;
 const LVS_SMALLICON: u32 = 2;
 const LVS_LIST: u32 = 3;
 const LVIF_IMAGE: u32 = 0x2;
-/// A large icon's cell (SM_CXICONSPACING by its height).
-const ICON_CELL: (i32, i32) = (75, 56);
+/// What a large icon's cell is wider and higher than its image list's
+/// images (SM_CXICONSPACING and SM_CYICONSPACING, 75, less SM_CXICON;
+/// Windows, lvicon927.c: a spacing of 43 x 43 with no image list, 59 with
+/// images of 16, 75 with 32, 91 with 48).
+const ICON_SPACING: i32 = 43;
+/// The narrowest column of a list view, less its image (Windows: 96
+/// with no image list, 112 with images of 16).
+const LIST_COLUMN: i32 = 96;
+const LVS_AUTOARRANGE: u32 = 0x100;
+const LVS_ALIGNLEFT: u32 = 0x800;
 const LVS_EX_CHECKBOXES: u32 = 0x4;
 /// LVCOLUMN's fmt: where a column's texts go (#606).
 const LVCFMT_RIGHT: u32 = 0x1;
@@ -1575,6 +1583,18 @@ pub struct ListView {
     /// An icon view scrolled (#898): in list view the columns left of its
     /// client area, in large and small icons the pixels above it.
     scrolled: i32,
+    /// Large and small icons scrolled across (#927): the pixels left of
+    /// the client area.
+    scrolled_across: i32,
+    /// A list view's column width as LVM_SETCOLUMNWIDTH set it (#918).
+    list_column: Option<i32>,
+    /// LVM_SETICONSPACING's spacing of large icons, each way (#918).
+    icon_spacing: (Option<i32>, Option<i32>),
+    /// How many large or small icons there are to a row (to a column with
+    /// LVS_ALIGNLEFT) since they were last arranged (#927): they are not
+    /// arranged again when the view's size changes, but with
+    /// LVS_AUTOARRANGE.
+    arranged: Option<i32>,
     /// Where the list was when its scroll bars last followed it: down
     /// (the top row, or the icons' pixels) and across (the report's
     /// pixels, or the list view's columns). The bars move by what the
@@ -1586,11 +1606,11 @@ pub struct ListView {
     /// An item an icon view brings into view when its bars next follow
     /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
     reveal: Option<usize>,
-    /// The widest label of a small-icon or list view, in font `.0`:
-    /// their cells' width. Kept while no label, image list or font
-    /// changes (`listview_proc`), so that a list filled item by item
-    /// measures each label once.
-    widest: Option<(u32, i32)>,
+    /// The widths of an icon view's labels, in font `.0`: their cells'
+    /// width and how far the items reach. Kept while no label, image
+    /// list or font changes (`listview_proc`), so that a list filled
+    /// item by item measures each label once.
+    widths: Option<(u32, Vec<i32>)>,
 }
 
 /// A label edited in place (LVM_EDITLABEL): its Edit control and item;
@@ -2739,21 +2759,49 @@ impl ReportLayout<'_> {
     }
 }
 
-/// An item's parts in an icon view, in its cell `at` of `cell` size:
-/// its image (`image` size) and its label `text_width` wide, under the
-/// image in large icons, beside it otherwise, `row` high.
-fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, (iw, ih): (i32, i32), text_width: i32, row: i32) -> ItemRects {
+/// An item's parts in an icon view, in its cell `at`: its image (of an
+/// image list of `image` size, if there is one) and its label
+/// `text_width` wide, under the image in large icons, beside it
+/// otherwise, `row` high.
+///
+/// Windows' (#918, #927; lvicon927.c, run 50481418143, the system font,
+/// whose rows are 16):
+/// * Large icons: the icon rectangle is the image and 8 either side, 2
+///   above and below, in the middle of the cell at its top (13 0 29 4 of
+///   a cell of 43 with no image list, 13 0 61 36 of 75 with images of
+///   32); the label is its text and 4 wide, in the middle of the cell 2
+///   under the icon, a row and a pixel high (3 6 40 23; 19 38 56 55); the
+///   item is both.
+/// * A list view: the item is its whole cell, the image at its left (as
+///   wide as the image list's, nothing without one), the label the rest
+///   (bounds 0 0 96 16, icon 0 0 0 16, label 0 0 96 16).
+fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, image: Option<(i32, i32)>, text_width: i32, row: i32) -> ItemRects {
     use crate::win32::gfx::Rect;
-    let (icon, label) = if view == LVS_ICON {
-        let label_left = at.left + (at.width() - text_width - 4).max(0) / 2;
-        (Rect::sized(at.left + (at.width() - iw) / 2, at.top + 2, iw, ih), Rect::new(label_left, at.top + ih + 4, label_left + text_width + 4, at.top + ih + 4 + row))
-    } else {
-        let left = at.left + 2 + iw + 2;
-        // (#886; Windows, LABELS guests, run 50394543470: LVIR_LABEL is
-        // its text and 4 wide in small icons, and 12 in a list.)
-        let room = if view == LVS_LIST { LIST_LABEL_PADDING } else { 4 };
-        (Rect::sized(at.left + 2, at.top + (at.height() - ih) / 2, iw, ih), Rect::new(left, at.top, left + text_width + room, at.top + at.height()))
-    };
+    if view == LVS_ICON {
+        let (iw, ih) = image.unwrap_or((0, 0));
+        let icon = Rect::sized(at.left + (at.width() - iw - 16) / 2, at.top, iw + 16, ih + 4);
+        // (A label wider than the cell breaks into lines on Windows,
+        // each a pixel narrower than the cell at most; here it is one
+        // line, the cell wide.)
+        let width = (text_width + 4).min(at.width().max(1));
+        let label = Rect::sized(at.left + (at.width() - width) / 2, icon.bottom + 2, width, row + 1);
+        let bounds = icon.union(&label);
+        return ItemRects { bounds, icon, label, select: bounds, state: None, text: label };
+    }
+    if view == LVS_LIST {
+        let iw = image.map_or(0, |i| i.0);
+        let icon = Rect::new(at.left, at.top, at.left + iw, at.bottom);
+        let label = Rect::new(icon.right, at.top, at.right.max(icon.right), at.bottom);
+        // (#886; Windows, LABELS guests, run 50394543470: a list-mode
+        // label left to its text is the text and 12 wide.)
+        let text = Rect::new(label.left, label.top, (label.left + text_width + LIST_LABEL_PADDING).min(label.right), label.bottom);
+        return ItemRects { bounds: at, icon, label, select: at, state: None, text };
+    }
+    let (iw, ih) = image.unwrap_or((16, 16));
+    let left = at.left + 2 + iw + 2;
+    // (#886, the same run: LVIR_LABEL is its text and 4 wide in small
+    // icons.)
+    let (icon, label) = (Rect::sized(at.left + 2, at.top + (at.height() - ih) / 2, iw, ih), Rect::new(left, at.top, left + text_width + 4, at.top + at.height()));
     let select = icon.union(&label);
     ItemRects { bounds: select, icon, label, select, state: None, text: label }
 }
@@ -2800,33 +2848,35 @@ pub(crate) fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i3
     (Some((images.width, images.height)), image)
 }
 
-/// Where item `index` of `count` is in an icon view (LVS_ICON,
-/// LVS_SMALLICON, LVS_LIST) of a client `width` x `height`: its cell, the
-/// cells' size given by the view, the image size and the widest label.
-/// Large icons and small ones go left to right, then down; a list goes
-/// down, then right.
-fn icon_cell(view: u32, index: usize, (width, height): (i32, i32), cell: (i32, i32)) -> crate::win32::gfx::Rect {
-    let index = index as i32;
-    let (column, row) = if view == LVS_LIST {
-        let rows = (height / cell.1).max(1);
-        (index / rows, index % rows)
-    } else {
-        let columns = (width / cell.0).max(1);
-        (index % columns, index / columns)
-    };
+/// Where item `index` is in an icon view (LVS_ICON, LVS_SMALLICON,
+/// LVS_LIST) whose cells are `cell` in size, `per_line` to a line: large
+/// and small icons go left to right, then down (`down` false; with
+/// LVS_ALIGNLEFT down, then right); a list goes down, then right.
+fn icon_cell(index: usize, per_line: i32, down: bool, cell: (i32, i32)) -> crate::win32::gfx::Rect {
+    let (index, per_line) = (index as i32, per_line.max(1));
+    let (column, row) = if down { (index / per_line, index % per_line) } else { (index % per_line, index / per_line) };
     crate::win32::gfx::Rect::sized(column * cell.0, row * cell.1, cell.0, cell.1)
 }
 
-/// The cell size of an icon view: a large icon's spacing, or a small
+/// The cell size of an icon view: a large icon's spacing
+/// (LVM_SETICONSPACING's, else its image list's images and
+/// `ICON_SPACING`); a list view's column (LVM_SETCOLUMNWIDTH's `column`,
+/// else its image, the widest label and 12, `LIST_COLUMN` and the image
+/// at least) by a `row` of text or the image and a pixel; a small
 /// image (16 without a list), a gap and the widest label, as high as the
 /// image and a margin or a `row` of text.
-fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32) -> (i32, i32) {
+fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32, spacing: (Option<i32>, Option<i32>), column: Option<i32>) -> (i32, i32) {
     if view == LVS_ICON {
-        return (ICON_CELL.0.max(image.map_or(32, |i| i.0) + 8), ICON_CELL.1.max(image.map_or(32, |i| i.1) + 24));
+        let (iw, ih) = image.unwrap_or((0, 0));
+        return (spacing.0.unwrap_or(iw + ICON_SPACING), spacing.1.unwrap_or(ih + ICON_SPACING));
     }
-    debug_assert!(view == LVS_SMALLICON || view == LVS_LIST);
+    if view == LVS_LIST {
+        let (iw, ih) = image.unwrap_or((0, 0));
+        return (column.unwrap_or(iw + (widest + LIST_LABEL_PADDING).max(LIST_COLUMN)), if image.is_some() { row.max(ih + 1) } else { row });
+    }
+    debug_assert!(view == LVS_SMALLICON);
     let (w, h) = image.unwrap_or((16, 16));
-    (w + 4 + widest + if view == LVS_LIST { LIST_LABEL_PADDING + 4 } else { 8 }, (h + 2).max(row))
+    (w + 4 + widest + 8, (h + 2).max(row))
 }
 
 /// An icon view's items: their labels (asked of the parent when it keeps
@@ -2847,7 +2897,8 @@ fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Vec<
 struct IconLayout {
     view: u32,
     cell: (i32, i32),
-    image: (i32, i32),
+    /// Its image list's images (None without one).
+    image: Option<(i32, i32)>,
     row: i32,
     size: (i32, i32),
     list: u32,
@@ -2857,56 +2908,118 @@ struct IconLayout {
     /// How far the view is scrolled (#898): the pixels of its items left
     /// of and above its client area.
     origin: (i32, i32),
+    /// The items of a line, and whether the lines go down (a list view's
+    /// columns, LVS_ALIGNLEFT's) or across (the rows of icons).
+    per_line: i32,
+    down: bool,
 }
 
 impl IconLayout {
     /// The layout of a view whose labels are `widths` wide in its font.
+    ///
+    /// Large and small icons are as many to a row as their cells fit in
+    /// the client area without its vertical bar (Windows, lvicon927.c,
+    /// run 50481418143: cells of 43 are 4 to a row in a client area 169
+    /// wide beside the bar, and 3 of 96 in one of 279; the last may so
+    /// end under the bar, which brings the horizontal one), with
+    /// LVS_ALIGNLEFT to a column of its height without the horizontal
+    /// bar (2 of 43 in 96, wrap897.c's 30 items in 15 columns), and stay
+    /// so when the view's size changes, but with LVS_AUTOARRANGE
+    /// (`ListView::arranged`). A list view with LVS_NOSCROLL has one
+    /// item in each column (bounds 96 0 192 16 for the second of 30).
     fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
-        let lists = with_list(ctx, hwnd, |list| list.images);
+        let (lists, scrolled, scrolled_across, spacing, column, arranged) = with_list(ctx, hwnd, |list| (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column, list.arranged));
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         let (image, _) = list_image(ctx, list, -1);
         let row = font.row_height(if view == LVS_ICON { None } else { image });
-        let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row);
-        let image = image.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
+        let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
         let style = list_style(ctx, hwnd);
-        // A list view's columns are as high as fit above its horizontal
-        // bar, whether the bar is there or not (#898: 4 rows of 16 in a
-        // client area 96 high, the fifth item in a second column; run
-        // 50468784227).
-        let reserved = if view == LVS_LIST && style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
-        let scrolled = with_list(ctx, hwnd, |list| list.scrolled);
-        let origin = if view == LVS_LIST { (scrolled * cell.0, 0) } else { (0, scrolled) };
-        Self { view, cell, image, row, size: (width, height - top - reserved), list, top, origin }
+        let bar = user::SCROLL_SIZE;
+        if view == LVS_LIST {
+            // A list view's columns are as high as fit above its horizontal
+            // bar, whether the bar is there or not (#898: 4 rows of 16 in a
+            // client area 96 high, the fifth item in a second column; run
+            // 50468784227).
+            let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { bar } else { 0 };
+            let size = (width, height - top - reserved);
+            let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true };
+        }
+        let down = style & LVS_ALIGNLEFT != 0;
+        let slots = if down { (height - top + if style & user::WS_HSCROLL != 0 { bar } else { 0 }) / cell.1.max(1) } else { (width + if style & user::WS_VSCROLL != 0 { bar } else { 0 }) / cell.0.max(1) }.max(1);
+        // Small icons in rows are not yet Windows' (their cells are as
+        // wide as their labels, where Windows' are 96 and the image), so
+        // they keep filling the client area as it is, beside the bar.
+        let per_line = if view == LVS_SMALLICON && !down { (width / cell.0.max(1)).max(1) } else { arranged.filter(|_| style & LVS_AUTOARRANGE == 0).unwrap_or(slots) };
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down }
     }
 
+    /// Item `index`'s cell where the view is scrolled to.
     fn cell_of(&self, index: usize) -> crate::win32::gfx::Rect {
-        icon_cell(self.view, index, self.size, self.cell).offset(-self.origin.0, self.top - self.origin.1)
+        icon_cell(index, self.per_line, self.down, self.cell).offset(-self.origin.0, self.top - self.origin.1)
     }
 
-    /// What `count` items take: a list view's columns; the height of
-    /// large and small icons `across` to a row, from the first's top to
-    /// two pixels under the last's bottom (Windows: 30 small icons 16
-    /// high, one to a row, give a range of 0 to 481; run 50468784227).
-    fn extent(&self, count: usize, across: i32) -> i32 {
-        let count = count as i32;
-        if count == 0 {
-            return 0;
+    /// The columns `count` items of a list view take.
+    fn columns(&self, count: usize) -> i32 {
+        (count as i32 + self.per_line - 1) / self.per_line
+    }
+
+    /// What large or small icons whose labels are `widths` wide take,
+    /// from the client area's corner before any scrolling: to 2 pixels
+    /// past the right of the item furthest right and the bottom of the
+    /// lowest (Windows: 30 small icons 16 high, one to a row, give a
+    /// vertical range of 0 to 481, run 50468784227; 12 large icons three
+    /// to a row of 43, the last's label 43 wide, a view rectangle of 131
+    /// by 154, run 50481418143). Nothing for no items, and no width for
+    /// small icons in rows, which fill the client area (`reflows`).
+    fn content(&self, widths: &[i32]) -> (i32, i32) {
+        let mut size = (0, 0);
+        for (index, &width) in widths.iter().enumerate() {
+            let bounds = icon_item_rects(self.view, icon_cell(index, self.per_line, self.down, self.cell), self.image, width, self.row).bounds;
+            size = (size.0.max(bounds.right + 2), size.1.max(bounds.bottom + 2));
         }
-        if self.view == LVS_LIST {
-            let rows = (self.size.1 / self.cell.1.max(1)).max(1);
-            return (count + rows - 1) / rows;
+        if self.reflows() {
+            size.0 = 0;
         }
-        let rows = (count + across.max(1) - 1) / across.max(1);
-        let item = if self.view == LVS_ICON { self.image.1 + 4 + self.row } else { self.cell.1 };
-        (rows - 1) * self.cell.1 + item + 2
+        size
+    }
+
+    /// Whether the items are put in rows again whenever the client area
+    /// changes: small icons in rows (see `of`).
+    fn reflows(&self) -> bool {
+        self.view == LVS_SMALLICON && !self.down
     }
 
     /// Item `index`'s parts, its label `text_width` wide.
     fn item(&self, index: usize, text_width: i32) -> ItemRects {
         icon_item_rects(self.view, self.cell_of(index), self.image, text_width, self.row)
     }
+
+    /// Where item `index`'s image is drawn: inside its icon rectangle
+    /// (large icons: 8 from its left and 2 from its top).
+    fn image_at(&self, rects: &ItemRects) -> (i32, i32) {
+        if self.view == LVS_ICON {
+            (rects.icon.left + 8, rects.icon.top + 2)
+        } else {
+            (rects.icon.left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
+        }
+    }
+}
+
+/// Large icons, and small ones in columns (LVS_ALIGNLEFT), take their
+/// places when they are first shown or asked about (#927): as many to a
+/// line as fit then, and so they stay (`ListView::arranged`) until
+/// LVM_ARRANGE, another view or no items.
+fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.arranged.is_some() || list.items.len() == 0) {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let per_line = IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).per_line;
+    with_list(ctx, hwnd, |list| list.arranged = Some(per_line));
 }
 
 /// The item of an icon view whose cell (x, y) is in, if any.
@@ -2941,6 +3054,7 @@ fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: 
     let view = view_of(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
     if view != LVS_REPORT {
+        arrange_icons(ctx, hwnd);
         let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
         return widths.get(index).map(|&width| layout.item(index, width));
@@ -2967,6 +3081,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     let view = view_of(ctx, hwnd);
     let font = ListFont::of(ctx, hwnd);
     if view != LVS_REPORT {
+        arrange_icons(ctx, hwnd);
         let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
         return widths.iter().enumerate().find_map(|(i, &w)| layout.item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
@@ -3050,9 +3165,12 @@ fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> crate::
     let font = ListFont::of(ctx, hwnd);
     let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
-    let across = (layout.size.0 / layout.cell.0.max(1)).max(1) as usize;
-    let down = (layout.size.1 / layout.cell.1.max(1)).max(1) as usize;
-    Grid { view, count, per_row: across, per_column: down, top: 0 }
+    // (Icons in columns, LVS_ALIGNLEFT, move as a list view's items do.)
+    let lines = layout.per_line as usize;
+    if layout.down {
+        return Grid { view: LVS_LIST, count, per_row: (layout.size.0 / layout.cell.0.max(1)).max(1) as usize, per_column: lines, top: 0 };
+    }
+    Grid { view, count, per_row: lines, per_column: (layout.size.1 / layout.cell.1.max(1)).max(1) as usize, top: 0 }
 }
 
 fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
@@ -3220,6 +3338,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         gfx::Rect,
         header::{dc_font_colour, CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
     };
+    arrange_icons(ctx, hwnd);
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
@@ -3283,16 +3402,17 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                 _ => list_colours,
             };
             let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
+            let image_at = layout.image_at(rects);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
                     if let Some(image) = image {
-                        paint_image(p, rects.icon.left, rects.icon.top, image);
+                        paint_image(p, image_at.0, image_at.1, image);
                     }
                     if let Some(colour) = selection_colour(focused, show_always).filter(|_| selected) {
-                        p.fill(rects.label, colour);
+                        p.fill(rects.text, colour);
                     } else if let Some(colour) = text_bk {
-                        p.fill(rects.label, colour);
+                        p.fill(rects.text, colour);
                     }
                 });
             }
@@ -4419,7 +4539,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
         || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1029 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
     if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
-        widest_after(ctx, hwnd, msg, result);
+        widths_after(ctx, hwnd, msg, result);
         sync_list_scroll(ctx, memory, hwnd);
     }
     result
@@ -4442,13 +4562,16 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 ///   bar.
 /// * Large and small icons: WS_VSCROLL while the items end below the
 ///   client area, counting pixels (0 to the last item's bottom and one
-///   more, a page the client's height). (Windows also gives them a
-///   horizontal bar for a label wider than its cell; not here.)
+///   more, a page the client's height), and WS_HSCROLL while they end
+///   right of it (#927: the last of a row may, being laid out without
+///   the vertical bar; with LVS_ALIGNLEFT they go on in columns).
 ///
 /// The bars follow the list by what it moved, not to where it is: after
 /// a program's own SetScrollInfo the bar says the program's position
 /// and the list has not moved, and the next line down moves both by one
-/// from where each was.
+/// from where each was. Large and small icons go where that leaves them,
+/// out of their items too (#927); a report and a list view stay inside
+/// theirs.
 fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
@@ -4464,6 +4587,7 @@ fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // Each bar's last value and page, and where the list is: down, across
     // (`raw` before it is kept inside its items).
     let (down, across, place, raw);
+    let mut icons = false;
     if view == LVS_REPORT {
         let (total, columns) = (total as i32, with_list(ctx, hwnd, |list| list.columns.iter().map(|c| c.1).sum::<i32>()));
         let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
@@ -4490,59 +4614,89 @@ fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         });
         down = ((total - 1).max(0), rows.min(total).max(1) as u32);
         across = ((columns - 1).max(0), columns.min(client).max(0) as u32);
-    } else {
+    } else if view == LVS_LIST {
         let font = ListFont::of(ctx, hwnd);
         let widest = [icon_widest(ctx, hwnd, view, &font)];
         let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
-        let room = (height - layout.top).max(0);
-        let fit = |width: i32| (width / layout.cell.0.max(1)).max(0);
-        let (last, page);
-        if view == LVS_LIST {
-            let columns = layout.extent(total, 0);
-            page = fit(width);
-            user::show_scroll_bar(ctx, memory, hwnd, 1, false);
-            user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
-            last = (columns - page.max(1)).max(0);
-            down = (0, 0);
-            across = ((columns - 1).max(0), page as u32);
-        } else {
-            let vertical = scrolls && layout.extent(total, fit(width)) > room;
-            user::show_scroll_bar(ctx, memory, hwnd, 0, false);
-            user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
-            let content = layout.extent(total, fit(width - if vertical { bar } else { 0 }));
-            page = room;
-            last = (content - room).max(0);
-            down = ((content - 1).max(0), room as u32);
-            across = (0, 0);
-        }
-        // The item to bring into view, by the least that shows it whole
-        // (Windows: LVM_ENSUREVISIBLE of the last of 30 large icons puts
-        // its bottom on the client's; of one above, its top on the top).
+        let columns = layout.columns(total);
+        let page = (width / layout.cell.0.max(1)).max(0);
+        user::show_scroll_bar(ctx, memory, hwnd, 1, false);
+        user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
+        let last = (columns - page.max(1)).max(0);
+        down = (0, 0);
+        across = ((columns - 1).max(0), page as u32);
+        // The item to bring into view, by the least that shows its
+        // column whole (as the bars now leave the client area).
         let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < total);
-        let wanted = reveal.map(|index| {
-            // (As the bars now leave the client area.)
-            let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
-            let cell = icon_cell(view, index, layout.size, layout.cell);
-            if view == LVS_LIST {
-                let column = cell.left / layout.cell.0.max(1);
-                (column, column + 1)
-            } else {
-                (cell.top, cell.top + layout.extent(1, 1) - 2)
-            }
-        });
+        let wanted = reveal.map(|index| index as i32 / IconLayout::of(ctx, hwnd, view, &font, &widest).per_line);
         let (was, scrolled) = with_list(ctx, hwnd, |list| {
-            if let Some((start, end)) = wanted {
-                if start < list.scrolled {
-                    list.scrolled = start;
-                } else if end > list.scrolled + page.max(1) {
-                    list.scrolled = end - page.max(1);
+            if let Some(column) = wanted {
+                if column < list.scrolled {
+                    list.scrolled = column;
+                } else if column + 1 > list.scrolled + page.max(1) {
+                    list.scrolled = column + 1 - page.max(1);
                 }
             }
             let was = list.scrolled;
             list.scrolled = list.scrolled.clamp(0, last);
             (was, list.scrolled)
         });
-        (raw, place) = if view == LVS_LIST { ((0, was), (0, scrolled)) } else { ((was, 0), (scrolled, 0)) };
+        (raw, place) = ((0, was), (0, scrolled));
+    } else {
+        icons = true;
+        let font = ListFont::of(ctx, hwnd);
+        let widths = icon_widths(ctx, hwnd, &font);
+        if total == 0 {
+            with_list(ctx, hwnd, |list| list.arranged = None);
+        }
+        let mut layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        let room = (height - layout.top).max(0);
+        if layout.reflows() {
+            // As many to a row as fit beside the bar they need.
+            layout.per_line = (width / layout.cell.0.max(1)).max(1);
+            if scrolls && layout.content(&widths).1 > room {
+                layout.per_line = ((width - bar) / layout.cell.0.max(1)).max(1);
+            }
+        }
+        // Either bar while the items end past the client area that way
+        // (#927; Windows: 12 large icons in rows of 3 cells of 43 end at
+        // 131 and 154 in a client area 146 x 96: the vertical bar leaves
+        // 129, so the horizontal one comes too: SB_HORZ 0..130 page 129,
+        // SB_VERT 0..153 page 79).
+        let content = layout.content(&widths);
+        let (vertical, horizontal) = if scrolls {
+            let mut vertical = content.1 > room;
+            let horizontal = content.0 > width - if vertical { bar } else { 0 };
+            if horizontal && !vertical {
+                vertical = content.1 > room - bar;
+            }
+            (vertical, horizontal)
+        } else {
+            (false, false)
+        };
+        user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+        user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+        let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
+        down = ((content.1 - 1).max(0), page.0 as u32);
+        across = if horizontal { ((content.0 - 1).max(0), page.1 as u32) } else { (0, 0) };
+        // The item to bring into view, by the least that shows it whole
+        // (Windows: LVM_ENSUREVISIBLE of the last of 30 large icons puts
+        // its bottom on the client's; of one above, its top on the top).
+        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < widths.len());
+        let wanted = reveal.map(|index| icon_item_rects(view, icon_cell(index, layout.per_line, layout.down, layout.cell), layout.image, widths[index], layout.row).bounds);
+        raw = with_list(ctx, hwnd, |list| {
+            if let Some(item) = wanted {
+                for (at, start, end, page) in [(&mut list.scrolled, item.top, item.bottom, page.0.max(1)), (&mut list.scrolled_across, item.left, item.right, page.1.max(1))] {
+                    if start < *at {
+                        *at = start;
+                    } else if end > *at + page {
+                        *at = end - page;
+                    }
+                }
+            }
+            (list.scrolled, list.scrolled_across)
+        });
+        place = raw;
     }
     // What the list moved by since the bars were last brought up to
     // date, and what its bars' arrows, tracks and thumbs asked for (all
@@ -4551,62 +4705,97 @@ fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // 0).
     let (before, asked) = with_list(ctx, hwnd, |list| (core::mem::replace(&mut list.synced, place), core::mem::take(&mut list.asked)));
     if scrolls {
+        // What each bar could not go of what the list moved (down,
+        // across).
+        let mut short = (0, 0);
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
             for (index, (last, page), moved) in [(1, down, raw.0 - before.0 + asked.0), (0, across, raw.1 - before.1 + asked.1)] {
-                w.scroll[index] = (0, last, user::scroll_position(0, last, page, w.scroll[index].2.saturating_add(moved)), page);
+                let wanted = w.scroll[index].2.saturating_add(moved);
+                let pos = user::scroll_position(0, last, page, wanted);
+                w.scroll[index] = (0, last, pos, page);
+                *(if index == 1 { &mut short.0 } else { &mut short.1 }) = wanted - pos;
             }
+        }
+        // Large and small icons are not kept inside their items (#927):
+        // they go as far as their bar does, from where they are. After a
+        // program's own SetScrollInfo to 50, the thumb dragged to the
+        // top leaves the view 50 above its items (Windows:
+        // LVM_GETORIGIN 2,-50).
+        if icons && short != (0, 0) {
+            with_list(ctx, hwnd, |list| {
+                list.scrolled -= short.0;
+                list.scrolled_across -= short.1;
+                list.synced = (list.scrolled, list.scrolled_across);
+            });
         }
     }
     layout_header(ctx, memory, hwnd);
 }
 
+/// The widths of an icon view's labels in its font, kept while no label,
+/// image list or font changes (`widths_after`), so that a list filled
+/// item by item measures each label once. The labels its parent keeps
+/// (LPSTR_TEXTCALLBACK) are not asked for here: they count as empty.
+fn icon_widths(ctx: &ApiContext, hwnd: u32, font: &ListFont) -> Vec<i32> {
+    if let Some(widths) = with_list(ctx, hwnd, |list| list.widths.as_ref().filter(|kept| kept.0 == font.handle && kept.1.len() == list.items.len()).map(|kept| kept.1.clone())) {
+        return widths;
+    }
+    let labels: Vec<Option<Vec<u16>>> = with_list(ctx, hwnd, |list| list.items.labels().map(|label| label.map(<[u16]>::to_vec)).collect());
+    let widths: Vec<i32> = labels.iter().map(|label| label.as_ref().map_or(0, |label| font.line_width(label))).collect();
+    with_list(ctx, hwnd, |list| list.widths = Some((font.handle, widths.clone())));
+    widths
+}
+
 /// The widest label a small-icon or list view keeps (its cells' width;
-/// large icons' cells are the icon spacing), in its font. The labels its
-/// parent keeps (LPSTR_TEXTCALLBACK) are not asked for here.
+/// large icons' cells are the icon spacing), in its font.
 fn icon_widest(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont) -> i32 {
     if view == LVS_ICON {
         return 0;
     }
-    if let Some((_, width)) = with_list(ctx, hwnd, |list| list.widest).filter(|kept| kept.0 == font.handle) {
-        return width;
-    }
-    let labels: Vec<Vec<u16>> = with_list(ctx, hwnd, |list| list.items.labels().flatten().map(<[u16]>::to_vec).collect());
-    let widest = labels.iter().map(|label| font.line_width(label)).max().unwrap_or(0);
-    with_list(ctx, hwnd, |list| list.widest = Some((font.handle, widest)));
-    widest
+    icon_widths(ctx, hwnd, font).into_iter().max().unwrap_or(0)
 }
 
-/// The widest label kept (`icon_widest`) after message `msg`, which gave
-/// `result`: an item put in is measured alone; what may change the other
-/// labels or their size forgets it.
-fn widest_after(ctx: &ApiContext, hwnd: u32, msg: u32, result: u32) {
+/// The labels' widths kept (`icon_widths`) after message `msg`, which
+/// gave `result`: an item put in is measured alone; what may change the
+/// other labels, their order or their size forgets them.
+fn widths_after(ctx: &ApiContext, hwnd: u32, msg: u32, result: u32) {
     match msg {
         // LVM_INSERTITEMA/W
         0x1007 | 0x104D if result != u32::MAX => {
-            let Some((handle, widest)) = with_list(ctx, hwnd, |list| list.widest) else { return };
+            let Some(handle) = with_list(ctx, hwnd, |list| list.widths.as_ref().map(|kept| kept.0)) else { return };
             let font = ListFont::of(ctx, hwnd);
             let label = with_list(ctx, hwnd, |list| list.items.labels().nth(result as usize).flatten().map(<[u16]>::to_vec));
             let width = label.map_or(0, |label| font.line_width(&label));
-            with_list(ctx, hwnd, |list| list.widest = (font.handle == handle).then_some((handle, widest.max(width))));
+            with_list(ctx, hwnd, |list| match &mut list.widths {
+                Some((_, widths)) if font.handle == handle && result as usize <= widths.len() => widths.insert(result as usize, width),
+                kept => *kept = None,
+            });
         }
         // LVM_SETITEM, LVM_SETITEMTEXT, LVM_DELETEITEM, LVM_DELETEALLITEMS,
-        // LVM_SETIMAGELIST, LVM_SETVIEW, WM_SETFONT.
-        0x1006 | 0x104C | 0x102E | 0x1074 | 0x1008 | 0x1009 | 0x1003 | 0x108E | 0x0030 => with_list(ctx, hwnd, |list| list.widest = None),
+        // LVM_SETIMAGELIST, LVM_SETVIEW, WM_SETFONT, LVM_SETITEMCOUNT,
+        // LVM_SORTITEMS, LVM_SORTITEMSEX.
+        0x1006 | 0x104C | 0x102E | 0x1074 | 0x1008 | 0x1009 | 0x1003 | 0x108E | 0x0030 | 0x102F | 0x1030 | 0x1051 => with_list(ctx, hwnd, |list| list.widths = None),
         _ => {}
     }
 }
 
-/// How far a line of the vertical bar scrolls large and small icons:
-/// half the large icons' spacing down, in both views (Windows: 21 of 43;
-/// run 50468784227).
-const ICON_LINE: i32 = ICON_CELL.1 / 2;
+/// A line of large and small icons' scroll bars, across and down: half
+/// the large icons' spacing, in both views (#927; Windows: 21 of 43 with
+/// no image list, 29 with images of 16, 37 with 32, 45 with 48, and 30
+/// by 20 after LVM_SETICONSPACING 60 x 40; runs 50468784227 and
+/// 50481418143).
+fn icon_line(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let (normal, spacing) = with_list(ctx, hwnd, |list| (list.images[0], list.icon_spacing));
+    let cell = icon_cell_size(LVS_ICON, list_image(ctx, normal, -1).0, 0, 0, spacing, None);
+    ((cell.0 / 2).max(1), (cell.1 / 2).max(1))
+}
 
 /// WM_VSCROLL and WM_HSCROLL (#881, #898): the bar's arrows, track and
 /// thumb. A report view's vertical line is a row and its page the rows
 /// that fit, its horizontal line 6 pixels and its page the client's
 /// width; a list view's line is a column and its page the columns that
-/// fit; the icons' line is `ICON_LINE` and their page the client's
-/// height. The thumb's place is the bar's (GetScrollInfo's nTrackPos),
+/// fit; the icons' line is `icon_line` and their page the client's
+/// size that way. The thumb's place is the bar's (GetScrollInfo's nTrackPos),
 /// not the message's high word: sent SB_THUMBTRACK with a position while
 /// nobody drags the thumb, a list view stays where it is. The list moves
 /// by as much as the bar's position does, from where it is.
@@ -4616,7 +4805,8 @@ fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32) {
         (LVS_REPORT, true) => (1, visible_rows(ctx, hwnd) as i32),
         (LVS_REPORT, false) => (6, client_size(ctx, hwnd).0),
         (LVS_LIST, false) => (1, (page as i32).max(1)),
-        (LVS_ICON | LVS_SMALLICON, true) => (ICON_LINE, page as i32),
+        (LVS_ICON | LVS_SMALLICON, true) => (icon_line(ctx, hwnd).1, page as i32),
+        (LVS_ICON | LVS_SMALLICON, false) => (icon_line(ctx, hwnd).0, page as i32),
         _ => return,
     };
     let last = user::scroll_position(min, max, page, i32::MAX);
@@ -4652,9 +4842,14 @@ fn move_list(ctx: &ApiContext, hwnd: u32, vertical: bool, by: i32) {
                 list.scrolled = list.scrolled.saturating_add(by).max(0);
                 list.synced.1 = list.scrolled;
             }
+            // (Not kept inside the items: `sync_list_scroll`.)
             (LVS_ICON | LVS_SMALLICON, true) => {
-                list.scrolled = list.scrolled.saturating_add(by).max(0);
+                list.scrolled = list.scrolled.saturating_add(by);
                 list.synced.0 = list.scrolled;
+            }
+            (LVS_ICON | LVS_SMALLICON, false) => {
+                list.scrolled_across = list.scrolled_across.saturating_add(by);
+                list.synced.1 = list.scrolled_across;
             }
             _ => return,
         }
@@ -5000,6 +5195,27 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_GETCOLUMNWIDTH, LVM_SETCOLUMNWIDTH (LVSCW_AUTOSIZE and
         // LVSCW_AUTOSIZE_USEHEADER measure the texts in the list's font;
         // another width under 0 fills the client)
+        // A list view (LVS_LIST) has one width for all its columns
+        // (#918; Windows, lvicon927.c, run 50481418143: 96 with no image
+        // list and narrow labels; LVM_SETCOLUMNWIDTH 0, 70 answers 1 and
+        // the items are 70 apart, whatever their labels; a width of 0,
+        // LVSCW_AUTOSIZE and another column answer 0 and change
+        // nothing). Large and small icons have none (0).
+        0x101D if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) => 0,
+        0x101D if view_of(ctx, hwnd) == LVS_LIST => {
+            let font = ListFont::of(ctx, hwnd);
+            IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell.0 as u32
+        }
+        0x101E if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) => 0,
+        0x101E if view_of(ctx, hwnd) == LVS_LIST => {
+            let requested = lparam as u16 as i16 as i32;
+            if wparam != 0 || requested <= 0 {
+                return 0;
+            }
+            with_list(ctx, hwnd, |list| list.list_column = Some(requested));
+            invalidate_control(ctx, hwnd);
+            1
+        }
         0x101D => {
             sync_columns(ctx, hwnd);
             with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).map(|c| c.1 as u32).unwrap_or(0))
@@ -5009,6 +5225,44 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             // MAKELPARAM(LVSCW_AUTOSIZE, 0), 0xFFFF.
             let requested = lparam as u16 as i16 as i32;
             u32::from(set_column_width(ctx, memory, hwnd, wparam as usize, requested))
+        }
+        // LVM_ARRANGE: large and small icons take their places for the
+        // view's size as it is now (#927).
+        0x1016 => {
+            with_list(ctx, hwnd, |list| list.arranged = None);
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        // LVM_GETITEMSPACING(small): the large icons' spacing, or a list
+        // view's column by its row (Windows: 43 x 43 and 96 x 16 with no
+        // image lists), MAKELONG(cx, cy).
+        0x1033 => {
+            let font = ListFont::of(ctx, hwnd);
+            let view = if wparam != 0 { LVS_LIST } else { LVS_ICON };
+            let cell = IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell;
+            (cell.0 as u32 & 0xFFFF) | (cell.1 as u32 & 0xFFFF) << 16
+        }
+        // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
+        // spacing, -1 for the image list's again; answers the spacing
+        // before (#918; Windows, the same run: 60 x 40 answers 43 x 43
+        // with no image list and 75 x 75 with images of 32; four items
+        // "It N" in a client area 186 wide are then at 20, 80, 140 and
+        // under the first, 40 lower; 0 x 0 changes nothing).
+        0x1035 => {
+            let font = ListFont::of(ctx, hwnd);
+            let was = IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell;
+            let (cx, cy) = (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
+            with_list(ctx, hwnd, |list| {
+                for (kept, asked) in [(&mut list.icon_spacing.0, cx), (&mut list.icon_spacing.1, cy)] {
+                    match asked {
+                        -1 => *kept = None,
+                        1.. => *kept = Some(asked),
+                        _ => {}
+                    }
+                }
+            });
+            invalidate_control(ctx, hwnd);
+            (was.0 as u32 & 0xFFFF) | (was.1 as u32 & 0xFFFF) << 16
         }
         // LVM_FINDITEMA/W(start, LVFINDINFO): the first item after
         // `start` (-1: from the first) with that lParam or text; -1 for
@@ -5187,7 +5441,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             LVS_LIST => {
                 let font = ListFont::of(ctx, hwnd);
                 let layout = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]);
-                (with_list(ctx, hwnd, |list| list.scrolled) * (layout.size.1 / layout.cell.1.max(1)).max(1)) as u32
+                (with_list(ctx, hwnd, |list| list.scrolled) * layout.per_line) as u32
             }
             _ => 0,
         },
@@ -5225,6 +5479,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             with_list(ctx, hwnd, |list| {
                 if list.view != Some(wparam) {
                     list.scrolled = 0;
+                    list.scrolled_across = 0;
+                    list.arranged = None;
                 }
                 list.view = Some(wparam);
             });
@@ -5325,7 +5581,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                     let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
                     move_list(ctx, hwnd, false, whole(dx, column));
                 }
-                _ => move_list(ctx, hwnd, true, dy),
+                _ => {
+                    move_list(ctx, hwnd, true, dy);
+                    move_list(ctx, hwnd, false, dx);
+                }
             }
             1
         }
@@ -5335,8 +5594,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if matches!(view_of(ctx, hwnd), LVS_REPORT | LVS_LIST) || lparam == 0 {
                 return 0;
             }
-            let scrolled = with_list(ctx, hwnd, |list| list.scrolled);
-            let _ = memory.write_u32(lparam, 0);
+            let (across, scrolled) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+            let _ = memory.write_u32(lparam, across as u32);
             let _ = memory.write_u32(lparam + 4, scrolled as u32);
             1
         }
@@ -5506,7 +5765,8 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 LVS_LIST => move_list(ctx, hwnd, false, -delta / 120),
                 _ => {
                     let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
-                    move_list(ctx, hwnd, true, -delta / 120 * (page / ICON_LINE - 1).clamp(1, 3) * ICON_LINE);
+                    let line = icon_line(ctx, hwnd).1;
+                    move_list(ctx, hwnd, true, -delta / 120 * (page / line - 1).clamp(1, 3) * line);
                 }
             }
             invalidate_control(ctx, hwnd);
@@ -5840,18 +6100,25 @@ mod tests {
     #[test]
     fn small_icons_lay_out_left_to_right_and_lists_top_to_bottom() {
         // WinForms' ListView, View.SmallIcon with a 16x16 ImageList (#171).
-        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, ROW_HEIGHT);
+        let none = (None, None);
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, ROW_HEIGHT, none, None);
         assert_eq!(cell, (16 + 4 + 30 + 8, ROW_HEIGHT.max(18)));
-        let size = (2 * cell.0 + 10, 100);
-        assert_eq!(icon_cell(LVS_SMALLICON, 0, size, cell), crate::win32::gfx::Rect::sized(0, 0, cell.0, cell.1));
-        assert_eq!(icon_cell(LVS_SMALLICON, 1, size, cell).left, cell.0, "beside the first");
-        assert_eq!(icon_cell(LVS_SMALLICON, 2, size, cell).top, cell.1, "two to a row");
-        let size = (300, 2 * cell.1 + 5);
-        assert_eq!(icon_cell(LVS_LIST, 1, size, cell).top, cell.1, "a list goes down");
-        assert_eq!(icon_cell(LVS_LIST, 2, size, cell).left, cell.0, "then right");
-        assert_eq!(icon_cell_size(LVS_ICON, Some((32, 32)), 30, ROW_HEIGHT), ICON_CELL);
+        assert_eq!(icon_cell(0, 2, false, cell), crate::win32::gfx::Rect::sized(0, 0, cell.0, cell.1));
+        assert_eq!(icon_cell(1, 2, false, cell).left, cell.0, "beside the first");
+        assert_eq!(icon_cell(2, 2, false, cell).top, cell.1, "two to a row");
+        assert_eq!(icon_cell(1, 2, true, cell).top, cell.1, "a list goes down");
+        assert_eq!(icon_cell(2, 2, true, cell).left, cell.0, "then right");
+        // Large icons: SM_CXICONSPACING, or what LVM_SETICONSPACING said.
+        assert_eq!(icon_cell_size(LVS_ICON, Some((32, 32)), 30, ROW_HEIGHT, none, None), (75, 75));
+        assert_eq!(icon_cell_size(LVS_ICON, None, 30, ROW_HEIGHT, (Some(60), None), None), (60, 43));
+        // A list view's column: the widest label and 12, 96 at least,
+        // and its image; or what LVM_SETCOLUMNWIDTH said.
+        assert_eq!(icon_cell_size(LVS_LIST, None, 30, 16, none, None), (96, 16));
+        assert_eq!(icon_cell_size(LVS_LIST, Some((16, 16)), 30, 16, none, None), (112, 17));
+        assert_eq!(icon_cell_size(LVS_LIST, None, 283, 16, none, None), (295, 16));
+        assert_eq!(icon_cell_size(LVS_LIST, None, 283, 16, none, Some(70)), (70, 16));
         // A taller row of text (a TrueType font's) makes the cells taller.
-        assert_eq!(icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, 21).1, 21);
+        assert_eq!(icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, 21, none, None).1, 21);
     }
 
     #[test]
@@ -5884,8 +6151,8 @@ mod tests {
         assert_eq!(header_height(&ctx, hwnd), 0, "no header in small icon view");
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108F, 0, 0), LVS_SMALLICON);
         // A click in the second item's cell (right of the first) is on it.
-        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")), ROW_HEIGHT);
-        let second = icon_cell(LVS_SMALLICON, 1, client_size(&ctx, hwnd), cell);
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")), ROW_HEIGHT, (None, None), None);
+        let second = icon_cell(1, client_size(&ctx, hwnd).0 / cell.0, false, cell);
         assert_eq!(second.top, 0, "beside the first");
         assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, second.left + 3, second.top + 3), Some(1));
         assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, 3, 3), Some(0));
@@ -7703,6 +7970,8 @@ mod tests {
         let (ctx, mut program, list) = program_list(4, LVS_ICON);
         let labels: Vec<String> = (0..10).map(|i| format!("{i}")).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        // LVM_SETICONSPACING: cells of 75 x 56 (43 x 43 with no images).
+        listview_proc(&ctx, &mut program, list, 0x1035, 0, 75 | 56 << 16);
         fill(&ctx, &mut program, list, &[], &labels);
         let grid = grid_of(&ctx, &mut program, list);
         assert_eq!((grid.per_row, grid.per_column), (4, 3), "75 x 56 cells in 300 x 200");
@@ -10914,7 +11183,7 @@ mod tests {
     /// how far down; after the program's own SetScrollInfo (pos 50) a
     /// line down gives 71 with the view 21 down.
     #[test]
-    fn large_and_small_icons_scroll_under_their_windows_own_bar() {
+    fn small_icons_scroll_under_their_windows_own_bar() {
         const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/wrap897-windows.txt");
         for line in [
             "  6 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0\n",
@@ -10942,7 +11211,8 @@ mod tests {
         ] {
             assert!(ORACLE.contains(line), "{line}");
         }
-        for view in [LVS_ICON, LVS_SMALLICON] {
+        // (Large icons: `large_icons_scroll_both_ways_and_keep_their_places`.)
+        for view in [LVS_SMALLICON] {
             let (ctx, mut program, _) = program_list(4, view);
             let list = small_list(&ctx, &mut program, view);
             assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)), "empty");
@@ -10950,7 +11220,7 @@ mod tests {
             let cell = icons_of(&ctx, list).cell;
             // An item's height, and the items of a row without the bar
             // and beside it.
-            let item = icons_of(&ctx, list).extent(1, 1) - 2;
+            let item = cell.1;
             let (wide, narrow) = ((146 / cell.0).max(1), (129 / cell.0).max(1));
             let height = |count: i32, across: i32| ((count + across - 1) / across - 1) * cell.1 + item + 2;
             // While they end inside the client area: no bar.
@@ -10978,7 +11248,8 @@ mod tests {
                 (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32, icons_of(&ctx, list).cell_of(0).top)
             };
             let down = |by: i32| (0, by, -by);
-            assert_eq!(ICON_LINE, 28, "half the spacing of large icons down");
+            const ICON_LINE: i32 = 21;
+            assert_eq!(icon_line(&ctx, list), (ICON_LINE, ICON_LINE), "half the spacing of large icons");
             listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
             assert_eq!((pos(), origin(&mut program)), (ICON_LINE, down(ICON_LINE)), "SB_LINEDOWN, view {view}");
             listview_proc(&ctx, &mut program, list, 0x0115, 3, 0);
@@ -11029,7 +11300,11 @@ mod tests {
             listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
             assert_eq!((pos(), origin(&mut program)), (50 + ICON_LINE, down(ICON_LINE)), "SB_LINEDOWN");
             listview_proc(&ctx, &mut program, list, 0x0115, 6, 0);
-            assert_eq!((pos(), origin(&mut program)), (0, down(0)), "SB_TOP");
+            assert_eq!((pos(), origin(&mut program)), (0, down(-50)), "SB_TOP: the view 50 above its items (#927)");
+            listview_proc(&ctx, &mut program, list, 0x1014, 0, 50);
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll[1].2 = 0;
+            listview_proc(&ctx, &mut program, list, 0x1004, 0, 0);
+            assert_eq!((pos(), origin(&mut program)), (0, down(0)));
             // The items drawn are the ones scrolled to: the first is
             // above the client area, and found where it is.
             listview_proc(&ctx, &mut program, list, 0x0115, 7, 0);
@@ -11044,6 +11319,392 @@ mod tests {
             }
             assert_eq!((list_bars(&ctx, plain), client_size(&ctx, plain)), (0, (146, 96)));
         }
+    }
+
+    /// LVM_GETITEMRECT's `part` (LVIR_*) of item `index`.
+    fn lv_rect(ctx: &ApiContext, program: &mut Program, list: u32, index: u32, part: u32) -> (i32, i32, i32, i32) {
+        program.write_u32(0x7_0000, part).unwrap();
+        assert_eq!(listview_proc(ctx, program, list, 0x100E, index, 0x7_0000), 1, "item {index}");
+        let mut at = |offset: u32| program.read_u32(0x7_0000 + offset).unwrap() as i32;
+        (at(0), at(4), at(8), at(12))
+    }
+
+    /// A list view of a size, with WS_EX_CLIENTEDGE.
+    fn sized_list(ctx: &ApiContext, program: &mut Program, style: u32, width: i32, height: i32) -> u32 {
+        let params = user::CreateParams { class: "SysListView32".into(), style: 0x5000_0000 | style, ex_style: user::WS_EX_CLIENTEDGE, parent: PARENT, x: 10, y: 10, width, height, ..Default::default() };
+        user::create_window(ctx, program, params)
+    }
+
+    /// LVM_GETORIGIN.
+    fn lv_origin(ctx: &ApiContext, program: &mut Program, list: u32) -> (i32, i32) {
+        assert_eq!(listview_proc(ctx, program, list, 0x1029, 0, 0x7_0000), 1);
+        (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32)
+    }
+
+    /// #918 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50481418143 of scripts/windows-oracle/lvicon927.c, kept as
+    /// testdata/lvicon927-windows.txt; the MIRROR guest's "a list view,
+    /// LVS_LIST, six items, columns 70 wide", run 50472016596): a list
+    /// view's items are their whole cells, a column by a row, with no
+    /// image where there is no image list; its columns are 96 wide for
+    /// narrow labels and as wide as LVM_SETCOLUMNWIDTH says (column 0,
+    /// a width over 0; anything else answers 0 and changes nothing).
+    /// 190 x 50 with six items, the horizontal bar takes the second
+    /// row's room: one row of six columns. With LVS_NOSCROLL each
+    /// column has one item (#927).
+    #[test]
+    fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
+        const ORACLE: &str = include_str!("testdata/lvicon927-windows.txt");
+        for line in [
+            "  190 x 50, six items \"Item N\": style 5010000b, client 186 x 29; SB_HORZ 1: 0..5 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "  190 x 50, six items \"Item N\": count 6, per page 1, top index 0, column width 96,",
+            "  190 x 50, six items \"Item N\": item 1: bounds 96 0 192 16 icon 96 0 96 16 label 96 0 192 16 select 96 0 192 16\n",
+            "  LVM_SETCOLUMNWIDTH 0, 70 answers 1\n",
+            "  columns 70: style 5010000b, client 186 x 29; SB_HORZ 1: 0..5 page 2 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "  columns 70: item 0: bounds 0 0 70 16 icon 0 0 0 16 label 0 0 70 16 select 0 0 70 16\n",
+            "  columns 70: item 5: bounds 350 0 420 16 icon 350 0 350 16 label 350 0 420 16 select 350 0 420 16\n",
+            "   WM_HSCROLL SB_LINERIGHT: origin 0: 0,0, top index 1, SB_HORZ pos 1, SB_VERT pos 0; item 0 bounds -70 0 0 16\n",
+            "  columns 20: style 5000000b, client 186 x 46; SB_HORZ 1: 0..5 page 6 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "  columns 20: item 5: bounds 100 0 120 16 icon 100 0 100 16 label 100 0 120 16 select 100 0 120 16\n",
+            "  LVM_SETCOLUMNWIDTH 0, LVSCW_AUTOSIZE answers 0\n",
+            "  LVM_SETCOLUMNWIDTH 0, 0 answers 0\n",
+            "  LVM_SETCOLUMNWIDTH 1, 50 answers 0\n",
+            "  LVS_LIST | LVS_NOSCROLL 150 x 100, 30 items: style 50002003, client 146 x 96; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0\n",
+            "  LVS_LIST | LVS_NOSCROLL 150 x 100, 30 items: item 1: bounds 96 0 192 16 icon 96 0 96 16 label 96 0 192 16 select 96 0 192 16\n",
+            "  LVS_LIST | LVS_NOSCROLL 150 x 100, 30 items: item 29: bounds 2784 0 2880 16 icon 2784 0 2784 16 label 2784 0 2880 16 select 2784 0 2880 16\n",
+            "  LVS_NOSCROLL, columns 40: item 29: bounds 1160 0 1200 16 icon 1160 0 1160 16 label 1160 0 1200 16 select 1160 0 1200 16\n",
+            "  LVS_SMALLICON: LVM_SETCOLUMNWIDTH 0, 70 answers 0\n",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let (ctx, mut program, _) = program_list(4, LVS_LIST);
+        let list = sized_list(&ctx, &mut program, LVS_LIST | 0x8, 190, 50);
+        for index in 0..6 {
+            insert_item(&ctx, &mut program, list, Some(&format!("Item {index}")), index, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 0)), (user::WS_HSCROLL, (186, 29), (0, 5, 0, 1)));
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 96, "LVM_GETCOLUMNWIDTH");
+        let all = |program: &mut Program, list: u32, index: u32| [0, 1, 2, 3].map(|part| lv_rect(&ctx, program, list, index, part));
+        assert_eq!(all(&mut program, list, 0), [(0, 0, 96, 16), (0, 0, 0, 16), (0, 0, 96, 16), (0, 0, 96, 16)]);
+        assert_eq!(all(&mut program, list, 1), [(96, 0, 192, 16), (96, 0, 96, 16), (96, 0, 192, 16), (96, 0, 192, 16)]);
+        assert_eq!(lv_rect(&ctx, &mut program, list, 5, 0), (480, 0, 576, 16));
+        // Columns of 70: one row of six, two of them on show.
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, 0, 70), 1, "LVM_SETCOLUMNWIDTH");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 70);
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 0)), (user::WS_HSCROLL, (186, 29), (0, 5, 0, 2)));
+        for index in 0..6 {
+            let left = 70 * index as i32;
+            assert_eq!(all(&mut program, list, index), [(left, 0, left + 70, 16), (left, 0, left, 16), (left, 0, left + 70, 16), (left, 0, left + 70, 16)], "item {index}");
+        }
+        listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+        assert_eq!((list_bar(&ctx, list, 0).2, lv_rect(&ctx, &mut program, list, 0, 0), listview_proc(&ctx, &mut program, list, 0x1027, 0, 0)), (1, (-70, 0, 0, 16), 1), "SB_LINERIGHT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
+        // Columns of 20: all six fit, in the one row above where the
+        // bar would be.
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, 0, 20), 1);
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (186, 46)));
+        assert_eq!(all(&mut program, list, 5), [(100, 0, 120, 16), (100, 0, 100, 16), (100, 0, 120, 16), (100, 0, 120, 16)]);
+        // What is refused: LVSCW_AUTOSIZE, no width, another column.
+        for (column, width) in [(0, 0xFFFF), (0, 0), (1, 50)] {
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x101E, column, width), 0, "column {column}, width {width}");
+        }
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 20);
+        // Set before the items: the same.
+        let first = sized_list(&ctx, &mut program, LVS_LIST, 190, 50);
+        assert_eq!(listview_proc(&ctx, &mut program, first, 0x101E, 0, 70), 1);
+        for index in 0..6 {
+            insert_item(&ctx, &mut program, first, Some(&format!("Item {index}")), index, 0, 0);
+        }
+        assert_eq!((lv_rect(&ctx, &mut program, first, 5, 0), list_bar(&ctx, first, 0)), ((350, 0, 420, 16), (0, 5, 0, 2)));
+        // LVS_NOSCROLL: one item in each column, no bar.
+        let plain = sized_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL, 150, 100);
+        for index in 0..30 {
+            insert_item(&ctx, &mut program, plain, Some(&format!("item {index}")), index, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, plain), client_size(&ctx, plain)), (0, (146, 96)));
+        assert_eq!((lv_rect(&ctx, &mut program, plain, 1, 0), lv_rect(&ctx, &mut program, plain, 29, 0)), ((96, 0, 192, 16), (2784, 0, 2880, 16)));
+        assert_eq!(listview_proc(&ctx, &mut program, plain, 0x101E, 0, 40), 1);
+        assert_eq!(lv_rect(&ctx, &mut program, plain, 29, 0), (1160, 0, 1200, 16));
+        // Small icons have no column to set.
+        let small = sized_list(&ctx, &mut program, LVS_SMALLICON, 190, 50);
+        insert_item(&ctx, &mut program, small, Some("Item 0"), 0, 0, 0);
+        assert_eq!((listview_proc(&ctx, &mut program, small, 0x101E, 0, 70), listview_proc(&ctx, &mut program, small, 0x101D, 0, 0)), (0, 0));
+    }
+
+    /// An image list of `size` by `size` (no images in it).
+    fn image_list_of(ctx: &ApiContext, handle: u32, size: i32) -> u32 {
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(handle, crate::win32::commctrl::ImageList { width: size, height: size, ..Default::default() });
+        handle
+    }
+
+    /// #918 (the same runs; the MIRROR guest's "a list view, LVS_ICON,
+    /// icon spacing 60 x 40, four items"): large icons are their image
+    /// list's images and 43 apart (43 with no image list, 75 with images
+    /// of 32), or as far as LVM_SETICONSPACING says, which answers the
+    /// spacing before. An item's icon rectangle is the image and 8
+    /// either side, 2 above and below, in the middle of its cell's top;
+    /// its label its text and 4, 2 under that, a row and a pixel high,
+    /// in the middle too. 190 x 50 with a spacing of 60 x 40, four items
+    /// "It N" (20 wide on Windows) are at 20,0..40,23, 80,0..100,23,
+    /// 140,0..160,23 and 20,40..40,63: three to a row, of the client
+    /// area without its vertical bar. A line of either bar is half the
+    /// spacing (#927).
+    #[test]
+    fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
+        const ORACLE: &str = include_str!("testdata/lvicon927-windows.txt");
+        for line in [
+            "  LVM_SETICONSPACING 60 x 40 answers 43 x 43\n",
+            "  four items: style 50200108, client 169 x 46; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..64 page 46 pos 0\n",
+            "  four items: count 4, per page 4, top index 0, column width 0, spacing 60 x 40 (small 96 x 16),",
+            "  four items: item 0: bounds 20 0 40 23 icon 22 0 38 4 label 20 6 40 23 select 20 0 40 23\n",
+            "  four items: item 1: bounds 80 0 100 23 icon 82 0 98 4 label 80 6 100 23 select 80 0 100 23\n",
+            "  four items: item 2: bounds 140 0 160 23 icon 142 0 158 4 label 140 6 160 23 select 140 0 160 23\n",
+            "  four items: item 3: bounds 20 40 40 63 icon 22 40 38 44 label 20 46 40 63 select 20 40 40 63\n",
+            "   WM_VSCROLL SB_LINEDOWN: origin 1: 0,19, top index 0, SB_HORZ pos 0, SB_VERT pos 19; item 0 bounds 20 -19 40 4\n",
+            "  empty: count 0, per page 0, top index 0, column width 0, spacing 43 x 43 (small 96 x 16),",
+            "  empty: count 0, per page 0, top index 0, column width 0, spacing 59 x 59 (small 96 x 16),",
+            "  empty: count 0, per page 0, top index 0, column width 0, spacing 75 x 75 (small 96 x 16),",
+            "  empty: count 0, per page 0, top index 0, column width 0, spacing 91 x 91 (small 96 x 16),",
+            "  12 items: item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 select 3 0 40 23\n",
+            "  12 items: item 0: bounds 11 0 48 39 icon 13 0 45 20 label 11 22 48 39 select 11 0 48 39\n",
+            "  12 items: item 0: bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 select 13 0 61 55\n",
+            "  12 items: item 0: bounds 13 0 77 71 icon 13 0 77 52 label 27 54 64 71 select 13 0 77 71\n",
+            "   WM_VSCROLL SB_LINEDOWN: origin 1: 0,21, top index 0, SB_HORZ pos 0, SB_VERT pos 21; item 0 bounds 3 -21 40 2\n",
+            "   WM_VSCROLL SB_LINEDOWN: origin 1: 0,29, top index 0, SB_HORZ pos 0, SB_VERT pos 29; item 0 bounds 11 -29 48 10\n",
+            "   WM_VSCROLL SB_LINEDOWN: origin 1: 0,37, top index 0, SB_HORZ pos 0, SB_VERT pos 37; item 0 bounds 13 -37 61 18\n",
+            "   WM_VSCROLL SB_LINEDOWN: origin 1: 0,45, top index 0, SB_HORZ pos 0, SB_VERT pos 45; item 0 bounds 13 -45 77 26\n",
+            "  LVM_SETICONSPACING 60 x 40 answers 75 x 75\n",
+            "  LVM_SETICONSPACING 0 x 0 answers 1 x 1\n  after 0 x 0: style 50300000, client 169 x 79; SB_HORZ 1: 0..173 page 169 pos 0; SB_VERT 1: 0..110 page 79 pos 0\n  after 0 x 0: count 12, per page 12, top index 0, column width 0, spacing 1 x 1 ",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let (ctx, mut program, _) = program_list(4, 0);
+        let pair = |x: i32, y: i32| (x as u32) | (y as u32) << 16;
+        // The label of `text` in a cell at (x, y) `spacing` wide, under
+        // an icon rectangle `icon` high.
+        let label_of = |list: u32, text: &str, (x, y): (i32, i32), spacing: i32, icon: i32| {
+            let width = ListFont::of(&ctx, list).line_width(&units(text)) + 4;
+            assert!(width < spacing, "{text:?} is {width} wide");
+            let left = x + (spacing - width) / 2;
+            (left, y + icon + 2, left + width, y + icon + 2 + 17)
+        };
+        let list = sized_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE | 0x8, 190, 50);
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43), "LVM_GETITEMSPACING");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(43, 43), "LVM_SETICONSPACING");
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(60, 40));
+        for index in 0..4 {
+            insert_item(&ctx, &mut program, list, Some(&format!("It {index}")), index, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 1), list_bar(&ctx, list, 0)), (user::WS_VSCROLL, (169, 46), (0, 64, 0, 46), (0, 0, 0, 0)));
+        for (index, (x, y)) in [(0, 0), (60, 0), (120, 0), (0, 40)].into_iter().enumerate() {
+            let label = label_of(list, &format!("It {index}"), (x, y), 60, 4);
+            let icon = (x + 22, y, x + 38, y + 4);
+            let bounds = (icon.0.min(label.0), y, icon.2.max(label.2), y + 23);
+            assert_eq!([0, 1, 2, 3].map(|part| lv_rect(&ctx, &mut program, list, index as u32, part)), [bounds, icon, label, bounds], "item {index}");
+        }
+        listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+        assert_eq!((list_bar(&ctx, list, 1).2, lv_origin(&ctx, &mut program, list)), (19, (0, 19)), "a line of 20, to the end");
+        // 0 x 0 changes nothing; -1 is the image list's spacing again.
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, 0), pair(60, 40));
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(-1, -1) | 0xFFFF), pair(60, 40));
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43));
+        // By the image list: the spacing, an item's parts, a line.
+        for (n, (size, spacing, icon)) in [(0, 43, (13, 0, 29, 4)), (16, 59, (13, 0, 45, 20)), (32, 75, (13, 0, 61, 36)), (48, 91, (13, 0, 77, 52))].into_iter().enumerate() {
+            let list = sized_list(&ctx, &mut program, LVS_ICON, 150, 100);
+            if size != 0 {
+                let images = image_list_of(&ctx, 0x00A1_0010 + n as u32, size);
+                listview_proc(&ctx, &mut program, list, 0x1003, 0, images);
+            }
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(spacing, spacing), "images of {size}");
+            for index in 0..12 {
+                insert_item(&ctx, &mut program, list, Some("item"), index, 0, 0);
+            }
+            let label = label_of(list, "item", (0, 0), spacing, icon.3);
+            let bounds = (icon.0.min(label.0), 0, icon.2.max(label.2), label.3);
+            assert_eq!([0, 1, 2, 3].map(|part| lv_rect(&ctx, &mut program, list, 0, part)), [bounds, icon, label, bounds], "images of {size}");
+            assert_eq!(label.3, size + 4 + 2 + 17);
+            let across = 146 / spacing;
+            assert_eq!(lv_rect(&ctx, &mut program, list, across as u32, 1), (icon.0, spacing, icon.2, spacing + icon.3), "images of {size}: {across} to a row");
+            listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+            assert_eq!((list_bar(&ctx, list, 1).2, lv_origin(&ctx, &mut program, list)), (spacing / 2, (0, spacing / 2)), "images of {size}: SB_LINEDOWN");
+        }
+        // LVM_SETICONSPACING with an image list answers its spacing.
+        let list = sized_list(&ctx, &mut program, LVS_ICON, 190, 100);
+        listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A1_0020, 32));
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(75, 75));
+    }
+
+    /// #927 (Windows Server 2022 and 2025, windows-oracle runs
+    /// 50468784227 of wrap897.c and 50481418143 of lvicon927.c): large
+    /// icons 150 x 100 with WS_EX_CLIENTEDGE and no image list are three
+    /// to a row of 43 (the client area without its vertical bar: 146).
+    /// Six have no bar, seven the vertical one (0..110 page 96: to 2
+    /// under the last item's bottom); 30 whose last label is as wide as
+    /// its cell end at 131 by 412, 2 past the client area beside the
+    /// bar, so the horizontal bar comes too: SB_HORZ 0..130 page 129,
+    /// SB_VERT 0..411 page 79. A line is 21 either way (half the
+    /// spacing), a page the client area; the thumb goes where the bar's
+    /// track position says; a notch of the wheel is 2 lines with a page
+    /// of 79; LVM_ENSUREVISIBLE puts the last item's bottom on the
+    /// client's and one above it at the top; LVM_SCROLL is pixels. The
+    /// view goes as far as its bar does, from where it is: after the
+    /// program's own SetScrollInfo (pos 50) a line down gives 71 with
+    /// the view 21 down, and the thumb dragged to the top leaves the
+    /// view 50 above its items (LVM_GETORIGIN's y -50). The icons keep
+    /// their places when the view is made 300 wide (SB_VERT still
+    /// 0..411), but with LVS_AUTOARRANGE (six to a row: 0..196) or
+    /// after LVM_ARRANGE. With LVS_ALIGNLEFT they go down, two to a
+    /// column, and the view scrolls across (SB_HORZ 0..646 page 146).
+    #[test]
+    fn large_icons_scroll_both_ways_and_keep_their_places() {
+        const WRAP: &str = include_str!("../../../otw-win32-core/src/win32/testdata/wrap897-windows.txt");
+        const ORACLE: &str = include_str!("testdata/lvicon927-windows.txt");
+        for line in [
+            "  6 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0\n",
+            "  7 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..110 page 96 pos 0\n",
+            "  30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 131 412; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 29: bounds 86 387 129 410\n",
+            "   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 21, track pos 21, top index 0, origin 0,21\n",
+            "   WM_VSCROLL code 3, the message's position 0; the bar's pos 21, track pos 21; after it pos 100, track pos 100, top index 0, origin 0,100\n",
+            "   WM_VSCROLL code 5, the message's position 200; the bar's pos 100, track pos 100; after it pos 100, track pos 100, top index 0, origin 0,100\n",
+            "   WM_VSCROLL code 7, the message's position 0; the bar's pos 100, track pos 100; after it pos 333, track pos 333, top index 0, origin 0,333\n",
+            "   WM_VSCROLL code 0, the message's position 0; the bar's pos 333, track pos 333; after it pos 312, track pos 312, top index 0, origin 0,312\n",
+            "   WM_VSCROLL code 2, the message's position 0; the bar's pos 312, track pos 312; after it pos 233, track pos 233, top index 0, origin 0,233\n",
+            "  after LVM_ENSUREVISIBLE 29: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 331\n",
+            "  after LVM_ENSUREVISIBLE 13: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 172\n",
+            "  after LVM_SCROLL 0,40: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 40\n",
+            "  after a wheel notch down: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 42\n",
+            "  then SB_LINEDOWN: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 71\n",
+            "   WM_VSCROLL code 5, the message's position 178; the bar's pos 0, track pos 178; after it pos 178, track pos 178,",
+            "  LVS_ALIGNLEFT, 30 items: style 50100800, client 146 x 79 at 2,2; SB_HORZ 1: 0..646 page 146 pos 0; SB_VERT 1: 0..100 page 0 pos 0\n",
+            "  LVS_ALIGNLEFT, 30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 647 79; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 3 43 40 66; item 4: bounds 89 0 126 23; item 29: bounds 602 43 645 66\n",
+        ] {
+            assert!(WRAP.contains(line), "{line}");
+        }
+        for line in [
+            "  30 items: style 50300000, client 129 x 79; SB_HORZ 1: 0..130 page 129 pos 0; SB_VERT 1: 0..411 page 79 pos 0\n",
+            "   WM_HSCROLL SB_LINERIGHT: origin 1: 2,0, top index 0, SB_HORZ pos 2, SB_VERT pos 0; item 0 bounds 1 0 38 23\n",
+            "  300 x 100: style 50200000, client 279 x 96; SB_HORZ 1: 0..0 page 1 pos 0; SB_VERT 1: 0..411 page 96 pos 0\n",
+            "  300 x 100: item 29: bounds 86 387 129 410 icon 99 387 115 391 label 86 393 129 410 select 86 387 129 410\n",
+            "  300 x 100: style 50200100, client 279 x 96; SB_HORZ 1: 0..0 page 1 pos 0; SB_VERT 1: 0..196 page 96 pos 0\n",
+            "  300 x 100: item 29: bounds 215 172 258 195 icon 228 172 244 176 label 215 178 258 195 select 215 172 258 195\n",
+            "  100 x 100: style 50300100, client 79 x 79; SB_HORZ 1: 0..87 page 79 pos 0; SB_VERT 1: 0..626 page 79 pos 0\n",
+            "  100 x 100: item 29: bounds 43 602 86 625 icon 56 602 72 606 label 43 608 86 625 select 43 602 86 625\n",
+            "   SetScrollInfo(SB_VERT, pos 50): origin 1: 0,0, top index 0, SB_HORZ pos 0, SB_VERT pos 50; item 0 bounds 3 0 40 23\n",
+            "   then SB_LINEUP: origin 1: 0,-21, top index 0, SB_HORZ pos 0, SB_VERT pos 29; item 0 bounds 3 21 40 44\n",
+            "   WM_HSCROLL SB_LINERIGHT: origin 1: 21,0, top index 0, SB_HORZ pos 21, SB_VERT pos 0; item 0 bounds -18 0 19 23\n",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let (ctx, mut program, _) = program_list(4, 0);
+        // Windows' "item N" is 37 wide with its margins, and 43 from
+        // "item 10" on: as wide as its cell. Here the labels are short,
+        // but the last, which is wider than its cell would hold.
+        const WIDE: &str = "the last item 29";
+        let fill = |program: &mut Program, list: u32, from: u32| {
+            let font = ListFont::of(&ctx, list);
+            assert!(font.line_width(&units("i")) + 4 <= 37 && font.line_width(&units(WIDE)) + 4 >= 43);
+            for index in from..30 {
+                insert_item(&ctx, program, list, Some(if index == 29 { WIDE } else { "i" }), index, 0, 0);
+            }
+        };
+        let list = small_list(&ctx, &mut program, LVS_ICON);
+        for index in 0..6 {
+            insert_item(&ctx, &mut program, list, Some("i"), index, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)), "6 items");
+        insert_item(&ctx, &mut program, list, Some("i"), 6, 0, 0);
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 1), list_bar(&ctx, list, 0)), (user::WS_VSCROLL, (129, 96), (0, 110, 0, 96), (0, 0, 0, 0)), "7 items");
+        assert_eq!((lv_rect(&ctx, &mut program, list, 4, 1), lv_rect(&ctx, &mut program, list, 6, 1)), ((56, 43, 72, 47), (13, 86, 29, 90)), "three to a row");
+        fill(&mut program, list, 7);
+        let both = user::WS_VSCROLL | user::WS_HSCROLL;
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 0), list_bar(&ctx, list, 1)), (both, (129, 79), (0, 130, 0, 129), (0, 411, 0, 79)), "30 items");
+        assert_eq!([0, 1, 2].map(|part| lv_rect(&ctx, &mut program, list, 29, part)), [(86, 387, 129, 410), (99, 387, 115, 391), (86, 393, 129, 410)]);
+        let pos = |bar: usize| list_bar(&ctx, list, bar).2;
+        for (code, to) in [(1, 21), (3, 100), (5 | 200 << 16, 100), (4 | 200 << 16, 100), (7, 333), (1, 333), (0, 312), (2, 233), (6, 0)] {
+            listview_proc(&ctx, &mut program, list, 0x0115, code, 0);
+            assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (to, (0, to)), "WM_VSCROLL code {code}");
+        }
+        assert_eq!(lv_rect(&ctx, &mut program, list, 0, 1), (13, 0, 29, 4));
+        // Across: a line is 21, and there are 2 to go.
+        for (code, to) in [(1, 2), (3, 2), (0, 0), (7, 2), (6, 0)] {
+            listview_proc(&ctx, &mut program, list, 0x0114, code, 0);
+            assert_eq!((pos(0), lv_origin(&ctx, &mut program, list)), (to, (to, 0)), "WM_HSCROLL code {code}");
+        }
+        // The thumb dragged: to the bar's track position.
+        drag_thumb(&ctx, &mut program, list, true, 178);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (178, (0, 178)));
+        // LVM_ENSUREVISIBLE: the last item's bottom on the client's, one
+        // above's top on its top. (Windows also goes 2 across for the
+        // last: not here.)
+        listview_proc(&ctx, &mut program, list, 0x1013, 29, 0);
+        assert_eq!(pos(1), 331);
+        listview_proc(&ctx, &mut program, list, 0x1013, 13, 0);
+        assert_eq!(pos(1), 172);
+        listview_proc(&ctx, &mut program, list, 0x1013, 0, 0);
+        assert_eq!((pos(1), pos(0)), (0, 0));
+        // LVM_SCROLL: pixels. The wheel: 2 lines of a page of 79.
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1014, 0, 40), 1);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (40, (0, 40)));
+        listview_proc(&ctx, &mut program, list, 0x1014, 0, -40i32 as u32);
+        wheel(&ctx, &mut program, list, -1);
+        assert_eq!(pos(1), 42);
+        wheel(&ctx, &mut program, list, 1);
+        assert_eq!(pos(1), 0);
+        // The program's own SetScrollInfo stays, and the view where it
+        // was; then each moves by what the bar does, the view out of its
+        // items too.
+        let program_sets = |program: &mut Program, to: i32| {
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll[1].2 = to;
+            listview_proc(&ctx, program, list, 0x1004, 0, 0);
+        };
+        program_sets(&mut program, 50);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (50, (0, 0)), "not put back");
+        listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (71, (0, 21)), "SB_LINEDOWN");
+        drag_thumb(&ctx, &mut program, list, true, 0);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (0, (0, -50)), "the thumb dragged to the top");
+        assert_eq!(lv_rect(&ctx, &mut program, list, 0, 1), (13, 50, 29, 54), "the items 50 down");
+        listview_proc(&ctx, &mut program, list, 0x0115, 7, 0);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (333, (0, 283)));
+        listview_proc(&ctx, &mut program, list, 0x0115, 6, 0);
+        program_sets(&mut program, 50);
+        listview_proc(&ctx, &mut program, list, 0x0115, 0, 0);
+        assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (29, (0, -50 - 21)), "SB_LINEUP");
+
+        // The icons keep their places when the view's size changes.
+        let kept = small_list(&ctx, &mut program, LVS_ICON);
+        fill(&mut program, kept, 0);
+        assert_eq!(lv_rect(&ctx, &mut program, kept, 29, 0), (86, 387, 129, 410));
+        user::set_window_pos(&ctx, &mut program, kept, 0, 10, 10, 300, 100, 0x14);
+        assert_eq!((list_bars(&ctx, kept), client_size(&ctx, kept), list_bar(&ctx, kept, 1)), (user::WS_VSCROLL, (279, 96), (0, 411, 0, 96)), "300 x 100");
+        assert_eq!(lv_rect(&ctx, &mut program, kept, 29, 0), (86, 387, 129, 410));
+        // LVM_ARRANGE: six to a row.
+        assert_eq!(listview_proc(&ctx, &mut program, kept, 0x1016, 0, 0), 1);
+        assert_eq!((lv_rect(&ctx, &mut program, kept, 29, 0), list_bar(&ctx, kept, 1)), ((215, 172, 258, 195), (0, 196, 0, 96)));
+        // LVS_AUTOARRANGE: at once, each time.
+        let auto = small_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE);
+        fill(&mut program, auto, 0);
+        assert_eq!((lv_rect(&ctx, &mut program, auto, 29, 0), list_bar(&ctx, auto, 0), list_bar(&ctx, auto, 1)), ((86, 387, 129, 410), (0, 130, 0, 129), (0, 411, 0, 79)));
+        user::set_window_pos(&ctx, &mut program, auto, 0, 10, 10, 300, 100, 0x14);
+        assert_eq!((list_bars(&ctx, auto), client_size(&ctx, auto), list_bar(&ctx, auto, 1)), (user::WS_VSCROLL, (279, 96), (0, 196, 0, 96)));
+        assert_eq!([0, 1, 2].map(|part| lv_rect(&ctx, &mut program, auto, 29, part)), [(215, 172, 258, 195), (228, 172, 244, 176), (215, 178, 258, 195)]);
+        user::set_window_pos(&ctx, &mut program, auto, 0, 10, 10, 100, 100, 0x14);
+        assert_eq!((list_bars(&ctx, auto), client_size(&ctx, auto), list_bar(&ctx, auto, 0), list_bar(&ctx, auto, 1)), (both, (79, 79), (0, 87, 0, 79), (0, 626, 0, 79)));
+        assert_eq!([0, 1, 2].map(|part| lv_rect(&ctx, &mut program, auto, 29, part)), [(43, 602, 86, 625), (56, 602, 72, 606), (43, 608, 86, 625)]);
+
+        // LVS_ALIGNLEFT: down, then across.
+        let left = small_list(&ctx, &mut program, LVS_ICON | LVS_ALIGNLEFT);
+        fill(&mut program, left, 0);
+        assert_eq!((list_bars(&ctx, left), client_size(&ctx, left), list_bar(&ctx, left, 0)), (user::WS_HSCROLL, (146, 79), (0, 646, 0, 146)));
+        assert_eq!([0, 1, 4, 29].map(|index| lv_rect(&ctx, &mut program, left, index, 1)), [(13, 0, 29, 4), (13, 43, 29, 47), (99, 0, 115, 4), (615, 43, 631, 47)]);
+        assert_eq!(lv_rect(&ctx, &mut program, left, 29, 0), (602, 43, 645, 66));
+        listview_proc(&ctx, &mut program, left, 0x0114, 1, 0);
+        assert_eq!((list_bar(&ctx, left, 0).2, lv_origin(&ctx, &mut program, left), lv_rect(&ctx, &mut program, left, 0, 1)), (21, (21, 0), (-8, 0, 8, 4)), "SB_LINERIGHT");
+        listview_proc(&ctx, &mut program, left, 0x1013, 29, 0);
+        assert_eq!(list_bar(&ctx, left, 0).2, 645 - 146, "LVM_ENSUREVISIBLE");
+        // Down and Right go along a column and to the next.
+        let grid = grid_of(&ctx, &mut program, left);
+        assert_eq!((grid.key(0x28, Some(0)), grid.key(0x27, Some(0)), grid.key(0x28, Some(1))), (Some(1), Some(2), Some(2)));
     }
 
     /// LVM_INSERTITEMW of `label` (None: LPSTR_TEXTCALLBACK) at `index`
