@@ -145,6 +145,39 @@ were the same but for handles, the pointer size and how many WM_ENTERIDLE
 came, and the two images' but
 for the menus' widths. With all of it the guest takes about 100 s there
 (guests.py's limit is 300 s).
+Runs 50468588074, 50469810356, 50470740686, 50471502373 and 50472016596
+(2026-12-19, the same two images, a trimmed copy of this workflow on
+branch `ci-845`, the same command; the last is the binaries in
+binaries/guests) added the MIRROR guest's "families" section for #845,
+printed and not checked: the common controls one family at a time in an
+unmirrored and in a WS_EX_LAYOUTRTL window, and wizards. The first run
+stopped at the date picker (it waits in a loop of its own while its
+calendar is down; the guest now closes it from a timer). What Windows
+does in a mirrored window: a tab control's Left and Right keys are
+turned round (Right selects the tab before, which is at the screen's
+right), Home and End are not, no key wraps, WM_GETDLGCODE is 0x81; a
+tree view's Left expands and goes to the first child and Right goes to
+the parent and collapses; a list view's Left goes on to the next column
+(LVS_LIST) or item (LVS_ICON) and Right back, while LVM_GETNEXTITEM's
+LVNI_TOLEFT and LVNI_TORIGHT keep their meaning; a trackbar's Left and
+Right are turned round and Up, Down, Page Up, Page Down, Home and End
+are not; a date picker's and a month calendar's arrow keys are not
+turned round; the month calendar's title reads "May 2020" as unmirrored,
+so MCM_HITTEST has the year before the month along x, and its arrows
+keep their client places; a progress bar fills from the screen's right;
+a toolbar's drop-down arrow is at its button's client right (the
+screen's left); a date picker's button, a DTS_UPDOWN one's up-down and
+an up-down's place beside its buddy are the mirror image; a rebar's
+bands, grippers and band texts run from the right and a gripper dragged
+to the screen's right makes the band before it narrower; a status bar's
+text is at its right and its size grip at the left; a tracking tooltip
+is where it is put and not mirrored. A wizard (PSH_WIZARD, PSH_WIZARD97)
+is not mirrored by PSH_RTLREADING (the sheet gets WS_EX_RTLREADING, the
+buttons stay), nor by an owner that is mirrored; only a page whose
+template has WS_EX_LAYOUTRTL is. The pictures (`MIRROR-FAM0A`, `0B`,
+`1A`, `1B`.BMP) show both windows. The guest's drag presses the button
+with the point still in dx and dy and no MOUSEEVENTF_MOVE: Windows
+presses under the cursor.
 Runs 50307884638 and 50309333321 (2026-12-18, Windows Server 2025
 10.0.26100.34034, the Python steps alone on branch `ci-823`): WCTOMB with
 more cases, to settle #823 (WC_COMPOSITECHECK with each way of treating

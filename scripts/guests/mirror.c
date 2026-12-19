@@ -31,6 +31,17 @@
  * top, the window's client area copied below it.
  * Exit code: the number of failed checks; each prints a FAIL line.
  *
+ * "families" (#845), printed and not checked: the common controls one
+ * family at a time in an unmirrored and a WS_EX_LAYOUTRTL window (a tab
+ * control's, a tree view's, a list view's, a date picker's and a month
+ * calendar's arrow keys; a progress bar, a toolbar's drop-down button, a
+ * date picker's button, a month calendar's title, an up-down beside its
+ * buddy, a rebar's bands and a dragged gripper, a status bar, a tracking
+ * tooltip; MIRROR-FAM*.BMP), and wizards and owned property sheets. What
+ * Windows answers is in scripts/windows-oracle/README.md; OTW's side is
+ * the unit tests of otw-win32-comctl's tabs.rs, treeview.rs,
+ * listselect.rs and monthcal.rs that cite run 50470740686 or 50469810356.
+ *
  * No test runs it under OTW (#893): what it checks is held by unit tests,
  * the DC sections ported as the_mirror_guests_* in the core's
  * gdi/mirror/tests.rs, the windows' in user/rtl/tests.rs, controls.rs,
@@ -2365,6 +2376,9 @@ static void menu_tick(HWND popup) {
     end_menu();
 }
 
+static void family_notify(NMHDR *hdr);
+static HWND dropped_picker;
+
 static LRESULT CALLBACK menu_owner_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_ENTERIDLE:
@@ -2376,6 +2390,22 @@ static LRESULT CALLBACK menu_owner_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     case WM_TIMER:
         if (wp == 78)
             menu_tick(0);
+        if (wp == 80) {
+            KillTimer(hwnd, 80);
+            press_key(VK_ESCAPE);
+            SetTimer(hwnd, 81, 1500, 0);
+        }
+        if (wp == 81) {
+            /* Escape did not close the date picker's calendar. */
+            KillTimer(hwnd, 81);
+            if (dropped_picker && SendMessageW(dropped_picker, DTM_GETMONTHCAL, 0, 0)) {
+                RECT wr;
+                GetWindowRect(hwnd, &wr);
+                printf("    (still down after Escape)\n");
+                SendMessageW(dropped_picker, 0x100D /* DTM_CLOSEMONTHCAL */, 0, 0);
+                click_at(wr.left + 5, wr.bottom - 30);
+            }
+        }
         if (wp == 79 && menu_running) {
             menu_running = 0;
             printf("    (out of time)\n");
@@ -2408,6 +2438,7 @@ static LRESULT CALLBACK menu_owner_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         return 0;
     case WM_NOTIFY: {
         NMHDR *hdr = (NMHDR *)lp;
+        family_notify(hdr);
         if (hdr->code == (UINT)UDN_DELTAPOS) {
             NMUPDOWN *ud = (NMUPDOWN *)lp;
             printf("    UDN_DELTAPOS: position %d, delta %d\n", ud->iPos, ud->iDelta);
@@ -2754,6 +2785,17 @@ static void more_checks(int mirrored) {
     press_key(VK_RIGHT);
     spin(200);
     printf("    from 5, after the Right key: position %d\n", (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+    {
+        static const int track_keys[] = {VK_LEFT, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END};
+        static const char *const track_names[] = {"Left", "Up", "Down", "Page Up", "Page Down", "Home", "End"};
+        for (int i = 0; i < 7; i++) {
+            SendMessageW(track, TBM_SETPOS, TRUE, 5);
+            press_key(track_keys[i]);
+            spin(200);
+            printf("    from 5, after %s: position %d\n", track_names[i], (int)SendMessageW(track, TBM_GETPOS, 0, 0));
+        }
+        printf("    WM_GETDLGCODE %lx\n", (long)SendMessageW(track, WM_GETDLGCODE, 0, 0));
+    }
     DestroyWindow(track);
 
     HWND updown = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_HORZ, 10, 80, 40, 20, top, (HMENU)61, inst, 0);
@@ -3647,6 +3689,625 @@ static void probes(void) {
     probe_top = 0;
 }
 
+/* ---- #845: the common controls one family at a time -------------------- */
+
+/* A rectangle of a control's client area as it lies on the screen,
+ * relative to the control's own left edge there. */
+static void on_screen(HWND hwnd, const RECT *client, LONG *left, LONG *right) {
+    RECT r = *client, wr;
+    MapWindowPoints(hwnd, 0, (POINT *)&r, 2);
+    GetWindowRect(hwnd, &wr);
+    *left = r.left - wr.left, *right = r.right - wr.left;
+}
+
+static void click_client(HWND hwnd, int x, int y) {
+    POINT p = {x, y};
+    ClientToScreen(hwnd, &p);
+    click_at(p.x, p.y);
+}
+
+/* Click the screen point `from_left` from the window's left edge on the
+ * screen (negative: from its right edge), at client y. */
+static void click_screen_x(HWND hwnd, int from_left, int y) {
+    RECT wr;
+    POINT p = {0, y};
+    GetWindowRect(hwnd, &wr);
+    ClientToScreen(hwnd, &p);
+    click_at(from_left >= 0 ? wr.left + from_left : wr.right + from_left, p.y);
+}
+
+static void key(int vk) {
+    press_key(vk);
+    spin(200);
+}
+
+static void family_sheet(const char *what, DWORD sheet_flags, DWORD page_ex_style, int owner_mirrored) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    HWND owner = 0;
+    if (owner_mirrored >= 0)
+        owner = CreateWindowExW(owner_mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorMore", L"MirrorOwner", WS_POPUP | WS_VISIBLE, 60, 60, 200, 100, 0, 0, inst, 0);
+    PROPSHEETPAGEW page = {0};
+    page.dwSize = sizeof page;
+    page.dwFlags = PSP_DLGINDIRECT | PSP_USETITLE | ((sheet_flags & PSH_WIZARD97) ? PSP_HIDEHEADER : 0);
+    page.hInstance = inst;
+    page.pResource = build_template(page_ex_style, WS_CHILD | DS_CONTROL, 200);
+    page.pszTitle = L"Page";
+    page.pfnDlgProc = page_proc;
+    PROPSHEETHEADERW head = {0};
+    head.dwSize = sizeof head;
+    head.dwFlags = PSH_PROPSHEETPAGE | PSH_MODELESS | PSH_NOAPPLYNOW | sheet_flags;
+    head.hInstance = inst;
+    head.hwndParent = owner;
+    head.pszCaption = L"MirrorSheet";
+    head.nPages = 1;
+    head.ppsp = &page;
+    HWND sheet = (HWND)PropertySheetW(&head);
+    if (!sheet || (INT_PTR)sheet == -1) {
+        printf("  %s: no sheet\n", what);
+        if (owner)
+            DestroyWindow(owner);
+        return;
+    }
+    spin(300);
+    if (sheet_flags & (PSH_WIZARD | PSH_WIZARD97))
+        SendMessageW(sheet, PSM_SETWIZBUTTONS, 0, PSWIZB_BACK | PSWIZB_NEXT);
+    spin(100);
+    HWND current = (HWND)SendMessageW(sheet, PSM_GETCURRENTPAGEHWND, 0, 0), inner = current ? GetDlgItem(current, 200) : 0;
+    RECT sr, cr;
+    GetWindowRect(sheet, &sr);
+    GetClientRect(sheet, &cr);
+#define EX(h, bit) ((h) ? (GetWindowLongW(h, GWL_EXSTYLE) & (bit)) != 0 : -1)
+    printf("  %s: sheet %ld x %ld (client %ld x %ld) LAYOUTRTL %d RTLREADING %d, page LAYOUTRTL %d\n", what, sr.right - sr.left, sr.bottom - sr.top, cr.right, cr.bottom, EX(sheet, WS_EX_LAYOUTRTL),
+           EX(sheet, WS_EX_RTLREADING), EX(current, WS_EX_LAYOUTRTL));
+    static const struct {
+        int id;
+        const char *name;
+    } parts[] = {{IDOK, "OK"}, {IDCANCEL, "Cancel"}, {0x3023, "Back"}, {0x3024, "Next"}, {0x3025, "Finish"}, {IDHELP, "Help"}, {0x3020, "the tab control"}, {0x3026, "the line"}};
+    printf("    on the screen of the sheet's 0..%ld:", sr.right - sr.left);
+    for (int i = 0; i < 8; i++) {
+        HWND part = GetDlgItem(sheet, parts[i].id);
+        if (!part)
+            continue;
+        RECT r;
+        GetWindowRect(part, &r);
+        printf(" %s %ld..%ld%s (LAYOUTRTL %d)", parts[i].name, r.left - sr.left, r.right - sr.left, IsWindowVisible(part) ? "" : " hidden", EX(part, WS_EX_LAYOUTRTL));
+    }
+    if (current) {
+        RECT r;
+        GetWindowRect(current, &r);
+        printf(" the page %ld..%ld", r.left - sr.left, r.right - sr.left);
+    }
+    if (inner) {
+        RECT r;
+        GetWindowRect(inner, &r);
+        printf(" the page's button %ld..%ld", r.left - sr.left, r.right - sr.left);
+    }
+    printf("\n");
+#undef EX
+    DestroyWindow(sheet);
+    if (owner)
+        DestroyWindow(owner);
+    spin(100);
+}
+
+static void family_sheets(void) {
+    printf("families (#845): property sheets and wizards (modeless, one page)\n");
+    family_sheet("a wizard", PSH_WIZARD, 0, -1);
+    family_sheet("a wizard, PSH_RTLREADING", PSH_WIZARD | PSH_RTLREADING, 0, -1);
+    family_sheet("a wizard, the page's template WS_EX_LAYOUTRTL", PSH_WIZARD, WS_EX_LAYOUTRTL, -1);
+    family_sheet("a wizard 97 (PSP_HIDEHEADER)", PSH_WIZARD97, 0, -1);
+    family_sheet("a wizard 97 (PSP_HIDEHEADER), PSH_RTLREADING", PSH_WIZARD97 | PSH_RTLREADING, 0, -1);
+    family_sheet("a sheet owned by an unmirrored window", 0, 0, 0);
+    family_sheet("a sheet owned by a WS_EX_LAYOUTRTL window", 0, 0, 1);
+    family_sheet("a wizard owned by a WS_EX_LAYOUTRTL window", PSH_WIZARD, 0, 1);
+    family_sheet("a sheet with PSH_HASHELP", PSH_HASHELP, 0, -1);
+    family_sheet("a sheet with PSH_HASHELP, PSH_RTLREADING", PSH_HASHELP | PSH_RTLREADING, 0, -1);
+}
+
+static int family_log;
+
+static void family_notify(NMHDR *hdr) {
+    if (!family_log)
+        return;
+    if (hdr->code == (UINT)TBN_DROPDOWN)
+        printf("    TBN_DROPDOWN of button %d\n", ((NMTOOLBARW *)hdr)->iItem);
+    if (hdr->code == (UINT)TCN_SELCHANGE)
+        printf("    TCN_SELCHANGE\n");
+    if (hdr->code == (UINT)DTN_DROPDOWN) {
+        /* (The date picker waits in a loop of its own while its calendar
+         * is down: say where it is now, and close it from a timer.) */
+        HWND cal = (HWND)SendMessageW(hdr->hwndFrom, DTM_GETMONTHCAL, 0, 0);
+        RECT cr = {0}, dr;
+        GetWindowRect(hdr->hwndFrom, &dr);
+        if (cal)
+            GetWindowRect(cal, &cr);
+        printf("    DTN_DROPDOWN: month calendar %d, at %ld..%ld of the date picker's 0..%ld on the screen, LAYOUTRTL %d\n", cal != 0, cr.left - dr.left, cr.right - dr.left, dr.right - dr.left,
+               cal ? (GetWindowLongW(cal, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0 : -1);
+        dropped_picker = hdr->hwndFrom;
+        SetTimer(GetParent(hdr->hwndFrom), 80, 300, 0);
+    }
+    if (hdr->code == (UINT)DTN_CLOSEUP) {
+        printf("    DTN_CLOSEUP\n");
+        KillTimer(GetParent(hdr->hwndFrom), 81);
+        dropped_picker = 0;
+    }
+}
+
+static void date_of(const char *what, HWND dtp) {
+    SYSTEMTIME st = {0};
+    SendMessageW(dtp, DTM_GETSYSTEMTIME, 0, (LPARAM)&st);
+    printf("    %s: %04d-%02d-%02d\n", what, st.wYear, st.wMonth, st.wDay);
+}
+
+static HWND make_dtp(HWND top, DWORD style) {
+    HWND dtp = CreateWindowExW(0, DATETIMEPICK_CLASSW, L"", WS_CHILD | WS_VISIBLE | style, 10, 150, 150, 24, top, (HMENU)74, GetModuleHandleW(0), 0);
+    SYSTEMTIME st = {0};
+    st.wYear = 2020, st.wMonth = 5, st.wDay = 15;
+    SendMessageW(dtp, DTM_SETFORMATW, 0, (LPARAM)L"dd'/'MM'/'yyyy");
+    SendMessageW(dtp, DTM_SETSYSTEMTIME, GDT_VALID, (LPARAM)&st);
+    UpdateWindow(top);
+    return dtp;
+}
+
+static void tree_state(const char *when, HWND tree, HTREEITEM root) {
+    HTREEITEM sel = (HTREEITEM)SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0);
+    printf("    %s: the root is %s, the selection is %s\n", when, (SendMessageW(tree, TVM_GETITEMSTATE, (WPARAM)root, TVIS_EXPANDED) & TVIS_EXPANDED) ? "expanded" : "collapsed",
+           sel == root ? "the root" : sel ? "the leaf" : "none");
+}
+
+/* A picture of the families' window (MIRROR-<name>.BMP). Not driving
+ * itself, it also names the window "Mirror<name>" for a while, for a
+ * script to take its own picture then. */
+static void family_shot(HWND top, const char *name) {
+    UpdateWindow(top);
+    spin(200);
+    shot(name, 100, 100, 400, 300);
+    if (!self_drive) {
+        char title[32];
+        sprintf(title, "Mirror%s", name);
+        SetWindowTextA(top, title);
+        spin(2500);
+        SetWindowTextA(top, "MirrorMore");
+    }
+}
+
+static void family_checks(int mirrored) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_WIN95_CLASSES | ICC_DATE_CLASSES | ICC_COOL_CLASSES | ICC_PROGRESS_CLASS | ICC_BAR_CLASSES};
+    InitCommonControlsEx(&icc);
+    const char *kind = mirrored ? "a WS_EX_LAYOUTRTL" : "an unmirrored";
+    printf("families (#845): %s frameless window at 100,100, 400 x 300\n", kind);
+    HWND top = CreateWindowExW(mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorMore", L"MirrorMore", WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 400, 300, 0, 0, inst, 0);
+    ctl = top;
+    family_log = 1;
+    SetForegroundWindow(top);
+    spin(200);
+    RECT r;
+    LONG a, b;
+
+    /* A tab control's arrow keys and clicks. */
+    HWND tabs = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 10, 300, 28, top, (HMENU)70, inst, 0);
+    for (int i = 0; i < 4; i++) {
+        TCITEMW ti = {0};
+        WCHAR text[16];
+        wsprintfW(text, L"Tab %d", i);
+        ti.mask = TCIF_TEXT;
+        ti.pszText = text;
+        SendMessageW(tabs, TCM_INSERTITEMW, i, (LPARAM)&ti);
+    }
+    UpdateWindow(top);
+    print_place("  a tab control with four tabs (logical 10..310)", tabs);
+    for (int i = 0; i < 2; i++) {
+        SendMessageW(tabs, TCM_GETITEMRECT, i, (LPARAM)&r);
+        on_screen(tabs, &r, &a, &b);
+        printf("    tab %d: TCM_GETITEMRECT %ld %ld %ld %ld, on the screen %ld..%ld of the control\n", i, r.left, r.top, r.right, r.bottom, a, b);
+    }
+    {
+        TCHITTESTINFO ht = {{10, 12}, 0};
+        int hit = (int)SendMessageW(tabs, TCM_HITTEST, 0, (LPARAM)&ht);
+        printf("    TCM_HITTEST at 10,12: tab %d (flags %x)\n", hit, ht.flags);
+    }
+    SendMessageW(tabs, TCM_SETCURSEL, 1, 0);
+    SetFocus(tabs);
+    key(VK_RIGHT);
+    printf("    from tab 1, after the Right key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 1, 0);
+    key(VK_LEFT);
+    printf("    from tab 1, after the Left key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 1, 0);
+    key(VK_HOME);
+    printf("    from tab 1, after Home: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 1, 0);
+    key(VK_END);
+    printf("    from tab 1, after End: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 3, 0);
+    key(VK_RIGHT);
+    printf("    from tab 3 (the last), after the Right key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 3, 0);
+    key(VK_LEFT);
+    printf("    from tab 3, after the Left key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 0, 0);
+    key(VK_LEFT);
+    printf("    from tab 0, after the Left key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 0, 0);
+    key(VK_RIGHT);
+    printf("    from tab 0, after the Right key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    SendMessageW(tabs, TCM_SETCURSEL, 1, 0);
+    key(VK_DOWN);
+    printf("    from tab 1, after the Down key: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    printf("    WM_GETDLGCODE %lx\n", (long)SendMessageW(tabs, WM_GETDLGCODE, 0, 0));
+    click_screen_x(tabs, 20, 12);
+    printf("    after a click 20 from its left edge on the screen: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+    click_screen_x(tabs, -20, 12);
+    printf("    after a click 20 from its right edge on the screen: tab %d\n", (int)SendMessageW(tabs, TCM_GETCURSEL, 0, 0));
+
+    /* A tree view's arrow keys. */
+    HWND tree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, 10, 45, 180, 50, top, (HMENU)71, inst, 0);
+    TVINSERTSTRUCTW tv = {0};
+    tv.hInsertAfter = TVI_LAST;
+    tv.item.mask = TVIF_TEXT;
+    tv.item.pszText = (WCHAR *)L"Root";
+    HTREEITEM root = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    tv.hParent = root;
+    tv.item.pszText = (WCHAR *)L"Leaf";
+    SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&tv);
+    SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)root);
+    UpdateWindow(top);
+    printf("  a tree view's keys (Root with a Leaf, the root selected):\n");
+    SetFocus(tree);
+    static const int tree_keys[] = {VK_RIGHT, VK_RIGHT, VK_LEFT, VK_LEFT, VK_LEFT, VK_RIGHT};
+    static const char *const tree_names[] = {"after Right", "after Right again", "after Left", "after Left again", "after a third Left", "after Right"};
+    tree_state("at first", tree, root);
+    for (int i = 0; i < 6; i++) {
+        key(tree_keys[i]);
+        tree_state(tree_names[i], tree, root);
+    }
+
+    /* A list view of icons: where its items lie and its arrow keys. */
+    HWND list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_LIST | LVS_SHOWSELALWAYS, 200, 45, 190, 50, top, (HMENU)72, inst, 0);
+    for (int i = 0; i < 6; i++) {
+        LVITEMW li = {0};
+        WCHAR text[16];
+        wsprintfW(text, L"Item %d", i);
+        li.mask = LVIF_TEXT;
+        li.iItem = i;
+        li.pszText = text;
+        SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&li);
+    }
+    SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, 70);
+    UpdateWindow(top);
+    print_place("  a list view, LVS_LIST, six items, columns 70 wide (logical 200..390)", list);
+    printf("    its items (LVM_GETITEMRECT bounds; on the screen of the control):");
+    for (int i = 0; i < 6; i++) {
+        r.left = LVIR_BOUNDS;
+        SendMessageW(list, LVM_GETITEMRECT, i, (LPARAM)&r);
+        on_screen(list, &r, &a, &b);
+        printf(" %d: %ld,%ld..%ld,%ld (%ld..%ld)", i, r.left, r.top, r.right, r.bottom, a, b);
+    }
+    printf("\n");
+    {
+        LVITEMW state = {0};
+        state.stateMask = LVIS_FOCUSED | LVIS_SELECTED;
+        state.state = LVIS_FOCUSED | LVIS_SELECTED;
+        SendMessageW(list, LVM_SETITEMSTATE, 0, (LPARAM)&state);
+    }
+    SetFocus(list);
+    key(VK_RIGHT);
+    printf("    from item 0, after the Right key: item %d is focused\n", (int)SendMessageW(list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_FOCUSED));
+    key(VK_LEFT);
+    printf("    then after the Left key: item %d\n", (int)SendMessageW(list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_FOCUSED));
+    key(VK_LEFT);
+    printf("    and after Left again: item %d\n", (int)SendMessageW(list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_FOCUSED));
+    DestroyWindow(list);
+    list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_AUTOARRANGE | LVS_SHOWSELALWAYS, 200, 45, 190, 50, top, (HMENU)72, inst, 0);
+    SendMessageW(list, LVM_SETICONSPACING, 0, MAKELPARAM(60, 40));
+    for (int i = 0; i < 4; i++) {
+        LVITEMW li = {0};
+        WCHAR text[16];
+        wsprintfW(text, L"It %d", i);
+        li.mask = LVIF_TEXT;
+        li.iItem = i;
+        li.pszText = text;
+        SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&li);
+    }
+    UpdateWindow(top);
+    printf("  a list view, LVS_ICON, icon spacing 60 x 40, four items (logical 200..390):\n");
+    printf("    its items (LVM_GETITEMRECT bounds; on the screen of the control):");
+    for (int i = 0; i < 4; i++) {
+        r.left = LVIR_BOUNDS;
+        SendMessageW(list, LVM_GETITEMRECT, i, (LPARAM)&r);
+        on_screen(list, &r, &a, &b);
+        printf(" %d: %ld,%ld..%ld,%ld (%ld..%ld)", i, r.left, r.top, r.right, r.bottom, a, b);
+    }
+    printf("\n");
+    {
+        LVITEMW state = {0};
+        state.stateMask = LVIS_FOCUSED | LVIS_SELECTED;
+        state.state = LVIS_FOCUSED | LVIS_SELECTED;
+        SendMessageW(list, LVM_SETITEMSTATE, 1, (LPARAM)&state);
+    }
+    SetFocus(list);
+    key(VK_RIGHT);
+    printf("    from item 1, after the Right key: item %d is focused\n", (int)SendMessageW(list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_FOCUSED));
+    {
+        LVITEMW state = {0};
+        state.stateMask = LVIS_FOCUSED | LVIS_SELECTED;
+        state.state = LVIS_FOCUSED | LVIS_SELECTED;
+        SendMessageW(list, LVM_SETITEMSTATE, 1, (LPARAM)&state);
+    }
+    key(VK_LEFT);
+    printf("    from item 1, after the Left key: item %d\n", (int)SendMessageW(list, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_FOCUSED));
+    printf("    LVM_GETNEXTITEM from item 1: LVNI_TORIGHT %d, LVNI_TOLEFT %d\n", (int)SendMessageW(list, LVM_GETNEXTITEM, 1, LVNI_TORIGHT), (int)SendMessageW(list, LVM_GETNEXTITEM, 1, LVNI_TOLEFT));
+
+    /* A progress bar: where its filled part is. */
+    for (int smooth = 0; smooth < 2; smooth++) {
+        HWND bar = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE | (smooth ? PBS_SMOOTH : 0), 10, 100, 200, 16, top, (HMENU)73, inst, 0);
+        SendMessageW(bar, PBM_SETRANGE32, 0, 100);
+        SendMessageW(bar, PBM_SETPOS, 30, 0);
+        UpdateWindow(top);
+        print_place(smooth ? "  a PBS_SMOOTH progress bar at 30 of 100 (logical 10..210)" : "  a progress bar at 30 of 100 (logical 10..210)", bar);
+        print_spans("  the progress bar", bar, 6, 10);
+        DestroyWindow(bar);
+    }
+
+    /* A toolbar's drop-down button: which side its arrow is on. */
+    HWND tool = CreateWindowExW(0, TOOLBARCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER | TBSTYLE_LIST, 10, 120, 220, 28, top, (HMENU)75, inst, 0);
+    SendMessageW(tool, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    SendMessageW(tool, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_DRAWDDARROWS);
+    TBBUTTON buttons[2];
+    memset(buttons, 0, sizeof buttons);
+    for (int i = 0; i < 2; i++) {
+        buttons[i].iBitmap = I_IMAGENONE;
+        buttons[i].idCommand = 800 + i;
+        buttons[i].fsState = TBSTATE_ENABLED;
+        buttons[i].fsStyle = (i ? BTNS_BUTTON : BTNS_DROPDOWN) | BTNS_SHOWTEXT | BTNS_AUTOSIZE;
+        buttons[i].iString = (INT_PTR)(i ? L"Plain" : L"Drop");
+    }
+    SendMessageW(tool, TB_ADDBUTTONSW, 2, (LPARAM)buttons);
+    UpdateWindow(top);
+    print_place("  a toolbar, TBSTYLE_EX_DRAWDDARROWS, a drop-down button and a plain one (logical 10..230)", tool);
+    for (int i = 0; i < 2; i++) {
+        SendMessageW(tool, TB_GETITEMRECT, i, (LPARAM)&r);
+        on_screen(tool, &r, &a, &b);
+        printf("    TB_GETITEMRECT %d: %ld %ld %ld %ld, on the screen %ld..%ld of the control\n", i, r.left, r.top, r.right, r.bottom, a, b);
+    }
+    SendMessageW(tool, TB_GETITEMRECT, 0, (LPARAM)&r);
+    printf("    a click 5 inside the drop-down button's first edge (client %ld):\n", r.left + 5);
+    click_client(tool, r.left + 5, (r.top + r.bottom) / 2);
+    printf("    a click 5 inside its last edge (client %ld):\n", r.right - 5);
+    click_client(tool, r.right - 5, (r.top + r.bottom) / 2);
+    {
+        int hit_first = (int)SendMessageW(tool, TB_HITTEST, 0, (LPARAM)&(POINT){r.left + 5, 10});
+        POINT gap = {r.right + 60, 10};
+        SendMessageW(tool, TB_GETITEMRECT, 1, (LPARAM)&r);
+        gap.x = r.right + 30;
+        printf("    TB_HITTEST 5 inside button 0: %d; 30 past button 1: %d\n", hit_first, (int)SendMessageW(tool, TB_HITTEST, 0, (LPARAM)&gap));
+    }
+
+    /* A date picker: its text, its fields by the keys, its button. */
+    printf("  a date picker, dd/MM/yyyy at 15/05/2020 (logical 10..160):\n");
+    HWND dtp = make_dtp(top, 0);
+    print_place("  the date picker", dtp);
+    print_spans("  the date picker", dtp, 2, 20);
+    SetFocus(dtp);
+    key(VK_UP);
+    date_of("focused, after Up", dtp);
+    key(VK_RIGHT);
+    key(VK_UP);
+    date_of("after Right, Up", dtp);
+    key(VK_LEFT);
+    key(VK_LEFT);
+    key(VK_UP);
+    date_of("after Left, Left, Up", dtp);
+    DestroyWindow(dtp);
+    dtp = make_dtp(top, 0);
+    GetClientRect(dtp, &r);
+    click_client(dtp, 12, 10);
+    key(VK_UP);
+    date_of("a new one, clicked at its client 12,10, after Up", dtp);
+    DestroyWindow(dtp);
+    dtp = make_dtp(top, 0);
+    for (int side = 0; side < 2; side++) {
+        printf("    a click 8 from its %s edge on the screen:\n", side ? "left" : "right");
+        click_screen_x(dtp, side ? 8 : -8, 10);
+        spin(2500);
+    }
+    DestroyWindow(dtp);
+    dtp = make_dtp(top, DTS_UPDOWN);
+    {
+        HWND spinner = FindWindowExW(dtp, 0, L"msctls_updown32", 0);
+        RECT ur = {0}, dr;
+        GetWindowRect(dtp, &dr);
+        if (spinner)
+            GetWindowRect(spinner, &ur);
+        printf("    with DTS_UPDOWN: an up-down %d, at %ld..%ld of the date picker's 0..%ld on the screen\n", spinner != 0, ur.left - dr.left, ur.right - dr.left, dr.right - dr.left);
+        print_spans("  the DTS_UPDOWN date picker", dtp, 2, 20);
+    }
+
+    /* A month calendar: its title's buttons. */
+    HWND cal = CreateWindowExW(0, MONTHCAL_CLASSW, L"", WS_CHILD | WS_VISIBLE, 170, 150, 10, 10, top, (HMENU)76, inst, 0);
+    SendMessageW(cal, MCM_GETMINREQRECT, 0, (LPARAM)&r);
+    SetWindowPos(cal, 0, 0, 0, r.right, r.bottom, SWP_NOMOVE | SWP_NOZORDER);
+    {
+        SYSTEMTIME st = {0};
+        st.wYear = 2020, st.wMonth = 5, st.wDay = 15;
+        SendMessageW(cal, MCM_SETCURSEL, 0, (LPARAM)&st);
+    }
+    UpdateWindow(top);
+    printf("  a month calendar at 15 May 2020, %ld x %ld (MCM_GETMINREQRECT):\n", r.right, r.bottom);
+    print_place("  the month calendar", cal);
+    printf("    MCM_HITTEST along x at y 10 (uHit):");
+    {
+        UINT last = 0xFFFFFFFF;
+        for (int x = 0; x < r.right; x++) {
+            MCHITTESTINFO ht;
+            memset(&ht, 0, sizeof ht);
+            ht.cbSize = MCHITTESTINFO_V1_SIZE;
+            ht.pt.x = x, ht.pt.y = 10;
+            SendMessageW(cal, MCM_HITTEST, 0, (LPARAM)&ht);
+            if (ht.uHit != last) {
+                printf(" %d:%x", x, ht.uHit);
+                last = ht.uHit;
+            }
+        }
+        printf("\n");
+    }
+    for (int side = 0; side < 2; side++) {
+        SYSTEMTIME range[2];
+        memset(range, 0, sizeof range);
+        click_screen_x(cal, side ? -12 : 12, 10);
+        spin(300);
+        SendMessageW(cal, MCM_GETMONTHRANGE, GMR_VISIBLE, (LPARAM)range);
+        printf("    after a click 12 from its %s edge on the screen, at y 10: it shows %04d-%02d\n", side ? "right" : "left", range[0].wYear, range[0].wMonth);
+    }
+    {
+        static const int cal_keys[] = {VK_RIGHT, VK_LEFT, VK_LEFT, VK_DOWN};
+        static const char *const cal_names[] = {"Right", "Left", "Left again", "Down"};
+        SYSTEMTIME st = {0};
+        st.wYear = 2020, st.wMonth = 5, st.wDay = 15;
+        SendMessageW(cal, MCM_SETCURSEL, 0, (LPARAM)&st);
+        SetFocus(cal);
+        for (int i = 0; i < 4; i++) {
+            key(cal_keys[i]);
+            SendMessageW(cal, MCM_GETCURSEL, 0, (LPARAM)&st);
+            printf("    focused at 15 May 2020, after %s: %04d-%02d-%02d\n", cal_names[i], st.wYear, st.wMonth, st.wDay);
+        }
+    }
+    family_shot(top, mirrored ? "FAM1A" : "FAM0A");
+    DestroyWindow(cal);
+    DestroyWindow(dtp);
+    DestroyWindow(tool);
+    DestroyWindow(list);
+    DestroyWindow(tree);
+    DestroyWindow(tabs);
+
+    /* An up-down beside its buddy. */
+    for (int left = 0; left < 2; left++) {
+        HWND buddy = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"5", WS_CHILD | WS_VISIBLE, 10, 180, 80, 22, top, (HMENU)77, inst, 0);
+        HWND ud = CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | (left ? UDS_ALIGNLEFT : UDS_ALIGNRIGHT), 0, 0, 0, 0, top, (HMENU)78, inst, 0);
+        SendMessageW(ud, UDM_SETRANGE32, 0, 10);
+        UpdateWindow(top);
+        printf("  an up-down with %s and its buddy edit (logical 10..90):\n", left ? "UDS_ALIGNLEFT" : "UDS_ALIGNRIGHT");
+        print_place("  the buddy", buddy);
+        print_place("  the up-down", ud);
+        if (!left) {
+            DestroyWindow(ud);
+            DestroyWindow(buddy);
+        }
+    }
+    {
+        /* A progress bar and a horizontal up-down for the picture. */
+        HWND bar = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE, 100, 180, 150, 16, top, (HMENU)73, inst, 0);
+        SendMessageW(bar, PBM_SETRANGE32, 0, 100);
+        SendMessageW(bar, PBM_SETPOS, 30, 0);
+        CreateWindowExW(0, UPDOWN_CLASSW, L"", WS_CHILD | WS_VISIBLE | UDS_HORZ, 260, 180, 40, 20, top, (HMENU)82, inst, 0);
+    }
+
+    /* A rebar of two bands in a row. */
+    HWND rebar = CreateWindowExW(0, REBARCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE | RBS_BANDBORDERS, 10, 210, 380, 26, top, (HMENU)79, inst, 0);
+    HWND kids[2];
+    for (int i = 0; i < 2; i++) {
+        kids[i] = CreateWindowExW(0, L"BUTTON", i ? L"B" : L"A", WS_CHILD | WS_VISIBLE, 0, 0, 60, 20, rebar, (HMENU)(INT_PTR)(90 + i), inst, 0);
+        REBARBANDINFOW band;
+        memset(&band, 0, sizeof band);
+        band.cbSize = REBARBANDINFOW_V3_SIZE;
+        band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE | RBBIM_SIZE | RBBIM_STYLE | RBBIM_TEXT;
+        band.fStyle = RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE;
+        band.hwndChild = kids[i];
+        band.cxMinChild = 40;
+        band.cyMinChild = 20;
+        band.cx = 150;
+        band.lpText = (WCHAR *)(i ? L"Two" : L"One");
+        SendMessageW(rebar, RB_INSERTBANDW, (WPARAM)-1, (LPARAM)&band);
+    }
+    UpdateWindow(top);
+    print_place("  a rebar of two bands, 150 each (logical 10..390)", rebar);
+    for (int i = 0; i < 2; i++) {
+        RECT borders = {0}, kr;
+        SendMessageW(rebar, RB_GETRECT, i, (LPARAM)&r);
+        SendMessageW(rebar, RB_GETBANDBORDERS, i, (LPARAM)&borders);
+        on_screen(rebar, &r, &a, &b);
+        GetWindowRect(kids[i], &kr);
+        RECT rr;
+        GetWindowRect(rebar, &rr);
+        printf("    band %d: RB_GETRECT %ld %ld %ld %ld (on the screen %ld..%ld of the rebar), borders %ld %ld %ld %ld, its child on the screen %ld..%ld\n", i, r.left, r.top, r.right, r.bottom, a, b,
+               borders.left, borders.top, borders.right, borders.bottom, kr.left - rr.left, kr.right - rr.left);
+    }
+    printf("    RB_HITTEST along x at y 12 (flags, band):");
+    {
+        UINT last_flags = 0xFFFF;
+        int last_band = -9;
+        for (int x = 0; x < 380; x++) {
+            RBHITTESTINFO ht = {{x, 12}, 0, 0};
+            SendMessageW(rebar, RB_HITTEST, 0, (LPARAM)&ht);
+            if (ht.flags != last_flags || ht.iBand != last_band) {
+                printf(" %d:%x,%d", x, ht.flags, ht.iBand);
+                last_flags = ht.flags, last_band = ht.iBand;
+            }
+        }
+        printf("\n");
+    }
+    print_spans("  the rebar", rebar, 4, 22);
+    {
+        /* The second band's gripper, dragged 30 to the screen's right. */
+        SendMessageW(rebar, RB_GETRECT, 1, (LPARAM)&r);
+        POINT grip = {r.left + 4, 12};
+        ClientToScreen(rebar, &grip);
+        drag(grip.x, grip.y, grip.x + 30, grip.y);
+        SendMessageW(rebar, RB_GETRECT, 1, (LPARAM)&r);
+        printf("    the second band's gripper dragged 30 to the screen's right: RB_GETRECT 1 is %ld %ld %ld %ld\n", r.left, r.top, r.right, r.bottom);
+    }
+
+    /* A status bar with a size grip, and a tracking tooltip. */
+    HWND status = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, top, (HMENU)81, inst, 0);
+    UpdateWindow(top);
+    print_place("  a status bar with SBARS_SIZEGRIP", status);
+    GetClientRect(status, &r);
+    print_spans("  the status bar's text", status, 4, r.bottom - 4);
+    {
+        /* The grip: the columns that are not the face colour, in the last
+         * rows, of each end. */
+        int dl, dr, ml, mr, width;
+        client_spans(status, r.bottom - 6, r.bottom - 2, GetSysColor(COLOR_BTNSHADOW), &dl, &dr, &ml, &mr, &width);
+        printf("    COLOR_BTNSHADOW pixels in its rows %ld..%ld: columns %d-%d of %d on the screen\n", r.bottom - 6, r.bottom - 2, ml, mr, width);
+    }
+    family_shot(top, mirrored ? "FAM1B" : "FAM0B");
+    DestroyWindow(status);
+    DestroyWindow(rebar);
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, L"", WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, top, 0, inst, 0);
+    {
+        TOOLINFOW ti;
+        memset(&ti, 0, sizeof ti);
+        ti.cbSize = TTTOOLINFOW_V1_SIZE;
+        ti.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+        ti.hwnd = top;
+        ti.uId = 1;
+        ti.lpszText = (WCHAR *)L"A tip";
+        SendMessageW(tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+        SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(300, 250));
+        SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&ti);
+        spin(200);
+        RECT tr;
+        GetWindowRect(tip, &tr);
+        printf("  a tracking tooltip (TTF_ABSOLUTE) put at the screen's 300,250: at %ld..%ld, top %ld, visible %d, LAYOUTRTL %d\n", tr.left, tr.right, tr.top, IsWindowVisible(tip) != 0,
+               (GetWindowLongW(tip, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0);
+        SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&ti);
+        ti.uFlags = TTF_TRACK;
+        SendMessageW(tip, TTM_SETTOOLINFOW, 0, (LPARAM)&ti);
+        SendMessageW(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(300, 250));
+        SendMessageW(tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&ti);
+        spin(200);
+        GetWindowRect(tip, &tr);
+        printf("  the same without TTF_ABSOLUTE: at %ld..%ld, top %ld\n", tr.left, tr.right, tr.top);
+        SendMessageW(tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&ti);
+    }
+    DestroyWindow(tip);
+
+    family_log = 0;
+    DestroyWindow(top);
+    ctl = 0;
+}
+
 int main(int argc, char **argv) {
     /* "self": the program clicks and types for itself (on Windows, where
      * no test script does). */
@@ -3684,6 +4345,10 @@ int main(int argc, char **argv) {
     fflush(stdout);
     bar_checks(0);
     bar_checks(1);
+    fflush(stdout);
+    family_sheets();
+    family_checks(0);
+    family_checks(1);
     fflush(stdout);
     probes();
     GdiFlush();
