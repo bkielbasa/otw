@@ -7,7 +7,14 @@ GetThemeMargins' sizing and content margins and GetThemeFont's font, and
 the role of the part's text and fill colours in the classes that are new
 to OTW's style (OTW draws its own colours; the role says which of them). A state gets a row of its own where any of
 these differs from state 1's. Sub-application classes (Explorer::...) are
-left out.
+left out there.
+
+It also makes uxtheme/subapps.rs (#1047) from what theme488b.c measured of
+the sub-application classes that differ from their base class
+(testdata/theme488b-subapps-windows.txt, Server 2022, and the classes
+only Server 2025 has from theme488b-subapps-windows2025.txt): the same
+rows, with the roles of every part's colours (a part drawn dark, or with
+light text, is drawn in OTW's dark look).
 
     python3 scripts/windows-oracle/theme488-metrics.py
 """
@@ -18,11 +25,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "crates/otw-win32-core/src/win32/testdata/theme488-windows.txt"
 TARGET = ROOT / "crates/otw-win32-core/src/win32/uxtheme/metrics.rs"
+SUBAPPS = [ROOT / "crates/otw-win32-core/src/win32/testdata/theme488b-subapps-windows.txt",
+           ROOT / "crates/otw-win32-core/src/win32/testdata/theme488b-subapps-windows2025.txt"]
+SUBAPPS_TARGET = ROOT / "crates/otw-win32-core/src/win32/uxtheme/subapps.rs"
 
 LINE = re.compile(
     r"\s*(?:part (?P<cls>\S+) (?P<part>\d+) def=(?P<def>\d)|state (?P<state>\d+)) min=(?P<min>\S+) true=(?P<true>\S+) "
     r"draw=(?P<draw>\S+) sizing=(?P<sizing>\S+) content=(?P<content>\S+) font=(?P<font>.+?) text=(?P<text>\S+) "
-    r"fill=(?P<fill>\S+) border=\S+ glyph=\S+ bsize=\S+ bg=\S+$"
+    r"fill=(?P<fill>\S+) border=\S+ glyph=\S+ bsize=\S+ bg=\S+(?: drawn=(?P<drawn>\S+))?$"
 )
 
 
@@ -73,6 +83,90 @@ def draw(m):
         return "Draw::Rect"
     assert m["draw"] == m["true"], m.group(0)
     return "Draw::True"
+
+
+def luminance(text):
+    r, g, b = channels(text)
+    return (r * 299 + g * 587 + b * 114) // 1000
+
+
+def variant_fill(cls, m):
+    """A sub-application part's fill role: what it was drawn with in the
+    middle (on magenta: a see-through overlay is a face), else its fill
+    colour; dark where that is dark, in the dark-mode applications only
+    (elsewhere a dark middle is a glyph's)."""
+    centre = (m["drawn"] or "").split("/")[1:2]
+    colour = centre[0] if centre and centre[0].startswith("#") else m["fill"]
+    if colour == "-":
+        return "Fill::None"
+    r, g, b = channels(colour)
+    if r - g > 0x40 and b - g > 0x40:
+        return "Fill::Face"
+    if luminance(colour) < 0x80 and cls.startswith("DarkMode"):
+        return "Fill::Dark"
+    return "Fill::Field" if colour == "#FFFFFF" else "Fill::Face"
+
+
+def variant_row(cls, part, state, defined, m):
+    kind = draw(m) if m["draw"].startswith("8") or m["draw"] == "100x40" or m["draw"] == m["true"] else "Draw::True"
+    return (
+        f'    r("{cls}", {part}, {state}, {"true" if defined else "false"}, {size(m["min"])}, {size(m["true"])}, {kind}, '
+        f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {variant_fill(cls, m)}),'
+    )
+
+
+def subapps():
+    classes, rows = [], []
+    for source in SUBAPPS:
+        cls = part = defined = first = None
+        for line in source.read_text().splitlines():
+            if line.startswith("class "):
+                name = line.split()[1]
+                cls = name if "differs" in line and name not in classes else None
+                if cls:
+                    classes.append(cls)
+                continue
+            m = LINE.match(line)
+            if not m or cls is None:
+                continue
+            if m["cls"]:
+                part, defined = int(m["part"]), m["def"] == "1"
+                first = variant_row(cls, part, 0, defined, m)
+                rows.append(first)
+            else:
+                mine = variant_row(cls, part, int(m["state"]), defined, m)
+                if mine.replace(f", {m['state']}, ", ", 0, ", 1) != first:
+                    rows.append(mine)
+    out = [
+        "//! The sub-application classes of Windows' visual style that differ from",
+        "//! their base class (#1047): `Explorer::TREEVIEW`, `DarkMode_Explorer::BUTTON`",
+        "//! and the rest, what OpenThemeData opens for a class list naming one or",
+        "//! for a window SetWindowTheme gave the sub-application. Their parts,",
+        "//! sizes, margins and fonts as Windows measures them (Server 2022,",
+        "//! scripts/windows-oracle/theme488b.c; the classes only Server 2025 has",
+        "//! from it), and the roles of their colours: a dark-mode application's",
+        "//! part Windows draws dark, or with light text, OTW draws in its own dark",
+        "//! look. Made by",
+        "//! scripts/windows-oracle/theme488-metrics.py from",
+        "//! testdata/theme488b-subapps-windows*.txt: do not edit by hand.",
+        "",
+        "use super::parts::{r, Draw, Fill, Ink, Row};",
+        "",
+        "/// The sub-application classes, application and class as Windows names them.",
+        f"pub const VARIANTS: [&str; {len(classes)}] = [",
+    ]
+    out += [f'    "{c}",' for c in classes]
+    out += [
+        "];",
+        "",
+        "/// Each part (state 0) and each state that differs from its part.",
+        "#[rustfmt::skip]",
+        "pub const ROWS: &[Row] = &[",
+    ]
+    out += rows
+    out += ["];", ""]
+    SUBAPPS_TARGET.write_text("\n".join(out))
+    print(f"{len(classes)} sub-application classes, {len(rows)} rows", file=sys.stderr)
 
 
 # The classes OTW's style had before #488: they keep OTW's own looks, so
@@ -142,3 +236,4 @@ def main():
 
 
 main()
+subapps()

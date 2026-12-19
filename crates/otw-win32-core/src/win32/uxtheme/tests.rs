@@ -168,11 +168,8 @@ fn set_window_theme_replays_windows() {
             let theme = ux(&ctx, &mut memory, "OpenThemeData", &[hwnd, list]);
             assert_eq!(u64::from(theme != 0), value(opens), "{line}: {after}");
             if theme != 0 {
-                let want = value(parts_key) as u32;
-                // (Sub-application variants: #1047.)
-                if [0x4, 0xFDE].contains(&want) {
-                    assert_eq!(parts(&ctx, &mut memory, theme), want, "{line}: {after}");
-                }
+                // (A sub-application's variant has its own parts, #1047.)
+                assert_eq!(parts(&ctx, &mut memory, theme), value(parts_key) as u32, "{line}: {after}");
             }
         }
         calls += 1;
@@ -1144,4 +1141,107 @@ fn typed_theme_properties_answer_as_windows_does() {
     assert_eq!(memory.read_u32(0x600).map(|v| v & 0xFFFF), Some(0), "empty");
     assert_eq!(ux(&ctx, &mut memory, "GetThemeSysString", &[button, 1405, 0x600, 32]), E_INVALIDARG);
     assert_eq!(ux(&ctx, &mut memory, "IsCompositionActive", &[]), 1);
+}
+
+// ── Sub-application classes (#1047) ─────────────────────────────────────
+
+/// A `key=value` word of a line, as text.
+fn word<'a>(line: &'a str, key: &str) -> &'a str {
+    line.split_whitespace().find_map(|w| w.strip_prefix(key).and_then(|w| w.strip_prefix('='))).unwrap_or_else(|| panic!("{key} in {line}"))
+}
+
+/// #1047: every sub-application class Windows' style has apart from its
+/// base class (theme488b's "subapps", Server 2022, and the ones only
+/// Server 2025 has) replayed: OpenThemeData with `App::Class` in the class
+/// list, and a window SetWindowTheme gave the application opening the
+/// plain class, open the variant; its parts are the ones Windows defines,
+/// with Windows' minimum and true sizes and margins in every state.
+#[test]
+fn sub_application_classes_replay_windows() {
+    const WINDOWS: [&str; 2] = [include_str!("../testdata/theme488b-subapps-windows.txt"), include_str!("../testdata/theme488b-subapps-windows2025.txt")];
+    let ctx = themed_ctx();
+    some_windows(&ctx);
+    let mut memory = Sparse::new(4);
+    let (mut classes, mut checked) = (0, 0);
+    let mut theme = 0;
+    let mut part = 0;
+    for line in WINDOWS.iter().flat_map(|text| text.lines()) {
+        if let Some(rest) = line.strip_prefix("class ") {
+            let name = rest.split_whitespace().next().unwrap();
+            let (app, class) = name.split_once("::").unwrap();
+            theme = { let list = wide(&mut memory, 0x100, &format!("NoSuchClass;{name}")); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) };
+            assert_eq!(theme_of(theme).map(Theme::name), Some(name), "{line}");
+            assert_ne!(theme, handle(theme_of(theme).unwrap().class), "not the base class");
+            // By SetWindowTheme's sub-application, for the plain class.
+            let app_name = wide(&mut memory, 0x200, &app.to_ascii_lowercase());
+            assert_eq!(ux(&ctx, &mut memory, "SetWindowTheme", &[0x60, app_name, 0]), S_OK);
+            assert_eq!({ let list = wide(&mut memory, 0x100, class); ux(&ctx, &mut memory, "OpenThemeData", &[0x60, list]) }, theme, "{line}: by SetWindowTheme");
+            classes += 1;
+            continue;
+        }
+        let (state, rest) = if let Some(rest) = line.strip_prefix("part ") {
+            let mut words = rest.split_whitespace();
+            words.next();
+            part = words.next().unwrap().parse::<u32>().unwrap();
+            let defined = word(line, "def") == "1";
+            assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[theme, part, 0]) != 0, defined, "{line}");
+            (0, line)
+        } else if let Some(rest) = line.strip_prefix("  state ") {
+            (rest.split_whitespace().next().unwrap().parse::<u32>().unwrap(), line)
+        } else {
+            continue;
+        };
+        for (kind, key) in [(0, "min"), (1, "true")] {
+            let (w, h) = word(rest, key).split_once('x').unwrap();
+            assert_eq!(ux(&ctx, &mut memory, "GetThemePartSize", &[theme, 0, part, state, 0, kind, 0x300]), S_OK, "{line}");
+            assert_eq!((memory.read_u32(0x300).unwrap(), memory.read_u32(0x304).unwrap()), (w.parse().unwrap(), h.parse().unwrap()), "{key}: {line}");
+        }
+        for (property, key) in [(3601, "sizing"), (3602, "content")] {
+            let hr = ux(&ctx, &mut memory, "GetThemeMargins", &[theme, 0, part, state, property, 0, 0x300]);
+            let got: Vec<String> = (0..4).map(|i| (memory.read_u32(0x300 + i * 4).unwrap() as i32).to_string()).collect();
+            match word(rest, key) {
+                "-" => assert_ne!(hr, S_OK, "no {key}: {line}"),
+                want => assert_eq!((hr, got.join(",")), (S_OK, want.to_string()), "{key}: {line}"),
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(classes, 62);
+    assert!(checked > 2000, "{checked}");
+}
+
+/// #1047: a dark-mode application's parts are drawn in OTW's dark look
+/// where Windows draws them dark: DarkMode_Explorer's push button (light
+/// text on a dark face, hotter lighter) against the base class's light
+/// one; Explorer's tree has the item part the base tree lacks, in OTW's
+/// light item look.
+#[test]
+fn dark_mode_sub_applications_draw_dark() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let level = |c: u32| ((c & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c >> 16 & 0xFF) * 114) / 1000;
+    let colour = |memory: &mut Sparse, theme: u32, part: u32, state: u32, property: u32| {
+        assert_eq!(ux(&ctx, memory, "GetThemeColor", &[theme, part, state, property, 0x300]), S_OK);
+        memory.read_u32(0x300).unwrap()
+    };
+    let dark = { let list = wide(&mut memory, 0x100, "DarkMode_Explorer::Button"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) };
+    let light = handle(Class::Button);
+    assert!(level(colour(&mut memory, dark, 1, 1, tmt::TEXTCOLOR)) > 0xC0, "light text");
+    assert!(level(colour(&mut memory, dark, 1, 1, tmt::FILLCOLOR)) < 0x40, "a dark face");
+    assert!(level(colour(&mut memory, dark, 1, 2, tmt::FILLCOLOR)) > level(colour(&mut memory, dark, 1, 1, tmt::FILLCOLOR)), "hot: lighter");
+    assert!(level(colour(&mut memory, light, 1, 1, tmt::FILLCOLOR)) > 0xC0, "the base class's: light");
+    // Drawn so.
+    let (dc, bits) = dib_dc(&ctx, &mut memory);
+    gdi::write_rect(&mut memory, 0x400, Rect::new(0, 0, 40, 30));
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[dark, dc, 1, 1, 0x400, 0]), S_OK);
+    assert!(level(gfx::rgb_to_colorref(pixel(&mut memory, bits, 20, 15))) < 0x40);
+    // Explorer's tree: TVP_TREEITEM, the base tree's none.
+    let explorer = { let list = wide(&mut memory, 0x100, "Explorer::TreeView"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) };
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[explorer, 1, 0]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[handle(Class::TreeView), 1, 0]), 0);
+    assert_eq!(colour(&mut memory, explorer, 1, 3, tmt::FILLCOLOR), gfx::rgb_to_colorref(look::ITEM_SELECTED));
+    // A sub-application Windows has no variant of (or none for the
+    // class): the base class.
+    assert_eq!({ let list = wide(&mut memory, 0x100, "Explorer::Button"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) }, light);
+    assert_eq!({ let list = wide(&mut memory, 0x100, "NoSuchApp::TreeView"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) }, handle(Class::TreeView));
 }

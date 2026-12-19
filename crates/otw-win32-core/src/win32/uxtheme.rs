@@ -21,6 +21,7 @@ pub mod draw;
 pub mod look;
 pub mod metrics;
 pub mod parts;
+pub mod subapps;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -165,10 +166,77 @@ pub fn handle(class: Class) -> u32 {
     HANDLE_BASE + class.index()
 }
 
+/// The first handle of the sub-application classes (#1047).
+const VARIANT_BASE: u32 = HANDLE_BASE + 0x400;
+
+/// What a theme handle opened: a class of the style, or one of its
+/// sub-application variants (`Explorer::TREEVIEW`, [`subapps`]), with
+/// parts and colours of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Theme {
+    pub class: Class,
+    /// The index into [`subapps::VARIANTS`].
+    pub variant: Option<u16>,
+}
+
+impl From<Class> for Theme {
+    fn from(class: Class) -> Self {
+        Theme { class, variant: None }
+    }
+}
+
+impl Theme {
+    /// The name Windows' measurements have it under (`BUTTON`,
+    /// `DarkMode_Explorer::BUTTON`).
+    pub fn name(self) -> &'static str {
+        self.variant.map_or(self.class.name(), |v| subapps::VARIANTS[usize::from(v)])
+    }
+
+    pub fn handle(self) -> u32 {
+        self.variant.map_or(handle(self.class), |v| VARIANT_BASE + u32::from(v))
+    }
+
+    /// The variant `app::class` Windows' style has (application names in
+    /// any case).
+    pub fn variant(app: &str, class: Class) -> Option<Theme> {
+        let name = subapps::VARIANTS.iter().position(|v| v.split_once("::").is_some_and(|(a, c)| a.eq_ignore_ascii_case(app.trim()) && c == class.name()))?;
+        Some(Theme { class, variant: Some(name as u16) })
+    }
+
+    /// Whether the part is drawn in OTW's dark look: a dark-mode
+    /// application's part Windows draws dark, or with light text.
+    pub fn dark(self, part: i32, state: i32) -> bool {
+        self.variant.is_some()
+            && parts::find(self.name(), part, state).is_some_and(|row| row.fill == parts::Fill::Dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
+    }
+}
+
 /// The class of a handle.
 pub fn class_of(handle: u32) -> Option<Class> {
+    theme_of(handle).map(|theme| theme.class)
+}
+
+/// What a handle opened.
+pub fn theme_of(handle: u32) -> Option<Theme> {
+    if let Some(variant) = handle.checked_sub(VARIANT_BASE).filter(|&v| (v as usize) < subapps::VARIANTS.len()) {
+        let name = subapps::VARIANTS[variant as usize];
+        return Some(Theme { class: Class::named(name)?, variant: Some(variant as u16) });
+    }
     let index = handle.checked_sub(HANDLE_BASE)?;
-    look::CLASSES.get(index as usize).copied()
+    look::CLASSES.get(index as usize).copied().map(Theme::from)
+}
+
+/// What OpenThemeData opens for a `;`-separated class list (#1047): the
+/// first class the style has, as the sub-application variant the item
+/// names (`Explorer::TreeView`) or, failing that, the one of the
+/// window's sub-application (SetWindowTheme), where Windows' style has
+/// that variant; else the base class.
+pub fn theme_in_list(list: &str, app: Option<&str>) -> Option<Theme> {
+    list.split(';').find_map(|item| {
+        let class = Class::named(item)?;
+        let named = item.trim().split_once("::").map(|(a, _)| a);
+        Some(named.or(app).and_then(|app| Theme::variant(app, class)).unwrap_or(class.into()))
+    })
 }
 
 /// The first class of a `;`-separated class list the style has.
@@ -444,9 +512,15 @@ fn colorref(rgb: gfx::Rgb) -> u32 {
     gfx::rgb_to_colorref(rgb)
 }
 
-/// The look of a part, with state 0 meaning the first state.
-fn part_look(class: Class, part: i32, state: i32) -> Option<Look> {
-    look::look(class, part, state.max(1))
+/// The look of a part, with state 0 meaning the first state: a dark
+/// part of a sub-application variant in OTW's dark look (#1047).
+fn part_look(theme: impl Into<Theme>, part: i32, state: i32) -> Option<Look> {
+    let theme = theme.into();
+    let look = look::look(theme.class, part, state.max(1));
+    if !theme.dark(part, state) {
+        return look;
+    }
+    Some(look::dark(look.unwrap_or_default()))
 }
 
 /// Theme property ids (vssym32.h's TMT_*).
@@ -489,7 +563,8 @@ mod tmt {
 }
 
 /// GetThemeColor's answer: a part's colour property.
-pub fn theme_color(class: Class, part: i32, state: i32, property: u32) -> Option<gfx::Rgb> {
+pub fn theme_color(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<gfx::Rgb> {
+    let class: Theme = class.into();
     let look = part_look(class, part, state)?;
     match property {
         tmt::BORDERCOLOR | tmt::BORDERCOLORHINT => look.border.or(look.fill),
@@ -507,21 +582,23 @@ pub fn theme_color(class: Class, part: i32, state: i32, property: u32) -> Option
 }
 
 /// GetThemeInt's (and GetThemeMetric's) answer.
-pub fn theme_int(class: Class, part: i32, state: i32, property: u32) -> Option<i32> {
+pub fn theme_int(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<i32> {
+    let class: Theme = class.into();
     let look = part_look(class, part, state)?;
     match property {
-        tmt::BORDERSIZE => Some(look::border_size(class, part, state)),
+        tmt::BORDERSIZE => Some(i32::from(look.border.is_some())),
         tmt::ROUNDCORNERWIDTH | tmt::ROUNDCORNERHEIGHT => Some(look.radius * 2),
         // Progress bars fill smoothly: one chunk is the whole bar's
         // height wide, with no space between chunks.
-        tmt::PROGRESSCHUNKSIZE if class == Class::Progress => Some(8),
-        tmt::PROGRESSSPACESIZE if class == Class::Progress => Some(0),
+        tmt::PROGRESSCHUNKSIZE if class.class == Class::Progress => Some(8),
+        tmt::PROGRESSSPACESIZE if class.class == Class::Progress => Some(0),
         _ => None,
     }
 }
 
 /// GetThemeEnumValue's answer.
-pub fn theme_enum(class: Class, part: i32, state: i32, property: u32) -> Option<i32> {
+pub fn theme_enum(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<i32> {
+    let class: Theme = class.into();
     let look = part_look(class, part, state)?;
     match property {
         // BT_BORDERFILL, or BT_NONE for a part that draws nothing.
@@ -532,7 +609,7 @@ pub fn theme_enum(class: Class, part: i32, state: i32, property: u32) -> Option<
         tmt::FILLTYPE | tmt::SIZINGTYPE => Some(0),
         // HA_CENTER, CA_CENTER, VA_CENTER.
         tmt::HALIGN | tmt::VALIGN => Some(1),
-        tmt::CONTENTALIGNMENT => Some(if matches!((class, part), (Class::Button, 1)) { 1 } else { 0 }),
+        tmt::CONTENTALIGNMENT => Some(if matches!((class.class, part), (Class::Button, 1)) { 1 } else { 0 }),
         // GT_NONE: no image glyph.
         tmt::GLYPHTYPE => Some(0),
         _ => None,
@@ -540,7 +617,8 @@ pub fn theme_enum(class: Class, part: i32, state: i32, property: u32) -> Option<
 }
 
 /// GetThemeBool's answer.
-pub fn theme_bool(class: Class, part: i32, state: i32, property: u32) -> Option<bool> {
+pub fn theme_bool(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<bool> {
+    let class: Theme = class.into();
     let look = part_look(class, part, state)?;
     match property {
         tmt::TRANSPARENT => Some(look.partly_transparent()),
@@ -551,7 +629,8 @@ pub fn theme_bool(class: Class, part: i32, state: i32, property: u32) -> Option<
 
 /// GetThemeMargins' answer (left, right, top, bottom): Windows' sizing
 /// and content margins for the part, where it has them ([`parts`]).
-pub fn theme_margins(class: Class, part: i32, state: i32, property: u32) -> Option<(i32, i32, i32, i32)> {
+pub fn theme_margins(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<(i32, i32, i32, i32)> {
+    let class: Theme = class.into();
     let row = parts::find(class.name(), part, state)?;
     let wide = |m: [i16; 4]| (i32::from(m[0]), i32::from(m[1]), i32::from(m[2]), i32::from(m[3]));
     match property {
@@ -565,23 +644,27 @@ pub fn theme_margins(class: Class, part: i32, state: i32, property: u32) -> Opti
 /// GetThemePartSize's answer: TS_MIN (0), TS_TRUE (1) or TS_DRAW (2),
 /// with the rectangle it will be drawn in, if given; Windows' sizes
 /// ([`parts::size`]), or the HRESULT Windows fails with.
-pub fn part_size(class: Class, part: i32, state: i32, kind: u32, rect: Option<Rect>) -> Result<(i32, i32), u32> {
+pub fn part_size(class: impl Into<Theme>, part: i32, state: i32, kind: u32, rect: Option<Rect>) -> Result<(i32, i32), u32> {
+    let class: Theme = class.into();
     parts::size(class.name(), part, state, kind, rect.map(|r| (r.width(), r.height())))
 }
 
 /// The part's content margins (none: 0).
-fn content_margins(class: Class, part: i32, state: i32) -> (i32, i32, i32, i32) {
+fn content_margins(class: impl Into<Theme>, part: i32, state: i32) -> (i32, i32, i32, i32) {
+    let class: Theme = class.into();
     theme_margins(class, part, state, tmt::CONTENTMARGINS).unwrap_or_default()
 }
 
 /// Content rectangle: the bounds less the content margins.
-pub fn content_rect(class: Class, part: i32, state: i32, bounds: Rect) -> Rect {
+pub fn content_rect(class: impl Into<Theme>, part: i32, state: i32, bounds: Rect) -> Rect {
+    let class: Theme = class.into();
     let (l, r, t, b) = content_margins(class, part, state);
     Rect::new(bounds.left + l, bounds.top + t, bounds.right - r, bounds.bottom - b)
 }
 
 /// The rectangle around a content rectangle (GetThemeBackgroundExtent).
-pub fn extent_rect(class: Class, part: i32, state: i32, content: Rect) -> Rect {
+pub fn extent_rect(class: impl Into<Theme>, part: i32, state: i32, content: Rect) -> Rect {
+    let class: Theme = class.into();
     let (l, r, t, b) = content_margins(class, part, state);
     Rect::new(content.left - l, content.top - t, content.right + r, content.bottom + b)
 }
@@ -589,7 +672,8 @@ pub fn extent_rect(class: Class, part: i32, state: i32, content: Rect) -> Rect {
 /// GetThemeFont(TMT_FONT): the part's font in Windows' style, as a
 /// LOGFONTW written to `out` (the message font's, with the part's face,
 /// height, weight and slant).
-fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class, part: i32, state: i32, property: u32, out: u32) -> u32 {
+fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<Theme>, part: i32, state: i32, property: u32, out: u32) -> u32 {
+    let class: Theme = class.into();
     let Some((height, weight, italic)) = (property == tmt::FONT).then(|| parts::find(class.name(), part, state).and_then(|row| row.font)).flatten() else {
         return E_PROP_ID_UNSUPPORTED;
     };
@@ -743,7 +827,8 @@ const POSITIONS: &[(&str, &[i32], u32, (i32, i32))] = &[
     ("WINDOW", &[0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 29, 30, 31, 39], 3402, (0, 0)),
 ];
 
-fn theme_position(class: Class, part: i32, property: u32) -> Option<(i32, i32)> {
+fn theme_position(class: impl Into<Theme>, part: i32, property: u32) -> Option<(i32, i32)> {
+    let class: Theme = class.into();
     POSITIONS.iter().find(|(name, parts, id, _)| *name == class.name() && parts.contains(&part) && *id == property).map(|row| row.3)
 }
 
@@ -778,8 +863,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let int = |i: usize| args[i] as i32;
-    // The class of a theme handle (argument 0).
-    let class = || class_of(args[0]);
+    // What a theme handle (argument 0) opened.
+    let class = || theme_of(args[0]);
     let value = match name {
         "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx)),
         // (Desktop composition is always on, as since Windows 8.)
@@ -810,7 +895,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let state = &ctx.shared.borrow().uxtheme;
                 let list = state.class_list(hwnd, &list);
                 let allowed = state.app_properties() & STAP_ALLOW_CONTROLS != 0 && !state.unthemed_windows.contains(&hwnd);
-                if allowed { class_in_list(&list).map(handle) } else { None }
+                let app = state.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref());
+                if allowed { theme_in_list(&list, app).map(Theme::handle) } else { None }
             };
             match opened {
                 Some(theme) => {

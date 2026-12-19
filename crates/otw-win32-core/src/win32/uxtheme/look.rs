@@ -780,8 +780,38 @@ fn role_look(class: Class, part: i32, state: i32) -> Option<Look> {
     Some(match row.fill {
         Fill::Field => look.fill(FIELD),
         Fill::Face => look.fill(FACE_DISABLED),
+        Fill::Dark => look.fill(theme::DARK.surface),
         Fill::None => look,
     })
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look::new()
+    }
+}
+
+/// A part in OTW's dark look (#1047: a dark-mode sub-application's part
+/// Windows draws dark): its light greys turned round into dark ones, a
+/// hotter or pressed face lighter as it was darker; light text; the
+/// accent's colours kept. A part with no fill gets the dark surface.
+pub fn dark(look: Look) -> Look {
+    let level = |c: Rgb| ((c >> 16 & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+    let accent = |c: Rgb| {
+        let (r, g, b) = (c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF);
+        r.max(g).max(b) - r.min(g).min(b) > 0x30
+    };
+    let grey = |v: u32| v.min(0xFF) * 0x01_0101;
+    let face = |c: Rgb| if accent(c) { c } else { grey((theme::DARK.surface & 0xFF) + (0xFF - level(c)) * 13 / 10) };
+    let line = |c: Rgb| if accent(c) { c } else { grey((theme::DARK.border & 0xFF) + (0xFF - level(c)) / 2) };
+    let ink = |c: Rgb| if accent(c) { c } else { grey((theme::DARK.text & 0xFF).saturating_sub(level(c) * 85 / 100)) };
+    Look {
+        fill: Some(look.fill.map_or(theme::DARK.surface, face)),
+        border: look.border.map(line),
+        glyph_color: ink(look.glyph_color),
+        text: ink(look.text),
+        ..look
+    }
 }
 
 /// The width of the part's outline (TMT_BORDERSIZE): 1 where it has one.

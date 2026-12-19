@@ -1,0 +1,785 @@
+windows 10.0.26100
+IsThemeActive 1 IsAppThemed 1 IsCompositionActive 1
+DwmIsCompositionEnabled hr=0 1
+== subapps
+class Explorer::ITEMSVIEW differs
+part Explorer::ITEMSVIEW 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=3,3,3,3 content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 2 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 3 def=1 min=2x2 true=3x3 draw=80070057 sizing=3,3,3,3 content=1,1,1,1 font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#232323 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#0000FF fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#0000FF fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#13920D fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#13920D fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#7A7A7A fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#7A7A7A fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 11 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#151C55 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 12 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#151C55 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#000000/#000000
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#2397C9 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 5 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part Explorer::ITEMSVIEW 6 def=1 min=2x2 true=3x3 draw=80070057 sizing=3,3,3,3 content=1,1,1,1 font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+class DarkMode_Explorer::PROGRESS differs
+part DarkMode_Explorer::PROGRESS 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=9,9,7,6 content=1,1,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 2 def=1 min=2x2 true=3x3 draw=80070057 sizing=10,6,9,9 content=1,1,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 3 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,6,5 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=6,5,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 5 def=1 min=2x2 true=3x3 draw=80070057 sizing=25,25,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=62,62,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 6 def=1 min=2x2 true=3x3 draw=80070057 sizing=10,6,25,25 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=10,7,62,62 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 7 def=1 min=2x2 true=3x3 draw=80070057 sizing=21,20,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 8 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 9 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 10 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_Explorer::PROGRESS 11 def=1 min=1x1 true=19x14 draw=100x40 sizing=9,9,7,6 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#383838/#575757/#575757
+  state 2 min=1x1 true=7x17 draw=100x40 sizing=3,3,10,6 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#383838/#575757/#575757
+part DarkMode_Explorer::PROGRESS 12 def=1 min=2x2 true=3x3 draw=80070057 sizing=6,6,9,9 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=10,6,3,3 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+class DarkMode_Explorer::LISTVIEW differs
+part DarkMode_Explorer::LISTVIEW 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part DarkMode_Explorer::LISTVIEW 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 2 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 3 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#000000 fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#0078D4/#0078D4
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 5 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#D900D9/#940094/#940094
+  state 6 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=1 drawn=/#FFFFFF/#828790/#828790
+part DarkMode_Explorer::LISTVIEW 6 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=10,10,2,3 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=2 drawn=/-/-/-
+  state 2 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 4 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 6 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 8 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 10 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E50EFF/#E50EFF/#E50EFF
+  state 11 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#000000/#000000
+  state 12 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#9938FF/#9938FF
+  state 13 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#D900D9/#940094/#940094
+  state 14 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#9938FF/#9938FF
+  state 15 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#000000/#000000
+  state 16 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#CC1CFF/#000000/#000000
+part DarkMode_Explorer::LISTVIEW 7 def=1 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#E500E5/#E500E5/#E500E5
+part DarkMode_Explorer::LISTVIEW 8 def=1 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/-/-/-
+part DarkMode_Explorer::LISTVIEW 9 def=1 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/-/-/-
+part DarkMode_Explorer::LISTVIEW 10 def=1 min=1x1 true=2x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=- fill=#FFFFFF border=#828790 glyph=- bsize=1 bg=0 drawn=/#EB09FE/#FF26FF/#EB09FE
+class DarkMode_Explorer::SPIN differs
+part DarkMode_Explorer::SPIN 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=1 drawn=/#E3E3E3/#ADB0B3/#ADB0B3
+part DarkMode_Explorer::SPIN 1 def=1 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#FFFFFF/#171717/#171717
+  state 3 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#DEDEDE/#171717/#171717
+  state 4 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#7D7D7D/#171717/#171717
+part DarkMode_Explorer::SPIN 2 def=1 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#999999/#171717/#9B9B9B
+  state 2 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#171717/#9B9B9B
+  state 3 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#171717/#9B9B9B
+  state 4 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#585858/#171717/#404040
+part DarkMode_Explorer::SPIN 3 def=1 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#999999/#9B9B9B/#171717
+  state 2 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#9B9B9B/#171717
+  state 3 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#9B9B9B/#171717
+  state 4 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#585858/#404040/#171717
+part DarkMode_Explorer::SPIN 4 def=1 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#FFFFFF/#171717/#171717
+  state 3 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#DEDEDE/#171717/#171717
+  state 4 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#7D7D7D/#171717/#171717
+class DarkMode_Explorer::ITEMSVIEW differs
+part DarkMode_Explorer::ITEMSVIEW 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+part DarkMode_Explorer::ITEMSVIEW 1 def=1 min=6x6 true=7x7 draw=100x40 sizing=3,3,3,3 content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/#FF7F66/#FFAB00/#FFAB00
+  state 2 min=6x6 true=7x7 draw=100x40 sizing=3,3,3,3 content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/#FF4DB2/#FFFD00/#FFFD00
+  state 4 min=6x6 true=7x7 draw=100x40 sizing=3,3,3,3 content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/#FF4DB2/#FFFD00/#FFFD00
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+part DarkMode_Explorer::ITEMSVIEW 2 def=1 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_Explorer::ITEMSVIEW 3 def=1 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/-/#F3F3F3/#F3F3F3
+  state 2 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/#4D4D4D/#F3F3F3/#F3F3F3
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+part DarkMode_Explorer::ITEMSVIEW 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#DEDEDE fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#3A99E8 fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#10A809 fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#7A7A7A fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#7A7A7A fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#0C3B7B border=#0C3B7B glyph=- bsize=1 bg=1 drawn=/#0C3B7B/#0C3B7B/#0C3B7B
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#1766A5 border=#FFFFFF glyph=- bsize=1 bg=1 drawn=/#1766A5/#FFFFFF/#FFFFFF
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#2397C9 fill=#E5E5E5 border=- glyph=- bsize=-1 bg=-1 drawn=/#E5E5E5/#000000/#000000
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+part DarkMode_Explorer::ITEMSVIEW 5 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+part DarkMode_Explorer::ITEMSVIEW 6 def=1 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=0 drawn=/-/#F3F3F3/#F3F3F3
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#191919 border=- glyph=- bsize=-1 bg=-1 drawn=/#191919/#000000/#000000
+class DarkMode_DarkTheme::BUTTON differs
+part DarkMode_DarkTheme::BUTTON 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::BUTTON 1 def=1 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#333333/-/-
+  state 2 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#313131/-/-
+  state 3 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#262626/-/-
+  state 4 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#7C7C7C fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#333333/-/-
+  state 5 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2F2F2F/-/-
+  state 6 min=6x6 true=13x11 draw=100x40 sizing=6,6,5,5 content=3,3,3,3 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2F2F2F/-/-
+part DarkMode_DarkTheme::BUTTON 2 def=1 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#242424/#AAAAAA/#AAAAAA
+  state 2 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#313131/#AAAAAA/#AAAAAA
+  state 3 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#454545/#454545
+  state 4 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#373737/#4A4A4A/#4A4A4A
+  state 5 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#60CDFF/#60CDFF
+  state 6 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#5BBDE9/#5BBDE9
+  state 7 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#55ACD4/#55ACD4
+  state 8 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#4A4A4A/#4A4A4A
+part DarkMode_DarkTheme::BUTTON 3 def=1 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#242424/#AAAAAA/#AAAAAA
+  state 2 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#313131/#AAAAAA/#AAAAAA
+  state 3 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#373737/#4A4A4A/#4A4A4A
+  state 4 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#282828/#4A4A4A/#4A4A4A
+  state 5 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#60CDFF/#60CDFF/#60CDFF
+  state 6 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#5BBDE9/#5BBDE9/#5BBDE9
+  state 7 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#55ACD4/#55ACD4/#55ACD4
+  state 8 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#4A4A4A/#4A4A4A/#4A4A4A
+  state 9 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#183340/#60CDFF/#60CDFF
+  state 10 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#162F3A/#5BBDE9/#5BBDE9
+  state 11 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#356C84/#55ACD4/#55ACD4
+  state 12 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#929292/#4A4A4A/#4A4A4A
+  state 13 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#60CDFF/#60CDFF/#60CDFF
+  state 14 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#5BBDE9/#5BBDE9/#5BBDE9
+  state 15 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#55ACD4/#55ACD4/#55ACD4
+  state 16 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#4A4A4A/#4A4A4A/#4A4A4A
+  state 17 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#60CDFF/#60CDFF
+  state 18 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#000000/#5BBDE9/#5BBDE9
+  state 19 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2B566A/#55ACD4/#55ACD4
+  state 20 min=1x1 true=13x13 draw=13x13 sizing=- content=0,0,0,0 font=- text=#929292 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#AAAAAA/#4A4A4A/#4A4A4A
+part DarkMode_DarkTheme::BUTTON 4 def=1 min=4x5 true=5x6 draw=100x40 sizing=2,2,2,3 content=- font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/#634A63/#525252
+part DarkMode_DarkTheme::BUTTON 6 def=1 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#001628 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 2 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#000719 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/#FF1AFF/#FF1AFF
+  state 3 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#07268B fill=- border=- glyph=- bsize=0 bg=0 drawn=/#FF1AFF/#FF33FF/#FF33FF
+  state 4 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#4F5362 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 5 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#001628 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/#DD31FF/#DD31FF
+  state 6 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#001628 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/#DD31FF/#DD31FF
+  state 7 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 8 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 9 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 10 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 11 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 12 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 13 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 14 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 15 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 16 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 17 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 18 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 19 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 20 min=14x20 true=11x49 draw=100x40 sizing=5,5,24,24 content=7,7,10,10 font=Segoe UI/-16/400/0 text=#929292 fill=- border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::BUTTON 7 def=1 min=1x1 true=20x20 draw=20x20 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::BUTTON 8 def=1 min=1x1 true=0x0 draw=0x0 sizing=- content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=fail/-/-/-
+part DarkMode_DarkTheme::BUTTON 9 def=1 min=1x1 true=0x0 draw=0x0 sizing=- content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=fail/-/-/-
+part DarkMode_DarkTheme::BUTTON 10 def=1 min=4x5 true=0x0 draw=100x40 sizing=2,2,2,3 content=- font=- text=#6D6D6D fill=- border=- glyph=- bsize=-1 bg=0 drawn=fail/-/-/-
+part DarkMode_DarkTheme::BUTTON 11 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#000000 fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+class DarkMode_DarkTheme::EDIT differs
+part DarkMode_DarkTheme::EDIT 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+part DarkMode_DarkTheme::EDIT 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#929292 fill=#0D0F11 border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#0D0F11/#2D2D2D/#2D2D2D
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#A8A8A8 fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+part DarkMode_DarkTheme::EDIT 3 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#262626 border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#262626/#2D2D2D/#2D2D2D
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+part DarkMode_DarkTheme::EDIT 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=1 drawn=/#2D2D2D/#2D2D2D/#2D2D2D
+part DarkMode_DarkTheme::EDIT 6 def=1 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#2C2C2C/#383838/#383838
+  state 2 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#383838/#383838/#383838
+  state 3 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#212121/#383838/#383838
+  state 4 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#303030/#383838/#383838
+part DarkMode_DarkTheme::EDIT 7 def=1 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#2C2C2C/#383838/#383838
+  state 2 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#383838/#383838/#383838
+  state 3 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#212121/#383838/#383838
+  state 4 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#303030/#383838/#383838
+part DarkMode_DarkTheme::EDIT 8 def=1 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#2C2C2C/#383838/#383838
+  state 2 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#383838/#383838/#383838
+  state 3 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#212121/#383838/#383838
+  state 4 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#303030/#383838/#383838
+part DarkMode_DarkTheme::EDIT 9 def=1 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#2C2C2C/#383838/#383838
+  state 2 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#383838/#383838/#383838
+  state 3 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#212121/#383838/#383838
+  state 4 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=- fill=#2D2D2D border=#2D2D2D glyph=- bsize=1 bg=0 drawn=/#303030/#383838/#383838
+class DarkMode_DarkTheme::SCROLLBAR differs
+part DarkMode_DarkTheme::SCROLLBAR 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::SCROLLBAR 1 def=1 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+  state 2 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 3 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 4 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#505050/#171717/#171717
+  state 6 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 7 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 8 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#505050/#171717/#171717
+  state 10 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 11 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 12 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#505050/#171717/#171717
+  state 14 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 15 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#CDCDCD/#171717/#171717
+  state 16 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#505050/#171717/#171717
+  state 17 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#171717
+  state 18 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#171717
+  state 19 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#171717
+  state 20 min=1x1 true=17x17 draw=100x40 sizing=8,8,8,8 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#171717
+part DarkMode_DarkTheme::SCROLLBAR 2 def=1 min=8x2 true=20x17 draw=100x40 sizing=11,8,8,8 content=4,4,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#858585/#171717
+  state 2 min=8x2 true=20x17 draw=100x40 sizing=11,8,8,8 content=4,4,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#8D8D8D/#171717
+  state 3 min=8x2 true=20x17 draw=100x40 sizing=11,8,8,8 content=4,4,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#8D8D8D/#171717
+  state 4 min=8x2 true=20x17 draw=100x40 sizing=11,8,8,8 content=4,4,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+  state 5 min=8x2 true=20x17 draw=100x40 sizing=11,8,8,8 content=4,4,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#8D8D8D/#171717
+part DarkMode_DarkTheme::SCROLLBAR 3 def=1 min=1x8 true=17x11 draw=100x40 sizing=8,8,5,5 content=0,0,4,4 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#858585
+  state 2 min=1x8 true=17x11 draw=100x40 sizing=8,8,5,5 content=0,0,4,4 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#8D8D8D
+  state 3 min=1x8 true=17x11 draw=100x40 sizing=8,8,5,5 content=0,0,4,4 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#8D8D8D
+  state 4 min=1x8 true=17x11 draw=100x40 sizing=8,8,5,5 content=0,0,4,4 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+  state 5 min=1x8 true=17x11 draw=100x40 sizing=8,8,5,5 content=0,0,4,4 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#959595/#171717/#8D8D8D
+part DarkMode_DarkTheme::SCROLLBAR 4 def=1 min=1x7 true=1x8 draw=100x40 sizing=0,0,4,3 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+part DarkMode_DarkTheme::SCROLLBAR 5 def=1 min=1x7 true=1x8 draw=100x40 sizing=0,0,4,3 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+part DarkMode_DarkTheme::SCROLLBAR 6 def=1 min=13x1 true=14x1 draw=100x40 sizing=10,3,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+part DarkMode_DarkTheme::SCROLLBAR 7 def=1 min=13x1 true=14x1 draw=100x40 sizing=10,3,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#171717/#171717/#171717
+part DarkMode_DarkTheme::SCROLLBAR 8 def=1 min=1x1 true=10x9 draw=10x9 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::SCROLLBAR 9 def=1 min=1x1 true=9x10 draw=9x10 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::SCROLLBAR 10 def=1 min=1x1 true=16x16 draw=16x16 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::SCROLLBAR 11 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#383838 border=- glyph=- bsize=-1 bg=-1 drawn=/#383838/#000000/#000000
+class DarkMode_DarkTheme::TAB differs
+part DarkMode_DarkTheme::TAB 0 def=0 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=1 drawn=/#9B009B/#9B009B/#9B009B
+part DarkMode_DarkTheme::TAB 1 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 2 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#525252/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#525252/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#525252/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#FFFFFF/#FFFFFF
+part DarkMode_DarkTheme::TAB 3 def=1 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 4 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 5 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 6 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#525252/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#525252/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#525252/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#FFFFFF/#FFFFFF
+part DarkMode_DarkTheme::TAB 7 def=1 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=7x19 draw=100x40 sizing=2,4,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 8 def=1 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#202020/#202020/#525252
+  state 2 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#313131/#313131/#525252
+  state 3 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#525252/#525252
+  state 4 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#292929/#292929/#525252
+  state 5 min=1x1 true=5x19 draw=100x40 sizing=2,2,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#262626/#FFFFFF
+part DarkMode_DarkTheme::TAB 9 def=1 min=8x8 true=5x4 draw=100x40 sizing=1,3,1,2 content=4,4,4,4 font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#262626/#4E4E4E/#525252
+part DarkMode_DarkTheme::TAB 10 def=1 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#9B009B border=- glyph=- bsize=0 bg=0 drawn=/#1A1A1A/#1A1A1A/#1A1A1A
+part DarkMode_DarkTheme::TAB 11 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=- glyph=- bsize=0 bg=1 drawn=/#000000/#000000/#000000
+class DarkMode_DarkTheme::PROGRESS differs
+part DarkMode_DarkTheme::PROGRESS 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::PROGRESS 1 def=1 min=2x2 true=19x14 draw=100x40 sizing=9,9,7,6 content=1,1,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+part DarkMode_DarkTheme::PROGRESS 2 def=1 min=2x2 true=17x19 draw=100x40 sizing=10,6,9,9 content=1,1,1,1 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+part DarkMode_DarkTheme::PROGRESS 3 def=1 min=1x11 true=12x12 draw=100x40 sizing=0,0,6,5 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6CCB5F/#6CCB5F/#6CCB5F
+part DarkMode_DarkTheme::PROGRESS 4 def=1 min=11x1 true=12x12 draw=100x40 sizing=6,5,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6CCB5F/#6CCB5F/#6CCB5F
+part DarkMode_DarkTheme::PROGRESS 5 def=1 min=1x5 true=51x14 draw=100x40 sizing=25,25,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6CCB5F/-/-
+  state 2 min=1x5 true=51x14 draw=100x40 sizing=25,25,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FF99A4/-/-
+  state 3 min=1x5 true=51x14 draw=100x40 sizing=25,25,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FCE100/-/-
+  state 4 min=1x5 true=125x14 draw=100x40 sizing=62,62,7,6 content=0,0,0,5 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#0078D4/-/-
+part DarkMode_DarkTheme::PROGRESS 6 def=1 min=5x1 true=17x51 draw=100x40 sizing=10,6,25,25 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6CCB5F/-/-
+  state 2 min=5x1 true=17x51 draw=100x40 sizing=10,6,25,25 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FF99A4/-/-
+  state 3 min=5x1 true=17x51 draw=100x40 sizing=10,6,25,25 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FCE100/-/-
+  state 4 min=5x1 true=18x125 draw=100x40 sizing=10,7,62,62 content=5,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#0078D4/-/-
+part DarkMode_DarkTheme::PROGRESS 7 def=1 min=41x1 true=42x18 draw=100x40 sizing=21,20,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::PROGRESS 8 def=1 min=1x1 true=127x18 draw=100x40 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6D7A6A/-/#549050
+part DarkMode_DarkTheme::PROGRESS 9 def=1 min=1x1 true=18x127 draw=100x40 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#A30EA3/-/-
+part DarkMode_DarkTheme::PROGRESS 10 def=1 min=1x1 true=18x127 draw=100x40 sizing=0,0,0,0 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6F796C/#578D53/-
+part DarkMode_DarkTheme::PROGRESS 11 def=1 min=1x1 true=19x14 draw=100x40 sizing=9,9,7,6 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+  state 2 min=1x1 true=7x17 draw=100x40 sizing=3,3,10,6 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+part DarkMode_DarkTheme::PROGRESS 12 def=1 min=1x1 true=13x19 draw=100x40 sizing=6,6,9,9 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+  state 2 min=1x1 true=17x7 draw=100x40 sizing=10,6,3,3 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#131313/#111111/#111111
+class DarkMode_DarkTheme::TOOLBAR differs
+part DarkMode_DarkTheme::TOOLBAR 0 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 1 def=1 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 2 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+  state 3 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 4 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 5 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 6 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 8 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+part DarkMode_DarkTheme::TOOLBAR 2 def=1 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 2 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+  state 3 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 4 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 5 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 6 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 8 min=1x1 true=7x18 draw=100x40 sizing=3,3,13,4 content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+part DarkMode_DarkTheme::TOOLBAR 3 def=1 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 2 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+  state 3 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 4 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+  state 5 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 6 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#212121/#131313/#131313
+  state 8 min=6x8 true=6x18 draw=100x40 sizing=3,2,13,4 content=4,2,4,4 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#434343/#212121/#212121
+part DarkMode_DarkTheme::TOOLBAR 4 def=1 min=1x1 true=1x1 draw=80070057 sizing=1,3,13,4 content=0,0,1,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=1,3,13,4 content=0,0,1,0 font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 5 def=1 min=1x1 true=1x1 draw=80070057 sizing=4,1,2,2 content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=4,1,2,2 content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 6 def=1 min=1x1 true=1x1 draw=80070057 sizing=2,2,4,1 content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=2,2,4,1 content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 7 def=1 min=1x1 true=7x6 draw=100x40 sizing=- content=0,0,1,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#D7D7D7/-/-
+  state 4 min=1x1 true=7x6 draw=100x40 sizing=- content=0,0,1,0 font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/#8F8D89/-/-
+  state 7 min=1x1 true=7x6 draw=100x40 sizing=- content=0,0,1,0 font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::TOOLBAR 8 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 9 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 10 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 11 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 12 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 13 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 14 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 15 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 16 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 17 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 18 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 19 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 20 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 21 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 22 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 23 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 24 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 25 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 26 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 27 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 28 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 29 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 30 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 31 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 32 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 33 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 34 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 35 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 36 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 37 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 38 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 39 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+part DarkMode_DarkTheme::TOOLBAR 40 def=1 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+  state 4 min=1x1 true=1x1 draw=80070057 sizing=- content=- font=- text=#6D6D6D fill=#383838 border=- glyph=- bsize=0 bg=1 drawn=/#383838/#383838/#383838
+class DarkMode_DarkTheme::REBAR differs
+part DarkMode_DarkTheme::REBAR 0 def=0 min=2x24 true=3x25 draw=100x40 sizing=1,1,9,15 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#191919/#191919/#191919
+part DarkMode_DarkTheme::REBAR 1 def=1 min=1x1 true=5x4 draw=100x40 sizing=0,0,0,0 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FF3CFF/-/#6C1F6C
+part DarkMode_DarkTheme::REBAR 2 def=1 min=1x1 true=4x5 draw=100x40 sizing=0,0,0,0 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FF3CFF/#6C1F6C/-
+part DarkMode_DarkTheme::REBAR 3 def=1 min=1x1 true=1x1 draw=80070057 sizing=1,1,9,15 content=2,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=2 drawn=/-/-/-
+part DarkMode_DarkTheme::REBAR 4 def=1 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+  state 2 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#BB1DBB/#D664D6/-
+  state 3 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#D220D2/#D664D6/-
+part DarkMode_DarkTheme::REBAR 5 def=1 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+  state 2 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#BB1DBB/#D664D6/-
+  state 3 min=1x1 true=19x23 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#D220D2/#D664D6/-
+part DarkMode_DarkTheme::REBAR 7 def=1 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+  state 2 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/#931793/#931793
+  state 3 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/#FF83FF/#FF83FF
+part DarkMode_DarkTheme::REBAR 8 def=1 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+  state 2 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/#931793/#931793
+  state 3 min=2x2 true=3x3 draw=100x40 sizing=1,1,1,1 content=- font=Segoe UI/-12/400/0 text=#000000 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/#FF83FF/#FF83FF
+class DarkMode_DarkTheme::HEADER differs
+part DarkMode_DarkTheme::HEADER 0 def=0 min=2x23 true=3x24 draw=100x40 sizing=2,0,9,14 content=- font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/#2C2C2C/#2C2C2C
+part DarkMode_DarkTheme::HEADER 1 def=1 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/#2C2C2C/#2C2C2C
+  state 2 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#124771/#124771/#124771
+  state 3 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#175B8D/#175B8D/#175B8D
+  state 5 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#124771/#124771/#124771
+  state 6 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#175B8D/#175B8D/#175B8D
+  state 8 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#124771/#124771/#124771
+  state 9 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#175B8D/#175B8D/#175B8D
+  state 11 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#124771/#124771/#124771
+  state 12 min=1x1 true=6x24 draw=100x40 sizing=2,3,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#175B8D/#175B8D/#175B8D
+part DarkMode_DarkTheme::HEADER 4 def=1 min=1x1 true=13x5 draw=13x5 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/#F899F8
+  state 2 min=1x1 true=13x5 draw=13x5 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+part DarkMode_DarkTheme::HEADER 5 def=1 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/-/-/-
+  state 2 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F899F8/#FF1AFF/-
+  state 3 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FFA0FF/#FF1AFF/-
+part DarkMode_DarkTheme::HEADER 6 def=1 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 2 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FFF0FF/#2D3D51/-
+  state 3 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F1F3F6/#445973/#002E5C
+  state 4 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 5 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 6 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 7 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 8 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 9 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 10 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 11 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 12 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 13 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 14 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 15 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 16 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 17 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 18 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 19 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+  state 20 min=1x1 true=3x24 draw=100x40 sizing=2,0,9,14 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#F5E6F5/-/-
+part DarkMode_DarkTheme::HEADER 7 def=1 min=1x1 true=8x21 draw=100x40 sizing=3,4,9,11 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#FB5CFB/-/-
+  state 2 min=1x1 true=8x21 draw=100x40 sizing=3,4,9,11 content=0,0,0,0 font=- text=- fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#6594B2/#2E66A0/-
+class DarkMode_DarkTheme::LISTVIEW differs
+part DarkMode_DarkTheme::LISTVIEW 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+part DarkMode_DarkTheme::LISTVIEW 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#202020 border=#64676E glyph=- bsize=1 bg=1 drawn=/#202020/#64676E/#64676E
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF00FF fill=#4D4D4D border=#64676E glyph=- bsize=1 bg=1 drawn=/#4D4D4D/#64676E/#64676E
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFF00 fill=#2C2C2C border=#64676E glyph=- bsize=1 bg=1 drawn=/#2C2C2C/#64676E/#64676E
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF00FF fill=#FF212C border=#64676E glyph=- bsize=1 bg=1 drawn=/#FF212C/#64676E/#64676E
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF00FF fill=#333333 border=#64676E glyph=- bsize=1 bg=1 drawn=/#333333/#64676E/#64676E
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF00FF fill=#777777 border=#64676E glyph=- bsize=1 bg=1 drawn=/#777777/#64676E/#64676E
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FF0000 fill=#000000 border=#64676E glyph=- bsize=1 bg=1 drawn=/#000000/#64676E/#64676E
+part DarkMode_DarkTheme::LISTVIEW 6 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=10,10,2,3 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=1 drawn=/#0005FF/#64676E/#64676E
+  state 2 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#4D4D4D/#4D4D4D/#4D4D4D
+  state 4 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#4D4D4D/#4D4D4D/#4D4D4D
+  state 6 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#4D4D4D/#4D4D4D/#4D4D4D
+  state 8 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#4D4D4D/#4D4D4D/#4D4D4D
+  state 10 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#4D4D4D/#4D4D4D/#4D4D4D
+  state 11 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#626262/#60CDFF/#60CDFF
+  state 12 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#505050/#C3C3C3/#C3C3C3
+  state 13 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#333333/#DD16DD/#DD16DD
+  state 14 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#505050/#C3C3C3/#C3C3C3
+  state 15 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#DC23FF/#DC23FF/#DC23FF
+  state 16 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=Segoe UI/-12/400/0 text=#2842B8 fill=#0005FF border=#64676E glyph=- bsize=1 bg=0 drawn=/#626262/#60CDFF/#60CDFF
+part DarkMode_DarkTheme::LISTVIEW 7 def=1 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#E93EFF/#E93EFF/#E93EFF
+  state 3 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 4 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 5 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 6 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 7 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 8 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 11 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 12 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 13 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 14 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 15 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+  state 16 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#F420FF/#F420FF/#F420FF
+part DarkMode_DarkTheme::LISTVIEW 8 def=1 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#B6CEFF/-/-
+  state 2 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#ECEDFF/#BE7CF3/#BC7FF3
+  state 3 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#ECEDFF/#BE7CF3/#BC7FF3
+part DarkMode_DarkTheme::LISTVIEW 9 def=1 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#B6CEFF/-/-
+  state 2 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#ECEDFF/#BE7CF3/#BC7FF3
+  state 3 min=1x1 true=15x15 draw=15x15 sizing=- content=- font=- text=#FFFFFF fill=#000000 border=#64676E glyph=- bsize=1 bg=0 drawn=/#ECEDFF/#BE7CF3/#BC7FF3
+part DarkMode_DarkTheme::LISTVIEW 10 def=1 min=2x2 true=3x3 draw=80070057 sizing=0,0,0,0 content=- font=- text=#FFFFFF fill=#ADADAD border=#64676E glyph=- bsize=1 bg=1 drawn=/#ADADAD/#64676E/#64676E
+class DarkMode_DarkTheme::TREEVIEW differs
+part DarkMode_DarkTheme::TREEVIEW 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+part DarkMode_DarkTheme::TREEVIEW 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 3 min=2x2 true=7x7 draw=100x40 sizing=3,3,3,3 content=1,1,1,1 font=- text=#FFFFFF fill=#262626 border=#525252 glyph=- bsize=1 bg=0 drawn=/#FF0FFF/#FF0FFF/#FF0FFF
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=1 drawn=/#262626/#525252/#525252
+part DarkMode_DarkTheme::TREEVIEW 2 def=1 min=1x1 true=9x9 draw=9x9 sizing=- content=- font=- text=- fill=#262626 border=#525252 glyph=- bsize=1 bg=0 drawn=/#4B63A7/#919191/#919191
+class DarkMode_DarkTheme::COMBOBOX differs
+part DarkMode_DarkTheme::COMBOBOX 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+part DarkMode_DarkTheme::COMBOBOX 1 def=1 min=1x1 true=7x21 draw=100x40 sizing=3,3,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#6D6D6D/#292929/#292929
+  state 2 min=1x1 true=7x21 draw=100x40 sizing=3,3,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#838383/#292929/#292929
+  state 3 min=1x1 true=7x21 draw=100x40 sizing=3,3,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#696969/#2F2F2F/#2F2F2F
+  state 4 min=1x1 true=7x21 draw=100x40 sizing=3,3,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#3E3E3E/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::COMBOBOX 4 def=1 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=0 bg=0 drawn=/#262626/#5A4E5A/#5A4E5A
+  state 3 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=0 bg=0 drawn=/#262626/#6D616D/#6D616D
+  state 4 min=1x1 true=5x5 draw=100x40 sizing=2,2,2,2 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=0 bg=0 drawn=/#292929/#392D39/#392D39
+part DarkMode_DarkTheme::COMBOBOX 5 def=1 min=6x6 true=7x21 draw=100x40 sizing=3,3,4,4 content=3,3,3,3 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#2D2D2D/#414141/#414141
+  state 2 min=6x6 true=7x21 draw=100x40 sizing=3,3,4,4 content=3,3,3,3 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#313131/#414141/#414141
+  state 3 min=6x6 true=7x21 draw=100x40 sizing=3,3,4,4 content=3,3,3,3 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#262626/#2F2F2F/#2F2F2F
+  state 4 min=6x6 true=7x21 draw=100x40 sizing=3,3,4,4 content=3,3,3,3 font=- text=#6D6D6D fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#292929/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::COMBOBOX 6 def=1 min=1x1 true=5x23 draw=100x40 sizing=2,2,7,8 content=0,0,1,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#D6A3D6/-/-
+  state 2 min=1x1 true=5x23 draw=100x40 sizing=2,2,7,8 content=0,0,1,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#D6D6D6/-/-
+  state 3 min=1x1 true=5x23 draw=100x40 sizing=2,2,7,8 content=0,0,1,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#ABABAB/-/-
+  state 4 min=1x1 true=5x23 draw=100x40 sizing=2,2,7,8 content=0,0,1,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#7D4A7D/-/-
+part DarkMode_DarkTheme::COMBOBOX 7 def=1 min=1x1 true=6x23 draw=100x40 sizing=3,2,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#EB52EB/-/-
+  state 2 min=1x1 true=6x23 draw=100x40 sizing=3,2,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#838383/-/-
+  state 3 min=1x1 true=6x23 draw=100x40 sizing=3,2,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#696969/-/-
+  state 4 min=1x1 true=6x23 draw=100x40 sizing=3,2,7,8 content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=0 drawn=/#BE25BE/-/-
+part DarkMode_DarkTheme::COMBOBOX 8 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+part DarkMode_DarkTheme::COMBOBOX 9 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=#383838 border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#383838/#ABADB3/#ABADB3
+  state 2 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=#0078D4 border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#0078D4/#ABADB3/#ABADB3
+  state 3 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 4 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 5 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 6 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 7 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 8 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 9 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 10 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 11 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 12 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 13 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 14 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 15 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 16 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 17 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 18 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 19 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+  state 20 min=2x2 true=3x3 draw=80070057 sizing=- content=0,0,0,0 font=- text=#FFFFFF fill=- border=#ABADB3 glyph=- bsize=1 bg=-1 drawn=/#FFFFFF/#ABADB3/#ABADB3
+class DarkMode_DarkTheme::STATUS differs
+part DarkMode_DarkTheme::STATUS 0 def=0 min=2x3 true=3x4 draw=100x40 sizing=1,1,2,1 content=- font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#3B3B3B/#3B3B3B/#535353
+part DarkMode_DarkTheme::STATUS 1 def=1 min=1x1 true=2x2 draw=100x40 sizing=0,1,0,1 content=- font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/#2C2C2C/#2C2C2C
+part DarkMode_DarkTheme::STATUS 2 def=1 min=1x1 true=1x1 draw=80070057 sizing=1,1,2,1 content=- font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=2 drawn=/-/-/-
+part DarkMode_DarkTheme::STATUS 3 def=1 min=1x1 true=16x16 draw=16x16 sizing=1,1,2,1 content=0,0,0,0 font=- text=#FFFFFF fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/#2C2C2C/#2C2C2C
+class DarkMode_DarkTheme::SPIN differs
+part DarkMode_DarkTheme::SPIN 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=1 drawn=/#E3E3E3/#ADB0B3/#ADB0B3
+part DarkMode_DarkTheme::SPIN 1 def=1 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#FFFFFF/#171717/#171717
+  state 3 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#DEDEDE/#171717/#171717
+  state 4 min=1x1 true=8x16 draw=100x40 sizing=4,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#7D7D7D/#171717/#171717
+part DarkMode_DarkTheme::SPIN 2 def=1 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#999999/#171717/#9B9B9B
+  state 2 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#171717/#9B9B9B
+  state 3 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#171717/#9B9B9B
+  state 4 min=1x1 true=8x16 draw=100x40 sizing=4,3,8,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#585858/#171717/#404040
+part DarkMode_DarkTheme::SPIN 3 def=1 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#999999/#9B9B9B/#171717
+  state 2 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#9B9B9B/#171717
+  state 3 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#A2A2A2/#9B9B9B/#171717
+  state 4 min=1x1 true=7x16 draw=100x40 sizing=3,3,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#585858/#404040/#171717
+part DarkMode_DarkTheme::SPIN 4 def=1 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#FFFFFF/#171717/#171717
+  state 3 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#DEDEDE/#171717/#171717
+  state 4 min=1x1 true=7x16 draw=100x40 sizing=4,2,9,3 content=0,0,0,0 font=- text=- fill=#E3E3E3 border=#ADB0B3 glyph=- bsize=1 bg=0 drawn=/#7D7D7D/#171717/#171717
+class DarkMode_DarkTheme::TOOLTIP differs
+part DarkMode_DarkTheme::TOOLTIP 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::TOOLTIP 1 def=1 min=8x2 true=9x22 draw=100x40 sizing=4,4,4,4 content=4,4,1,1 font=Segoe UI/-12/400/0 text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2B2B2B/#767676/#767676
+part DarkMode_DarkTheme::TOOLTIP 2 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=Segoe UI/-12/700/0 text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::TOOLTIP 3 def=1 min=1x1 true=9x22 draw=100x40 sizing=4,4,4,4 content=0,0,0,0 font=Segoe UI/-12/400/0 text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2B2B2B/#767676/#767676
+part DarkMode_DarkTheme::TOOLTIP 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=Segoe UI/-16/400/0 text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=-1 drawn=/#FFFFFF/#000000/#000000
+part DarkMode_DarkTheme::TOOLTIP 5 def=1 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#929292/-/-
+  state 2 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#D78585/#929292/#929292
+  state 3 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#DC9D9D/#929292/#929292
+part DarkMode_DarkTheme::TOOLTIP 6 def=1 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/#B2B2B2/-
+  state 2 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/-/-
+  state 3 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/-/-
+  state 4 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/-/#2C2C2C
+  state 5 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#2C2C2C/-/#2C2C2C
+  state 6 min=1x1 true=21x21 draw=21x21 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/#B2B2B2/#2C2C2C
+part DarkMode_DarkTheme::TOOLTIP 7 def=1 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#929292/-/-
+  state 2 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/#929292/#929292
+  state 3 min=1x1 true=17x16 draw=17x16 sizing=- content=- font=- text=#A8A8A8 fill=- border=- glyph=- bsize=-1 bg=0 drawn=/#B2B2B2/#929292/#929292
+class DarkMode_DarkTheme::LISTBOX differs
+part DarkMode_DarkTheme::LISTBOX 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=1 drawn=/#262626/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::LISTBOX 1 def=1 min=2x2 true=3x3 draw=80070057 sizing=1,1,1,1 content=0,0,0,0 font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=1 drawn=/#262626/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::LISTBOX 2 def=1 min=2x2 true=3x3 draw=80070057 sizing=1,1,1,1 content=0,0,0,0 font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=1 drawn=/#262626/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::LISTBOX 3 def=1 min=2x2 true=3x3 draw=80070057 sizing=1,1,1,1 content=0,0,0,0 font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=1 drawn=/#262626/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::LISTBOX 4 def=1 min=2x2 true=3x3 draw=80070057 sizing=1,1,1,1 content=0,0,0,0 font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=1 drawn=/#262626/#2F2F2F/#2F2F2F
+part DarkMode_DarkTheme::LISTBOX 5 def=1 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=0,0,0,0 font=- text=- fill=#262626 border=#2F2F2F glyph=- bsize=1 bg=0 drawn=/#2190FF/#2190FF/#2190FF
+  state 3 min=1x1 true=1x1 draw=100x40 sizing=0,0,0,0 content=0,0,0,0 font=- text=#FFFFFF fill=#363636 border=#FFA500 glyph=- bsize=1 bg=0 drawn=/#2190FF/#2190FF/#2190FF
+class DarkMode_DarkTheme::STATIC differs
+part DarkMode_DarkTheme::STATIC 0 def=0 min=2x2 true=3x3 draw=80070057 sizing=- content=- font=- text=#FFFFFF fill=#2C2C2C border=- glyph=- bsize=-1 bg=1 drawn=/#2C2C2C/#000000/#000000

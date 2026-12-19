@@ -9,7 +9,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::metrics::ROWS;
+/// The rows of a class: a sub-application class's (`Explorer::TREEVIEW`,
+/// [`super::subapps`]) or a base class's ([`super::metrics`]).
+fn table(class: &str) -> &'static [Row] {
+    if class.contains("::") { super::subapps::ROWS } else { super::metrics::ROWS }
+}
 
 /// What GetThemePartSize(TS_DRAW) gives: the rectangle's size (a part
 /// that stretches), the part's own size, or E_INVALIDARG (a part with no
@@ -33,12 +37,14 @@ pub enum Ink {
     OnDark,
 }
 
-/// The role of a part's fill colour: none, a field's (white), a face's.
+/// The role of a part's fill colour: none, a field's (white), a face's,
+/// or a dark one (a dark-mode sub-application's part, #1047).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
     None,
     Field,
     Face,
+    Dark,
 }
 
 /// One part (`state` 0) or one state of it.
@@ -91,7 +97,7 @@ pub const LAST_STATE: i32 = 20;
 /// row, else the part's, else (a part the class has not) the class's own
 /// (part 0). `None` for a class Windows' style has not.
 pub fn find(class: &str, part: i32, state: i32) -> Option<&'static Row> {
-    let rows = || ROWS.iter().filter(move |row| row.class == class);
+    let rows = || table(class).iter().filter(move |row| row.class == class);
     let state = state.clamp(0, LAST_STATE);
     let of_part = |part: i32| {
         let mut rows = rows().filter(move |row| i32::from(row.part) == part);
@@ -103,7 +109,7 @@ pub fn find(class: &str, part: i32, state: i32) -> Option<&'static Row> {
 
 /// IsThemePartDefined: whether Windows' style has the part.
 pub fn defined(class: &str, part: i32) -> bool {
-    ROWS.iter().any(|row| row.class == class && i32::from(row.part) == part && row.state == 0 && row.defined)
+    table(class).iter().any(|row| row.class == class && i32::from(row.part) == part && row.state == 0 && row.defined)
 }
 
 /// GetThemePartSize: TS_MIN (0), TS_TRUE (1), TS_DRAW (2) in `rect`'s
