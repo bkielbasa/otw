@@ -390,25 +390,50 @@ fn share(out: &mut [i32], takers: &[usize], amount: i32) {
 /// `dx` more width among the blanks and characters before the last
 /// glyph (`class` each glyph's class): the blanks up to three times
 /// `average`, then every taker (see `justified`).
-fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, average: i32, dx: i32) {
+///
+/// `lost`: the glyphs whose share is not theirs to keep — a diacritic
+/// with a blank's or a character's class that stands where the kashida
+/// of the KASHIDA, SEEN or SEEN_M after it would go (#930, see
+/// `justified_kashida`). Such a blank is first among the blanks, and
+/// what it would have goes evenly to the other takers; with blanks in
+/// the line such a character is no taker, with none it is the first
+/// taker and its share goes to no glyph.
+fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, lost: &dyn Fn(usize) -> bool, average: i32, dx: i32) -> bool {
     let n = out.len();
-    let takers: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| parts_words(class(i))).collect();
+    let mut takers: Vec<usize> = (0..n.saturating_sub(1)).filter(|&i| parts_words(class(i))).collect();
+    takers.sort_by_key(|&i| !lost(i));
     let blanks: Vec<usize> = takers.iter().copied().filter(|&i| class(i) != JUSTIFY_CHARACTER).collect();
+    if !blanks.is_empty() {
+        takers.retain(|&i| class(i) != JUSTIFY_CHARACTER || !lost(i));
+    }
     let characters: Vec<usize> = takers.iter().copied().filter(|&i| class(i) == JUSTIFY_CHARACTER).collect();
     if takers.is_empty() {
-        return;
+        return false;
     }
     let mut rest = dx;
     if !blanks.is_empty() {
         let limit = 3 * average;
-        if characters.is_empty() || dx <= limit * blanks.len() as i32 {
-            share(out, &blanks, dx);
-            return;
+        let all = characters.is_empty() || dx <= limit * blanks.len() as i32;
+        let mut theirs = vec![0; n];
+        if all {
+            share(&mut theirs, &blanks, dx);
+        } else {
+            blanks.iter().for_each(|&b| theirs[b] = limit);
         }
+        let mut over = 0;
         for &b in &blanks {
-            out[b] += limit;
+            if lost(b) {
+                over += theirs[b];
+            } else {
+                out[b] += theirs[b];
+            }
         }
-        rest = dx - limit * blanks.len() as i32;
+        takers.retain(|&i| !lost(i));
+        if all {
+            share(out, &takers, over);
+            return over > 0 && takers.is_empty();
+        }
+        rest = dx - limit * blanks.len() as i32 + over;
         let count = characters.len() as i32;
         if rest / count < (average + 2) / 4 {
             let odd = rest % count;
@@ -416,10 +441,15 @@ fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, average: i32, dx: i32) {
             for &i in &characters[characters.len() - odd as usize..] {
                 out[i] += 1;
             }
-            return;
+            return false;
         }
     }
-    share(out, &takers, rest);
+    let mut theirs = vec![0; n];
+    share(&mut theirs, &takers, rest);
+    for &i in takers.iter().filter(|&&i| !lost(i)) {
+        out[i] += theirs[i];
+    }
+    false
 }
 
 /// Glyphs from left to right (their uJustification, whether they are
@@ -488,7 +518,7 @@ pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -
     }
     let counted: Vec<i32> = (0..n - 1).filter(|&i| !zero(i) && kinds[i] != 0).map(|i| advances[i]).collect();
     let average = if counted.is_empty() { 0 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
-    widen(&mut out[..n], &class, average, dx);
+    widen(&mut out[..n], &class, &|_| false, average, dx);
     out
 }
 
@@ -517,7 +547,13 @@ pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -
 ///   marks) before it gives the width to the first of them: the kashida
 ///   is drawn left of the letter's marks (run 50470916569, the `sj6`
 ///   lines: "0d 8 1 11 4" 81 wider with iMinKashida 7 is 41 to the
-///   diacritic and 40 to the last glyph).
+///   diacritic and 40 to the last glyph). That diacritic has it
+///   whatever its own class (#930): one that is a blank or a character
+///   still parts the words, and takes the kashida of the letter after
+///   it ("15 1d 14" 64 wider: two points, 32 to the SEEN_M and 32 to
+///   the diacritic; "11 4d 14" 53 wider with iMinKashida 7: 27 to the
+///   diacritic and the RA's 26, whose taker is that blank, to no
+///   glyph).
 pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<usize>)> {
     let n = kinds.len();
     let own = |k: u8| matches!(k, JUSTIFY_ARABIC_KASHIDA | JUSTIFY_ARABIC_SEEN | JUSTIFY_ARABIC_SEEN_M);
@@ -557,7 +593,7 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
                 point + 1
             };
             if taker < n {
-                points.push((point, (taker + 1 >= n || !parts_words(kinds[taker])).then_some(taker)));
+                points.push((point, (own(kinds[point]) || taker + 1 >= n || !parts_words(kinds[taker])).then_some(taker)));
             }
         }
         start = end + 1;
@@ -574,8 +610,7 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 /// 50362900312 and 46900 of run 50468767157, the second with lines of
 /// up to eleven glyphs, any amount up to 300 and any iMinKashida — this
 /// gives every one of; and the 9980 lines of run 50470916569 with
-/// fDiacritic, fZeroWidth and glyphs that start no cluster, but 261 of
-/// the 6517 where a diacritic has a class of its own):
+/// fDiacritic, fZeroWidth and glyphs that start no cluster):
 /// - with iMinKashida over 0 and kashida points, the width goes to
 ///   min(points, dx / iMinKashida) of them, those with a taker first,
 ///   evenly, the earlier ones one more of what does not divide; a
@@ -591,15 +626,34 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 ///   among all its glyphs, the last ones one more ("9 12 0" 4 wider with
 ///   iMinKashida 7: 1 1 2); any other is left as it is.
 ///
-/// Not covered: glyphs with fDiacritic that have a class of their own
-/// (ScriptShape gives a mark none): Windows moves some widths there
-/// that this does not, and for some such lines (a blank that is a
-/// diacritic before a KASHIDA, SEEN or SEEN_M, with no kashida used)
-/// its ScriptJustify never returns (#930).
+/// A diacritic with a blank's or a character's class that takes the
+/// kashida of the KASHIDA, SEEN or SEEN_M after it (ScriptShape makes
+/// none: a mark's class is 0) keeps nothing of the blanks' and
+/// characters' width (#930; runs 50470916569 and 50481723269, the
+/// `sj6` and `sj60` lines, every one of the 12151 Windows returned for
+/// but 14 where a second diacritic stands between it and the letter):
+/// - as a blank it is the first of the blanks, and what would be its
+///   share goes evenly to the other blanks and characters ("4 4 12 1d
+///   15" 58 wider with iMinKashida 0: 19 19 20 among three blanks, the
+///   diacritic's 19 then 9 and 10 to the two others: 28 30). With no
+///   other blank or character before the last glyph Windows'
+///   ScriptJustify never returns (all 235 such lines measured, and no
+///   other); here the line is left as it is;
+/// - as a character in a line with blanks it is no taker; with no
+///   blank it is the first of the characters and its share goes to no
+///   glyph ("11 2 2d 8" 85 wider with iMinKashida 0: 42 lost, 43 to
+///   the character before it; "7 2d 8" 43 wider with iMinKashida 200:
+///   nothing moves).
 pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool], advances: &[i32], dx: i32, min_kashida: i32) -> Vec<i32> {
+    justified_or_stuck(kinds, zero_width, diacritics, advances, dx, min_kashida).0
+}
+
+/// `justified_kashida`, and whether Windows' ScriptJustify never
+/// returns for the line (it is then as it was).
+fn justified_or_stuck(kinds: &[u8], zero_width: &[bool], diacritics: &[bool], advances: &[i32], dx: i32, min_kashida: i32) -> (Vec<i32>, bool) {
     let n = kinds.len().min(advances.len());
     if dx <= 0 || n < 2 {
-        return justified(kinds, zero_width, advances, dx);
+        return (justified(kinds, zero_width, advances, dx), false);
     }
     let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
     let diacritic = |i: usize| diacritics.get(i).copied().unwrap_or(false);
@@ -616,7 +670,7 @@ pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool],
                     out[taker] += each + i32::from(k < rest);
                 }
             }
-            return out;
+            return (out, false);
         }
     }
     let class = |i: usize| kinds[i];
@@ -624,12 +678,14 @@ pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool],
         if min_kashida > 0 && !points.is_empty() {
             share(&mut out[..n], &(0..n).collect::<Vec<_>>(), dx);
         }
-        return out;
+        return (out, false);
     }
     let counted: Vec<i32> = (0..n).filter(|&i| !zero(i) && !diacritic(i) && ((i + 1 < n && parts_words(kinds[i])) || points.iter().any(|p| p.1 == Some(i)))).map(|i| advances[i]).collect();
     let average = if counted.is_empty() { 5 } else { counted.iter().sum::<i32>().max(0) / counted.len() as i32 };
-    widen(&mut out[..n], &class, average, dx);
-    out
+    // The diacritics that stand where a kashida would go.
+    let lost = |i: usize| points.iter().any(|&(point, taker)| taker == Some(i) && point != i && matches!(kinds[point], JUSTIFY_ARABIC_KASHIDA | JUSTIFY_ARABIC_SEEN | JUSTIFY_ARABIC_SEEN_M));
+    let stuck = widen(&mut out[..n], &class, &lost, average, dx);
+    (out, stuck)
 }
 
 /// Whether ScriptJustify answers S_FALSE and leaves the advances as
@@ -1220,10 +1276,10 @@ mod tests {
     /// 50470916569's narrower and flagged ones. Each is "c" the glyphs'
     /// uJustification (0x100: no cluster start, 0x200: fDiacritic, 0x400:
     /// fZeroWidth), "a" their advances, iDx, iMinKashida, the HRESULT and
-    /// what each glyph gained. (Not among them: the lines Windows never
-    /// returned for and those with a diacritic of a class of its own;
-    /// those with a zero-width character are in
-    /// `testdata/justify929-windows.txt`.)
+    /// what each glyph gained. (The lines Windows never returned for,
+    /// those with a diacritic of a class of its own and those with a
+    /// zero-width character are in `testdata/justify929-windows.txt`
+    /// and `justify930-windows.txt`.)
     #[test]
     fn justified_kashida_is_windows_on_the_kept_lines() {
         let mut modes = [0; 3];
@@ -1276,6 +1332,66 @@ mod tests {
             }
         }
         assert_eq!((wider, narrower), (428, 250));
+    }
+
+    /// ScriptJustify with diacritics that have a class of their own
+    /// (#930), as Windows 10.0.26100 justified them (the file's head
+    /// names the runs): a blank or a character that is a diacritic
+    /// before a KASHIDA, SEEN or SEEN_M takes that letter's kashida and
+    /// nothing else; and the lines Windows never returned for are those
+    /// where such a blank is the only taker.
+    #[test]
+    fn justified_kashida_is_windows_with_classed_diacritics() {
+        let (mut returned, mut stuck_lines, mut classed) = (0, 0, 0);
+        for line in include_str!("testdata/justify930-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let (out, stuck) = justified_or_stuck(&kinds, &zero, &diacritics, &advances, dx, min);
+            assert_eq!(stuck, line.ends_with("HANG"), "{line}");
+            if stuck {
+                assert_eq!(out, advances, "{line}");
+                stuck_lines += 1;
+                continue;
+            }
+            let got: Vec<i32> = out.iter().zip(&advances).map(|(o, a)| o - a).collect();
+            assert_eq!(got, numbers(line.split_once(": ").unwrap().1), "{line}");
+            assert_eq!(justify_does_nothing(&kinds, &diacritics, dx), line.contains("hr=1:"), "{line}");
+            returned += 1;
+            classed += usize::from((0..kinds.len()).any(|i| diacritics[i] && parts_words(kinds[i])));
+        }
+        assert_eq!((returned, stuck_lines), (1338, 235));
+        assert!(classed > 1000, "{classed}");
+    }
+
+    /// A diacritic with a class of its own before a letter that takes
+    /// its kashida itself (#930).
+    #[test]
+    fn a_classed_diacritic_takes_the_kashida_of_the_letter_after_it() {
+        let d = |at: usize, n: usize| (0..n).map(|i| i == at).collect::<Vec<bool>>();
+        let gained = |kinds: &[u8], diacritics: &[bool], advances: &[i32], dx: i32, min: i32| -> Vec<i32> {
+            justified_kashida(kinds, &[], diacritics, advances, dx, min).iter().zip(advances).map(|(o, a)| o - a).collect()
+        };
+        // It parts the words and has the kashida: two points.
+        assert_eq!(kashida_points(&[15, 1, 14], &d(1, 3)), [(0, Some(0)), (2, Some(1))]);
+        assert_eq!(gained(&[15, 1, 14], &d(1, 3), &[9, 14, 13], 64, 1), [32, 32, 0]);
+        // The RA's taker is that blank (lost); the SEEN's is it too.
+        assert_eq!(gained(&[11, 4, 14], &d(1, 3), &[13, 9, 17], 53, 7), [0, 27, 0]);
+        // No kashida used: as a blank its share goes on to the others.
+        assert_eq!(gained(&[4, 4, 12, 1, 15], &d(3, 5), &[19, 3, 15, 2, 8], 58, 0), [28, 30, 0, 0, 0]);
+        assert_eq!(gained(&[2, 7, 4, 14, 4, 1, 4], &d(2, 7), &[8, 14, 12, 9, 10, 20, 17], 89, 0), [9, 0, 0, 0, 40, 40, 0]);
+        // As a character: no taker beside blanks; with none, the first
+        // taker, and its share is lost.
+        assert_eq!(gained(&[2, 14, 4, 8], &d(0, 4), &[1, 3, 9, 13], 78, 200), [0, 0, 78, 0]);
+        assert_eq!(gained(&[11, 2, 2, 8], &d(2, 4), &[2, 20, 7, 11], 85, 0), [0, 43, 0, 0]);
+        assert_eq!(gained(&[7, 2, 8], &d(1, 3), &[6, 12, 15], 43, 200), [0, 0, 0]);
+        // The only taker: Windows never returns; nothing moves here.
+        assert_eq!(justified_or_stuck(&[1, 14, 0], &[], &d(0, 3), &[17, 16, 17], 89, 0), (vec![17, 16, 17], true));
+        // A diacritic before a letter that is not its word's point is a
+        // blank like any other.
+        assert_eq!(gained(&[7, 1, 1, 14, 0, 7, 8], &[false, true, true, false, false, false, false], &[3, 16, 3, 1, 1, 8, 10], 32, 200), [0, 16, 16, 0, 0, 0, 0]);
     }
 
     /// The kashida points, one a word: the highest class, the first of
