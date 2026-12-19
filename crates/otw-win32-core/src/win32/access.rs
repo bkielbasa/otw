@@ -14,7 +14,10 @@
 //!   tells every top-level window WM_SETTINGCHANGE with wParam the SET
 //!   action and lParam an empty string.
 //! - High contrast also sends WM_SYSCOLORCHANGE, and the system colours
-//!   (GetSysColor) become those of the "High Contrast Black" scheme.
+//!   (GetSysColor) become those of the "High Contrast Black" scheme. The
+//!   visual style is off while it is on (uxtheme answers no theme and
+//!   OTW's controls draw classic, in its colours) and WM_THEMECHANGED
+//!   says so (#1051).
 //! - Kept where Windows keeps them, under the user's key: `Flags` (REG_SZ,
 //!   in decimal) of `Control Panel\Accessibility\HighContrast` and
 //!   `...\StickyKeys`, with `High Contrast Scheme`; `MessageDuration`
@@ -287,9 +290,19 @@ pub fn messages_for(action: u32) -> Vec<(u32, u32, Option<&'static str>)> {
     if action == SPI_SETHIGHCONTRAST {
         messages.push((WM_SYSCOLORCHANGE, 0, None));
         messages.push((WM_SETTINGCHANGE, 0, Some(crate::win32::theme::IMMERSIVE_COLOR_SET)));
+        // The theme is gone (on) or back (off): WM_THEMECHANGED with wParam
+        // 3 or 4 in its low word and lParam 1, after them (theme488b's hc,
+        // run 50533952270; its high word, a count, is left 0).
+        messages.push((WM_THEMECHANGED, if high_contrast() { HC_THEME_OFF } else { HC_THEME_ON }, None));
     }
     messages
 }
+
+/// WM_THEMECHANGED, and its wParam when high contrast turns the theme
+/// off, and on again.
+pub const WM_THEMECHANGED: u32 = 0x031A;
+pub const HC_THEME_OFF: u32 = 3;
+pub const HC_THEME_ON: u32 = 4;
 
 /// The cross-process messages telling `targets` (top-level windows, each
 /// with its process) of `changes`, as notifications (nobody is waited
@@ -318,7 +331,7 @@ pub fn change_messages(changes: &[u32], targets: &[(u32, u32)]) -> Vec<(u32, cra
                         wparam,
                         // (Any value but 0 with text: the receiver points it
                         // at its copy.)
-                        lparam: u32::from(data.is_some()),
+                        lparam: u32::from(data.is_some() || message == WM_THEMECHANGED),
                         wide: true,
                         kind: xmsg::Kind::Notify,
                         data: data.clone(),

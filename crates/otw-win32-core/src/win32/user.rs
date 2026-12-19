@@ -1776,9 +1776,12 @@ pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32
 /// edit boxes' and lists' borders; else a grey line and the window
 /// colour. An up-down beside an edit draws its buddy's (#645).
 pub fn client_edge_colours(shared: &SharedState, hwnd: u32) -> (u32, u32) {
-    let classic = (0x7A7A7A, sys_color(5));
+    // (High contrast: the line in the scheme's window text colour, #1051.)
+    let line = if crate::win32::access::high_contrast() { sys_color(8) } else { 0x7A7A7A };
+    let classic = (line, sys_color(5));
     let Some(window) = shared.gui.window(hwnd) else { return classic };
-    if !shared.uxtheme.themed {
+    // (High contrast, or a window themed off: classic, #1051.)
+    if !shared.uxtheme.window_themed(hwnd) {
         return classic;
     }
     use crate::win32::uxtheme::look::{field, Field};
@@ -1871,7 +1874,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         // The program draws its own frame.
         return;
     }
-    let themed_edge = shared.uxtheme.themed.then(|| client_edge_colours(shared, hwnd));
+    let themed_edge = shared.uxtheme.window_themed(hwnd).then(|| client_edge_colours(shared, hwnd));
     let caption_line = (window.style & WS_CAPTION == WS_CAPTION).then(|| caption_title(shared, &window)).flatten();
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);

@@ -513,8 +513,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
     select_font(ctx, hwnd, hdc);
     match kind {
         0xE | 0xF => paint_command_link(ctx, memory, hwnd, hdc, &window),
-        0 | 1 if ctx.shared.borrow().uxtheme.themed => {
-            // A themed program (comctl32 6): the theme's push button.
+        0 | 1 if ctx.shared.borrow().uxtheme.window_themed(hwnd) => {
+            // A themed program (comctl32 6): the theme's push button (not
+            // in high contrast, nor themed off, #1051).
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
             let state = themed_push_state(disabled, pressed, kind == 1 || focused, window.control.hot);
             let look = crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, state);
@@ -638,7 +639,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             let pressed = window.control.pressed;
             let box_y = (ch - 13) / 2;
             // A themed program (comctl32 6): the theme's box.
-            let themed_box = ctx.shared.borrow().uxtheme.themed.then(|| {
+            let themed_box = ctx.shared.borrow().uxtheme.window_themed(hwnd).then(|| {
                 use crate::win32::uxtheme::look::{look, Class};
                 look(Class::Button, if radio { 2 } else { 3 }, themed_check_state(check, pressed, disabled, radio, window.control.hot))
             }).flatten();
@@ -11412,6 +11413,32 @@ mod tests {
             leave(&ctx, &mut memory, 0x31);
             let (_, outline, _) = paint(&ctx, &mut memory);
             assert_eq!(outline, Some(look::LINE));
+        }
+    }
+
+    /// #1051: with high contrast on, a themed program's buttons are
+    /// classic, in the scheme's colours (Windows has no theme then); off,
+    /// the theme's again.
+    #[test]
+    fn high_contrast_draws_a_themed_programs_buttons_classic() {
+        use crate::win32::{access, uxtheme::look};
+        for on in [true, false] {
+            access::set(access::current().with_high_contrast(on));
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = true;
+            let mut memory = Sparse::default();
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 200, height: 100, ..Default::default() });
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, parent: 0x20, class: "Button".into(), style: WS_CHILD | WS_VISIBLE, x: 10, y: 10, width: 75, height: 23, visible: true, ..Default::default() });
+            let hdc = crate::win32::user::dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[0x30], 0).unwrap().value;
+            paint_button(&ctx, &mut memory, 0x30, hdc);
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.surfaces.get(&0x20).unwrap();
+            if on {
+                assert_eq!(s.get(10 + 37, 10 + 11), Some(sys_color(15)), "the scheme's face");
+                assert_eq!(sys_color(15), 0x000000, "High Contrast Black's");
+            } else {
+                assert_eq!(s.get(10 + 37, 10 + 11), Some(look::FACE), "the theme's face");
+            }
         }
     }
 

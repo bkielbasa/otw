@@ -1,0 +1,289 @@
+windows 10.0.20348
+IsThemeActive 1 IsAppThemed 1 IsCompositionActive 1
+DwmIsCompositionEnabled hr=0 1
+== hc
+before: IsThemeActive=1 IsAppThemed=1
+  OpenThemeData(BUTTON)=1 err=0 GetWindowTheme(button)=1
+  sys 5: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 8: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) 000000
+  sys 15: GetSysColor F0F0F0 theme(null) F0F0F0 theme(old) F0F0F0 theme(new) F0F0F0
+  sys 18: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) 000000
+  sys 13: GetSysColor D77800 theme(null) D77800 theme(old) D77800 theme(new) D77800
+  sys 14: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 17: GetSysColor 6D6D6D theme(null) 6D6D6D theme(old) 6D6D6D theme(new) 6D6D6D
+  sys 26: GetSysColor CC6600 theme(null) CC6600 theme(old) CC6600 theme(new) CC6600
+  sys 16: GetSysColor A0A0A0 theme(null) A0A0A0 theme(old) A0A0A0 theme(new) A0A0A0
+  sys 6: GetSysColor 646464 theme(null) 646464 theme(old) 646464 theme(new) 646464
+  sys 20: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 21: GetSysColor 696969 theme(null) 696969 theme(old) 696969 theme(new) 696969
+  old handle: push text=#000000 fill=- border=- (hr 0) defined=1
+  new handle: push text=#000000 fill=- border=- (hr 0) defined=1
+  button: print=0 100x30 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  check: print=0 100x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  edit: print=0 96x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+high contrast flags 0x7e
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0x43 lp=""
+on: 1
+  [hc on] 0000000000040096 msg 0x86 wp=0 lp=0
+  [hc on] 0000000000040096 msg 0x6 wp=0 lp=0
+  [hc on] 0000000000040096 msg 0x1c wp=0 lp=0xe58
+  [hc on] 0000000000040096 msg 0x8 wp=0 lp=0
+  [hc on] 0000000000040096 msg 0x281 wp=0 lp=0xc000000f
+  [hc on] 0000000000040096 msg 0x282 wp=0x1 lp=0
+  [hc on] 0000000000040096 msg 0x15 wp=0 lp=0
+  [hc on] 0000000000040096 msg 0xf wp=0 lp=0
+  [hc on] 0000000000040096 msg 0x85 wp=0x1 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x30105b8 lp=0
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0x43 lp="(null)"
+  [hc on] 0000000000040096 msg 0x14 wp=0x360107b2 lp=0
+  [hc on] 0000000000040096 msg 0x318 wp=0x360107b2 lp=0x4
+  [hc on] 0000000000040096 msg 0x135 wp=0x360107b2 lp=0x5022c
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf230
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf230
+  [hc on] 0000000000040096 msg 0x14 wp=0x370107b2 lp=0
+  [hc on] 0000000000040096 msg 0x318 wp=0x370107b2 lp=0x4
+  [hc on] 0000000000040096 msg 0x138 wp=0x370107b2 lp=0x701d8
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf2e0
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf2e0
+  [hc on] 0000000000040096 msg 0x133 wp=0xa010686 lp=0x30136
+  [hc on] 0000000000040096 msg 0x14 wp=0x380107b2 lp=0
+  [hc on] 0000000000040096 msg 0x318 wp=0x380107b2 lp=0x4
+  [hc on] 0000000000040096 msg 0x138 wp=0x380107b2 lp=0x30136
+  [hc on] 0000000000040096 msg 0x133 wp=0x390107b2 lp=0x30136
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x200407d8 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0xb0407e6 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x501078f lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x3a0407d6 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0xb0407ed lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x501078f lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x520407d8 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x107a2 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x1b0407f1 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x107a2 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x120407f0 lp=0
+  [hc on] 0000000000040096 msg 0x14 wp=0x30105b8 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x16040803 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc on] 0000000000040096 msg 0x85 wp=0x4d0407f1 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0x1023 lp=""
+  [hc on] 0000000000040096 msg 0x31b wp=0 lp=0
+  [hc on] 0000000000040096 msg 0x31a wp=0xe0003 lp=0x1
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbedd0
+  [hc on] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbeda0
+  [hc on] 0000000000040096 msg 0x85 wp=0x60405b8 lp=0
+  [hc on] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbedd0
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbee98
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbee98
+  [hc on] 0000000000040096 msg 0x135 wp=0x107a2 lp=0x5022c
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf3f0
+  [hc on] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf3f0
+  [hc on] 0000000000040096 msg 0x138 wp=0x107a2 lp=0x701d8
+  [hc on] 0000000000040096 msg 0x320 wp=0x87000000 lp=0x1
+  [hc on] 0000000000040096 msg 0x320 wp=0x87000000 lp=0x1
+  [hc on] 0000000000040096 msg 0x133 wp=0x390107d8 lp=0x30136
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0x14 lp=""
+  [hc on] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf970
+  [hc on] 0000000000040096 msg 0x1c wp=0x1 lp=0xe58
+  [hc on] 0000000000040096 msg 0x86 wp=0x1 lp=0
+  [hc on] 0000000000040096 msg 0x6 wp=0x1 lp=0
+  [hc on] 0000000000040096 msg 0x281 wp=0x1 lp=0xc000000f
+  [hc on] 0000000000040096 msg 0x282 wp=0x2 lp=0
+  [hc on] 0000000000040096 msg 0x7 wp=0 lp=0
+  [hc on] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+on: IsThemeActive=0 IsAppThemed=0
+  OpenThemeData(BUTTON)=0 err=0 GetWindowTheme(button)=0
+  sys 5: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) EEEEEEEE
+  sys 8: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) EEEEEEEE
+  sys 15: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) EEEEEEEE
+  sys 18: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) EEEEEEEE
+  sys 13: GetSysColor FFEB1A theme(null) FFEB1A theme(old) FFEB1A theme(new) EEEEEEEE
+  sys 14: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) EEEEEEEE
+  sys 17: GetSysColor 3FF23F theme(null) 3FF23F theme(old) 3FF23F theme(new) EEEEEEEE
+  sys 26: GetSysColor 00FFFF theme(null) 00FFFF theme(old) 00FFFF theme(new) EEEEEEEE
+  sys 16: GetSysColor 808080 theme(null) 808080 theme(old) 808080 theme(new) EEEEEEEE
+  sys 6: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) EEEEEEEE
+  sys 20: GetSysColor C0C0C0 theme(null) C0C0C0 theme(old) C0C0C0 theme(new) EEEEEEEE
+  sys 21: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) EEEEEEEE
+  old handle: push text=#000000 fill=- border=- (hr 0) defined=1
+  button: print=0 100x30 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  check: print=0 100x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  edit: print=0 96x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0x43 lp=""
+off: 1
+  [hc off] 0000000000040096 msg 0x86 wp=0 lp=0
+  [hc off] 0000000000040096 msg 0x6 wp=0 lp=0
+  [hc off] 0000000000040096 msg 0x1c wp=0 lp=0x1eb8
+  [hc off] 0000000000040096 msg 0x8 wp=0 lp=0
+  [hc off] 0000000000040096 msg 0x281 wp=0 lp=0xc000000f
+  [hc off] 0000000000040096 msg 0x282 wp=0x1 lp=0
+  [hc off] 0000000000040096 msg 0x15 wp=0 lp=0
+  [hc off] 0000000000040096 msg 0xf wp=0 lp=0
+  [hc off] 0000000000040096 msg 0x85 wp=0x1 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x501078f lp=0
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0x43 lp="(null)"
+  [hc off] 0000000000040096 msg 0x135 wp=0x501078f lp=0x5022c
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf3f0
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf3f0
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x6b040553 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x360107c6 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0xffffffff85040553 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x107a2 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x3604054f lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x107a2 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x1d040548 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x360107c6 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x2504055a lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x3a040548 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0x77040712 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0xffffffffba04054f lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x501078f lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbf4d0
+  [hc off] 0000000000040096 msg 0x85 wp=0xffffffffad040553 lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0xa010686 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbf500
+  [hc off] 0000000000040096 msg 0x138 wp=0xa010686 lp=0x701d8
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x133 wp=0x24010549 lp=0x30136
+  [hc off] 0000000000040096 msg 0x31b wp=0 lp=0
+  [hc off] 0000000000040096 msg 0x31a wp=0xe0004 lp=0x1
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbedd0
+  [hc off] 0000000000040096 msg 0x83 wp=0x1 lp=0xcf37bbeda0
+  [hc off] 0000000000040096 msg 0x85 wp=0x5040bdc lp=0
+  [hc off] 0000000000040096 msg 0x14 wp=0x360107c6 lp=0
+  [hc off] 0000000000040096 msg 0x47 wp=0 lp=0xcf37bbedd0
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbee98
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbee98
+  [hc off] 0000000000040096 msg 0x14 wp=0x44010571 lp=0
+  [hc off] 0000000000040096 msg 0x318 wp=0x44010571 lp=0x4
+  [hc off] 0000000000040096 msg 0x135 wp=0x44010571 lp=0x5022c
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf230
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf230
+  [hc off] 0000000000040096 msg 0x320 wp=0x45000000 lp=0x1
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x14 wp=0x45010571 lp=0
+  [hc off] 0000000000040096 msg 0x318 wp=0x45010571 lp=0x4
+  [hc off] 0000000000040096 msg 0x138 wp=0x45010571 lp=0x701d8
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf2e0
+  [hc off] 0000000000040096 msg 0x4e wp=0 lp=0xcf37bbf2e0
+  [hc off] 0000000000040096 msg 0x320 wp=0xe3006fc7 lp=0x1
+  [hc off] 0000000000040096 msg 0x133 wp=0x46010571 lp=0x30136
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0x1023 lp=""
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0x14 lp=""
+  [hc off] 0000000000040096 msg 0x46 wp=0 lp=0xcf37bbf970
+  [hc off] 0000000000040096 msg 0x1c wp=0x1 lp=0x1eb8
+  [hc off] 0000000000040096 msg 0x86 wp=0x1 lp=0
+  [hc off] 0000000000040096 msg 0x6 wp=0x1 lp=0
+  [hc off] 0000000000040096 msg 0x281 wp=0x1 lp=0xc000000f
+  [hc off] 0000000000040096 msg 0x282 wp=0x2 lp=0
+  [hc off] 0000000000040096 msg 0x7 wp=0 lp=0
+  [hc off] 0000000000040096 WM_SETTINGCHANGE wp=0 lp="WindowsThemeElement"
+off: IsThemeActive=1 IsAppThemed=1
+  OpenThemeData(BUTTON)=1 err=0 GetWindowTheme(button)=1
+  sys 5: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 8: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) 000000
+  sys 15: GetSysColor F0F0F0 theme(null) F0F0F0 theme(old) F0F0F0 theme(new) F0F0F0
+  sys 18: GetSysColor 000000 theme(null) 000000 theme(old) 000000 theme(new) 000000
+  sys 13: GetSysColor D77800 theme(null) D77800 theme(old) D77800 theme(new) D77800
+  sys 14: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 17: GetSysColor 6D6D6D theme(null) 6D6D6D theme(old) 6D6D6D theme(new) 6D6D6D
+  sys 26: GetSysColor CC6600 theme(null) CC6600 theme(old) CC6600 theme(new) CC6600
+  sys 16: GetSysColor A0A0A0 theme(null) A0A0A0 theme(old) A0A0A0 theme(new) A0A0A0
+  sys 6: GetSysColor 646464 theme(null) 646464 theme(old) 646464 theme(new) 646464
+  sys 20: GetSysColor FFFFFF theme(null) FFFFFF theme(old) FFFFFF theme(new) FFFFFF
+  sys 21: GetSysColor 696969 theme(null) 696969 theme(old) 696969 theme(new) 696969
+  old handle: push text=#000000 fill=- border=- (hr 0) defined=1
+  new handle: push text=#000000 fill=- border=- (hr 0) defined=1
+  button: print=0 100x30 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  check: print=0 100x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF
+  edit: print=0 96x20 corner FF00FF edge FF00FF inner FF00FF centre-left FF00FF darkest FF00FF lightest FF00FF

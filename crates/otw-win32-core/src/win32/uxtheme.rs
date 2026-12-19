@@ -101,7 +101,7 @@ impl State {
     /// was not themed off (`SetWindowTheme(hwnd, L"", L"")`), as
     /// comctl32 6's `GetWindowTheme` check.
     pub fn window_themed(&self, hwnd: u32) -> bool {
-        self.themed && !self.unthemed_windows.contains(&hwnd)
+        self.themed && !self.unthemed_windows.contains(&hwnd) && !crate::win32::access::high_contrast()
     }
 
     /// The class list a window's `OpenThemeData(hwnd, list)` opens: the
@@ -866,7 +866,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // What a theme handle (argument 0) opened.
     let class = || theme_of(args[0]);
     let value = match name {
-        "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx)),
+        // (High contrast: no theme, as Windows, #1051.)
+        "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx) && !crate::win32::access::high_contrast()),
         // (Desktop composition is always on, as since Windows 8.)
         "IsCompositionActive" => 1,
         "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => S_OK,
@@ -898,6 +899,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let app = state.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref());
                 if allowed { theme_in_list(&list, app).map(Theme::handle) } else { None }
             };
+            // High contrast: no theme opens, and no error says why (Windows,
+            // theme488b's hc, #1051).
+            if crate::win32::access::high_contrast() {
+                return ok(0);
+            }
             match opened {
                 Some(theme) => {
                     if hwnd != 0 {
@@ -912,6 +918,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "CloseThemeData" => S_OK,
+        // (High contrast: the controls opened none again, #1051.)
+        "GetWindowTheme" if crate::win32::access::high_contrast() => 0,
         "GetWindowTheme" => ctx.shared.borrow().uxtheme.window_themes.get(&args[0]).copied().unwrap_or(0),
         "SetWindowTheme" => {
             let name = |memory: &mut dyn GuestMemory, va: u32| (va != 0).then(|| wide_string(memory, va));

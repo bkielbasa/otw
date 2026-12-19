@@ -231,7 +231,7 @@ fn the_shells_switches_are_kept_and_told() {
     assert_eq!(current(), mine);
     // The messages, to each window.
     let messages = change_messages(&[SPI_SETSTICKYKEYS, SPI_SETHIGHCONTRAST], &[(0x1_0010, 7), (0x2_0010, 9)]);
-    assert_eq!(messages.len(), 2 + 3 * 2);
+    assert_eq!(messages.len(), 2 + 4 * 2);
     let (pid, first) = &messages[0];
     assert_eq!((*pid, first.hwnd, first.message, first.wparam, first.from), (7, 0x1_0010, WM_SETTINGCHANGE, SPI_SETSTICKYKEYS, 0));
     assert!(first.wide && first.kind == crate::win32::xmsg::Kind::Notify && first.lparam != 0);
@@ -242,7 +242,10 @@ fn the_shells_switches_are_kept_and_told() {
     assert!(!is_look_change(&messages[0].1));
     let hc = messages.iter().find(|(_, m)| m.wparam == SPI_SETHIGHCONTRAST).unwrap();
     assert!(is_look_change(&hc.1));
-    assert!(crate::win32::theme::is_change(&messages.last().unwrap().1), "ImmersiveColorSet");
+    assert!(crate::win32::theme::is_change(&messages[messages.len() - 3].1), "ImmersiveColorSet");
+    // Then the theme's change (high contrast is on), lParam 1 (#1051).
+    let (_, last) = messages.last().unwrap();
+    assert_eq!((last.message, last.wparam, last.lparam, last.data.as_ref()), (WM_THEMECHANGED, HC_THEME_OFF, 1, None));
 }
 
 /// Keys a program types pass sticky keys by: with sticky keys on,

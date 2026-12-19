@@ -1245,3 +1245,65 @@ fn dark_mode_sub_applications_draw_dark() {
     assert_eq!({ let list = wide(&mut memory, 0x100, "Explorer::Button"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) }, light);
     assert_eq!({ let list = wide(&mut memory, 0x100, "NoSuchApp::TreeView"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) }, handle(Class::TreeView));
 }
+
+// ── High contrast (#1051) ───────────────────────────────────────────────
+
+/// Turn high contrast on or off for this test's thread.
+fn high_contrast(on: bool) {
+    use crate::win32::access;
+    access::set(access::current().with_high_contrast(on));
+}
+
+/// #1051: with high contrast on, Windows (theme488b's "hc", Server 2022,
+/// replayed; 2025 the same but for its newer scheme) has no theme:
+/// IsThemeActive and IsAppThemed 0, OpenThemeData no theme and no error,
+/// GetWindowTheme none; GetThemeSysColor the scheme's system colours, as
+/// GetSysColor; a handle opened before still answers. Off: all back.
+/// OTW's own controls draw classic then, in the scheme's colours: a
+/// list's or an edit's client edge in its window text colour.
+#[test]
+fn high_contrast_turns_the_theme_off_as_on_windows() {
+    const WINDOWS: &str = include_str!("../testdata/theme488b-hc-windows.txt");
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let button = wide(&mut memory, 0x100, "BUTTON");
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x50, class: "SysListView32".into(), ex_style: 0x200, ..Default::default() });
+    let old = ux(&ctx, &mut memory, "OpenThemeData", &[0x50, button]);
+    assert_ne!(old, 0);
+    let flag = |line: &str, key: &str| word(line, key).parse::<u32>().unwrap();
+    for (state, on) in [("on:", true), ("off:", false)] {
+        high_contrast(on);
+        let mut lines = WINDOWS.lines().skip_while(|l| !l.starts_with(&format!("{state} IsThemeActive")));
+        let first = lines.next().unwrap();
+        assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), flag(first, "IsThemeActive"), "{first}");
+        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), flag(first, "IsAppThemed"), "{first}");
+        let opens = lines.next().unwrap();
+        ctx.shared.borrow_mut().last_error = 0;
+        let theme = ux(&ctx, &mut memory, "OpenThemeData", &[0x50, button]);
+        assert_eq!(u32::from(theme != 0), flag(opens, "OpenThemeData(BUTTON)"), "{opens}");
+        assert_eq!(ctx.shared.borrow().last_error, flag(opens, "err"), "{opens}");
+        assert_eq!(u32::from(ux(&ctx, &mut memory, "GetWindowTheme", &[0x50]) != 0), flag(opens, "GetWindowTheme(button)"), "{opens}");
+        assert_eq!(ctx.shared.borrow().uxtheme.window_themed(0x50), !on);
+        for line in lines.take_while(|l| l.starts_with("  sys ")) {
+            let index: u32 = line["  sys ".len()..].split(':').next().unwrap().parse().unwrap();
+            let mut words = line.split_whitespace().skip_while(|w| *w != "GetSysColor");
+            let windows = number(&format!("0x{}", words.nth(1).unwrap())) as u32;
+            // (COLORREF as printed, 0x00BBGGRR. High contrast's scheme is
+            // Windows' own; the light colours are OTW's.)
+            let sys = gfx::rgb_to_colorref(crate::win32::gdi::sys_color(index));
+            if on {
+                assert_eq!(sys, windows, "{line}");
+            }
+            assert_eq!(ux(&ctx, &mut memory, "GetThemeSysColor", &[0, index]), sys, "{line}: the theme's");
+            assert_eq!(ux(&ctx, &mut memory, "GetThemeSysColor", &[old, index]), sys, "{line}: the old handle's");
+        }
+        assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[old, 1, 1, tmt::TEXTCOLOR, 0x300]), S_OK, "the old handle answers");
+        assert_eq!(memory.read_u32(0x300).unwrap() & 0xFF_FFFF, gfx::rgb_to_colorref(look::INK));
+        let edge = crate::win32::user::client_edge_colours(&ctx.shared.borrow(), 0x50);
+        if on {
+            assert_eq!(edge, (crate::win32::gdi::sys_color(8), crate::win32::gdi::sys_color(5)), "classic, in the scheme's colours");
+        } else {
+            assert_ne!(edge.0, crate::win32::gdi::sys_color(8), "the theme's field border again");
+        }
+    }
+}
