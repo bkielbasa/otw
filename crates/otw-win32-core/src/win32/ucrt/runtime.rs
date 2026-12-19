@@ -333,6 +333,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     ok(length as u64)
                 }
                 locale::First::Incomplete => Some(ApiOutcome::wide(u64::MAX, count)),
+                // In a code page: mbtowc writes what MultiByteToWideChar
+                // makes of a byte that is no character before it fails
+                // ("mbtowc_l loc=.1253 src=aa ... out=f8f9"), and mblen
+                // leaves errno alone (#963).
+                locale::First::Invalid if matches!(ctype, locale::Ctype::CodePage(_)) => {
+                    if name == "mbtowc" {
+                        if let (Some(unit), true) = (ctype.refused_unit(&bytes), destination != 0) {
+                            let _ = memory.write_bytes(destination, &unit.to_le_bytes());
+                        }
+                        set_errno(ctx, memory, EILSEQ);
+                    }
+                    Some(ApiOutcome::wide(u64::MAX, count))
+                }
                 locale::First::Invalid => {
                     set_errno(ctx, memory, EILSEQ);
                     Some(ApiOutcome::wide(u64::MAX, count))
@@ -356,7 +369,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             match ctype.one(unit) {
                 Ok(bytes) => {
+                    // A size of 0 only counts; one too small for all of
+                    // the character's bytes is ERANGE, its first byte
+                    // zeroed ("wctomb_s_l loc=.932 wc=4e2d size=0 =>
+                    // ret=0 written=2", "size=1 => ret=34 written=-1
+                    // out=00cc...", #963).
+                    if secure && arg(2) == 0 {
+                        if p(0) != 0 {
+                            let _ = memory.write_u32(p(0), bytes.len() as u32);
+                        }
+                        return ok(0);
+                    }
                     if secure && bytes.len() as u64 > arg(2) {
+                        let _ = memory.write_bytes(destination, &[0]);
                         if p(0) != 0 {
                             let _ = memory.write_u32(p(0), u32::MAX);
                         }
@@ -428,19 +453,26 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // the C locale (#785) or the one given (#796): a byte
             // sequence that is no character before `most` units is -1
             // and EILSEQ, with what came before it written.
-            let units = match ctype.widen(&cstr(memory, arg(1))) {
+            let source = cstr(memory, arg(1));
+            let units = match ctype.widen(&source) {
                 Ok(units) => units,
                 Err(before) if p(0) != 0 && before.len() as u64 >= arg(2) => before,
                 Err(before) => {
                     if p(0) != 0 {
-                        // (With nothing before it, a terminator.)
-                        write_units(memory, p(0), &before, true, before.is_empty());
-                        // (In a double-byte code page the first unit
-                        // is a terminator all the same, what came
-                        // after it left: ".932" of B3 80 E6 leaves
-                        // "units=0000,0080,cccc", #915.)
-                        if ctype.double_byte() {
+                        // (In a code page, what MultiByteToWideChar makes
+                        // of the byte that is no character too, and then
+                        // the first unit is a terminator all the same,
+                        // what came after it left: ".932" of B3 80 E6
+                        // leaves "units=0000,0080,cccc", #915; ".1253"
+                        // of 61 AA 62 "out=0000,f8f9,cccc", #963.)
+                        let mut written = before;
+                        if matches!(ctype, locale::Ctype::CodePage(_)) {
+                            written.extend(ctype.widen_failure(&source));
+                            write_units(memory, p(0), &written, true, written.is_empty());
                             let _ = memory.write_bytes(p(0), &[0, 0]);
+                        } else {
+                            // (With nothing before it, a terminator.)
+                            write_units(memory, p(0), &written, true, written.is_empty());
                         }
                     }
                     set_errno(ctx, memory, EILSEQ);
@@ -462,10 +494,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // emptied.
             let (out, destination, capacity, limit) = (p(0), p(1), arg(2), arg(4));
             let counted = !truncating(limit) && destination != 0;
-            let mut text: Vec<u16> = match ctype.widen(&cstr(memory, arg(3))) {
+            let source = cstr(memory, arg(3));
+            let mut text: Vec<u16> = match ctype.widen(&source) {
                 Ok(units) => units,
                 Err(before) if counted && before.len() as u64 >= limit => before,
-                Err(before) => {
+                Err(mut before) => {
+                    // (In a code page with the unit of the byte that is
+                    // no character, as mbstowcs, #963.)
+                    if matches!(ctype, locale::Ctype::CodePage(_)) {
+                        before.extend(ctype.widen_failure(&source));
+                    }
                     if destination != 0 && capacity > 0 {
                         let kept = before.len().min(capacity as usize);
                         write_units(memory, destination, &before[..kept], true, false);

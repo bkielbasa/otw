@@ -160,6 +160,8 @@ impl Replay {
 
     fn line(&mut self, line: &str) {
         let Some((call, answer)) = line.split_once(" =>") else { return };
+        // (What the probe's own handler printed: not an answer.)
+        let answer = answer.replace(" invalid-parameter", "");
         let answer = answer.trim();
         let op = call.split_whitespace().next().unwrap();
         let given = fields(call);
@@ -173,6 +175,23 @@ impl Replay {
                 let got = self.call("setlocale", &[0, at]) as u32;
                 let got = String::from_utf8(crate::win32::read_cstr(&mut self.m, got)).unwrap();
                 self.expect(line, format!("\"{got}\""), answer.to_string());
+                return;
+            }
+            "global2" => {
+                // setlocale(category, name or NULL): the name it gives.
+                let category = number(&given, "category") as u64;
+                let name = call.split('"').nth(1);
+                let at = match name {
+                    Some(name) => self.c_string(SOURCE, name.as_bytes()),
+                    None => 0,
+                };
+                let got = self.call("setlocale", &[category, at]) as u32;
+                let got = if got == 0 { "NULL".to_string() } else { String::from_utf8(crate::win32::read_cstr(&mut self.m, got)).unwrap() };
+                self.expect(line, format!("\"{got}\""), answer.to_string());
+                return;
+            }
+            "stream" => {
+                self.dbcs_stream(line, call, answer);
                 return;
             }
             "current" => {
@@ -422,6 +441,56 @@ impl Replay {
         );
     }
 
+    /// A stream line of the dbcs part (#963): fgetwc of a file's bytes
+    /// (`wread-`), fputwc of U+4E2D, U+0E01 and a line feed (`wput-`),
+    /// in setlocale's locale.
+    fn dbcs_stream(&mut self, line: &str, call: &str, answer: &str) {
+        let rest = call.strip_prefix("stream case=").unwrap();
+        let (case, rest) = rest.split_once(" mode=").unwrap();
+        let (mode, src) = match rest.split_once(" src=") {
+            Some((mode, src)) => (mode, Some(hex_bytes(src))),
+            None => (rest, None),
+        };
+        let path = self.drive.join("CRTLOCALE.TMP");
+        if let Some(src) = &src {
+            std::fs::write(&path, src).unwrap();
+        }
+        let path_at = self.c_string(EXTRA + 0x100, b"C:\\CRTLOCALE.TMP");
+        let mode_at = self.c_string(EXTRA + 0x200, mode.as_bytes());
+        let file = self.call("fopen", &[path_at, mode_at]) as u64;
+        assert_ne!(file, 0, "{line}");
+        let errno_at = self.call("_errno", &[]) as u32;
+        let errno = |r: &mut Self| {
+            let value = r.m.read_u32(errno_at).unwrap();
+            r.m.write_u32(errno_at, 0).unwrap();
+            value
+        };
+        self.m.write_u32(errno_at, 0).unwrap();
+        let mut got = String::new();
+        if case.starts_with("wread-") {
+            let mut units = Vec::new();
+            for _ in 0..12 {
+                let unit = self.call("fgetwc", &[file]) as u16;
+                units.push(format!("{unit:04x}/{}", errno(self)));
+                if unit == 0xFFFF {
+                    break;
+                }
+            }
+            got += &format!("fgetwc={}", units.join(","));
+        } else {
+            for (key, unit) in [("ret", 0x4E2Du64), ("ret2", 0x0E01), ("ret3", 0x0A)] {
+                let r = self.call("fputwc", &[unit, file]) as u16;
+                got += &format!("{}{key}={r:04x} errno={}", if key == "ret" { "" } else { " " }, errno(self));
+            }
+        }
+        assert_eq!(self.call("fclose", &[file]), 0, "{line}");
+        if case.starts_with("wput-") {
+            let written = std::fs::read(&path).unwrap();
+            got += &format!(" file={}", written.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        }
+        self.expect(line, got, answer.to_string());
+    }
+
     fn expect(&mut self, line: &str, got: String, want: String) {
         self.checked += 1;
         if got != want {
@@ -453,6 +522,22 @@ fn the_ucrt_converts_in_the_locale_given_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-ucrtbase.txt"), false);
     report(&done);
     assert_eq!((done.checked, done.skipped), (2037, 33));
+}
+
+/// #963: the double-byte locales' conversions and .1253's bytes that
+/// are no character, as the UCRT makes them.
+#[test]
+fn the_ucrt_converts_double_byte_locales_as_on_windows() {
+    let done = replay(include_str!("testdata/crtlocale-dbcs-ucrtbase.txt"), false);
+    report(&done);
+    assert_eq!((done.checked, done.skipped), (479, 0));
+}
+
+#[test]
+fn msvcrt_converts_double_byte_locales_as_on_windows() {
+    let done = replay(include_str!("testdata/crtlocale-dbcs-msvcrt.txt"), true);
+    report(&done);
+    assert_eq!((done.checked, done.skipped), (472, 0));
 }
 
 #[test]

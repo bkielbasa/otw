@@ -4023,6 +4023,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if more > 0 {
                 bytes.extend(stream_read(ctx, arg(0), more));
             }
+            // In a double-byte locale a lead byte and the byte after it,
+            // whatever it is: two that are no character are the code
+            // page's default one (".932": "92 0a" is U+30FB, ".936":
+            // `?`), a lead byte at the end WEOF with errno alone
+            // (testdata/crtlocale-dbcs-*.txt, #963).
+            if let locale::Ctype::CodePage(cp) = ctype {
+                if let Some(table) = crate::win32::unicode::dbcs(cp).filter(|table| table.is_lead(first)) {
+                    bytes.extend(stream_read(ctx, arg(0), 1));
+                    if bytes.len() < 2 {
+                        return ok(0xFFFF);
+                    }
+                    return ok(u64::from(table.next(&bytes).unit));
+                }
+            }
             match ctype.character(&bytes) {
                 // (A character past U+FFFF: its first half.)
                 Some((c, _)) => ok(u64::from(c.encode_utf16(&mut [0; 2])[0])),

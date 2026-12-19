@@ -135,7 +135,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_filbuf" => 1,
         "_flsbuf" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
-        "_create_locale" => 2,
+        "_create_locale" | "setlocale" => 2,
         "_get_fmode" => 1,
         "_setmode" => 2,
         _ => return None,
@@ -229,8 +229,9 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
         "__set_app_type" | "_lock" | "_unlock" | "__lconv_init" | "_crt_debugger_hook" => ok(0),
-        // MSVCRT knows fewer names than the UCRT (#796).
-        "_create_locale" => {
+        // MSVCRT knows fewer names than the UCRT (#796; setlocale's
+        // "ja-JP" is NULL too, #963).
+        "_create_locale" | "setlocale" => {
             if p(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, p(1)))) {
                 return ok(0);
             }

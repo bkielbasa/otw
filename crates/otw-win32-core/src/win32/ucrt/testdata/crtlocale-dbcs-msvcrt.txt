@@ -1,0 +1,485 @@
+# The conversions of the double-byte locales .932, .936, .949 and .950
+# and of .1253's bytes that are no character, in msvcrt.dll (#963): the
+# output of scripts/windows-oracle/crtlocale.c run as `crtlocale.exe
+# msvcrt dbcs`, x64, on Windows Server 2025 10.0.26100.34034 (runner image
+# win25-vs2026 20261213.340.1), GitHub Actions run
+# https://github.com/bkielbasa/otw/actions/runs/50496540369; the export
+# lines it printed first are left out. Replayed by ucrt/locale_tests.rs.
+global name="C" => "C"
+# loc=.932 cp=932 han=2 9286
+mbstowcs_l loc=.932 src=928661 n=8 dst=1 => ret=2 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.932 src=928661 n=1 dst=1 => ret=1 out=4e2d,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.932 src=928661 n=2 dst=1 => ret=2 out=4e2d,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.932 src=928661 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.932 src=92 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.932 src=92 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.932 src=6192 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.932 src=6192 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.932 src=92866192 n=8 dst=1 => ret=-1 out=0000,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.932 src=92866192 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.932 src=86 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.932 src=928661 size=8 n=-1 dst=1 => ret=0 converted=3 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.932 src=928661 size=2 n=-1 dst=1 => ret=80 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.932 src=928661 size=8 n=1 dst=1 => ret=0 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.932 src=6192 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.932 src=928661 size=0 n=0 dst=0 => ret=0 converted=3 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.932 src=4e2d,0061 n=16 dst=1 => ret=3 out=92866100cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=4e2d,0061 n=1 dst=1 => ret=0 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=4e2d,0061 n=2 dst=1 => ret=2 out=9286cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=4e2d,0061 n=3 dst=1 => ret=3 out=928661cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=4e2d,0061 n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=0061,4e2d n=2 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=0061,4e2d n=3 dst=1 => ret=3 out=619286cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.932 src=0e01,0061 n=16 dst=1 => ret=-1 out=3f6100cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.932 src=0e01,0061 n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.932 src=4e2d,0061 size=16 n=-1 dst=1 => ret=0 converted=4 out=92866100cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=4e2d,0061 size=2 n=-1 dst=1 => ret=80 converted=2 out=9200cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=4e2d,0061 size=3 n=-1 dst=1 => ret=80 converted=3 out=928600cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=0061,4e2d size=3 n=-1 dst=1 => ret=80 converted=3 out=619200cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=4e2d,0061 size=16 n=1 dst=1 => ret=0 converted=1 out=00cccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=0061,4e2d size=16 n=1 dst=1 => ret=0 converted=2 out=6100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=4e2d,0061 size=0 n=0 dst=0 => ret=0 converted=4 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.932 src=0e01,0061 size=16 n=-1 dst=1 => ret=42 converted=0 out=006100cccccccccccccccccccccccccc errno=42
+mbtowc_l loc=.932 src=928661 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.932 src=928661 n=1 => ret=-1 errno=0
+mbtowc_l loc=.932 src=928661 n=2 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.932 src=928661 n=2 => ret=2 errno=0
+mbtowc_l loc=.932 src=928661 n=3 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.932 src=928661 n=3 => ret=2 errno=0
+mbtowc_l loc=.932 src=92 n=2 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.932 src=92 n=2 => ret=-1 errno=0
+mbtowc_l loc=.932 src=86 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.932 src=86 n=1 => ret=-1 errno=0
+mbtowc_l loc=.932 src=b1 n=1 dst=1 => ret=1 out=ff71,cccc errno=0
+mblen_l loc=.932 src=b1 n=1 => ret=1 errno=0
+mbtowc_l loc=.932 src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=.932 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.932 src=ff n=1 dst=1 => ret=-1 out=f8f3,cccc errno=42
+mblen_l loc=.932 src=ff n=1 => ret=-1 errno=0
+mbtowc_l loc=.932 src=a0 n=1 dst=1 => ret=-1 out=f8f0,cccc errno=42
+mblen_l loc=.932 src=a0 n=1 => ret=-1 errno=0
+mbtowc_l loc=.932 src=928661 n=2 dst=0 => ret=2 out=cccc,cccc errno=0
+wctomb_l loc=.932 wc=4e2d => ret=2 out=9286cccccccccccc errno=0
+wctomb_s_l loc=.932 wc=4e2d size=8 => ret=0 written=2 out=9286cccccccccccc errno=0
+wctomb_l loc=.932 wc=0e01 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.932 wc=0e01 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.932 wc=ff71 => ret=1 out=b1cccccccccccccc errno=0
+wctomb_s_l loc=.932 wc=ff71 size=8 => ret=0 written=1 out=b1cccccccccccccc errno=0
+wctomb_s_l loc=.932 wc=4e2d size=0 => ret=0 written=2 out=cccccccccccccccc errno=0
+wctomb_s_l loc=.932 wc=4e2d size=1 => ret=34 written=-1 out=00cccccccccccccc errno=34
+wctomb_s_l loc=.932 wc=4e2d size=2 => ret=0 written=2 out=9286cccccccccccc errno=0
+mbstrlen_l loc=.932 src=928661 => ret=2 errno=0
+mbstrnlen_l loc=.932 src=928661 n=1 => ret=-1 errno=42
+mbstrlen_l loc=.932 src=928661 => ret=2 errno=0
+mbstrnlen_l loc=.932 src=928661 n=2 => ret=2 errno=0
+mbstrlen_l loc=.932 src=928661 => ret=2 errno=0
+mbstrnlen_l loc=.932 src=928661 n=3 => ret=3 errno=0
+mbstrlen_l loc=.932 src=6192 => ret=-1 errno=42
+mbstrnlen_l loc=.932 src=6192 n=2 => ret=-1 errno=42
+mbstrlen_l loc=.932 src=92866192 => ret=-1 errno=42
+mbstrnlen_l loc=.932 src=92866192 n=4 => ret=-1 errno=42
+mbstrlen_l loc=.932 src=86 => ret=-1 errno=42
+mbstrnlen_l loc=.932 src=86 n=1 => ret=-1 errno=42
+# loc=.936 cp=936 han=2 d6d0
+mbstowcs_l loc=.936 src=d6d061 n=8 dst=1 => ret=2 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.936 src=d6d061 n=1 dst=1 => ret=1 out=4e2d,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.936 src=d6d061 n=2 dst=1 => ret=2 out=4e2d,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.936 src=d6d061 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.936 src=d6 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.936 src=d6 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.936 src=61d6 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.936 src=61d6 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.936 src=d6d061d6 n=8 dst=1 => ret=-1 out=0000,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.936 src=d6d061d6 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.936 src=d0 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.936 src=d6d061 size=8 n=-1 dst=1 => ret=0 converted=3 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.936 src=d6d061 size=2 n=-1 dst=1 => ret=80 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.936 src=d6d061 size=8 n=1 dst=1 => ret=0 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.936 src=61d6 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.936 src=d6d061 size=0 n=0 dst=0 => ret=0 converted=3 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.936 src=4e2d,0061 n=16 dst=1 => ret=3 out=d6d06100cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=4e2d,0061 n=1 dst=1 => ret=0 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=4e2d,0061 n=2 dst=1 => ret=2 out=d6d0cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=4e2d,0061 n=3 dst=1 => ret=3 out=d6d061cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=4e2d,0061 n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=0061,4e2d n=2 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=0061,4e2d n=3 dst=1 => ret=3 out=61d6d0cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.936 src=0e01,0061 n=16 dst=1 => ret=-1 out=3f6100cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.936 src=0e01,0061 n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.936 src=4e2d,0061 size=16 n=-1 dst=1 => ret=0 converted=4 out=d6d06100cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=4e2d,0061 size=2 n=-1 dst=1 => ret=80 converted=2 out=d600cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=4e2d,0061 size=3 n=-1 dst=1 => ret=80 converted=3 out=d6d000cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=0061,4e2d size=3 n=-1 dst=1 => ret=80 converted=3 out=61d600cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=4e2d,0061 size=16 n=1 dst=1 => ret=0 converted=1 out=00cccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=0061,4e2d size=16 n=1 dst=1 => ret=0 converted=2 out=6100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=4e2d,0061 size=0 n=0 dst=0 => ret=0 converted=4 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.936 src=0e01,0061 size=16 n=-1 dst=1 => ret=42 converted=0 out=006100cccccccccccccccccccccccccc errno=42
+mbtowc_l loc=.936 src=d6d061 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.936 src=d6d061 n=1 => ret=-1 errno=0
+mbtowc_l loc=.936 src=d6d061 n=2 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.936 src=d6d061 n=2 => ret=2 errno=0
+mbtowc_l loc=.936 src=d6d061 n=3 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.936 src=d6d061 n=3 => ret=2 errno=0
+mbtowc_l loc=.936 src=d6 n=2 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.936 src=d6 n=2 => ret=-1 errno=0
+mbtowc_l loc=.936 src=d0 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.936 src=d0 n=1 => ret=-1 errno=0
+mbtowc_l loc=.936 src=b1 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.936 src=b1 n=1 => ret=-1 errno=0
+mbtowc_l loc=.936 src=80 n=1 dst=1 => ret=1 out=20ac,cccc errno=0
+mblen_l loc=.936 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.936 src=ff n=1 dst=1 => ret=-1 out=f8f5,cccc errno=42
+mblen_l loc=.936 src=ff n=1 => ret=-1 errno=0
+mbtowc_l loc=.936 src=a0 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.936 src=a0 n=1 => ret=-1 errno=0
+mbtowc_l loc=.936 src=d6d061 n=2 dst=0 => ret=2 out=cccc,cccc errno=0
+wctomb_l loc=.936 wc=4e2d => ret=2 out=d6d0cccccccccccc errno=0
+wctomb_s_l loc=.936 wc=4e2d size=8 => ret=0 written=2 out=d6d0cccccccccccc errno=0
+wctomb_l loc=.936 wc=0e01 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.936 wc=0e01 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.936 wc=ff71 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.936 wc=ff71 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.936 wc=4e2d size=0 => ret=0 written=2 out=cccccccccccccccc errno=0
+wctomb_s_l loc=.936 wc=4e2d size=1 => ret=34 written=-1 out=00cccccccccccccc errno=34
+wctomb_s_l loc=.936 wc=4e2d size=2 => ret=0 written=2 out=d6d0cccccccccccc errno=0
+mbstrlen_l loc=.936 src=d6d061 => ret=2 errno=0
+mbstrnlen_l loc=.936 src=d6d061 n=1 => ret=-1 errno=42
+mbstrlen_l loc=.936 src=d6d061 => ret=2 errno=0
+mbstrnlen_l loc=.936 src=d6d061 n=2 => ret=2 errno=0
+mbstrlen_l loc=.936 src=d6d061 => ret=2 errno=0
+mbstrnlen_l loc=.936 src=d6d061 n=3 => ret=3 errno=0
+mbstrlen_l loc=.936 src=61d6 => ret=-1 errno=42
+mbstrnlen_l loc=.936 src=61d6 n=2 => ret=-1 errno=42
+mbstrlen_l loc=.936 src=d6d061d6 => ret=-1 errno=42
+mbstrnlen_l loc=.936 src=d6d061d6 n=4 => ret=-1 errno=42
+mbstrlen_l loc=.936 src=d0 => ret=-1 errno=42
+mbstrnlen_l loc=.936 src=d0 n=1 => ret=-1 errno=42
+# loc=.949 cp=949 han=2 f1e9
+mbstowcs_l loc=.949 src=f1e961 n=8 dst=1 => ret=2 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.949 src=f1e961 n=1 dst=1 => ret=1 out=4e2d,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.949 src=f1e961 n=2 dst=1 => ret=2 out=4e2d,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.949 src=f1e961 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.949 src=f1 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.949 src=f1 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.949 src=61f1 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.949 src=61f1 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.949 src=f1e961f1 n=8 dst=1 => ret=-1 out=0000,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.949 src=f1e961f1 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.949 src=e9 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.949 src=f1e961 size=8 n=-1 dst=1 => ret=0 converted=3 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.949 src=f1e961 size=2 n=-1 dst=1 => ret=80 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.949 src=f1e961 size=8 n=1 dst=1 => ret=0 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.949 src=61f1 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.949 src=f1e961 size=0 n=0 dst=0 => ret=0 converted=3 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.949 src=4e2d,0061 n=16 dst=1 => ret=3 out=f1e96100cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=4e2d,0061 n=1 dst=1 => ret=0 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=4e2d,0061 n=2 dst=1 => ret=2 out=f1e9cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=4e2d,0061 n=3 dst=1 => ret=3 out=f1e961cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=4e2d,0061 n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=0061,4e2d n=2 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=0061,4e2d n=3 dst=1 => ret=3 out=61f1e9cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.949 src=0e01,0061 n=16 dst=1 => ret=-1 out=3f6100cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.949 src=0e01,0061 n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.949 src=4e2d,0061 size=16 n=-1 dst=1 => ret=0 converted=4 out=f1e96100cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=4e2d,0061 size=2 n=-1 dst=1 => ret=80 converted=2 out=f100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=4e2d,0061 size=3 n=-1 dst=1 => ret=80 converted=3 out=f1e900cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=0061,4e2d size=3 n=-1 dst=1 => ret=80 converted=3 out=61f100cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=4e2d,0061 size=16 n=1 dst=1 => ret=0 converted=1 out=00cccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=0061,4e2d size=16 n=1 dst=1 => ret=0 converted=2 out=6100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=4e2d,0061 size=0 n=0 dst=0 => ret=0 converted=4 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.949 src=0e01,0061 size=16 n=-1 dst=1 => ret=42 converted=0 out=006100cccccccccccccccccccccccccc errno=42
+mbtowc_l loc=.949 src=f1e961 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.949 src=f1e961 n=1 => ret=-1 errno=0
+mbtowc_l loc=.949 src=f1e961 n=2 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.949 src=f1e961 n=2 => ret=2 errno=0
+mbtowc_l loc=.949 src=f1e961 n=3 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.949 src=f1e961 n=3 => ret=2 errno=0
+mbtowc_l loc=.949 src=f1 n=2 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.949 src=f1 n=2 => ret=-1 errno=0
+mbtowc_l loc=.949 src=e9 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.949 src=e9 n=1 => ret=-1 errno=0
+mbtowc_l loc=.949 src=b1 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.949 src=b1 n=1 => ret=-1 errno=0
+mbtowc_l loc=.949 src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=.949 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.949 src=ff n=1 dst=1 => ret=-1 out=f8f7,cccc errno=42
+mblen_l loc=.949 src=ff n=1 => ret=-1 errno=0
+mbtowc_l loc=.949 src=a0 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.949 src=a0 n=1 => ret=-1 errno=0
+mbtowc_l loc=.949 src=f1e961 n=2 dst=0 => ret=2 out=cccc,cccc errno=0
+wctomb_l loc=.949 wc=4e2d => ret=2 out=f1e9cccccccccccc errno=0
+wctomb_s_l loc=.949 wc=4e2d size=8 => ret=0 written=2 out=f1e9cccccccccccc errno=0
+wctomb_l loc=.949 wc=0e01 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.949 wc=0e01 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.949 wc=ff71 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.949 wc=ff71 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.949 wc=4e2d size=0 => ret=0 written=2 out=cccccccccccccccc errno=0
+wctomb_s_l loc=.949 wc=4e2d size=1 => ret=34 written=-1 out=00cccccccccccccc errno=34
+wctomb_s_l loc=.949 wc=4e2d size=2 => ret=0 written=2 out=f1e9cccccccccccc errno=0
+mbstrlen_l loc=.949 src=f1e961 => ret=2 errno=0
+mbstrnlen_l loc=.949 src=f1e961 n=1 => ret=-1 errno=42
+mbstrlen_l loc=.949 src=f1e961 => ret=2 errno=0
+mbstrnlen_l loc=.949 src=f1e961 n=2 => ret=2 errno=0
+mbstrlen_l loc=.949 src=f1e961 => ret=2 errno=0
+mbstrnlen_l loc=.949 src=f1e961 n=3 => ret=3 errno=0
+mbstrlen_l loc=.949 src=61f1 => ret=-1 errno=42
+mbstrnlen_l loc=.949 src=61f1 n=2 => ret=-1 errno=42
+mbstrlen_l loc=.949 src=f1e961f1 => ret=-1 errno=42
+mbstrnlen_l loc=.949 src=f1e961f1 n=4 => ret=-1 errno=42
+mbstrlen_l loc=.949 src=e9 => ret=-1 errno=42
+mbstrnlen_l loc=.949 src=e9 n=1 => ret=-1 errno=42
+# loc=.950 cp=950 han=2 a4a4
+mbstowcs_l loc=.950 src=a4a461 n=8 dst=1 => ret=2 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.950 src=a4a461 n=1 dst=1 => ret=1 out=4e2d,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.950 src=a4a461 n=2 dst=1 => ret=2 out=4e2d,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.950 src=a4a461 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.950 src=a4 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.950 src=a4 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.950 src=61a4 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.950 src=61a4 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.950 src=a4a461a4 n=8 dst=1 => ret=-1 out=0000,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.950 src=a4a461a4 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.950 src=a4 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.950 src=a4a461 size=8 n=-1 dst=1 => ret=0 converted=3 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.950 src=a4a461 size=2 n=-1 dst=1 => ret=80 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.950 src=a4a461 size=8 n=1 dst=1 => ret=0 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.950 src=61a4 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.950 src=a4a461 size=0 n=0 dst=0 => ret=0 converted=3 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=.950 src=4e2d,0061 n=16 dst=1 => ret=3 out=a4a46100cccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=4e2d,0061 n=1 dst=1 => ret=0 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=4e2d,0061 n=2 dst=1 => ret=2 out=a4a4cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=4e2d,0061 n=3 dst=1 => ret=3 out=a4a461cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=4e2d,0061 n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=0061,4e2d n=2 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=0061,4e2d n=3 dst=1 => ret=3 out=61a4a4cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=.950 src=0e01,0061 n=16 dst=1 => ret=-1 out=3f6100cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=.950 src=0e01,0061 n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=.950 src=4e2d,0061 size=16 n=-1 dst=1 => ret=0 converted=4 out=a4a46100cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=4e2d,0061 size=2 n=-1 dst=1 => ret=80 converted=2 out=a400cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=4e2d,0061 size=3 n=-1 dst=1 => ret=80 converted=3 out=a4a400cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=0061,4e2d size=3 n=-1 dst=1 => ret=80 converted=3 out=61a400cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=4e2d,0061 size=16 n=1 dst=1 => ret=0 converted=1 out=00cccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=0061,4e2d size=16 n=1 dst=1 => ret=0 converted=2 out=6100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=4e2d,0061 size=0 n=0 dst=0 => ret=0 converted=4 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=.950 src=0e01,0061 size=16 n=-1 dst=1 => ret=42 converted=0 out=006100cccccccccccccccccccccccccc errno=42
+mbtowc_l loc=.950 src=a4a461 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.950 src=a4a461 n=1 => ret=-1 errno=0
+mbtowc_l loc=.950 src=a4a461 n=2 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.950 src=a4a461 n=2 => ret=2 errno=0
+mbtowc_l loc=.950 src=a4a461 n=3 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=.950 src=a4a461 n=3 => ret=2 errno=0
+mbtowc_l loc=.950 src=a4 n=2 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.950 src=a4 n=2 => ret=-1 errno=0
+mbtowc_l loc=.950 src=a4 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.950 src=a4 n=1 => ret=-1 errno=0
+mbtowc_l loc=.950 src=b1 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.950 src=b1 n=1 => ret=-1 errno=0
+mbtowc_l loc=.950 src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=.950 src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=.950 src=ff n=1 dst=1 => ret=-1 out=f8f8,cccc errno=42
+mblen_l loc=.950 src=ff n=1 => ret=-1 errno=0
+mbtowc_l loc=.950 src=a0 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=.950 src=a0 n=1 => ret=-1 errno=0
+mbtowc_l loc=.950 src=a4a461 n=2 dst=0 => ret=2 out=cccc,cccc errno=0
+wctomb_l loc=.950 wc=4e2d => ret=2 out=a4a4cccccccccccc errno=0
+wctomb_s_l loc=.950 wc=4e2d size=8 => ret=0 written=2 out=a4a4cccccccccccc errno=0
+wctomb_l loc=.950 wc=0e01 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.950 wc=0e01 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=.950 wc=ff71 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.950 wc=ff71 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=.950 wc=4e2d size=0 => ret=0 written=2 out=cccccccccccccccc errno=0
+wctomb_s_l loc=.950 wc=4e2d size=1 => ret=34 written=-1 out=00cccccccccccccc errno=34
+wctomb_s_l loc=.950 wc=4e2d size=2 => ret=0 written=2 out=a4a4cccccccccccc errno=0
+mbstrlen_l loc=.950 src=a4a461 => ret=2 errno=0
+mbstrnlen_l loc=.950 src=a4a461 n=1 => ret=-1 errno=42
+mbstrlen_l loc=.950 src=a4a461 => ret=2 errno=0
+mbstrnlen_l loc=.950 src=a4a461 n=2 => ret=2 errno=0
+mbstrlen_l loc=.950 src=a4a461 => ret=2 errno=0
+mbstrnlen_l loc=.950 src=a4a461 n=3 => ret=3 errno=0
+mbstrlen_l loc=.950 src=61a4 => ret=-1 errno=42
+mbstrnlen_l loc=.950 src=61a4 n=2 => ret=-1 errno=42
+mbstrlen_l loc=.950 src=a4a461a4 => ret=-1 errno=42
+mbstrnlen_l loc=.950 src=a4a461a4 n=4 => ret=-1 errno=42
+mbstrlen_l loc=.950 src=a4 => ret=-1 errno=42
+mbstrnlen_l loc=.950 src=a4 n=1 => ret=-1 errno=42
+mbstowcs_l loc=.1253 src=aa n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.1253 src=aa n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.1253 src=aa size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=.1253 src=aa n=1 dst=1 => ret=-1 out=f8f9,cccc errno=42
+mblen_l loc=.1253 src=aa n=1 => ret=-1 errno=0
+mbstrlen_l loc=.1253 src=aa => ret=1 errno=0
+mbstrnlen_l loc=.1253 src=aa n=4 => ret=1 errno=0
+mbstowcs_l loc=.1253 src=d2 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.1253 src=d2 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.1253 src=d2 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=.1253 src=d2 n=1 dst=1 => ret=-1 out=f8fa,cccc errno=42
+mblen_l loc=.1253 src=d2 n=1 => ret=-1 errno=0
+mbstrlen_l loc=.1253 src=d2 => ret=1 errno=0
+mbstrnlen_l loc=.1253 src=d2 n=4 => ret=1 errno=0
+mbstowcs_l loc=.1253 src=ff n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.1253 src=ff n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.1253 src=ff size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=.1253 src=ff n=1 dst=1 => ret=-1 out=f8fb,cccc errno=42
+mblen_l loc=.1253 src=ff n=1 => ret=-1 errno=0
+mbstrlen_l loc=.1253 src=ff => ret=1 errno=0
+mbstrnlen_l loc=.1253 src=ff n=4 => ret=1 errno=0
+mbstowcs_l loc=.1253 src=61aa62 n=8 dst=1 => ret=-1 out=0000,f8f9,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=.1253 src=61aa62 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=.1253 src=61aa62 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,f8f9,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=.1253 src=61aa62 n=1 dst=1 => ret=1 out=0061,cccc errno=0
+mblen_l loc=.1253 src=61aa62 n=1 => ret=1 errno=0
+mbstrlen_l loc=.1253 src=61aa62 => ret=3 errno=0
+mbstrnlen_l loc=.1253 src=61aa62 n=4 => ret=3 errno=0
+mbstowcs_l loc=.1253 src=b3 n=8 dst=1 => ret=1 out=00b3,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=.1253 src=b3 n=0 dst=0 => ret=1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=.1253 src=b3 size=8 n=-1 dst=1 => ret=0 converted=2 out=00b3,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbtowc_l loc=.1253 src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=.1253 src=b3 n=1 => ret=1 errno=0
+mbstrlen_l loc=.1253 src=b3 => ret=1 errno=0
+mbstrnlen_l loc=.1253 src=b3 n=4 => ret=1 errno=0
+wctomb_l loc=.1253 wc=f8f9 => ret=1 out=aacccccccccccccc errno=0
+wctomb_s_l loc=.1253 wc=f8f9 size=8 => ret=0 written=1 out=aacccccccccccccc errno=0
+wctomb_l loc=.1253 wc=03b6 => ret=1 out=e6cccccccccccccc errno=0
+wctomb_s_l loc=.1253 wc=03b6 size=8 => ret=0 written=1 out=e6cccccccccccccc errno=0
+global2 category=0 name=".932" => "English_United States.932"
+global2 category=0 name=NULL => "English_United States.932"
+global2 category=2 name=NULL => "English_United States.932"
+# loc=NULL cp=932 han=2 9286
+mbstowcs_l loc=NULL src=928661 n=8 dst=1 => ret=2 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=928661 n=1 dst=1 => ret=1 out=4e2d,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=928661 n=2 dst=1 => ret=2 out=4e2d,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=928661 n=0 dst=0 => ret=2 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=92 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=92 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=6192 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=6192 n=1 dst=1 => ret=1 out=0061,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=92866192 n=8 dst=1 => ret=-1 out=0000,0061,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=92866192 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=86 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=928661 size=8 n=-1 dst=1 => ret=0 converted=3 out=4e2d,0061,0000,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=928661 size=2 n=-1 dst=1 => ret=80 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=928661 size=8 n=1 dst=1 => ret=0 converted=2 out=4e2d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=6192 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=928661 size=0 n=0 dst=0 => ret=0 converted=3 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+wcstombs_l loc=NULL src=4e2d,0061 n=16 dst=1 => ret=3 out=92866100cccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=4e2d,0061 n=1 dst=1 => ret=0 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=4e2d,0061 n=2 dst=1 => ret=2 out=9286cccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=4e2d,0061 n=3 dst=1 => ret=3 out=928661cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=4e2d,0061 n=0 dst=0 => ret=3 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,4e2d n=2 dst=1 => ret=1 out=61cccccccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0061,4e2d n=3 dst=1 => ret=3 out=619286cccccccccccccccccccccccccc errno=0
+wcstombs_l loc=NULL src=0e01,0061 n=16 dst=1 => ret=-1 out=3f6100cccccccccccccccccccccccccc errno=42
+wcstombs_l loc=NULL src=0e01,0061 n=0 dst=0 => ret=-1 out=cccccccccccccccccccccccccccccccc errno=42
+wcstombs_s_l loc=NULL src=4e2d,0061 size=16 n=-1 dst=1 => ret=0 converted=4 out=92866100cccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=4e2d,0061 size=2 n=-1 dst=1 => ret=80 converted=2 out=9200cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=4e2d,0061 size=3 n=-1 dst=1 => ret=80 converted=3 out=928600cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=0061,4e2d size=3 n=-1 dst=1 => ret=80 converted=3 out=619200cccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=4e2d,0061 size=16 n=1 dst=1 => ret=0 converted=1 out=00cccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=0061,4e2d size=16 n=1 dst=1 => ret=0 converted=2 out=6100cccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=4e2d,0061 size=0 n=0 dst=0 => ret=0 converted=4 out=cccccccccccccccccccccccccccccccc errno=0
+wcstombs_s_l loc=NULL src=0e01,0061 size=16 n=-1 dst=1 => ret=42 converted=0 out=006100cccccccccccccccccccccccccc errno=42
+mbtowc_l loc=NULL src=928661 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=NULL src=928661 n=1 => ret=-1 errno=0
+mbtowc_l loc=NULL src=928661 n=2 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=NULL src=928661 n=2 => ret=2 errno=0
+mbtowc_l loc=NULL src=928661 n=3 dst=1 => ret=2 out=4e2d,cccc errno=0
+mblen_l loc=NULL src=928661 n=3 => ret=2 errno=0
+mbtowc_l loc=NULL src=92 n=2 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=NULL src=92 n=2 => ret=-1 errno=0
+mbtowc_l loc=NULL src=86 n=1 dst=1 => ret=-1 out=cccc,cccc errno=42
+mblen_l loc=NULL src=86 n=1 => ret=-1 errno=0
+mbtowc_l loc=NULL src=b1 n=1 dst=1 => ret=1 out=ff71,cccc errno=0
+mblen_l loc=NULL src=b1 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=80 n=1 dst=1 => ret=1 out=0080,cccc errno=0
+mblen_l loc=NULL src=80 n=1 => ret=1 errno=0
+mbtowc_l loc=NULL src=ff n=1 dst=1 => ret=-1 out=f8f3,cccc errno=42
+mblen_l loc=NULL src=ff n=1 => ret=-1 errno=0
+mbtowc_l loc=NULL src=a0 n=1 dst=1 => ret=-1 out=f8f0,cccc errno=42
+mblen_l loc=NULL src=a0 n=1 => ret=-1 errno=0
+mbtowc_l loc=NULL src=928661 n=2 dst=0 => ret=2 out=cccc,cccc errno=0
+wctomb_l loc=NULL wc=4e2d => ret=2 out=9286cccccccccccc errno=0
+wctomb_s_l loc=NULL wc=4e2d size=8 => ret=0 written=2 out=9286cccccccccccc errno=0
+wctomb_l loc=NULL wc=0e01 => ret=-1 out=3fcccccccccccccc errno=42
+wctomb_s_l loc=NULL wc=0e01 size=8 => ret=42 written=-1 out=3fcccccccccccccc errno=42
+wctomb_l loc=NULL wc=ff71 => ret=1 out=b1cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=ff71 size=8 => ret=0 written=1 out=b1cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=4e2d size=0 => ret=0 written=2 out=cccccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=4e2d size=1 => ret=34 written=-1 out=00cccccccccccccc errno=34
+wctomb_s_l loc=NULL wc=4e2d size=2 => ret=0 written=2 out=9286cccccccccccc errno=0
+mbstrlen_l loc=NULL src=928661 => ret=2 errno=0
+mbstrnlen_l loc=NULL src=928661 n=1 => ret=-1 errno=42
+mbstrlen_l loc=NULL src=928661 => ret=2 errno=0
+mbstrnlen_l loc=NULL src=928661 n=2 => ret=2 errno=0
+mbstrlen_l loc=NULL src=928661 => ret=2 errno=0
+mbstrnlen_l loc=NULL src=928661 n=3 => ret=3 errno=0
+mbstrlen_l loc=NULL src=6192 => ret=-1 errno=42
+mbstrnlen_l loc=NULL src=6192 n=2 => ret=-1 errno=42
+mbstrlen_l loc=NULL src=92866192 => ret=-1 errno=42
+mbstrnlen_l loc=NULL src=92866192 n=4 => ret=-1 errno=42
+mbstrlen_l loc=NULL src=86 => ret=-1 errno=42
+mbstrnlen_l loc=NULL src=86 n=1 => ret=-1 errno=42
+stream case=wread-932 mode=r src=92866192 => fgetwc=4e2d/0,0061/0,ffff/0
+stream case=wread-932 mode=rb src=92866192 => fgetwc=8692/0,9261/0,ffff/0
+stream case=wread-932 mode=r src=9286610d0a920a => fgetwc=4e2d/0,0061/0,000a/0,30fb/0,ffff/0
+stream case=wput-932 mode=w => ret=4e2d errno=0 ret2=ffff errno=42 ret3=000a errno=0 file=92860d0a
+stream case=wput-932 mode=wb => ret=4e2d errno=0 ret2=0e01 errno=0 ret3=000a errno=0 file=2d4e010e0a00
+global2 category=0 name="C" => "C"
+global2 category=2 name=".932" => "English_United States.932"
+global2 category=0 name=NULL => "LC_COLLATE=C;LC_CTYPE=English_United States.932;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C"
+global2 category=2 name=NULL => "English_United States.932"
+global2 category=0 name="C" => "C"
+global2 category=0 name=".936" => "English_United States.936"
+stream case=wread-936 mode=r src=d6d061d6 => fgetwc=4e2d/0,0061/0,ffff/0
+stream case=wread-936 mode=rb src=d6d061d6 => fgetwc=d0d6/0,d661/0,ffff/0
+stream case=wread-936 mode=r src=d6d0610d0ad60a => fgetwc=4e2d/0,0061/0,000a/0,003f/0,ffff/0
+stream case=wput-936 mode=w => ret=4e2d errno=0 ret2=ffff errno=42 ret3=000a errno=0 file=d6d00d0a
+stream case=wput-936 mode=wb => ret=4e2d errno=0 ret2=0e01 errno=0 ret3=000a errno=0 file=2d4e010e0a00
+global2 category=0 name=".949" => "English_United States.949"
+global2 category=0 name=".950" => "English_United States.950"
+global2 category=0 name=".1253" => "English_United States.1253"
+global2 category=2 name=NULL => "English_United States.1253"
+mbstowcs_l loc=NULL src=aa n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=aa n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=aa size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=NULL src=aa n=1 dst=1 => ret=-1 out=f8f9,cccc errno=42
+mblen_l loc=NULL src=aa n=1 => ret=-1 errno=0
+mbstrlen_l loc=NULL src=aa => ret=1 errno=0
+mbstrnlen_l loc=NULL src=aa n=4 => ret=1 errno=0
+mbstowcs_l loc=NULL src=d2 n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=d2 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=d2 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=NULL src=d2 n=1 dst=1 => ret=-1 out=f8fa,cccc errno=42
+mblen_l loc=NULL src=d2 n=1 => ret=-1 errno=0
+mbstrlen_l loc=NULL src=d2 => ret=1 errno=0
+mbstrnlen_l loc=NULL src=d2 n=4 => ret=1 errno=0
+mbstowcs_l loc=NULL src=ff n=8 dst=1 => ret=-1 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=ff n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=ff size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=NULL src=ff n=1 dst=1 => ret=-1 out=f8fb,cccc errno=42
+mblen_l loc=NULL src=ff n=1 => ret=-1 errno=0
+mbstrlen_l loc=NULL src=ff => ret=1 errno=0
+mbstrnlen_l loc=NULL src=ff n=4 => ret=1 errno=0
+mbstowcs_l loc=NULL src=61aa62 n=8 dst=1 => ret=-1 out=0000,f8f9,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_l loc=NULL src=61aa62 n=0 dst=0 => ret=-1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbstowcs_s_l loc=NULL src=61aa62 size=8 n=-1 dst=1 => ret=42 converted=0 out=0000,f8f9,cccc,cccc,cccc,cccc,cccc,cccc errno=42
+mbtowc_l loc=NULL src=61aa62 n=1 dst=1 => ret=1 out=0061,cccc errno=0
+mblen_l loc=NULL src=61aa62 n=1 => ret=1 errno=0
+mbstrlen_l loc=NULL src=61aa62 => ret=3 errno=0
+mbstrnlen_l loc=NULL src=61aa62 n=4 => ret=3 errno=0
+mbstowcs_l loc=NULL src=b3 n=8 dst=1 => ret=1 out=00b3,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_l loc=NULL src=b3 n=0 dst=0 => ret=1 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbstowcs_s_l loc=NULL src=b3 size=8 n=-1 dst=1 => ret=0 converted=2 out=00b3,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+mbtowc_l loc=NULL src=b3 n=1 dst=1 => ret=1 out=00b3,cccc errno=0
+mblen_l loc=NULL src=b3 n=1 => ret=1 errno=0
+mbstrlen_l loc=NULL src=b3 => ret=1 errno=0
+mbstrnlen_l loc=NULL src=b3 n=4 => ret=1 errno=0
+wctomb_l loc=NULL wc=f8f9 => ret=1 out=aacccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=f8f9 size=8 => ret=0 written=1 out=aacccccccccccccc errno=0
+wctomb_l loc=NULL wc=03b6 => ret=1 out=e6cccccccccccccc errno=0
+wctomb_s_l loc=NULL wc=03b6 size=8 => ret=0 written=1 out=e6cccccccccccccc errno=0
+stream case=wread-1253 mode=r src=aad261 => fgetwc=ffff/42
+global2 category=0 name="Japanese_Japan.932" => "Japanese_Japan.932"
+global2 category=0 name="ja-JP" => "NULL"
+global2 category=0 name="Greek_Greece.1253" => "Greek_Greece.1253"
+global2 category=0 name="C" => "C"
+# exit 0

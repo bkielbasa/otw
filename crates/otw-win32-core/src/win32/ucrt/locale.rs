@@ -148,6 +148,10 @@ impl Ctype {
                     }
                     Some((char::from_u32(u32::from(next.unit))?, next.bytes))
                 }
+                // (A byte the code page has no character for, 1253's
+                // 0xAA, 0xD2 and 0xFF, is none: mbstowcs fails there,
+                // testdata/crtlocale-dbcs-*.txt, #963.)
+                None if unicode::cp_refuses(cp, first) => None,
                 None => Some((char::from_u32(u32::from(unicode::cp_unit(cp, first)))?, 1)),
             },
             Ctype::Utf8 => {
@@ -164,6 +168,34 @@ impl Ctype {
                 Some((text.chars().next()?, length))
             }
         }
+    }
+
+    /// The unit MultiByteToWideChar without MB_ERR_INVALID_CHARS gives a
+    /// byte at the start of `bytes` that is no character of a code
+    /// page (1253's 0xAA is U+F8F9, 932's 0xFF U+F8F3): mbtowc and
+    /// mbstowcs write it before they fail (#963). None for anything else
+    /// (a lead byte cut short, a locale that is no code page).
+    pub fn refused_unit(self, bytes: &[u8]) -> Option<u16> {
+        let Ctype::CodePage(cp) = self else { return None };
+        let &first = bytes.first()?;
+        match unicode::dbcs(cp) {
+            Some(table) if table.is_lead(first) => None,
+            Some(table) => Some(table.next(bytes).unit),
+            None => Some(unicode::cp_unit(cp, first)),
+        }
+    }
+
+    /// Where `widen` stops: the unit of the byte that is no character
+    /// (`refused_unit`), if it has one.
+    pub fn widen_failure(self, bytes: &[u8]) -> Option<u16> {
+        let mut at = 0;
+        while at < bytes.len() {
+            match self.character(&bytes[at..]) {
+                Some((_, length)) => at += length,
+                None => return self.refused_unit(&bytes[at..]),
+            }
+        }
+        None
     }
 
     /// What wcstombs writes of `units` (no terminator among them) into
@@ -199,8 +231,9 @@ impl Ctype {
                         return Narrowed { bytes, terminated: false, failed };
                     }
                     match self.bytes_of(unit) {
-                        // (Not measured: a character of two bytes with
-                        // room for one. Nothing of it is written.)
+                        // (A character of two bytes with room for one:
+                        // nothing of it is written, "wcstombs_l
+                        // loc=.932 ... n=1 => ret=0", #963.)
                         Some(of) if bytes.len() + of.len() > most => return Narrowed { bytes, terminated: false, failed },
                         Some(of) => bytes.extend(of),
                         None => {
@@ -257,10 +290,26 @@ impl Ctype {
 
     /// How many characters the bytes are (_mbstrlen), looking at no more
     /// than `most` bytes (_mbstrnlen); None: a byte among them is no
-    /// character (EILSEQ; UTF-8 only).
+    /// character (EILSEQ; UTF-8 and the double-byte code pages).
+    ///
+    /// In a double-byte code page (#963, testdata/crtlocale-dbcs-*.txt)
+    /// the first `most` bytes are checked, a lead byte they cut short
+    /// being none ("mbstrnlen_l loc=.932 src=928661 n=1 => ret=-1"), and
+    /// a string as long as `most` or longer is `most`, whatever its
+    /// characters (n=2 and n=3 of that string: 2 and 3).
     pub fn characters(self, bytes: &[u8], most: usize) -> Option<usize> {
         if self != Ctype::Utf8 && !self.double_byte() {
             return Some(bytes.len().min(most));
+        }
+        if let (Ctype::CodePage(cp), true) = (self, most != usize::MAX) {
+            let table = unicode::dbcs(cp)?;
+            let span = &bytes[..bytes.len().min(most)];
+            if !table.to_wide(span).1 {
+                return None;
+            }
+            if bytes.len() >= most {
+                return Some(most);
+            }
         }
         let (mut at, mut count) = (0, 0);
         while at < bytes.len() && at < most {
@@ -376,6 +425,10 @@ const LANGUAGES: &[(&str, &str, &str, u32)] = &[
     ("French", "France", "fr-FR", 0x040C),
     ("Czech", "Czechia", "cs-CZ", 0x0405),
     ("Ukrainian", "Ukraine", "uk-UA", 0x0422),
+    // (#963: "Japanese_Japan.932", "ja-JP" and "Greek_Greece.1253" in
+    // the UCRT, testdata/crtlocale-dbcs-*.txt.)
+    ("Japanese", "Japan", "ja-JP", 0x0411),
+    ("Greek", "Greece", "el-GR", 0x0408),
 ];
 
 /// A locale name as setlocale takes it: the name it gives back and how
@@ -403,7 +456,14 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
         *found
     };
     let ctype = match code_page.map(str::to_ascii_lowercase).as_deref() {
-        None | Some("acp") => Ctype::CodePage(unicode::code_page_of_language(langid)),
+        // (Japanese's code page is 932, Greek's 1253; their OEM ones,
+        // 932 and 737, OTW does not take here.)
+        None | Some("acp") => Ctype::CodePage(match langid {
+            0x0411 => 932,
+            0x0408 => 1253,
+            _ => unicode::code_page_of_language(langid),
+        }),
+        Some("ocp") if matches!(langid, 0x0411 | 0x0408) => return None,
         Some("ocp") => Ctype::CodePage(unicode::oem_code_page_of_language(langid)),
         Some("utf8" | "utf-8") => Ctype::Utf8,
         Some(number) => Ctype::CodePage(number.parse().ok()?),
