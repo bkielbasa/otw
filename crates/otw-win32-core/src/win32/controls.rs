@@ -71,7 +71,7 @@ fn redraw(ctx: &ApiContext, hwnd: u32) {
 
 /// Ask the parent for control colours through WM_CTLCOLOR*; returns
 /// (text, background, brush fill).
-fn control_colors(
+pub fn control_colors(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,

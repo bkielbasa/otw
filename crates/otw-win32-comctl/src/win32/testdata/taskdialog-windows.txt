@@ -1386,3 +1386,472 @@ dialog 124 (flags 000000c0, common buttons 00):
   ink rows 161-173, columns 11-45
  returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
 done
+round 959 (run 50496667160, Windows 10.0.26100): SysLink alone, and dialogs 900 to 905
+r959 l pass 0: made yes; style 50000000; text "Content with <a href="one">the first link</a> and <A HREF="two" id="second">another</A>, and <a>one without a target</a>." (length 121); messages while made: WM_CTLCOLORSTATIC WM_NOTIFY(-12) WM_CTLCOLORSTATIC WM_NOTIFY(-12)
+r959 l items as made: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_GETIDEALHEIGHT 15; LM_GETIDEALSIZE: 0:15,340x15 1:0,0x0 50:120,50x120 100:60,90x60 150:45,134x45 330:30,303x30 1000:15,340x15
+r959 l hit row 0: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 1: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 2: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 3: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 4: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 5: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 6: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 7: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 8: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 9: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 10: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 11: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 12: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 13: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 14: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 15: 0-330:-1
+r959 l hit row 16: 0-330:-1
+r959 l hit row 17: 0-330:-1
+r959 l hit row 18: 0-330:-1
+r959 l hit row 19: 0-330:-1
+r959 l hit row 20: 0-330:-1
+r959 l hit row 21: 0-330:-1
+r959 l hit row 22: 0-330:-1
+r959 l hit row 23: 0-330:-1
+r959 l hit row 24: 0-330:-1
+r959 l hit row 25: 0-330:-1
+r959 l hit row 26: 0-330:-1
+r959 l hit row 27: 0-330:-1
+r959 l hit row 28: 0-330:-1
+r959 l hit row 29: 0-330:-1
+r959 ink SysLink 330 x 30 (PrintWindow 1, 330 x 30, background f0f0f0): rows 3-14 [ 0-43:000000 46-69:000000 72-134:0066cc 137-157:000000 160-203:003687 207-227:000000 230-303:0066cc ] rows 19-30 [ 0-34:600036 ]
+r959 l WM_GETDLGCODE: 100; with a Tab message 100; with a Return message 100
+r959 l press on the first link (75,4 / 163,4 / 233,4): focus the link, capture none, told: WM_NOTIFY(-7)
+r959 l items press on the first link: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release there (75,4 / 163,4 / 233,4): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items release there: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the second (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on the second: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on plain text (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on plain text (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on the first link (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release on the first link: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the third (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on the third: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l move off (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items move off: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release off it (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release off it: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l a double click on the first (75,4 / 163,4 / 233,4): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items a double click on the first: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l focused: told: WM_NOTIFY(-7)
+r959 l items focused: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 1 1 1, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Return: answered 1 1 1, focus the link, told:
+r959 l items Return: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Space: answered 1 1 1, focus the link, told:
+r959 l items Space: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Left: answered 1 1 1, focus the link, told:
+r959 l items Left: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Right: answered 1 1 1, focus the link, told:
+r959 l items Right: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Home: answered 1 1 1, focus the link, told:
+r959 l items Home: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key End: answered 1 1 1, focus the link, told:
+r959 l items End: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus gone: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus back: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_SETITEM disabled 1; pressed: told:
+r959 l LM_SETITEM url 1, of item 9 0
+r959 l items after LM_SETITEM: 0:1 state 1 id "" url "one"; 1:1 state 6 id "second" url "changed"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 ink SysLink, the first off, the second visited (PrintWindow 1, 330 x 30, background f0f0f0): rows 0-15 [ 0-43:000000 46-69:000000 72-134:000000 137-157:000000 160-203:003687 207-227:000000 230-303:0066cc ] rows 19-30 [ 0-34:600036 ]
+r959 l WM_SETTEXT 1: text "Plain, <a href="x">one</a>."; told:
+r959 l items after WM_SETTEXT: 0:1 state 2 id "" url "x"; 1:0 state 0 id "" url ""; 2:0 state 0 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l pass 1: made yes; style 50000000; text "Content with <a href="one">the first link</a> and <A HREF="two" id="second">another</A>, and <a>one without a target</a>." (length 121); messages while made: WM_CTLCOLORSTATIC WM_NOTIFY(-12) WM_CTLCOLORSTATIC WM_NOTIFY(-12)
+r959 l items as made: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_GETIDEALHEIGHT 15; LM_GETIDEALSIZE: 0:15,340x15 1:0,0x0 50:120,50x120 100:60,90x60 150:45,134x45 330:30,303x30 1000:15,340x15
+r959 l hit row 0: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 1: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 2: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 3: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 4: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 5: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 6: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 7: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 8: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 9: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 10: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 11: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 12: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 13: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 14: 0-72:-1 72-134:0 134-150:-1
+r959 l hit row 15: 0-150:-1
+r959 l hit row 16: 0-150:-1
+r959 l hit row 17: 0-150:-1
+r959 l hit row 18: 0-150:-1
+r959 l hit row 19: 0-150:-1
+r959 l hit row 20: 0-150:-1
+r959 l hit row 21: 0-150:-1
+r959 l hit row 22: 0-150:-1
+r959 l hit row 23: 0-150:-1
+r959 l hit row 24: 0-150:-1
+r959 l hit row 25: 0-150:-1
+r959 l hit row 26: 0-150:-1
+r959 l hit row 27: 0-150:-1
+r959 l hit row 28: 0-150:-1
+r959 l hit row 29: 0-150:-1
+r959 l hit row 30: 0-150:-1
+r959 l hit row 31: 0-150:-1
+r959 l hit row 32: 0-150:-1
+r959 l hit row 33: 0-150:-1
+r959 l hit row 34: 0-150:-1
+r959 l hit row 35: 0-150:-1
+r959 l hit row 36: 0-150:-1
+r959 l hit row 37: 0-150:-1
+r959 l hit row 38: 0-150:-1
+r959 l hit row 39: 0-150:-1
+r959 l hit row 40: 0-150:-1
+r959 l hit row 41: 0-150:-1
+r959 l hit row 42: 0-150:-1
+r959 l hit row 43: 0-150:-1
+r959 l hit row 44: 0-150:-1
+r959 l hit row 45: 0-150:-1
+r959 l hit row 46: 0-150:-1
+r959 l hit row 47: 0-150:-1
+r959 l hit row 48: 0-150:-1
+r959 l hit row 49: 0-150:-1
+r959 l hit row 50: 0-150:-1
+r959 l hit row 51: 0-150:-1
+r959 l hit row 52: 0-150:-1
+r959 l hit row 53: 0-150:-1
+r959 l hit row 54: 0-150:-1
+r959 l hit row 55: 0-150:-1
+r959 l hit row 56: 0-150:-1
+r959 l hit row 57: 0-150:-1
+r959 l hit row 58: 0-150:-1
+r959 l hit row 59: 0-150:-1
+r959 ink SysLink 150 x 60 (PrintWindow 1, 150 x 60, background f0f0f0): rows 3-12 [ 0-43:000000 46-69:000000 72-89:0066cc 92-112:0066cc 116-134:0066cc ] rows 13-14 [ 72-134:0066cc ] rows 18-29 [ 0-20:000000 23-66:003687 70-90:000000 93-113:0066cc ] rows 33-45 [ 0-87:600036 ]
+r959 l WM_GETDLGCODE: 100; with a Tab message 100; with a Return message 100
+r959 l press on the first link (75,4 / 26,18 / 96,18): focus the link, capture none, told: WM_NOTIFY(-7)
+r959 l items press on the first link: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release there (75,4 / 26,18 / 96,18): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items release there: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the second (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items press on the second: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on plain text (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items release on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on plain text (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items press on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on the first link (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items release on the first link: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the third (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items press on the third: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l move off (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items move off: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release off it (75,4 / 26,18 / 96,18): focus the link, capture none, told:
+r959 l items release off it: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l a double click on the first (75,4 / 26,18 / 96,18): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items a double click on the first: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l focused: told: WM_NOTIFY(-7)
+r959 l items focused: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 1 1 1, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Return: answered 1 1 1, focus the link, told:
+r959 l items Return: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Space: answered 1 1 1, focus the link, told:
+r959 l items Space: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Left: answered 1 1 1, focus the link, told:
+r959 l items Left: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Right: answered 1 1 1, focus the link, told:
+r959 l items Right: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Home: answered 1 1 1, focus the link, told:
+r959 l items Home: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key End: answered 1 1 1, focus the link, told:
+r959 l items End: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus gone: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus back: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_SETITEM disabled 1; pressed: told:
+r959 l LM_SETITEM url 1, of item 9 0
+r959 l items after LM_SETITEM: 0:1 state 1 id "" url "one"; 1:1 state 6 id "second" url "changed"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 ink SysLink, the first off, the second visited (PrintWindow 1, 150 x 60, background f0f0f0): rows 0-15 [ 0-43:000000 46-69:000000 72-134:000000 ] rows 18-29 [ 0-20:000000 23-66:003687 70-90:000000 93-113:0066cc ] rows 33-45 [ 0-87:600036 ]
+r959 l WM_SETTEXT 1: text "Plain, <a href="x">one</a>."; told:
+r959 l items after WM_SETTEXT: 0:1 state 2 id "" url "x"; 1:0 state 0 id "" url ""; 2:0 state 0 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l pass 2: made yes; style 50010001; text "Content with <a href="one">the first link</a> and <A HREF="two" id="second">another</A>, and <a>one without a target</a>." (length 121); messages while made: WM_CTLCOLORSTATIC WM_NOTIFY(-12) WM_CTLCOLORSTATIC WM_NOTIFY(-12)
+r959 l items as made: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_GETIDEALHEIGHT 15; LM_GETIDEALSIZE: 0:15,340x15 1:0,0x0 50:120,50x120 100:60,90x60 150:45,134x45 330:30,303x30 1000:15,340x15
+r959 l hit row 0: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 1: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 2: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 3: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 4: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 5: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 6: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 7: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 8: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 9: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 10: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 11: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 12: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 13: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 14: 0-72:-1 72-134:0 134-160:-1 160-201:1 201-230:-1 230-330:2
+r959 l hit row 15: 0-330:-1
+r959 l hit row 16: 0-330:-1
+r959 l hit row 17: 0-330:-1
+r959 l hit row 18: 0-330:-1
+r959 l hit row 19: 0-330:-1
+r959 l hit row 20: 0-330:-1
+r959 l hit row 21: 0-330:-1
+r959 l hit row 22: 0-330:-1
+r959 l hit row 23: 0-330:-1
+r959 l hit row 24: 0-330:-1
+r959 l hit row 25: 0-330:-1
+r959 l hit row 26: 0-330:-1
+r959 l hit row 27: 0-330:-1
+r959 l hit row 28: 0-330:-1
+r959 l hit row 29: 0-330:-1
+r959 ink SysLink transparent (PrintWindow 1, 330 x 30, background f0f0f0): rows 3-14 [ 0-43:000000 46-69:000000 72-134:0066cc 137-157:000000 160-203:003687 207-227:000000 230-303:0066cc ] rows 19-30 [ 0-34:600036 ]
+r959 l WM_GETDLGCODE: 100; with a Tab message 100; with a Return message 100
+r959 l press on the first link (75,4 / 163,4 / 233,4): focus the link, capture none, told: WM_NOTIFY(-7)
+r959 l items press on the first link: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release there (75,4 / 163,4 / 233,4): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items release there: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the second (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on the second: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on plain text (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on plain text (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on plain text: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release on the first link (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release on the first link: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l press on the third (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items press on the third: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l move off (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items move off: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l release off it (75,4 / 163,4 / 233,4): focus the link, capture none, told:
+r959 l items release off it: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l a double click on the first (75,4 / 163,4 / 233,4): focus the link, capture none, told: NM_CLICK(link 0, state 0, mask 0, id "", url "one")
+r959 l items a double click on the first: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l focused: told: WM_NOTIFY(-7)
+r959 l items focused: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 3 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 0 0 0, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 3 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Tab: answered 1 1 1, focus the link, told:
+r959 l items Tab: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Return: answered 1 1 1, focus the link, told:
+r959 l items Return: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Space: answered 1 1 1, focus the link, told:
+r959 l items Space: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Left: answered 1 1 1, focus the link, told:
+r959 l items Left: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Right: answered 1 1 1, focus the link, told:
+r959 l items Right: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key Home: answered 1 1 1, focus the link, told:
+r959 l items Home: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l key End: answered 1 1 1, focus the link, told:
+r959 l items End: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus gone: 0:1 state 2 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l items focus back: 0:1 state 3 id "" url "one"; 1:1 state 2 id "second" url "two"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 l LM_SETITEM disabled 1; pressed: told:
+r959 l LM_SETITEM url 1, of item 9 0
+r959 l items after LM_SETITEM: 0:1 state 1 id "" url "one"; 1:1 state 6 id "second" url "changed"; 2:1 state 2 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 ink SysLink, the first off, the second visited (PrintWindow 1, 330 x 30, background f0f0f0): rows 0-15 [ 0-43:000000 46-69:000000 72-134:000000 137-157:000000 160-203:003687 207-227:000000 230-303:0066cc ] rows 19-30 [ 0-34:600036 ]
+r959 l WM_SETTEXT 1: text "Plain, <a href="x">one</a>."; told:
+r959 l items after WM_SETTEXT: 0:1 state 2 id "" url "x"; 1:0 state 0 id "" url ""; 2:0 state 0 id "" url ""; 3:0 state 0 id "" url ""; 4:0 state 0 id "" url "";
+r959 dialog 900, hyperlinks pressed with the mouse and keys (flags 00000001, common buttons 09):
+ opened: class "#32770", title "TaskProbe", window 366 x 206 at (321,226), client 350 x 167, style 86c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,167) 350 x 167, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(340,76) 330 x 30, style 56000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "Content with <a href="one">the first link</a> and <A HREF="two">another</A>, an", (10,46)-(340,76) 330 x 30, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (190,100)-(262,123) 72 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (190,100)-(262,123) 72 x 23, style 50000001, ex style 00000000, hidden; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (268,100)-(340,123) 72 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (268,100)-(340,123) 72 x 23, style 50000000, ex style 00000000, hidden; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,143)-(340,158) 330 x 15, style 56000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "With <a href="foot">a footer link</a>.", (10,143)-(340,158) 330 x 15, style 50000001, ex style 00000000, hidden
+ SysLink windows: 3
+ link 0 "Content with <a href="one">the first link</a> and <A HREF="two">another</A>, and <a>one without a target</a>." item 0 at 75,4 pressed: the callback saw; focus in it
+ link 0 item 0 released: the callback saw 3("one")
+ link 0 "Content with <a href="one">the first link</a> and <A HREF="two">another</A>, and <a>one without a target</a>." item 1 at 163,4 pressed: the callback saw; focus in it
+ link 0 item 1 released: the callback saw 3("two")
+ link 0 "Content with <a href="one">the first link</a> and <A HREF="two">another</A>, and <a>one without a target</a>." item 2 at 233,4 pressed: the callback saw; focus in it
+ link 0 item 2 released: the callback saw 3("")
+ link 0: focused, Tab, Return: the callback saw; focus in it
+ link 1: focused, Tab, Return: the callback saw; focus in it
+ link 2 "With <a href="foot">a footer link</a>." item 0 at 31,4 pressed: the callback saw; focus in it
+ link 2 item 0 released: the callback saw 3("foot")
+ link 2: focused, Tab, Return: the callback saw; focus in it
+ Tab order: "SysLink" "With <a href"; "SysLink" "With <a href"; "SysLink" "Content with"; "SysLink" "Content with"; "SysLink" "Content with"; "Button" "OK"; "Button" "Cancel"; "SysLink" "With <a href";
+ returned 00000000, button 1, radio 77, verified 0 after 4 ticks; the callback saw 2(1) 5(0)
+r959 dialog 901, TDM_NAVIGATE_PAGE to a page with radio buttons and a default one (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 210 at (321,224), client 350 x 171, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,171) 350 x 171, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,76)-(330,93) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,76)-(330,93) 310 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,98)-(330,115) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,98)-(330,115) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,139)-(340,162) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,139)-(340,162) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_NAVIGATE_PAGE answered 00000000; the callback so far: 7(0) 0(0) 6(200) 7(0)
+ after TDM_NAVIGATE_PAGE: class "#32770", title "TaskProbe two", window 366 x 217 at (321,224), client 350 x 178, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,178) 350 x 178, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,61)-(330,78) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Three", (20,61)-(330,78) 310 x 17, style 50002409, ex style 00000000; label 30 wide in "Segoe UI" -12, ideal 48x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,83)-(330,100) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Four", (20,83)-(330,100) 310 x 17, style 50012409, ex style 00000000; label 24 wide in "Segoe UI" -12, ideal 42x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,105)-(330,122) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Five", (20,105)-(330,122) 310 x 17, style 50002409, ex style 00000000; label 21 wide in "Segoe UI" -12, ideal 39x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,146)-(340,169) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,146)-(340,169) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 203, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 6(200) 7(0) 1(0) 2(1) 5(0)
+r959 dialog 902, a progress bar above command links (flags 00000210, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 233 at (321,212), client 350 x 194, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,194) 350 x 194, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,86)-(340,143) 330 x 57, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (10,86)-(340,143) 330 x 57, style 5000200f, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,143)-(340,184) 330 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (10,143)-(340,184) 330 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+r959 dialog 903, both progress bar flags (flags 00000600, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000008, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+r959 dialog 904, TDM_NAVIGATE_PAGE to a page with TDF_NO_DEFAULT_RADIO_BUTTON (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 210 at (321,224), client 350 x 171, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,171) 350 x 171, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,76)-(330,93) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,76)-(330,93) 310 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,98)-(330,115) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,98)-(330,115) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,139)-(340,162) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,139)-(340,162) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_NAVIGATE_PAGE answered 00000000; the callback so far: 7(0) 0(0) 6(200) 7(0)
+ after TDM_NAVIGATE_PAGE: class "#32770", title "TaskProbe two", window 366 x 217 at (321,224), client 350 x 178, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,178) 350 x 178, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,61)-(330,78) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Three", (20,61)-(330,78) 310 x 17, style 50002409, ex style 00000000; label 30 wide in "Segoe UI" -12, ideal 48x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,83)-(330,100) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Four", (20,83)-(330,100) 310 x 17, style 50002409, ex style 00000000; label 24 wide in "Segoe UI" -12, ideal 42x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,105)-(330,122) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Five", (20,105)-(330,122) 310 x 17, style 50002409, ex style 00000000; label 21 wide in "Segoe UI" -12, ideal 39x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,146)-(340,169) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,146)-(340,169) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 6(200) 7(0) 1(0) 2(1) 5(0)
+r959 dialog 905, a progress bar above command links, with an icon (flags 00000210, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 233 at (321,212), client 350 x 194, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,194) 350 x 194, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,46)-(52,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (52,46)-(52,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,46)-(52,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (52,46)-(52,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,46)-(52,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (52,46)-(52,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,56)-(52,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (52,56)-(52,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,61)-(340,76) 288 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (52,61)-(340,76) 288 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,86)-(340,143) 288 x 57, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (52,86)-(340,143) 288 x 57, style 5000200f, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,143)-(340,184) 288 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (52,143)-(340,184) 288 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)

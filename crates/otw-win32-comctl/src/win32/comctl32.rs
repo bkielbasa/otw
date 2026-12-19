@@ -160,7 +160,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PropertySheetW" | "PropertySheetA" | "PropertySheet" | "CreatePropertySheetPageW"
         | "CreatePropertySheetPageA" | "CreatePropertySheetPage" | "DestroyPropertySheetPage" => 1,
-        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" | "OTW_UpDownProc" | "OTW_TrackbarProc" => 4,
+        "OTW_PropSheetProc" | "OTW_TabProc" | "OTW_ListViewProc" | "OTW_HeaderProc" | "OTW_LabelEditProc" | "OTW_DateTimeProc" | "OTW_MonthCalProc" | "OTW_UpDownProc" | "OTW_TrackbarProc" | "OTW_SysLinkProc" => 4,
         "OTW_UpDownBuddyProc" | "OTW_TooltipSubclassProc" => 6,
         _ => return None,
     })
@@ -198,6 +198,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_TrackbarProc" => crate::win32::trackbar::trackbar_proc(ctx, memory, args[0], args[1], args[2], args[3]),
+        "OTW_SysLinkProc" => crate::win32::syslink::syslink_proc(ctx, memory, args[0], args[1], args[2], args[3]),
         "OTW_UpDownBuddyProc" => crate::win32::updown::buddy_proc(ctx, memory, args[0], args[1], args[2], args[3], args[5]),
         "OTW_TooltipSubclassProc" => crate::win32::tooltips::subclass_proc(ctx, memory, args[0], args[1], args[2], args[3], args[5]),
         _ => return None,
@@ -6000,6 +6001,7 @@ impl crate::win32::dlls::Dll for CommonControls {
             "OTW_MonthCalProc" => crate::win32::monthcal::month_cal_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_UpDownProc" => crate::win32::updown::updown_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TrackbarProc" => crate::win32::trackbar::trackbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_SysLinkProc" => crate::win32::syslink::syslink_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TreeViewProc" => treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_RebarProc" => rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
             "OTW_TooltipProc" => crate::win32::tooltips::tooltip_proc(ctx, memory, hwnd, msg, wparam, lparam),

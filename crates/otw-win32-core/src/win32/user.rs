@@ -3604,8 +3604,8 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         ("RichEdit20W", "OTW_RichEditProc", 0x08, 6),
         ("RichEdit20A", "OTW_RichEditProc", 0x08, 6),
         ("RICHEDIT50W", "OTW_RichEditProc", 0x08, 6),
-        // COMCTL32 6's link control, shown as its text.
-        ("SysLink", "OTW_StaticProc", 0x08, 16),
+        // COMCTL32 6's link control (#960).
+        ("SysLink", "OTW_SysLinkProc", 0x08, 16),
         ("OTW_ColorPanel", "OTW_ColorPanelProc", 0x08, 0),
         ("ToolbarWindow32", "OTW_ToolbarProc", 0x08, 0),
         ("msctls_statusbar32", "OTW_StatusProc", 0x08, 0),

@@ -26,7 +26,9 @@
 //! - the dialog's messages answer 0, but the progress bar's: the range,
 //!   the position and the state answer the ones before.
 //!
-//! Not here (follow-ups): hyperlinks that can be clicked.
+//! - with TDF_ENABLE_HYPERLINKS the content, the expanded information
+//!   and the footer are SysLinks (`syslink`), and a link clicked tells
+//!   TDN_HYPERLINK_CLICKED with its href.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -65,6 +67,7 @@ const TDCBF_CANCEL_BUTTON: u32 = 0x8;
 pub const TDN_CREATED: u32 = 0;
 pub const TDN_NAVIGATED: u32 = 1;
 pub const TDN_BUTTON_CLICKED: u32 = 2;
+pub const TDN_HYPERLINK_CLICKED: u32 = 3;
 pub const TDN_TIMER: u32 = 4;
 pub const TDN_DESTROYED: u32 = 5;
 pub const TDN_RADIO_BUTTON_CLICKED: u32 = 6;
@@ -97,6 +100,7 @@ const WS_GROUP: u32 = 0x0002_0000;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WM_CLOSE: u32 = 0x0010;
 const WM_COMMAND: u32 = 0x0111;
+const WM_NOTIFY: u32 = 0x004E;
 const WM_TIMER: u32 = 0x0113;
 const WM_HELP: u32 = 0x0053;
 const IDOK: u32 = 1;
@@ -411,7 +415,7 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
             .collect()
     };
     let (buttons, radios) = (list(memory, button_count, buttons), list(memory, radio_count, radios));
-    let mut config = Config {
+    let config = Config {
         owner,
         instance,
         flags,
@@ -434,11 +438,6 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
         data,
         width,
     };
-    if flags & TDF_ENABLE_HYPERLINKS != 0 {
-        for element in [&mut config.content, &mut config.expanded, &mut config.footer] {
-            *element = without_links(element);
-        }
-    }
     Some(config)
 }
 
@@ -468,11 +467,28 @@ pub fn without_links(text: &[u16]) -> Vec<u16> {
 
 /// Tell the dialog's callback; its answer (S_OK without one).
 fn tell(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, wparam: u32) -> u32 {
+    tell_with(ctx, memory, hwnd, code, wparam, 0)
+}
+
+fn tell_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, wparam: u32, lparam: u32) -> u32 {
     let Some((callback, data)) = with_task(ctx, hwnd, |t| (t.config.callback, t.config.data)) else { return S_OK };
     if callback == 0 {
         return S_OK;
     }
-    memory.call_guest_at(callback, &[u64::from(hwnd), u64::from(code), u64::from(wparam), 0, data]).unwrap_or(0) as u32
+    memory.call_guest_at(callback, &[u64::from(hwnd), u64::from(code), u64::from(wparam), u64::from(lparam), data]).unwrap_or(0) as u32
+}
+
+/// The configuration as it is shown and measured: with
+/// TDF_ENABLE_HYPERLINKS, the content, expanded information and footer
+/// without their `<a>` marks.
+fn as_shown(config: &Config) -> Config {
+    let mut shown = config.clone();
+    if config.flags & TDF_ENABLE_HYPERLINKS != 0 {
+        for element in [&mut shown.content, &mut shown.expanded, &mut shown.footer] {
+            *element = without_links(element);
+        }
+    }
+    shown
 }
 
 /// Where a task dialog's parts go in its client area.
@@ -876,7 +892,8 @@ fn title_of(ctx: &ApiContext, config: &Config) -> Vec<u16> {
 /// measured (a static breaks lines at line feeds): content, expanded
 /// information, footer, main instruction.
 fn plan_of(ctx: &ApiContext, task: &Task) -> (Layout, [Vec<u16>; 4]) {
-    let (config, shell, big) = (&task.config, controls::shell_dialog_font(ctx), task.font);
+    let shown_config = as_shown(&task.config);
+    let (config, shell, big) = (&shown_config, controls::shell_dialog_font(ctx), task.font);
     let hdc = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Memory);
     let font = |main: bool| {
         if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
@@ -944,11 +961,20 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
             }
         }
     }
-    // SS_NOPREFIX: the texts are shown as they are.
+    // SS_NOPREFIX: the texts are shown as they are; with
+    // TDF_ENABLE_HYPERLINKS the content, expanded information and footer
+    // are SysLinks of their markup, LWS_TRANSPARENT (#960; `taskdlg.c`
+    // round 959, run 50496667160, dialog 900: 50000001).
+    let hyperlinks = config.flags & TDF_ENABLE_HYPERLINKS != 0;
     let mut elements = [0u32; 4];
     for (index, rect) in [plan.content, plan.expanded, plan.footer, plan.main].into_iter().enumerate() {
         if let Some(rect) = rect {
-            elements[index] = child(memory, "Static", &texts[index], 0x80, rect, 0xFFFF);
+            elements[index] = if hyperlinks && index < 3 {
+                let markup = [&config.content, &config.expanded, &config.footer][index];
+                child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT, rect, 0xFFFF)
+            } else {
+                child(memory, "Static", &texts[index], 0x80, rect, 0xFFFF)
+            };
         }
     }
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(elements[3]) {
@@ -1355,6 +1381,25 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             }
             1
         }
+        // A hyperlink clicked (NM_CLICK) or entered (NM_RETURN) in the
+        // content, expanded information or footer: TDN_HYPERLINK_CLICKED
+        // with its href ("" without one; #960, `taskdlg.c` round 959, run
+        // 50496667160, dialog 900: "one", "two", "", "foot").
+        WM_NOTIFY if lparam != 0 => {
+            let ptr = memory.ptr_size();
+            let from = memory.read_u32(lparam).unwrap_or(0);
+            let code = memory.read_u32(lparam + 2 * ptr).unwrap_or(0);
+            if (code == crate::win32::syslink::NM_CLICK || code == crate::win32::syslink::NM_RETURN) && from != 0 && task.elements[..3].contains(&from) {
+                let header = if ptr == 8 { 24 } else { 12 };
+                let item = memory.read_u32(lparam + header + 4).unwrap_or(0) as usize;
+                let url = crate::win32::syslink::url_of(ctx, from, item).unwrap_or_default();
+                let at = user::scratch(ctx, 2 * url.len() as u32 + 2);
+                unicode::write_wide(memory, at, &url, true);
+                tell_with(ctx, memory, hwnd, TDN_HYPERLINK_CLICKED, 0, at);
+                user::free_scratch(ctx, at);
+            }
+            0
+        }
         // Its title bar's close (Escape is IDCANCEL's WM_COMMAND).
         WM_CLOSE => {
             if task.config.cancellable() {
@@ -1444,10 +1489,8 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
         // again for the new text, where it is; TDM_UPDATE_ELEMENT_TEXT
         // puts the text in the room the element has.
         TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT if wparam < 4 => {
-            let mut units = text(ctx, memory, task.config.instance, u64::from(lparam));
-            if task.config.flags & TDF_ENABLE_HYPERLINKS != 0 && wparam != 3 {
-                units = without_links(&units);
-            }
+            let units = text(ctx, memory, task.config.instance, u64::from(lparam));
+            let markup = task.config.flags & TDF_ENABLE_HYPERLINKS != 0 && wparam != 3;
             let changed = with_task(ctx, hwnd, |t| {
                 let element = [&mut t.config.content, &mut t.config.expanded, &mut t.config.footer, &mut t.config.main];
                 *element.into_iter().nth(wparam as usize).unwrap() = units.clone();
@@ -1459,11 +1502,16 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
                 rebuild(ctx, memory, hwnd);
             } else {
                 let control = task.elements[wparam as usize];
-                let mut shared = ctx.shared.borrow_mut();
-                if let Some(window) = shared.gui.window_mut(control) {
-                    window.title = String::from_utf16_lossy(&texts[wparam as usize]);
+                {
+                    let mut shared = ctx.shared.borrow_mut();
+                    if let Some(window) = shared.gui.window_mut(control) {
+                        window.title = String::from_utf16_lossy(if markup { &units } else { &texts[wparam as usize] });
+                    }
+                    user::invalidate(&mut shared.gui, control, None, true, false);
                 }
-                user::invalidate(&mut shared.gui, control, None, true, false);
+                if markup {
+                    crate::win32::syslink::reread(ctx, control);
+                }
             }
             answer(0)
         }
@@ -1556,6 +1604,11 @@ mod tests {
         refuse: u32,
         /// Answer TDN_TIMER with S_FALSE.
         restart: bool,
+        /// TDN_HYPERLINK_CLICKED's hrefs.
+        hrefs: Vec<String>,
+        /// The process, for the dialog's procedure called as a
+        /// program's would be (a control's WM_NOTIFY to it).
+        ctx: Option<ApiContext>,
     }
 
     impl GuestMemory for Program {
@@ -1571,11 +1624,25 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             self.memory.ptr_size()
         }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            let ctx = self.ctx.clone()?;
+            if ctx.procs.get(&func).map(String::as_str) != Some("OTW_TaskDialogProc") {
+                return None;
+            }
+            Some(u64::from(task_proc(&ctx, self, args[0] as u32, args[1] as u32, args[2] as u32, args[3] as u32)))
+        }
         fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
-            assert_eq!(func, CALLBACK);
+            if func != CALLBACK {
+                return self.call_guest_wide(func as u32, args);
+            }
             assert_eq!(args.len(), 5, "callback(hwnd, code, wParam, lParam, data)");
             assert_eq!(args[4], DATA, "lpCallbackData whole");
             self.seen.push((args[1] as u32, args[2] as u32));
+            if args[1] as u32 == TDN_HYPERLINK_CLICKED {
+                let bytes = self.memory.read_bytes(args[3] as u32, 200).unwrap();
+                let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+                self.hrefs.push(String::from_utf16_lossy(&units));
+            }
             if args[1] as u32 == TDN_BUTTON_CLICKED && self.refuse > 0 {
                 self.refuse -= 1;
                 return Some(1);
@@ -1600,7 +1667,8 @@ mod tests {
             shared.x64 = ptr_size == 8;
             shared.gui.screen = (1024, 768);
         }
-        (ctx, Program { memory: Sparse::new(ptr_size), seen: Vec::new(), refuse: 0, restart: false })
+        let program = Program { memory: Sparse::new(ptr_size), seen: Vec::new(), refuse: 0, restart: false, hrefs: Vec::new(), ctx: Some(ctx.clone()) };
+        (ctx, program)
     }
 
     fn units(text: &str) -> Vec<u16> {
@@ -1716,8 +1784,9 @@ mod tests {
             assert_eq!(at - AT, config_size(ptr), "{ptr}: packed");
             let config = read_config(&ctx, &mut p, AT).expect("read");
             assert_eq!((config.owner, config.instance, config.flags, config.common, config.icon), (0x100, 0x40_0000, 0x101, 0x9, 0xFFFF));
+            assert_eq!(as_shown(&config).content, units("See here."), "TDF_ENABLE_HYPERLINKS: a link's text plain as it is measured");
+            assert_eq!(config.content, units("See <a href=\"x\">here</a>."), "the markup kept, for the SysLink");
             assert_eq!((config.title, config.main, config.verification, config.footer), (units("Title"), units("Main"), units("Verify"), units("Footer")));
-            assert_eq!(config.content, units("See here."), "TDF_ENABLE_HYPERLINKS: a link's text plain");
             assert_eq!(config.buttons, [(100, units("First")), (101, units("Second"))]);
             assert_eq!((config.default_button, config.default_radio), (101, 200));
             assert_eq!(config.radios, [(200, units("Radio"))]);
@@ -2397,6 +2466,62 @@ mod tests {
             checked += 1;
         }
         assert_eq!((checked, exact, high), (910, 769, 910), "the dialogs replayed, as wide as Windows', as high");
+        // Dialogs 902 and 905 of run 50496667160: a progress bar 10 above
+        // command links, the panel's end 10 below them (350 x 194).
+        let links = vec![(100, units("The first\nA note about the first.")), (101, units("The second"))];
+        let config = Config { flags: TDF_SHOW_PROGRESS_BAR | TDF_USE_COMMAND_LINKS, buttons: links, main: units("The main instruction"), ..Config::default() };
+        for icon in [false, true] {
+            let plan = layout(&config, Shown { icon, ..Shown::default() }, &round959_measure);
+            let left = if icon { 52 } else { 10 };
+            assert_eq!((plan.client, plan.progress.map(|r| (r.left, r.top, r.bottom))), ((350, 194), Some((left, 61, 76))));
+            assert_eq!(plan.links.iter().map(|r| (r.top, r.height())).collect::<Vec<_>>(), [(86, 57), (143, 41)]);
+        }
+    }
+
+    /// #960: with TDF_ENABLE_HYPERLINKS the content and the footer are
+    /// SysLinks of their markup (LWS_TRANSPARENT), and a link pressed and
+    /// let go tells the callback TDN_HYPERLINK_CLICKED with its href, ""
+    /// without one (`taskdlg.c` round 959, run 50496667160, dialog 900).
+    #[test]
+    fn a_hyperlink_clicked_tells_the_callback_its_href() {
+        use crate::win32::syslink::{LM_HITTEST, LWS_TRANSPARENT};
+        let (ctx, mut p) = program(8);
+        let content = "See <a href=\"one\">the first</a> or <a>the second</a>.";
+        let config = Config { flags: TDF_ENABLE_HYPERLINKS, content: units(content), footer: units("A <a href=\"foot\">footer link</a>."), ..guests() };
+        let dialog = open(&ctx, &mut p, config);
+        let elements = with_task(&ctx, dialog, |t| t.elements).unwrap();
+        for (element, markup) in [(elements[0], content), (elements[2], "A <a href=\"foot\">footer link</a>.")] {
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(element).unwrap();
+            assert_eq!((window.class.as_str(), window.title.as_str(), user::full_style(window) & LWS_TRANSPARENT), ("SysLink", markup, LWS_TRANSPARENT));
+        }
+        // Where a link is: LM_HITTEST along its first line.
+        let spot = |p: &mut Program, link: u32, item: u32| -> u32 {
+            for x in 0..400 {
+                p.write_bytes(0x4_0000, &[0; 16 + 4280]).unwrap();
+                p.write_u32(0x4_0000, x).unwrap();
+                p.write_u32(0x4_0004, 3).unwrap();
+                if user::send(&ctx, p, link, LM_HITTEST, 0, 0x4_0000) == 1 && p.read_u32(0x4_000C) == Some(item) {
+                    return (3 << 16) | x;
+                }
+            }
+            panic!("no link {item}");
+        };
+        for (link, item, href) in [(elements[0], 0, "one"), (elements[0], 1, ""), (elements[2], 0, "foot")] {
+            let at = spot(&mut p, link, item);
+            p.seen.clear();
+            user::send(&ctx, &mut p, link, 0x0201, 1, at);
+            assert_eq!(p.seen, [], "a press alone tells nothing");
+            user::send(&ctx, &mut p, link, 0x0202, 0, at);
+            assert_eq!(p.seen, [(TDN_HYPERLINK_CLICKED, 0)]);
+            assert_eq!(p.hrefs.pop().as_deref(), Some(href));
+        }
+        // Let go elsewhere: nothing.
+        let (first, second) = (spot(&mut p, elements[0], 0), spot(&mut p, elements[0], 1));
+        p.seen.clear();
+        user::send(&ctx, &mut p, elements[0], 0x0201, 1, first);
+        user::send(&ctx, &mut p, elements[0], 0x0202, 0, second);
+        assert_eq!(p.seen, []);
     }
 
     /// #961: a page navigated to with a default radio button has it
