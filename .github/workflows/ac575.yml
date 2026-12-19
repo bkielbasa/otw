@@ -1,0 +1,20 @@
+name: ac575
+on:
+  push:
+    branches: [ci-ac575]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: winget portable upgrade (#575)
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: ./ac575-winget.ps1 -Out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac575
+          path: scripts/windows-oracle/out
