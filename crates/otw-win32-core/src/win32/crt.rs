@@ -2039,7 +2039,7 @@ fn cdecl(value: u32) -> Option<ApiOutcome> {
 
 /// FILE* layout: we keep the host handle in `_file` (offset 16) and an
 /// error/eof flag word in `_flag` (offset 12).
-fn file_handle(memory: &mut dyn GuestMemory, stream: u32) -> u32 {
+pub(crate) fn file_handle(memory: &mut dyn GuestMemory, stream: u32) -> u32 {
     memory.read_u32(stream + 16).unwrap_or(0)
 }
 

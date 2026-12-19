@@ -172,7 +172,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(0)
             }
         }
-        "IsValidCodePage" => ok(u32::from(matches!(args[0], 437 | 850 | 852 | 866 | 932 | 936 | 949 | 950 | 1250 | 1251 | 1252 | 20127 | 28591 | 65001))),
+        "IsValidCodePage" => ok(u32::from(matches!(args[0], 437 | 850 | 852 | 866 | 932 | 936 | 949 | 950 | 1250 | 1251 | 1252 | 1253 | 20127 | 28591 | 65001))),
         "GetCPInfo" => {
             // CPINFO: MaxCharSize 1, DefaultChar '?', no lead bytes; a
             // double-byte code page's 2 and its lead bytes' ranges, as

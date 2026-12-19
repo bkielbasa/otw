@@ -279,6 +279,8 @@ static const wchar_t W_ZAZ[] = {'Z', 'a', 0x17C, 0x20AC, 0};
 static const wchar_t W_BAD[] = {'a', 0x436, 'z', 0};
 static const wchar_t W_Z[] = {0x17C, 0};
 static const wchar_t W_ZZZ[] = {0x17C, 0x17C, 0x17C, 0};
+/* A character 1250 has only a best fit for, one it has, one it has none for. */
+static const wchar_t W_FIT[] = {0xB3, 0x142, 0x436, 'x', 0};
 static const char B_A[] = "a\xB3\x80";
 static const char B_U[] = "\xC5\xBCx";
 static const char B_BAD[] = "a\xC5";
@@ -307,6 +309,7 @@ static const FORMAT FORMATS[] = {
     {"w_hs_u", 1, L"[%hs]", (UINT_PTR)B_U},
     {"w_hs_bad", 1, L"[%hs]", (UINT_PTR)B_BAD},
     {"w_hs_p", 1, L"[%.1hs]", (UINT_PTR)B_U},
+    {"w_ls_fit", 1, L"[%ls]\n", (UINT_PTR)W_FIT},
 };
 
 /* How a printer takes its arguments. */
@@ -388,7 +391,9 @@ static int with_list(void *fn, int shape, void *buffer, void *stream, const void
     return r;
 }
 
-static void print_case(const char *loc_name, LOC loc, const PRINTER *printer, const FORMAT *f)
+/* `mode`: how a stream printer's file is opened when it is not "w" (the
+ * line then says `mode=`): "wb", a binary stream (#915). */
+static void print_case(const char *loc_name, LOC loc, const PRINTER *printer, const FORMAT *f, const char *mode)
 {
     void *fn = get(printer->name);
     union { unsigned char b[UNITS * 2]; wchar_t w[UNITS]; } out;
@@ -405,12 +410,14 @@ static void print_case(const char *loc_name, LOC loc, const PRINTER *printer, co
     if (to_file) {
         if (!p_fopen || !p_fclose)
             return;
-        stream = p_fopen("crtlocale.tmp", "w");
+        stream = p_fopen("crtlocale.tmp", mode ? mode : "w");
         if (!stream)
             return;
     }
     begin(printer->name, loc_name);
     printf(" fmt=%s", f->id);
+    if (mode)
+        printf(" mode=%s", mode);
     flush();
     switch (printer->shape) {
     case BUF_FMT:
@@ -526,7 +533,10 @@ static void conversions(const char *loc_name, LOC loc, int all_printers)
         if (!all_printers && !PRINTERS[i].everywhere)
             continue;
         for (j = 0; j < (int)(sizeof FORMATS / sizeof *FORMATS); j++)
-            print_case(loc_name, loc, &PRINTERS[i], &FORMATS[j]);
+            print_case(loc_name, loc, &PRINTERS[i], &FORMATS[j], NULL);
+        if (PRINTERS[i].shape == FILE_FMT || PRINTERS[i].shape == U_FILE)
+            for (j = 0; j < (int)(sizeof FORMATS / sizeof *FORMATS); j++)
+                print_case(loc_name, loc, &PRINTERS[i], &FORMATS[j], "wb");
     }
 }
 

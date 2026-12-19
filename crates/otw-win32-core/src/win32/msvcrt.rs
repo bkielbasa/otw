@@ -153,7 +153,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// Call an MSVCRT function from 32-bit code.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     let text = name.as_str()?;
-    let outcome = if let Some(ucrt_name) = alias(text) {
+    let wide_args: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+    let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
+        Some(ApiOutcome::cdecl(length as u32))
+    } else if let Some(ucrt_name) = alias(text) {
         ucrt::x86::call(ctx, memory, ucrt_name, args)
     } else if let Some((fixed, kind)) = variadic(text) {
         printf(ctx, memory, kind, &args[..fixed], &args[fixed..])
@@ -187,7 +190,11 @@ fn locale_printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: ucrt::runtim
     } else {
         (args.get(count).copied().unwrap_or(0), None)
     };
-    let value = ucrt::runtime::locale_printf_call(ctx, memory, f, &fixed, list.into());
+    let (file, handle) = match f.form {
+        ucrt::runtime::LocaleForm::Stream if !args.is_empty() => (args[0], super::crt::file_handle(memory, args[0])),
+        _ => (0, 0),
+    };
+    let value = ucrt::with_stream_on(ctx, file, handle, || ucrt::runtime::locale_printf_call(ctx, memory, f, &fixed, list.into()));
     if let Some(list) = made {
         ctx.shared.borrow_mut().heap.free(list);
     }
@@ -377,7 +384,12 @@ fn printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Printf, fixed: &
                 (call(memory, "__acrt_iob_func", &[1])?.wide.unwrap_or(0), fixed[0])
             };
             let function = if wide { "__stdio_common_vfwprintf" } else { "__stdio_common_vfprintf" };
-            call(memory, function, &[0, file, format.into(), 0, list.into()])
+            // (A `FILE` of this DLL's own `fopen` is the older C
+            // library's: the UCRT's for the call.)
+            let handle = if stream { super::crt::file_handle(memory, fixed[0]) } else { 0 };
+            ucrt::with_stream_on(ctx, file as u32, handle, || {
+                call(memory, function, &[ucrt::MSVCRT_STREAM, file, format.into(), 0, list.into()])
+            })
         }
     };
     ctx.shared.borrow_mut().heap.free(list);

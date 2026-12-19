@@ -110,18 +110,27 @@ const CP1251: [u16; 128] = [
     0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
 ];
 
-/// The upper half of a code page OTW has (1250, 1251, the OEM ones 437,
-/// 850, 852 and 866; any other: 1252).
+/// The upper half of a code page OTW has (1250, 1251, 1253, the OEM ones
+/// 437, 850, 852 and 866; any other: 1252).
 fn upper_half(code_page: u32) -> &'static [u16; 128] {
     match code_page {
         1250 => &CP1250,
         1251 => &CP1251,
+        1253 => &dbcs_tables::CP1253,
         437 => &oem::CP437,
         850 => &oem::CP850,
         852 => &oem::CP852,
         866 => &oem::CP866,
         _ => &CP1252,
     }
+}
+
+/// Whether MultiByteToWideChar's MB_ERR_INVALID_CHARS refuses a byte of
+/// `code_page`: 1253's 0xAA, 0xD2 and 0xFF, which are no character of it
+/// (measured, #915; the other single-byte code pages OTW has refuse
+/// none).
+pub fn cp_refuses(code_page: u32, byte: u8) -> bool {
+    code_page == 1253 && dbcs_tables::REFUSED_1253.contains(&byte)
 }
 
 /// A byte of `code_page` as UTF-16 (MultiByteToWideChar of one byte).
@@ -176,12 +185,13 @@ pub fn cp_to_wide(code_page: u32, bytes: &[u8]) -> Vec<u16> {
 }
 
 /// The best-fit mappings of `code_page` (`upper_half`'s code pages): the
-/// ANSI ones from Microsoft's published tables, the OEM ones as measured
-/// on real Windows (no published table, #781).
+/// ANSI ones from Microsoft's published tables, the OEM ones and 1253 as
+/// measured on real Windows (no published table, #781; #915).
 fn best_fits(code_page: u32) -> &'static [(u16, u8)] {
     match code_page {
         1250 => bestfit::BEST_FIT_1250,
         1251 => bestfit::BEST_FIT_1251,
+        1253 => dbcs_tables::BEST_FIT_1253,
         437 => oem_bestfit::BEST_FIT_437,
         850 => oem_bestfit::BEST_FIT_850,
         852 => oem_bestfit::BEST_FIT_852,
@@ -497,12 +507,12 @@ pub fn charset_of_code_page(code_page: u32) -> u32 {
 
 /// The code page a MultiByteToWideChar or WideCharToMultiByte call names:
 /// CP_OEMCP (1) as the OEM code page (437), CP_ACP (0), CP_THREAD_ACP (3)
-/// and code pages OTW lacks as the ANSI one; 1250, 1251, 1252 and the OEM
-/// code pages 437, 850, 852 and 866 as themselves (#787).
+/// and code pages OTW lacks as the ANSI one; 1250, 1251, 1252, 1253 and
+/// the OEM code pages 437, 850, 852 and 866 as themselves (#787, #915).
 /// (The double-byte ones, `dbcs`, are asked for before this.)
 pub fn named_code_page(code_page: u32) -> u32 {
     match code_page {
-        1250 | 1251 | 1252 | 437 | 850 | 852 | 866 => code_page,
+        1250 | 1251 | 1252 | 1253 | 437 | 850 | 852 | 866 => code_page,
         1 => OEMCP,
         _ => ACP,
     }
@@ -4074,6 +4084,40 @@ mod tests {
         assert_eq!(named_code_page(1250), 1250);
         assert_eq!(named_code_page(3), ACP, "CP_THREAD_ACP");
         assert_eq!(named_code_page(1361), ACP, "a code page OTW lacks");
+    }
+
+    /// #915: code page 1253 (Greek), as Windows Server 2025 converts it
+    /// (oemfit.py's cp1253.txt, windows-oracle run 50482772179, of which
+    /// dbcs_tables.rs's CP1253 and BEST_FIT_1253 are made): "M b3 00b3",
+    /// "M 80 20ac", "M e6 03b6", "M aa f8f9 f8f9 !1113".
+    #[test]
+    fn code_page_1253_as_windows_measured() {
+        assert_eq!(named_code_page(1253), 1253);
+        assert_eq!(cp_to_wide(1253, b"\xB3\x80\xE6A\xC1\xAA"), [0xB3, 0x20AC, 0x3B6, 0x41, 0x391, 0xF8F9]);
+        for byte in 0..=255u8 {
+            assert_eq!(cp_byte(1253, cp_unit(1253, byte)), Some(byte), "{byte:#x}");
+            assert_eq!(cp_refuses(1253, byte), matches!(byte, 0xAA | 0xD2 | 0xFF), "{byte:#x}");
+        }
+        assert!(!cp_refuses(1252, 0xAA));
+        // "W 03b6 e6 0 e6 0", "W 00e9 65 0 3f 1" (a best fit), "W 0416 3f 1
+        // 3f 1" (none).
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(wide_to_multibyte(1253, 0, &wide("ζ€Aé"), None), Ok((b"\xE6\x80Ae".to_vec(), false)));
+        assert_eq!(wide_to_multibyte(1253, WC_NO_BEST_FIT_CHARS, &wide("é"), None), Ok((b"?".to_vec(), true)));
+        assert_eq!(wide_to_multibyte(1253, 0, &wide("Ж"), None), Ok((b"?".to_vec(), true)));
+        // Through the API, MB_ERR_INVALID_CHARS too.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut call = |bytes: &[u8], flags: u32| {
+            memory.write_bytes(0x1000, bytes).unwrap();
+            let got = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &ImportName::ByName("MultiByteToWideChar".into()), &[1253, flags, 0x1000, bytes.len() as u32, 0x2000, 8], 0).unwrap().value;
+            (got, ctx.shared.borrow().last_error, memory.read_bytes(0x2000, 2).unwrap())
+        };
+        assert_eq!(call(b"\xE6", 8).0, 1);
+        assert_eq!(call(b"\xE6", 8).2, [0xB6, 0x03]);
+        assert_eq!(call(b"\xAA", 0).2, [0xF9, 0xF8]);
+        let refused = call(b"A\xAA", 8);
+        assert_eq!((refused.0, refused.1), (0, 1113));
     }
 
     /// #787: CP_OEMCP is 437 and the OEM code pages convert with their own

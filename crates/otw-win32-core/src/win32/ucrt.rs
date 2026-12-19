@@ -60,6 +60,9 @@ struct Stream {
     eof: bool,
     error: bool,
     pushed: Vec<u8>,
+    /// Opened with "b" in its mode: wide output (`fwprintf`) goes to it
+    /// as its UTF-16 units, not converted to bytes (#915).
+    binary: bool,
 }
 
 /// A file descriptor: a host file handle, or one of the standard three.
@@ -290,6 +293,11 @@ pub(crate) const EILSEQ: u32 = 42;
 
 /// How the C locale converts wide text to narrow now (setlocale's
 /// LC_CTYPE, #782).
+/// An option bit of OTW's own for `__stdio_common_vfwprintf`: the call
+/// is MSVCRT.DLL's `fwprintf` (or `_fwprintf_l`), whose wide output to a
+/// narrow stream is converted as MSVCRT converts it (#915).
+pub(crate) const MSVCRT_STREAM: u64 = 1 << 62;
+
 pub(crate) fn crt_ctype(ctx: &ApiContext) -> locale::Ctype {
     state(ctx, |s| s.locales.ctype())
 }
@@ -1658,12 +1666,36 @@ fn mode_flags(mode: &[u8]) -> Option<u32> {
 }
 
 fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
+    new_stream_as(ctx, memory, fd, false)
+}
+
+/// A stream on `fd`, `binary` when its mode said "b".
+fn new_stream_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, binary: bool) -> u32 {
     let file = alloc(ctx, 0x60);
     let _ = memory.write_bytes(file, &[0u8; 0x60]);
     // _file at the C library's offset, for code that peeks.
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
-    state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
+    state(ctx, |s| s.streams.insert(file, Stream { fd, binary, ..Stream::default() }));
     file
+}
+
+/// Run `call` with `file` known as a stream on the host file `handle`
+/// for as long as it takes, when it is not one already: a `FILE` 32-bit
+/// MSVCRT's `fopen` made (the older C library's, `crt.rs`), given to a
+/// printf function that is the UCRT's here. `fprintf` and `fwprintf` to
+/// such a file wrote nothing and answered -1 (#915).
+pub(crate) fn with_stream_on<R>(ctx: &ApiContext, file: u32, handle: u32, call: impl FnOnce() -> R) -> R {
+    if handle == 0 || state(ctx, |s| s.streams.contains_key(&file)) {
+        return call();
+    }
+    let fd = new_fd(ctx, Fd::File(handle));
+    state(ctx, |s| s.streams.insert(file, Stream { fd, ..Stream::default() }));
+    let result = call();
+    state(ctx, |s| {
+        s.streams.remove(&file);
+        s.fds.remove(&fd);
+    });
+    result
 }
 
 fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
@@ -3685,13 +3717,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     close_fd(ctx, old.fd);
                 }
             }
+            let binary = mode.contains(&b'b');
             match open_path(ctx, &path, flags) {
                 Ok(fd) => {
                     if name.ends_with("freopen") {
-                        update_stream(ctx, arg(2), |s| *s = Stream { fd, ..Stream::default() });
+                        update_stream(ctx, arg(2), |s| *s = Stream { fd, binary, ..Stream::default() });
                         ok(arg(2))
                     } else {
-                        ok(new_stream(ctx, memory, fd) as u64)
+                        ok(new_stream_as(ctx, memory, fd, binary) as u64)
                     }
                 }
                 Err(error) => {
@@ -3700,7 +3733,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        "_fdopen" => ok(new_stream(ctx, memory, p(0) as i32) as u64),
+        "_fdopen" => {
+            let binary = cstr(memory, arg(1)).contains(&b'b');
+            ok(new_stream_as(ctx, memory, p(0) as i32, binary) as u64)
+        }
         "fclose" => match state(ctx, |s| s.streams.remove(&p(0))) {
             Some(stream) => {
                 forget_log_stream(ctx);
@@ -3965,30 +4001,43 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         | "__stdio_common_vfwprintf_s" => {
             let wide = name.contains("vfw");
             let fmt = read_format(memory, arg(2), wide);
-            // Narrow output's units are its bytes already; a wide one's
-            // go to the narrow stream in the C locale (#782). A character
-            // it cannot convert: what came before it, then -1.
-            // (In the locale given, the current one for NULL: #796.)
+            // Narrow output's units are its bytes already: what came
+            // before a wide character the locale cannot say, then -1
+            // (#782; in the locale given, the current one for NULL:
+            // #796).
+            //
+            // Wide output (#915, testdata/crtlocale-*.txt's stream
+            // lines) goes to a stream opened with "b" as its UTF-16
+            // units. To any other, character by character as bytes, and
+            // the count is still the units':
+            // - the UCRT's: in the locale given, as WideCharToMultiByte
+            //   gives them, best fits and '?' ("C": '?' past U+00FF);
+            //   errno is left alone;
+            // - MSVCRT's (`MSVCRT_STREAM`): in setlocale's locale
+            //   whatever the one given is (which the narrow text in it,
+            //   `%hs`, was read in), a character with no byte or best
+            //   fit left out, and errno EILSEQ.
+            let msvcrt = arg(0) & MSVCRT_STREAM != 0;
             let ctype = ctype_of(ctx, arg(3));
             let mut lost = false;
-            let (text, mut failed) = match format_noting(memory, &fmt, p(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
+            let (text, failed) = match format_noting(memory, &fmt, p(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
+            };
+            let bytes = if !wide {
+                unicode::wide_to_ansi(&text)
+            } else if stream(ctx, arg(1)).is_some_and(|s| s.binary) {
+                text.iter().flat_map(|unit| unit.to_le_bytes()).collect()
+            } else if msvcrt {
+                let (bytes, left_out) = crt_ctype(ctx).stream_bytes(&text, None);
+                lost |= left_out;
+                bytes
+            } else {
+                ctype.stream_bytes(&text, Some(b'?')).0
             };
             if lost {
                 set_errno(ctx, memory, EILSEQ);
             }
-            let bytes = if wide {
-                match ctype.narrow(&text) {
-                    Ok(bytes) => bytes,
-                    Err(before) => {
-                        failed = true;
-                        before
-                    }
-                }
-            } else {
-                unicode::wide_to_ansi(&text)
-            };
             if failed {
                 let _ = stream_write(ctx, arg(1), &bytes);
                 set_errno(ctx, memory, EILSEQ);

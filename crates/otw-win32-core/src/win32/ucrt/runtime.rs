@@ -435,6 +435,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     if p(0) != 0 {
                         // (With nothing before it, a terminator.)
                         write_units(memory, p(0), &before, true, before.is_empty());
+                        // (In a double-byte code page the first unit
+                        // is a terminator all the same, what came
+                        // after it left: ".932" of B3 80 E6 leaves
+                        // "units=0000,0080,cccc", #915.)
+                        if ctype.double_byte() {
+                            let _ = memory.write_bytes(p(0), &[0, 0]);
+                        }
                     }
                     set_errno(ctx, memory, EILSEQ);
                     return Some(ApiOutcome::wide(u64::MAX, count));
@@ -669,11 +676,43 @@ pub(crate) fn locale_printf_call(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         LocaleForm::Count => {
             (w("__stdio_common_vsprintf", "__stdio_common_vswprintf"), vec![options, 0, 0, arg(0), locale(1), list])
         }
-        LocaleForm::Stream => {
-            (w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), vec![options, arg(0), arg(1), locale(2), list])
-        }
+        LocaleForm::Stream => (
+            w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"),
+            vec![options | super::MSVCRT_STREAM, arg(0), arg(1), locale(2), list],
+        ),
     };
     super::call(ctx, memory, function, &args).and_then(|o| o.wide)
+}
+
+/// MSVCRT.DLL's `wcstombs`, `_wcstombs_l`, `wcstombs_s` and
+/// `_wcstombs_s_l` asked for the length alone (no destination) in a "C"
+/// locale: the text's length in characters, whatever they are; a
+/// character "C" cannot say is no error there, as it is in the UCRT and
+/// in MSVCRT too once there is a destination. None: any other call.
+/// Measured on Windows 10.0.26100's MSVCRT.DLL (windows-oracle runs
+/// 50469138429 and 50481356412, testdata/crtlocale-msvcrt.txt's
+/// "wcstombs_l loc=C src=0061,0436,007a n=0 dst=0 => ret=3"), #915.
+pub(crate) fn msvcrt_length(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    // (Where the destination, the source and the locale are.)
+    let (secure, destination, source, locale) = match name {
+        "wcstombs" => (false, arg(0), arg(1), 0),
+        "_wcstombs_l" => (false, arg(0), arg(1), arg(3)),
+        "wcstombs_s" => (true, arg(1), arg(3), 0),
+        "_wcstombs_s_l" => (true, arg(1), arg(3), arg(5)),
+        _ => return None,
+    };
+    if destination != 0 || source == 0 || ctype_of(ctx, locale) != locale::Ctype::C {
+        return None;
+    }
+    let length = wstr(memory, source).len() as u64;
+    if !secure {
+        return Some(length);
+    }
+    if arg(0) != 0 {
+        let _ = memory.write_ptr(arg(0) as u32, length + 1);
+    }
+    Some(0)
 }
 
 /// A block of `size` bytes from the heap, for a while.

@@ -674,6 +674,18 @@ errno for the start of a UTF-8 character cut short, the UCRT's mbtowc
 one byte when given exactly 2 bytes, and gives U+FFFD for one past
 U+FFFF; a wide character narrow output cannot say ends `%ls` (-1) but
 is left out of `%lc` (errno alone tells).
+Run 50481356412 (2026-12-19, the same Windows, a trimmed copy of this
+workflow on branch `ci-915` running the same two commands for x64): #915.
+Its output replaced the two files: the same lines, and the stream
+printers once more with the file opened "wb" (`mode=wb`) and one more
+format, `w_ls_fit` (`[%ls]\n` of U+00B3, ł, ж and x). Wide output to a
+stream opened "wb" is the UTF-16 units in both DLLs. To one opened "w"
+it is bytes, the count still the units': the UCRT converts in the locale
+given as WideCharToMultiByte does, best fits and `?` (in "C" `?` past
+U+00FF), and leaves errno alone; MSVCRT converts in setlocale's locale
+whatever the one given is, takes best fits too (U+00B3 is `3` in 1250)
+and leaves out a character with none, errno EILSEQ. Both write a line
+feed as CR LF there.
 
 Run 50468784227 (2026-12-19, Windows Server 2025 10.0.26100.34034 and
 Server 2022 10.0.20348.6019, `cl /nologo /W3 wrap897.c user32.lib

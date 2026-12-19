@@ -183,6 +183,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if let Some(length) = ucrt::runtime::msvcrt_length(ctx, memory, name, a) {
+        return Some(ApiOutcome::wide(length, count));
+    }
     if let Some(f) = ucrt::runtime::locale_printf(name) {
         // The printf functions that take a locale (#796): their values
         // after it laid out as a `va_list`, as `format` does.
@@ -389,6 +392,8 @@ fn format(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: Formatted, a: &[u64
         (arg(f.fixed - 1), None)
     };
     let print = if f.wide { LEGACY_WIDE } else { 0 };
+    // (MSVCRT's own way with wide output to a narrow stream, #915.)
+    let to_stream = print | ucrt::MSVCRT_STREAM;
     let scan = if f.wide { SCANF_LEGACY_WIDE } else { 0 };
     let value = |memory: &mut dyn GuestMemory, function: &str, args: &[u64]| {
         ucrt::call(ctx, memory, function, args).and_then(|o| o.wide).unwrap_or(u64::MAX)
@@ -398,9 +403,9 @@ fn format(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: Formatted, a: &[u64
     let result = match f.kind {
         Kind::Out => {
             let out = stream(memory, 1);
-            value(memory, w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), &[print, out, arg(0), 0, list])
+            value(memory, w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), &[to_stream, out, arg(0), 0, list])
         }
-        Kind::Stream => value(memory, w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), &[print, arg(0), arg(1), 0, list]),
+        Kind::Stream => value(memory, w("__stdio_common_vfprintf", "__stdio_common_vfwprintf"), &[to_stream, arg(0), arg(1), 0, list]),
         Kind::Buffer { counted } => {
             // swprintf and vswprintf: MSVCRT's take no size, the C
             // standard's do; a size where the format would be (formats

@@ -35,8 +35,8 @@ pub enum Ctype {
     /// The "C" locale: Latin-1.
     #[default]
     C,
-    /// A code page OTW has (1250, 1251, 1252; the OEM ones 437, 850, 852,
-    /// 866).
+    /// A code page OTW has (1250, 1251, 1252, 1253; the OEM ones 437,
+    /// 850, 852, 866; the double-byte ones 932, 936, 949, 950, #915).
     CodePage(u32),
     /// ".UTF8".
     Utf8,
@@ -56,23 +56,58 @@ impl Ctype {
             return Ok(bytes);
         }
         for &unit in units {
-            match self.byte(unit) {
-                Some(byte) => bytes.push(byte),
+            match self.bytes_of(unit) {
+                Some(of) => bytes.extend(of),
                 None => return Err(bytes),
             }
         }
         Ok(bytes)
     }
 
-    /// One unit's byte (not UTF-8), None: it does not convert.
-    fn byte(self, unit: u16) -> Option<u8> {
+    /// Wide text as the bytes a narrow stream gets from wide output
+    /// (`fwprintf`, #915): each character's byte or best fit; one with
+    /// neither is `missing`, or left out when there is none. Also
+    /// whether any was.
+    pub fn stream_bytes(self, units: &[u16], missing: Option<u8>) -> (Vec<u8>, bool) {
+        let mut bytes = Vec::with_capacity(units.len());
+        let mut lost = false;
+        let mut lose = |bytes: &mut Vec<u8>| {
+            bytes.extend(missing);
+            lost = true;
+        };
+        if self == Ctype::Utf8 {
+            for decoded in char::decode_utf16(units.iter().copied()) {
+                match decoded {
+                    Ok(c) => bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+                    Err(_) => lose(&mut bytes),
+                }
+            }
+            return (bytes, lost);
+        }
+        for &unit in units {
+            match self.bytes_of(unit) {
+                Some(of) => bytes.extend(of),
+                None => lose(&mut bytes),
+            }
+        }
+        (bytes, lost)
+    }
+
+    /// One unit's bytes (not UTF-8): one, or two in a double-byte code
+    /// page (932, 936, 949, 950); None: it does not convert.
+    fn bytes_of(self, unit: u16) -> Option<Vec<u8>> {
         match self {
-            Ctype::C | Ctype::Utf8 => u8::try_from(unit).ok(),
+            Ctype::C | Ctype::Utf8 => u8::try_from(unit).ok().map(|byte| vec![byte]),
             Ctype::CodePage(cp) => match unicode::wide_to_multibyte(cp, 0, &[unit], None) {
-                Ok((bytes, false)) => bytes.first().copied(),
+                Ok((bytes, false)) if !bytes.is_empty() => Some(bytes),
                 _ => None,
             },
         }
+    }
+
+    /// Whether the locale's code page is a double-byte one.
+    pub fn double_byte(self) -> bool {
+        matches!(self, Ctype::CodePage(cp) if unicode::dbcs(cp).is_some())
     }
 
     /// Narrow text in the locale as wide (mbstowcs); Err with the units
@@ -97,7 +132,24 @@ impl Ctype {
         let &first = bytes.first()?;
         match self {
             Ctype::C => Some((char::from(first), 1)),
-            Ctype::CodePage(cp) => Some((char::from_u32(u32::from(unicode::cp_unit(cp, first)))?, 1)),
+            Ctype::CodePage(cp) => match unicode::dbcs(cp) {
+                // (A double-byte code page: a lead byte and the byte
+                // after it; a lead byte alone, or two bytes that are no
+                // character, are none, as mbstowcs of "B3 80 E6" in
+                // ".932" fails after two characters,
+                // testdata/crtlocale-*.txt, #915.)
+                Some(table) => {
+                    if table.is_lead(first) && bytes.len() < 2 {
+                        return None;
+                    }
+                    let next = table.next(bytes);
+                    if !next.valid {
+                        return None;
+                    }
+                    Some((char::from_u32(u32::from(next.unit))?, next.bytes))
+                }
+                None => Some((char::from_u32(u32::from(unicode::cp_unit(cp, first)))?, 1)),
+            },
             Ctype::Utf8 => {
                 let length = match first {
                     0x00..=0x7F => 1,
@@ -146,8 +198,11 @@ impl Ctype {
                     if bytes.len() == most {
                         return Narrowed { bytes, terminated: false, failed };
                     }
-                    match self.byte(unit) {
-                        Some(byte) => bytes.push(byte),
+                    match self.bytes_of(unit) {
+                        // (Not measured: a character of two bytes with
+                        // room for one. Nothing of it is written.)
+                        Some(of) if bytes.len() + of.len() > most => return Narrowed { bytes, terminated: false, failed },
+                        Some(of) => bytes.extend(of),
                         None => {
                             bytes.push(b'?');
                             failed = true;
@@ -204,7 +259,7 @@ impl Ctype {
     /// than `most` bytes (_mbstrnlen); None: a byte among them is no
     /// character (EILSEQ; UTF-8 only).
     pub fn characters(self, bytes: &[u8], most: usize) -> Option<usize> {
-        if self != Ctype::Utf8 {
+        if self != Ctype::Utf8 && !self.double_byte() {
             return Some(bytes.len().min(most));
         }
         let (mut at, mut count) = (0, 0);
@@ -222,14 +277,21 @@ impl Ctype {
     pub fn one(self, unit: u16) -> Result<Vec<u8>, Vec<u8>> {
         match self {
             Ctype::C => u8::try_from(unit).map(|b| vec![b]).map_err(|_| vec![0]),
-            Ctype::CodePage(_) => self.byte(unit).map(|b| vec![b]).ok_or_else(|| vec![b'?']),
+            Ctype::CodePage(_) => self.bytes_of(unit).ok_or_else(|| vec![b'?']),
             Ctype::Utf8 => self.narrow(&[unit]).map_err(|_| Vec::new()),
         }
     }
 
     /// The most bytes a character takes (MB_CUR_MAX).
     pub fn max_bytes(self) -> u32 {
-        if self == Ctype::Utf8 { 4 } else { 1 }
+        // (".932": "mb_cur_max=2", testdata/crtlocale-ucrtbase.txt.)
+        if self == Ctype::Utf8 {
+            4
+        } else if self.double_byte() {
+            2
+        } else {
+            1
+        }
     }
 }
 
@@ -347,7 +409,7 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
         Some(number) => Ctype::CodePage(number.parse().ok()?),
     };
     match ctype {
-        Ctype::CodePage(1250 | 1251 | 1252 | 437 | 850 | 852 | 866) | Ctype::Utf8 => {}
+        Ctype::CodePage(1250 | 1251 | 1252 | 1253 | 437 | 850 | 852 | 866 | 932 | 936 | 949 | 950) | Ctype::Utf8 => {}
         _ => return None,
     }
     let suffix = match ctype {
@@ -475,6 +537,42 @@ mod tests {
         assert_eq!(Ctype::Utf8.character(b""), None);
     }
 
+    /// #915: locales of the code pages 932 (double-byte) and 1253, as
+    /// far as Windows was asked (testdata/crtlocale-*.txt: `create
+    /// name=".932" => made mb_cur_max=2 widen=-1 units=0000,0080,cccc
+    /// errno=42` and `name=".1253" => made mb_cur_max=1 widen=3
+    /// units=00b3,20ac,03b6` of the bytes B3 80 E6); the other
+    /// conversions are WideCharToMultiByte's and MultiByteToWideChar's
+    /// of the code page.
+    #[test]
+    fn locales_of_a_double_byte_code_page_and_of_1253() {
+        let japanese = create(0, ".932").unwrap();
+        assert_eq!(japanese, Ctype::CodePage(932));
+        assert!(japanese.double_byte());
+        assert_eq!(japanese.max_bytes(), 2);
+        // B3 and 80 are characters, the lead byte E6 with nothing after
+        // it is none.
+        assert_eq!(japanese.widen(b"\xB3\x80\xE6"), Err(vec![0xFF73, 0x80]));
+        assert_eq!(japanese.widen(b"A\x82\xA0\xB1"), Ok(vec![0x41, 0x3042, 0xFF71]));
+        assert_eq!(japanese.widen(b"\x82A"), Err(vec![]));
+        assert_eq!(japanese.character(b"\x82\xA0A"), Some(('あ', 2)));
+        assert_eq!(japanese.first(b"\x82"), First::Invalid);
+        assert_eq!(japanese.characters(b"A\x82\xA0\xB1", usize::MAX), Some(3));
+        assert_eq!(japanese.narrow(&wide("Aあｱ")), Ok(b"A\x82\xA0\xB1".to_vec()));
+        assert_eq!(japanese.narrow(&wide("A가")), Err(b"A".to_vec()));
+        assert_eq!(japanese.one(0x3042), Ok(vec![0x82, 0xA0]));
+        assert_eq!(japanese.narrowed(&wide("Aあ"), 2), Narrowed { bytes: b"A".to_vec(), terminated: false, failed: false });
+        assert_eq!(japanese.narrowed(&wide("Aあ"), 8), Narrowed { bytes: b"A\x82\xA0".to_vec(), terminated: true, failed: false });
+        for (name, cp) in [(".936", 936), (".949", 949), (".950", 950)] {
+            assert_eq!(create(0, name), Some(Ctype::CodePage(cp)));
+        }
+        let greek = create(0, ".1253").unwrap();
+        assert_eq!((greek, greek.max_bytes(), greek.double_byte()), (Ctype::CodePage(1253), 1, false));
+        assert_eq!(greek.widen(b"\xB3\x80\xE6"), Ok(vec![0xB3, 0x20AC, 0x3B6]));
+        assert_eq!(greek.narrow(&wide("ζ€")), Ok(b"\xE6\x80".to_vec()));
+        assert!(Locales::default().set(0, Some(".932")).is_some());
+    }
+
     #[test]
     fn setlocale_names_as_the_microsoft_run_time_gives_them() {
         let mut l = Locales::default();
@@ -500,7 +598,7 @@ mod tests {
         assert_eq!(l.ctype(), Ctype::CodePage(1250));
         // Not known: NULL, nothing changed.
         assert_eq!(l.set(0, Some("Klingon")), None);
-        assert_eq!(l.set(0, Some(".932")), None);
+        assert_eq!(l.set(0, Some(".12345")), None);
         assert_eq!(l.set(9, Some("C")), None);
         assert_eq!(l.set(0, None).as_deref(), Some("pl-PL"));
         // One category: LC_ALL tells each.

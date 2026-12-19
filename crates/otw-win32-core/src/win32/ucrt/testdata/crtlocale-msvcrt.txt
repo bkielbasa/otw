@@ -333,6 +333,18 @@ _fprintf_l loc=NULL fmt=n_lc_bad => ret=2 file=5b5d errno=42
 _fprintf_l loc=NULL fmt=n_ls_w => ret=-1 file=5b20202020 errno=42
 _fprintf_l loc=NULL fmt=n_ls_p => ret=-1 file=5b errno=42
 _fprintf_l loc=NULL fmt=n_d => ret=4 file=5b34325d errno=0
+_fprintf_l loc=NULL fmt=n_ls mode=wb => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=NULL fmt=n_S mode=wb => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=NULL fmt=n_hs mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_s mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_lc mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_C mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_c mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_ls_bad mode=wb => ret=-1 file=5b61 errno=42
+_fprintf_l loc=NULL fmt=n_lc_bad mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_ls_w mode=wb => ret=-1 file=5b20202020 errno=42
+_fprintf_l loc=NULL fmt=n_ls_p mode=wb => ret=-1 file=5b errno=42
+_fprintf_l loc=NULL fmt=n_d mode=wb => ret=4 file=5b34325d errno=0
 _snwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -344,6 +356,7 @@ _snwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,ccc
 _snwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -355,6 +368,7 @@ _swprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cc
 _swprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -366,6 +380,7 @@ _swprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cc
 _swprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
@@ -377,6 +392,7 @@ _snwprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,c
 _snwprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,0000 errno=0
 _scwprintf_l loc=NULL fmt=w_hs => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_S => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_s => ret=3 errno=0
@@ -388,6 +404,7 @@ _scwprintf_l loc=NULL fmt=w_hc_80 => ret=3 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_u => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_bad => ret=4 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_p => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_ls_fit => ret=7 errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -399,6 +416,7 @@ _vsnwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,cc
 _vsnwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,00b3,0080,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -410,6 +428,7 @@ _vswprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,0080,005d,0000,cccc,cccc,c
 _vswprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,00c5,00bc,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,00c5,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _fwprintf_l loc=NULL fmt=w_hs => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=NULL fmt=w_S => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=NULL fmt=w_s => ret=3 file=5b5d errno=42
@@ -421,6 +440,19 @@ _fwprintf_l loc=NULL fmt=w_hc_80 => ret=3 file=5b805d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_p => ret=3 file=5bc55d errno=0
+_fwprintf_l loc=NULL fmt=w_ls_fit => ret=7 file=5bb3785d0d0a errno=42
+_fwprintf_l loc=NULL fmt=w_hs mode=wb => ret=5 file=5b006100b30080005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_S mode=wb => ret=5 file=5b006100b30080005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_s mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_ls mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hc mode=wb => ret=3 file=5b00b3005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_C mode=wb => ret=3 file=5b00b3005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_c mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hc_80 mode=wb => ret=3 file=5b0080005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_u mode=wb => ret=5 file=5b00c500bc0078005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_bad mode=wb => ret=4 file=5b006100c5005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_p mode=wb => ret=3 file=5b00c5005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_ls_fit mode=wb => ret=7 file=5b00b3004201360478005d000a00 errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -613,6 +645,18 @@ _fprintf_l loc=.1250 fmt=n_lc_bad => ret=2 file=5b5d errno=42
 _fprintf_l loc=.1250 fmt=n_ls_w => ret=-1 file=5b20202020 errno=42
 _fprintf_l loc=.1250 fmt=n_ls_p => ret=-1 file=5b errno=42
 _fprintf_l loc=.1250 fmt=n_d => ret=4 file=5b34325d errno=0
+_fprintf_l loc=.1250 fmt=n_ls mode=wb => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=.1250 fmt=n_S mode=wb => ret=-1 file=5b5a61 errno=42
+_fprintf_l loc=.1250 fmt=n_hs mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_s mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_lc mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_C mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_c mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_bad mode=wb => ret=-1 file=5b61 errno=42
+_fprintf_l loc=.1250 fmt=n_lc_bad mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_ls_w mode=wb => ret=-1 file=5b20202020 errno=42
+_fprintf_l loc=.1250 fmt=n_ls_p mode=wb => ret=-1 file=5b errno=42
+_fprintf_l loc=.1250 fmt=n_d mode=wb => ret=4 file=5b34325d errno=0
 _snwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -624,6 +668,7 @@ _snwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cc
 _snwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -635,6 +680,7 @@ _swprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _swprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -646,6 +692,7 @@ _swprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _swprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
@@ -657,6 +704,7 @@ _snwprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,
 _snwprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,0000 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_S => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_s => ret=3 errno=0
@@ -668,6 +716,7 @@ _scwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_u => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_p => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -679,6 +728,7 @@ _vsnwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _vsnwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -690,6 +740,7 @@ _vswprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,
 _vswprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _fwprintf_l loc=.1250 fmt=w_hs => ret=5 file=5b615d errno=42
 _fwprintf_l loc=.1250 fmt=w_S => ret=5 file=5b615d errno=42
 _fwprintf_l loc=.1250 fmt=w_s => ret=3 file=5b5d errno=42
@@ -701,6 +752,19 @@ _fwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 file=5b5d errno=42
 _fwprintf_l loc=.1250 fmt=w_hs_u => ret=5 file=5b785d errno=42
 _fwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 file=5b615d errno=42
 _fwprintf_l loc=.1250 fmt=w_hs_p => ret=3 file=5b5d errno=42
+_fwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 file=5bb3785d0d0a errno=42
+_fwprintf_l loc=.1250 fmt=w_hs mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_S mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_s mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_ls mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hc mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_C mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_c mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hc_80 mode=wb => ret=3 file=5b00ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_u mode=wb => ret=5 file=5b0039013d0178005d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_bad mode=wb => ret=4 file=5b00610039015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_p mode=wb => ret=3 file=5b0039015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_ls_fit mode=wb => ret=7 file=5b00b3004201360478005d000a00 errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1278,6 +1342,18 @@ _fprintf_l loc=NULL fmt=n_lc_bad => ret=2 file=5b5d errno=42
 _fprintf_l loc=NULL fmt=n_ls_w => ret=7 file=5b20202020bf5d errno=0
 _fprintf_l loc=NULL fmt=n_ls_p => ret=4 file=5bbfbf5d errno=0
 _fprintf_l loc=NULL fmt=n_d => ret=4 file=5b34325d errno=0
+_fprintf_l loc=NULL fmt=n_ls mode=wb => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=NULL fmt=n_S mode=wb => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=NULL fmt=n_hs mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_s mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=NULL fmt=n_lc mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_C mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_c mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=NULL fmt=n_ls_bad mode=wb => ret=-1 file=5b61 errno=42
+_fprintf_l loc=NULL fmt=n_lc_bad mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=NULL fmt=n_ls_w mode=wb => ret=7 file=5b20202020bf5d errno=0
+_fprintf_l loc=NULL fmt=n_ls_p mode=wb => ret=4 file=5bbfbf5d errno=0
+_fprintf_l loc=NULL fmt=n_d mode=wb => ret=4 file=5b34325d errno=0
 _snwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1289,6 +1365,7 @@ _snwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,ccc
 _snwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1300,6 +1377,7 @@ _swprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cc
 _swprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1311,6 +1389,7 @@ _swprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cc
 _swprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
@@ -1322,6 +1401,7 @@ _snwprintf_s_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _snwprintf_s_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,0000 errno=0
 _scwprintf_l loc=NULL fmt=w_hs => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_S => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_s => ret=3 errno=0
@@ -1333,6 +1413,7 @@ _scwprintf_l loc=NULL fmt=w_hc_80 => ret=3 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_u => ret=5 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_bad => ret=4 errno=0
 _scwprintf_l loc=NULL fmt=w_hs_p => ret=3 errno=0
+_scwprintf_l loc=NULL fmt=w_ls_fit => ret=7 errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1344,6 +1425,7 @@ _vsnwprintf_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cc
 _vsnwprintf_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1355,6 +1437,7 @@ _vswprintf_c_l loc=NULL fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _vswprintf_c_l loc=NULL fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=NULL fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=NULL fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _fwprintf_l loc=NULL fmt=w_hs => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=NULL fmt=w_S => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=NULL fmt=w_s => ret=3 file=5bbf5d errno=0
@@ -1366,6 +1449,19 @@ _fwprintf_l loc=NULL fmt=w_hc_80 => ret=3 file=5b805d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
 _fwprintf_l loc=NULL fmt=w_hs_p => ret=3 file=5bc55d errno=0
+_fwprintf_l loc=NULL fmt=w_ls_fit => ret=7 file=5b33b3785d0d0a errno=42
+_fwprintf_l loc=NULL fmt=w_hs mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=NULL fmt=w_S mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=NULL fmt=w_s mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_ls mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hc mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_C mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_c mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hc_80 mode=wb => ret=3 file=5b00ac205d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_u mode=wb => ret=5 file=5b0039013d0178005d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_bad mode=wb => ret=4 file=5b00610039015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_hs_p mode=wb => ret=3 file=5b0039015d00 errno=0
+_fwprintf_l loc=NULL fmt=w_ls_fit mode=wb => ret=7 file=5b00b3004201360478005d000a00 errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=8 dst=1 => ret=4 out=0061,0142,20ac,00e9,0000,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1250 src=61b380e9 n=2 dst=1 => ret=2 out=0061,0142,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1558,6 +1654,18 @@ _fprintf_l loc=.1250 fmt=n_lc_bad => ret=2 file=5b5d errno=42
 _fprintf_l loc=.1250 fmt=n_ls_w => ret=7 file=5b20202020bf5d errno=0
 _fprintf_l loc=.1250 fmt=n_ls_p => ret=4 file=5bbfbf5d errno=0
 _fprintf_l loc=.1250 fmt=n_d => ret=4 file=5b34325d errno=0
+_fprintf_l loc=.1250 fmt=n_ls mode=wb => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=.1250 fmt=n_S mode=wb => ret=6 file=5b5a61bf805d errno=0
+_fprintf_l loc=.1250 fmt=n_hs mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_s mode=wb => ret=5 file=5b61b3805d errno=0
+_fprintf_l loc=.1250 fmt=n_lc mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_C mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_c mode=wb => ret=3 file=5bb35d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_bad mode=wb => ret=-1 file=5b61 errno=42
+_fprintf_l loc=.1250 fmt=n_lc_bad mode=wb => ret=2 file=5b5d errno=42
+_fprintf_l loc=.1250 fmt=n_ls_w mode=wb => ret=7 file=5b20202020bf5d errno=0
+_fprintf_l loc=.1250 fmt=n_ls_p mode=wb => ret=4 file=5bbfbf5d errno=0
+_fprintf_l loc=.1250 fmt=n_d mode=wb => ret=4 file=5b34325d errno=0
 _snwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1569,6 +1677,7 @@ _snwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,cc
 _snwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _snwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_snwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1580,6 +1689,7 @@ _swprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _swprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_c_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1591,6 +1701,7 @@ _swprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _swprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _swprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_swprintf_s_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
@@ -1602,6 +1713,7 @@ _snwprintf_s_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,
 _snwprintf_s_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
 _snwprintf_s_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,0000 errno=0
+_snwprintf_s_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,0000 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_S => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_s => ret=3 errno=0
@@ -1613,6 +1725,7 @@ _scwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_u => ret=5 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 errno=0
 _scwprintf_l loc=.1250 fmt=w_hs_p => ret=3 errno=0
+_scwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1624,6 +1737,7 @@ _vsnwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,c
 _vsnwprintf_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vsnwprintf_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vsnwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_S => ret=5 out=005b,0061,0142,20ac,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_s => ret=3 out=005b,017c,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
@@ -1635,6 +1749,7 @@ _vswprintf_c_l loc=.1250 fmt=w_hc_80 => ret=3 out=005b,20ac,005d,0000,cccc,cccc,
 _vswprintf_c_l loc=.1250 fmt=w_hs_u => ret=5 out=005b,0139,013d,0078,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs_bad => ret=4 out=005b,0061,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 _vswprintf_c_l loc=.1250 fmt=w_hs_p => ret=3 out=005b,0139,005d,0000,cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
+_vswprintf_c_l loc=.1250 fmt=w_ls_fit => ret=7 out=005b,00b3,0142,0436,0078,005d,000a,0000,cccc,cccc,cccc,cccc errno=0
 _fwprintf_l loc=.1250 fmt=w_hs => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=.1250 fmt=w_S => ret=5 file=5b61b3805d errno=0
 _fwprintf_l loc=.1250 fmt=w_s => ret=3 file=5bbf5d errno=0
@@ -1646,6 +1761,19 @@ _fwprintf_l loc=.1250 fmt=w_hc_80 => ret=3 file=5b805d errno=0
 _fwprintf_l loc=.1250 fmt=w_hs_u => ret=5 file=5bc5bc785d errno=0
 _fwprintf_l loc=.1250 fmt=w_hs_bad => ret=4 file=5b61c55d errno=0
 _fwprintf_l loc=.1250 fmt=w_hs_p => ret=3 file=5bc55d errno=0
+_fwprintf_l loc=.1250 fmt=w_ls_fit => ret=7 file=5b33b3785d0d0a errno=42
+_fwprintf_l loc=.1250 fmt=w_hs mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_S mode=wb => ret=5 file=5b0061004201ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_s mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_ls mode=wb => ret=3 file=5b007c015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hc mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_C mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_c mode=wb => ret=3 file=5b0042015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hc_80 mode=wb => ret=3 file=5b00ac205d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_u mode=wb => ret=5 file=5b0039013d0178005d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_bad mode=wb => ret=4 file=5b00610039015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_hs_p mode=wb => ret=3 file=5b0039015d00 errno=0
+_fwprintf_l loc=.1250 fmt=w_ls_fit mode=wb => ret=7 file=5b00b3004201360478005d000a00 errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=8 dst=1 => ret=4 out=0061,00b3,20ac,00e9,0000,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=0 dst=0 => ret=4 out=cccc,cccc,cccc,cccc,cccc,cccc,cccc,cccc errno=0
 mbstowcs_l loc=.1252 src=61b380e9 n=2 dst=1 => ret=2 out=0061,00b3,cccc,cccc,cccc,cccc,cccc,cccc errno=0

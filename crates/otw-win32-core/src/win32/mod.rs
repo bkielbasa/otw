@@ -4616,7 +4616,11 @@ mod kernel32_base {
                             // characters they are drawn as (#826).
                             (source.iter().map(|&byte| crate::win32::unicode::cp_glyph_unit(code_page, byte)).collect(), true)
                         } else {
-                            (crate::win32::unicode::cp_to_wide(code_page, &source), true)
+                            // (Bytes that are no character of the code
+                            // page, which MB_ERR_INVALID_CHARS refuses:
+                            // 1253 has three, #915.)
+                            let valid = !source.iter().any(|&byte| crate::win32::unicode::cp_refuses(code_page, byte));
+                            (crate::win32::unicode::cp_to_wide(code_page, &source), valid)
                         }
                     };
                     // MB_COMPOSITE in a code page: each character Windows

@@ -3,7 +3,8 @@
 //! are the output of `scripts/windows-oracle/crtlocale.c` (Windows Server
 //! 2025 10.0.26100.34034; the 32-bit and the 64-bit DLLs print the same),
 //! replayed here line by line: the same calls with the same arguments,
-//! the same answers, errno and buffers.
+//! the same answers, errno and buffers; a stream's lines (#915) with a
+//! file on a drive C: of the test's own.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,6 +31,8 @@ struct Replay {
     msvcrt: bool,
     /// The probe's locales by the names its lines give them.
     locales: HashMap<String, u64>,
+    /// The test's drive C:, where the streams' file is.
+    drive: std::path::PathBuf,
     checked: usize,
     skipped: usize,
     failures: Vec<String>,
@@ -65,6 +68,7 @@ fn format_of(id: &str) -> (bool, &'static str, Value) {
     const ZAZ: &[u16] = &[0x5A, 0x61, 0x17C, 0x20AC];
     const BAD: &[u16] = &[0x61, 0x436, 0x7A];
     const Z: &[u16] = &[0x17C];
+    const FIT: &[u16] = &[0xB3, 0x142, 0x436, 0x78];
     const ZZZ: &[u16] = &[0x17C, 0x17C, 0x17C];
     const B_A: &[u8] = b"a\xB3\x80";
     const B_U: &[u8] = b"\xC5\xBCx";
@@ -93,6 +97,7 @@ fn format_of(id: &str) -> (bool, &'static str, Value) {
         "w_hs_u" => (true, "[%hs]", Value::Bytes(B_U)),
         "w_hs_bad" => (true, "[%hs]", Value::Bytes(B_BAD)),
         "w_hs_p" => (true, "[%.1hs]", Value::Bytes(B_U)),
+        "w_ls_fit" => (true, "[%ls]\n", Value::Units(FIT)),
         _ => panic!("format {id}"),
     }
 }
@@ -101,7 +106,8 @@ impl Replay {
     fn new(msvcrt: bool) -> Self {
         let mut locales = HashMap::new();
         locales.insert("NULL".to_string(), 0);
-        Self { ctx: ApiContext::default(), m: Sparse::default(), msvcrt, locales, checked: 0, skipped: 0, failures: Vec::new() }
+        let drive = crate::win32::crt::TestDir::drive(if msvcrt { "crtlocale-msvcrt" } else { "crtlocale-ucrt" }).kept();
+        Self { ctx: ApiContext::default(), m: Sparse::default(), msvcrt, locales, drive, checked: 0, skipped: 0, failures: Vec::new() }
     }
 
     /// A call as a 64-bit program makes it, of the DLL the lines are of.
@@ -182,11 +188,6 @@ impl Replay {
             }
             "create" | "wcreate" => {
                 let name = call.split('"').nth(1);
-                // Code pages OTW has no tables of.
-                if matches!(name, Some(".932" | ".1253")) {
-                    self.skipped += 1;
-                    return;
-                }
                 let category = number(&given, "category") as u64;
                 let made = match (op, name) {
                     (_, None) => self.call("_create_locale", &[category, 0]),
@@ -316,11 +317,7 @@ impl Replay {
     }
 
     /// Lines OTW does not hold yet, each with why.
-    fn left_out(&self, op: &str, given: &HashMap<&str, &str>, wanted: &HashMap<&str, &str>) -> Option<&'static str> {
-        let c_locale = matches!(given["loc"], "NULL" | "C" | "numeric.1250") && wanted["errno"] == "0";
-        if self.msvcrt && c_locale && given.get("dst") == Some(&"0") && matches!(op, "wcstombs_l" | "wcstombs_s_l") {
-            return Some("MSVCRT's wcstombs counts in \"C\" without looking at the characters");
-        }
+    fn left_out(&self, op: &str, given: &HashMap<&str, &str>, _wanted: &HashMap<&str, &str>) -> Option<&'static str> {
         if op == "wcstombs_s_l" && given["loc"] == ".UTF8" && given["size"] == "3" && given["n"] == "-1" {
             return Some("the UCRT says 0, not STRUNCATE, when the cut falls between UTF-8 characters");
         }
@@ -349,12 +346,11 @@ impl Replay {
             self.skipped += 1;
             return;
         }
+        if matches!(name, "_fprintf_l" | "_fwprintf_l" | "__stdio_common_vfprintf" | "__stdio_common_vfwprintf") {
+            self.stream(line, name, given, wanted, [format_at, locale, value, list]);
+            return;
+        }
         let args: Vec<u64> = match name {
-            // Streams are not replayed (a file of the test's own).
-            "_fprintf_l" | "_fwprintf_l" | "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" => {
-                self.skipped += 1;
-                return;
-            }
             "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
             | "__stdio_common_vswprintf_s" => vec![0, out, units, format_at, locale, list],
             "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s" => vec![0, out, units, most, format_at, locale, list],
@@ -400,6 +396,43 @@ impl Replay {
         );
     }
 
+    /// A stream's line: the file opened as the probe opened it ("w", or
+    /// the line's `mode`), the call, and the file's bytes afterwards.
+    fn stream(&mut self, line: &str, name: &str, given: &HashMap<&str, &str>, wanted: &HashMap<&str, &str>, [format, locale, value, list]: [u64; 4]) {
+        let mode = given.get("mode").copied().unwrap_or("w");
+        let path = self.c_string(EXTRA + 0x100, b"C:\\CRTLOCALE.TMP");
+        let mode_at = self.c_string(EXTRA + 0x200, mode.as_bytes());
+        let file = self.call("fopen", &[path, mode_at]) as u64;
+        assert_ne!(file, 0, "{line}");
+        let errno_at = self.call("_errno", &[]) as u32;
+        self.m.write_u32(errno_at, 0).unwrap();
+        let result = match name {
+            "_fprintf_l" | "_fwprintf_l" => self.call(name, &[file, format, locale, value]),
+            _ => self.call(name, &[0, file, format, locale, list]),
+        } as i32;
+        let errno = self.errno();
+        assert_eq!(self.call("fclose", &[file]), 0, "{line}");
+        let written = std::fs::read(self.drive.join("CRTLOCALE.TMP")).unwrap();
+        // OTW's streams have no text mode: a line feed goes to the file
+        // as it is, where Windows' "w" stream writes CR LF (#942).
+        let mut want = hex_bytes(wanted["file"]);
+        if mode == "w" {
+            let mut at = 0;
+            while at + 1 < want.len() {
+                if want[at] == 0x0D && want[at + 1] == 0x0A {
+                    want.remove(at);
+                }
+                at += 1;
+            }
+        }
+        let show = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        self.expect(
+            line,
+            format!("ret={result} file={} errno={errno}", show(&written)),
+            format!("ret={} file={} errno={}", wanted["ret"], show(&want), wanted["errno"]),
+        );
+    }
+
     fn expect(&mut self, line: &str, got: String, want: String) {
         self.checked += 1;
         if got != want {
@@ -430,14 +463,14 @@ fn report(replay: &Replay) {
 fn the_ucrt_converts_in_the_locale_given_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-ucrtbase.txt"), false);
     report(&done);
-    assert_eq!((done.checked, done.skipped), (1828, 119));
+    assert_eq!((done.checked, done.skipped), (2037, 33));
 }
 
 #[test]
 fn msvcrt_converts_in_the_locale_given_as_on_windows() {
     let done = replay(include_str!("testdata/crtlocale-msvcrt.txt"), true);
     report(&done);
-    assert_eq!((done.checked, done.skipped), (1926, 111));
+    assert_eq!((done.checked, done.skipped), (2165, 0));
 }
 
 /// The same functions from 32-bit code (the 32-bit DLLs print the same
@@ -491,6 +524,91 @@ fn thirty_two_bit_programs_convert_in_the_locale_given_too() {
     // whatever the one given is.
     m.write_bytes(0x1200, b"[%ls]\0").unwrap();
     assert_eq!(msvcrt(&mut m, "_sprintf_l", &[0x2400, 0x1200, polish, 0x1030]), u32::MAX);
+    // MSVCRT's length in "C" does not look at the characters; the
+    // UCRT's does, and so does MSVCRT's with a destination or in a code
+    // page (#915).
+    m.write_bytes(0x1300, &[0x61, 0, 0x36, 0x04, 0x7A, 0, 0, 0]).unwrap();
+    assert_eq!(msvcrt(&mut m, "_wcstombs_l", &[0, 0x1300, 0, 0]), 3);
+    assert_eq!(msvcrt(&mut m, "wcstombs", &[0, 0x1300, 0]), 3);
+    assert_eq!(msvcrt(&mut m, "_wcstombs_s_l", &[0x2500, 0, 0, 0x1300, 0, 0]), 0);
+    assert_eq!(m.read_u32(0x2500).unwrap(), 4);
+    assert_eq!(ucrt(&mut m, "_wcstombs_l", &[0, 0x1300, 0, 0]), u32::MAX);
+    assert_eq!(msvcrt(&mut m, "_wcstombs_l", &[0x2500, 0x1300, 8, 0]), u32::MAX);
+    assert_eq!(msvcrt(&mut m, "_wcstombs_l", &[0, 0x1300, 0, polish]), u32::MAX);
     assert_eq!(crate::win32::msvcrt::arg_count("_vsprintf_l"), Some(4));
     assert_eq!(crate::win32::msvcrt64::arg_count("_vsnwprintf_s_l"), Some(6));
+}
+
+/// #915: MSVCRT's plain `fwprintf` too writes wide output to a narrow
+/// stream in setlocale's locale, a character it cannot say left out
+/// (EILSEQ, the count unchanged), and to a "b" stream as UTF-16; the
+/// UCRT's writes '?' and leaves errno alone. From 64- and 32-bit code.
+#[test]
+fn fwprintf_to_a_narrow_and_to_a_binary_stream() {
+    let root = crate::win32::crt::TestDir::drive("crtlocale-fwprintf").kept();
+    let ctx = ApiContext::default();
+    let mut m = Sparse::default();
+    m.write_bytes(0x1000, b"C:\\OUT.TXT\0").unwrap();
+    m.write_bytes(0x1010, b"w\0wb\0").unwrap();
+    let wide = |text: &str| -> Vec<u8> { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+    m.write_bytes(0x1100, &wide("[%ls]")).unwrap();
+    m.write_bytes(0x1200, &wide("a\u{436}\u{b3}")).unwrap();
+    let errno = |m: &mut Sparse, set: Option<u32>| {
+        let at = super::call(&ctx, m, "_errno", &[]).unwrap().wide.unwrap() as u32;
+        match set {
+            Some(value) => {
+                m.write_u32(at, value).unwrap();
+                value
+            }
+            None => m.read_u32(at).unwrap(),
+        }
+    };
+    let msvcrt64 = |m: &mut Sparse, name: &str, args: &[u64]| crate::win32::msvcrt64::call(&ctx, m, name, args).unwrap().wide.unwrap();
+    let msvcrt32 = |m: &mut Sparse, name: &str, args: &[u32]| {
+        u64::from(crate::win32::msvcrt::call(&ctx, m, &ImportName::ByName(name.into()), args).unwrap().value)
+    };
+    let written = || std::fs::read(root.join("OUT.TXT")).unwrap();
+    for (mode, bytes) in [(0x1010u32, b"[a\xB3]".to_vec()), (0x1012, wide("[a\u{436}\u{b3}]")[..10].to_vec())] {
+        let text = mode == 0x1010;
+        // 64-bit MSVCRT.
+        let file = msvcrt64(&mut m, "fopen", &[0x1000, mode.into()]);
+        errno(&mut m, Some(0));
+        assert_eq!(msvcrt64(&mut m, "fwprintf", &[file, 0x1100, 0x1200]), 5);
+        assert_eq!(errno(&mut m, None), if text { EILSEQ } else { 0 });
+        assert_eq!(msvcrt64(&mut m, "fclose", &[file]), 0);
+        assert_eq!(written(), bytes, "64-bit, mode at {mode:x}");
+        // 32-bit MSVCRT.
+        let file = msvcrt32(&mut m, "fopen", &[0x1000, mode]) as u32;
+        errno(&mut m, Some(0));
+        // (A zero after the value: the test's memory has 8-byte slots.)
+        assert_eq!(msvcrt32(&mut m, "fwprintf", &[file, 0x1100, 0x1200, 0]), 5);
+        assert_eq!(errno(&mut m, None), EILSEQ);
+        assert_eq!(msvcrt32(&mut m, "fclose", &[file]), 0);
+        // (Its `fopen` is the older C library's, which keeps no mode:
+        // a "wb" stream is a narrow one to it, #942.)
+        assert_eq!(written(), b"[a\xB3]", "32-bit, mode at {mode:x}");
+        let file = msvcrt32(&mut m, "fopen", &[0x1000, mode]) as u32;
+        m.write_bytes(0x1400, b"[%d]\0").unwrap();
+        assert_eq!(msvcrt32(&mut m, "fprintf", &[file, 0x1400, 42, 0]), 4, "narrow output to its own FILE");
+        assert_eq!(msvcrt32(&mut m, "_fwprintf_l", &[file, 0x1100, 0, 0x1200, 0]), 5);
+        assert_eq!(msvcrt32(&mut m, "fclose", &[file]), 0);
+        assert_eq!(written(), b"[42][a\xB3]");
+        // The UCRT.
+        let file = super::call(&ctx, &mut m, "fopen", &[0x1000, mode.into()]).unwrap().wide.unwrap();
+        m.write_bytes(0x1300, &0x1200u64.to_le_bytes()).unwrap();
+        errno(&mut m, Some(0));
+        assert_eq!(super::call(&ctx, &mut m, "__stdio_common_vfwprintf", &[0, file, 0x1100, 0, 0x1300]).unwrap().wide, Some(5));
+        assert_eq!(errno(&mut m, None), 0);
+        assert_eq!(super::call(&ctx, &mut m, "fclose", &[file]).unwrap().wide, Some(0));
+        assert_eq!(written(), if text { b"[a?\xB3]".to_vec() } else { bytes }, "the UCRT, mode at {mode:x}");
+    }
+    // What a stream's bytes are, locale by locale.
+    use locale::Ctype;
+    let units = [0xB3, 0x142, 0x436, 0x78];
+    assert_eq!(Ctype::C.stream_bytes(&units, Some(b'?')), (b"\xB3??x".to_vec(), true));
+    assert_eq!(Ctype::C.stream_bytes(&units, None), (b"\xB3x".to_vec(), true));
+    assert_eq!(Ctype::CodePage(1250).stream_bytes(&units, Some(b'?')), (b"3\xB3?x".to_vec(), true));
+    assert_eq!(Ctype::CodePage(1250).stream_bytes(&units, None), (b"3\xB3x".to_vec(), true));
+    assert_eq!(Ctype::Utf8.stream_bytes(&[0x142, 0xD800, 0x78], Some(b'?')), (b"\xC5\x82?x".to_vec(), true));
+    assert_eq!(Ctype::CodePage(1250).stream_bytes(&[0x142, 0x78], None), (b"\xB3x".to_vec(), false));
 }
