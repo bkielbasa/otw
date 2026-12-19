@@ -651,9 +651,11 @@ pub(super) fn design_advances(glyphs: &[u16], props: &[u16], advance: impl Fn(u1
 
 /// A design-unit advance as GDI-compatible placements have it: in whole
 /// pixels at the whole number of pixels per em nearest `ppem` (13 DIPs at
-/// 1.25 pixels per DIP: 16), back in DIPs (`pixels_per_dip`).
+/// 1.25 pixels per DIP: 16), back in DIPs (`pixels_per_dip`). The
+/// glyphs' own advances come in as GDI's widths in that size's design
+/// units (`super::gdi_advance`), which this turns back into their pixels.
 pub(super) fn gdi_advance(advance: i32, units_per_em: u16, ppem: f32, pixels_per_dip: f32) -> f32 {
-    let ppem = ppem.round();
+    let ppem = (ppem + 0.5).floor();
     if !(ppem > 0.0) || units_per_em == 0 || !(pixels_per_dip > 0.0) {
         return advance as f32 * ppem.max(0.0) / f32::from(units_per_em.max(1));
     }
@@ -1039,22 +1041,30 @@ fn placements(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], gdi: bo
     // run's direction before the em size's arguments).
     let rtl = at(memory, after + 1) as u32 != 0;
     let text = if arg(1) != 0 && !sideways { read_u16s(memory, arg(1), (arg(4) as u32).min(1 << 24)) } else { Vec::new() };
-    let open_type = place_open_type(&data, &text, rtl, &glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric]);
+    // The transform's vertical scale (a DWRITE_MATRIX's m21, m22).
+    let scale = if transform == 0 {
+        1.0
+    } else {
+        let m = memory.read_bytes_at(transform, 16).unwrap_or_else(|| vec![0; 16]);
+        let f = |i: usize| f32::from_le_bytes([m[i * 4], m[i * 4 + 1], m[i * 4 + 2], m[i * 4 + 3]]);
+        let s = (f(2) * f(2) + f(3) * f(3)).sqrt();
+        if s > 0.0 { s } else { 1.0 }
+    };
+    let ppd = if pixels_per_dip > 0.0 { pixels_per_dip } else { 1.0 };
+    // GDI-compatible: each glyph's advance is GDI's at that size, the
+    // one the font's instructions leave (#905).
+    let natural = gdi && at(memory, 12) as u32 != 0;
+    let fitted = !sideways && coords.iter().all(|&c| c == 0.0);
+    let advance = |g: u16| {
+        let design = data.glyph_metrics_at(g, &coords)[metric];
+        if gdi { super::gdi_advance(&data, g, design, em * ppd * scale, natural, fitted) } else { design }
+    };
+    let open_type = place_open_type(&data, &text, rtl, &glyphs, &props, advance);
     let (design, design_offsets) = match open_type {
         Some((advances, offsets)) => (advances, offsets),
-        None => (design_advances(&glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric], |l, r| if sideways { 0 } else { kern_adjustment(kern, l, r) }), Vec::new()),
+        None => (design_advances(&glyphs, &props, advance, |l, r| if sideways { 0 } else { kern_adjustment(kern, l, r) }), Vec::new()),
     };
     let advances: Vec<f32> = if gdi {
-        // The transform's vertical scale (a DWRITE_MATRIX's m21, m22).
-        let scale = if transform == 0 {
-            1.0
-        } else {
-            let m = memory.read_bytes_at(transform, 16).unwrap_or_else(|| vec![0; 16]);
-            let f = |i: usize| f32::from_le_bytes([m[i * 4], m[i * 4 + 1], m[i * 4 + 2], m[i * 4 + 3]]);
-            let s = (f(2) * f(2) + f(3) * f(3)).sqrt();
-            if s > 0.0 { s } else { 1.0 }
-        };
-        let ppd = if pixels_per_dip > 0.0 { pixels_per_dip } else { 1.0 };
         design.iter().map(|&d| gdi_advance(d, data.units_per_em, em * ppd * scale, ppd * scale)).collect()
     } else {
         let scale = em / f32::from(data.units_per_em.max(1));
@@ -1934,6 +1944,14 @@ mod tests {
         assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGdiCompatibleGlyphPlacements", &args), S_OK);
         let advances: Vec<f32> = (0..14).map(|i| f32::from_bits(m.read_u32(0x4000 + i * 4).unwrap())).collect();
         close(&advances, &[9.6, 7.2, 3.2, 3.2, 7.2, 3.2, 3.2, 4.0, 7.2, 10.4, 3.2, 12.0, 8.8, 8.0]);
+        // GDI classic: the widths the font's instructions leave at 16
+        // pixels per em, H 11 and l 3 for the 12 and 4 of the design
+        // widths (Windows': dwgdi-windows.txt, #905).
+        let mut classic = args;
+        classic[12] = 0;
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGdiCompatibleGlyphPlacements", &classic), S_OK);
+        let advances: Vec<f32> = (0..14).map(|i| f32::from_bits(m.read_u32(0x4000 + i * 4).unwrap())).collect();
+        close(&advances, &[8.8, 7.2, 2.4, 2.4, 7.2, 3.2, 3.2, 4.0, 7.2, 10.4, 3.2, 12.0, 8.8, 8.0]);
         // A face that is not one of OTW's.
         let mut bad = args;
         bad[8] = 0x1234;

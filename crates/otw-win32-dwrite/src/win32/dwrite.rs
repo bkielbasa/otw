@@ -1188,14 +1188,27 @@ fn glyph_image_formats(data: &fonts::FaceData, glyph: u16) -> u32 {
     (formats & (FORMAT_TRUETYPE | FORMAT_CFF)) | if colour { FORMAT_COLR } else { 0 } | if svg { FORMAT_SVG } else { 0 }
 }
 
-/// A design-unit advance as GDI-compatible measuring has it: rounded to
-/// whole pixels at `ppem` pixels per em, and back.
-fn gdi_advance(advance: i32, units_per_em: u16, ppem: f32) -> i32 {
-    if ppem.is_nan() || ppem <= 0.0 || units_per_em == 0 {
-        return advance;
+/// A glyph's advance in design units as GDI-compatible measuring has
+/// it (GetGdiCompatibleGlyphMetrics, GetGdiCompatibleGlyphAdvances and
+/// the placements): GDI's width in whole pixels at the whole number of
+/// pixels per em nearest `ppem` (12.5: 13), back in design units of that
+/// size. GDI's width is the one the font's instructions leave
+/// (`FaceData::device_advance`: DejaVu Sans at 16 gives T 9 pixels for
+/// its 9.77 and m 15 for 15.59), which is what Windows answers for each
+/// of OTW's fonts at every size measured, whole or not (#905,
+/// windows-oracle run 50471923468: `dwrite/testdata/dwgdi-windows.txt`).
+/// `design`: the advance the size-independent measuring has (a variable
+/// font's instance's, or a height), used scaled and rounded where
+/// `fitted` is false, and for GDI_NATURAL, which has the widths of GDI's
+/// CLEARTYPE_NATURAL_QUALITY.
+pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem: f32, natural: bool, fitted: bool) -> i32 {
+    let whole = (ppem + 0.5).floor();
+    if ppem.is_nan() || !(1.0..=32767.0).contains(&whole) || data.units_per_em == 0 {
+        return design;
     }
-    let pixels = (advance as f32 * ppem / f32::from(units_per_em)).round();
-    (pixels * f32::from(units_per_em) / ppem).round() as i32
+    let units = f32::from(data.units_per_em);
+    let pixels = if fitted && !natural { data.device_advance(whole as i32, glyph) } else { (design as f32 * whole / units).round() as i32 };
+    (pixels as f32 * units / whole + 0.5).floor() as i32
 }
 
 /// Each of the program's `count` glyphs at `indices` with the one after it
@@ -2374,6 +2387,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
+            // The GDI-compatible form's advance widths are GDI's (its
+            // heights and side bearings are still the design's).
+            let gdi = (method != "GetDesignGlyphMetrics").then(|| {
+                let (em, ppd) = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
+                (em * if ppd > 0.0 { ppd } else { 1.0 }, p(int_at(memory, 4, 2)) != 0, coords.iter().all(|&c| c == 0.0))
+            });
             // A piece of the program's glyphs at a time: its count, up to
             // 4 Gi, made 28 bytes each before anything was read (#350).
             const PIECE: u32 = 4096;
@@ -2382,7 +2401,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let Some(glyphs) = memory.read_bytes(indices.wrapping_add(first * 2), n as usize * 2) else { break };
                 let mut bytes = Vec::with_capacity(n as usize * 28);
                 for chunk in glyphs.chunks_exact(2) {
-                    let metrics = data.glyph_metrics_at(u16::from_le_bytes([chunk[0], chunk[1]]), &coords);
+                    let glyph = u16::from_le_bytes([chunk[0], chunk[1]]);
+                    let mut metrics = data.glyph_metrics_at(glyph, &coords);
+                    if let Some((ppem, natural, fitted)) = gdi {
+                        metrics[1] = gdi_advance(&data, glyph, metrics[1], ppem, natural, fitted);
+                    }
                     for value in metrics {
                         bytes.extend_from_slice(&value.to_le_bytes());
                     }
@@ -2517,12 +2540,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // count, indices, &advances)
             let (em, ppd) = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
             let at = |position: usize| p(int_at(memory, position, 2));
-            let (sideways, count, indices, out) = (at(5) != 0, at(6), at(7), at(8));
+            let (natural, sideways, count, indices, out) = (at(4) != 0, at(5) != 0, at(6), at(7), at(8));
             let data = face_data(ctx, db, face);
             let coords = coords_of(ctx, this, &data);
             let (metric, ppem) = (if sideways { 4 } else { 1 }, em * if ppd > 0.0 { ppd } else { 1.0 });
+            let fitted = !sideways && coords.iter().all(|&c| c == 0.0);
             per_glyph(memory, indices, count, out, 4, |g, _| {
-                gdi_advance(data.glyph_metrics_at(g, &coords)[metric], data.units_per_em, ppem).to_le_bytes().to_vec()
+                gdi_advance(&data, g, data.glyph_metrics_at(g, &coords)[metric], ppem, natural, fitted).to_le_bytes().to_vec()
             });
             ok(S_OK)
         }
@@ -4285,18 +4309,23 @@ mod tests {
         assert_eq!(read(&mut m, 0x200), glyphs.iter().map(|&g| data.glyph_metrics(g)[1]).collect::<Vec<_>>());
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetDesignGlyphAdvances", &[face, 3, 0x100, 0x200, 1]), S_OK);
         assert_eq!(read(&mut m, 0x200), glyphs.iter().map(|&g| data.glyph_metrics(g)[4]).collect::<Vec<_>>(), "sideways: heights");
-        // GDI-compatible at 13 px: each advance rounded to whole pixels.
+        // GDI-compatible at 13 px: GDI's 9, 11 and 8 pixels (Windows'; W
+        // is 12.86 of them by its design width), in design units.
         let mut x = Xmm { inner: m, xmm: [0, 13.0f32.to_bits() as u64, 1.0f32.to_bits() as u64] };
         let hr = super::call(&ctx, &mut x, "DW_Face_GetGdiCompatibleGlyphAdvances", &[face, 0, 0, 0, 0, 0, 3, 0x100, 0x300]);
         assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
+        assert_eq!(read(&mut x.inner, 0x300), [1418, 1733, 1260]);
+        // GetGdiCompatibleGlyphMetrics (em size, pixels per dip,
+        // transform, natural, indices, count, &metrics, sideways): the
+        // same advance widths, in the design's metrics.
+        let hr = super::call(&ctx, &mut x, "DW_Face_GetGdiCompatibleGlyphMetrics", &[face, 0, 0, 0, 0, 0x100, 3, 0x800, 0]);
+        assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
         let mut m = x.inner;
-        let upem = data.units_per_em;
-        let gdi = read(&mut m, 0x300);
         for (i, &g) in glyphs.iter().enumerate() {
-            let advance = data.glyph_metrics(g)[1];
-            assert_eq!(gdi[i], gdi_advance(advance, upem, 13.0));
-            let pixels = gdi[i] as f32 * 13.0 / f32::from(upem);
-            assert!((pixels - pixels.round()).abs() < 0.05, "{} design units are whole pixels", gdi[i]);
+            let got: Vec<i32> = (0..7).map(|k| m.read_u32(0x800 + i as u32 * 28 + k * 4).unwrap() as i32).collect();
+            let mut design = data.glyph_metrics(g);
+            design[1] = [1418, 1733, 1260][i];
+            assert_eq!(got, design);
         }
         // Vertical variants: each glyph its own.
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetVerticalGlyphVariants", &[face, 3, 0x100, 0x400]), S_OK);
@@ -4305,12 +4334,57 @@ mod tests {
     }
 
     #[test]
-    fn gdi_advances_round_to_whole_pixels_and_back() {
-        // 2048 units per em at 13 px: 1401 units are 8.89 px, so 9 px,
-        // and 9 px are 1418 units.
-        assert_eq!(gdi_advance(1401, 2048, 13.0), 1418);
-        assert_eq!(gdi_advance(1401, 2048, 0.0), 1401, "no size: the design advance");
-        assert_eq!(gdi_advance(1401, 0, 13.0), 1401);
+    fn gdi_advances_are_whole_pixels_in_design_units() {
+        let data = fonts::FaceData::parse(std::sync::Arc::new(committed_font("DejaVuSans.ttf")), 0);
+        let (t, m) = (data.glyph_index('T' as u32), data.glyph_index('m' as u32));
+        // 2048 units per em at 16 px: T's 1251 units are 9.77 px, and 9
+        // by the font's instructions (GDI's width): 1152 units. Not
+        // fitted, or GDI natural: 10 px.
+        assert_eq!(gdi_advance(&data, t, 1251, 16.0, false, true), 1152);
+        assert_eq!(gdi_advance(&data, t, 1251, 16.0, false, false), 1280);
+        assert_eq!(gdi_advance(&data, t, 1251, 16.0, true, true), 1280);
+        assert_eq!(gdi_advance(&data, m, 1995, 16.0, false, true), 15 * 128);
+        // A size that is not whole: the pixels of the whole size nearest
+        // (12.5: 13), in its design units.
+        let at13 = data.device_advance(13, t);
+        assert_eq!(gdi_advance(&data, t, 1251, 12.5, false, true), (at13 as f32 * 2048.0 / 13.0 + 0.5).floor() as i32);
+        assert_eq!(gdi_advance(&data, t, 1251, 0.0, false, true), 1251, "no size: the design advance");
+        assert_eq!(gdi_advance(&data, t, 1251, f32::NAN, false, true), 1251);
+    }
+
+    /// Windows' IDWriteFontFace::GetGdiCompatibleGlyphMetrics advances
+    /// (GDI_CLASSIC) of U+0020 to U+007E for each of 17 fonts at 31
+    /// sizes, whole and not, at 1, 1.25, 1.5 and 2 pixels per DIP
+    /// (scripts/windows-oracle/dwgdi.cpp, run 50471923468; the `c` lines:
+    /// whole pixels, or `dN` design units where the pixels are not
+    /// whole, as that program tells them apart): all 50065.
+    #[test]
+    fn gdi_classic_advances_are_windows() {
+        let (mut data, mut ppem, mut checked) = (None, 0.0f32, 0);
+        for line in include_str!("dwrite/testdata/dwgdi-windows.txt").lines() {
+            let mut words = line.split(' ');
+            match words.next() {
+                Some("font") => data = Some(fonts::FaceData::parse(std::sync::Arc::new(committed_font(words.next().unwrap())), 0)),
+                Some("size") => ppem = words.map(|w| w.parse::<f32>().unwrap()).product(),
+                Some("c") => {
+                    let data = data.as_ref().unwrap();
+                    for (code, word) in (0x20u32..).zip(words) {
+                        let glyph = data.glyph_index(code);
+                        let ours = gdi_advance(data, glyph, data.glyph_metrics(glyph)[1], ppem, false, true);
+                        match word.strip_prefix('d') {
+                            Some(units) => assert_eq!(ours, units.parse::<i32>().unwrap(), "U+{code:04X} at {ppem}: {line}"),
+                            None => {
+                                let pixels = ours as f32 * ppem / f32::from(data.units_per_em);
+                                assert!((pixels - word.parse::<f32>().unwrap()).abs() < 0.0025, "U+{code:04X} at {ppem}: {pixels} in {line}");
+                            }
+                        }
+                        checked += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(checked, 17 * 31 * 95);
     }
 
     /// A 64-bit caller with FLOAT arguments in XMM registers.
@@ -4541,7 +4615,8 @@ mod tests {
         let glyph = data.glyph_index('W' as u32);
         let _ = m.write_bytes(0x200, &glyph.to_le_bytes());
         assert_eq!(call32(&ctx, &mut m, "DW_Face_GetGdiCompatibleGlyphAdvances", &[face, em, one, 0, 0, 0, 1, 0x200, 0x300]), (OK, 9));
-        assert_eq!(m.read_u32(0x300).map(|v| v as i32), Some(gdi_advance(data.glyph_metrics(glyph)[1], data.units_per_em, 13.0)));
+        assert_eq!(m.read_u32(0x300).map(|v| v as i32), Some(gdi_advance(&data, glyph, data.glyph_metrics(glyph)[1], 13.0, false, true)));
+        assert_eq!(m.read_u32(0x300), Some(1733), "W: 11 pixels");
         assert_eq!(call32(&ctx, &mut m, "DW_Face_GetMetrics1", &[face, 0x400]), (0, 2));
         assert_eq!(m.read_bytes(0x400, 2), Some(data.units_per_em.to_le_bytes().to_vec()));
         assert_eq!(call32(&ctx, &mut m, "DW_Face_Equals", &[face, face]), (1, 2));

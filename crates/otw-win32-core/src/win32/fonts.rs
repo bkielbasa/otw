@@ -966,6 +966,28 @@ impl FaceData {
         self.hinted_outline(ppem, glyph, false).map(|outline| outline.advance)
     }
 
+    /// The device advance of the font's `hdmx` record for `ppem` pixels
+    /// per em, where it has one.
+    pub fn hdmx_advance(&self, ppem: i32, glyph: u16) -> Option<i32> {
+        let table = self.table(b"hdmx")?;
+        let (records, size) = (be16(table, 2) as usize, be32(table, 4) as usize);
+        if size < self.glyph_count() + 2 || !(0..=255).contains(&ppem) {
+            return None;
+        }
+        (0..records.min(256)).map(|r| 8 + r * size).find(|&at| table.get(at).copied() == Some(ppem as u8)).and_then(|at| table.get(at + 2 + glyph as usize)).map(|&w| w as i32)
+    }
+
+    /// The glyph's width in pixels at `ppem` whole pixels per em as GDI
+    /// measures an upright, unstretched font, and DirectWrite's
+    /// GDI-compatible (classic) measuring with it (#905): the `hdmx`
+    /// record's, else what the instructions leave, else the design width
+    /// scaled and rounded.
+    pub fn device_advance(&self, ppem: i32, glyph: u16) -> i32 {
+        self.hdmx_advance(ppem, glyph)
+            .or_else(|| self.hinted_advance(ppem, glyph))
+            .unwrap_or_else(|| (self.horizontal(glyph).0 as f32 * (ppem as f32 / f32::from(self.units_per_em.max(1)))).round() as i32)
+    }
+
     /// The glyph as the font's own instructions leave it at `ppem` pixels
     /// per em: its grid-fitted outline (what Windows' rasteriser draws),
     /// its advance and its dropout rule; None as for `hinted_advance`.

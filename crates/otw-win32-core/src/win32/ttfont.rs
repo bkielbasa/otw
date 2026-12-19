@@ -513,13 +513,10 @@ impl Font {
 
     /// The device advance of the `hdmx` record for this size.
     fn hdmx(&self, glyph: u16) -> Option<i32> {
-        let table = self.data.table(b"hdmx")?;
-        let (records, size) = (be16(table, 2) as usize, be32(table, 4) as usize);
-        let glyphs = self.data.glyph_count();
-        if size < glyphs + 2 || self.ppem > 255.0 {
+        if self.ppem > 255.0 {
             return None;
         }
-        (0..records.min(256)).map(|r| 8 + r * size).find(|&at| table.get(at).copied() == Some(self.ppem as u8)).and_then(|at| table.get(at + 2 + glyph as usize)).map(|&w| w as i32)
+        self.data.hdmx_advance(self.ppem as u8 as i32, glyph)
     }
 
     pub fn glyph(&self, code: u32) -> u16 {
