@@ -8064,16 +8064,8 @@ pub fn write_screenshot(ctx: &ApiContext, path: &str) {
 pub fn screen_of(shared: &SharedState) -> Surface {
     let (w, h) = shared.gui.screen;
     let mut screen = Surface::new(w, h, 24);
-    screen.pixels.fill(0x008080);
-    for window in &shared.gui.windows {
-        if !(window.parent == 0 || window.style & WS_CHILD == 0)
-            || !window.visible
-            || window.minimized
-        {
-            continue;
-        }
-        crate::win32::gdi::compose_window(shared, window.hwnd, &mut screen, window.x, window.y, false);
-    }
+    let whole = screen.bounds();
+    crate::win32::gdi::screen::compose_area(shared, whole, &mut screen);
     screen
 }
 

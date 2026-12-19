@@ -525,9 +525,9 @@ pub struct GdiState {
     /// Backing surfaces of top-level windows, keyed by HWND.
     pub surfaces: HashMap<u32, Surface>,
     /// The screen DC's surface (GetDC(NULL), CreateDC("DISPLAY")): the
-    /// screen as shown when a call last read from that DC
-    /// ([`read_screen`], #919). What a program draws on the screen DC
-    /// goes here and is not shown.
+    /// screen as shown where a call last read from that DC
+    /// ([`read_screen`], #919, #956). What a program draws on the screen
+    /// DC goes here and is not shown.
     pub screen: Surface,
     /// How the host gives the screen as shown (every program's windows
     /// and the desktop, without the pointer), for reading from the screen
@@ -1486,23 +1486,47 @@ fn flatten_for_dc(shared: &mut SharedState, hdc: u32, reads: bool) {
     }
 }
 
+fn is_screen_dc(shared: &SharedState, hdc: u32) -> bool {
+    matches!(shared.gdi.dcs.get(&hdc), Some(Dc { target: DcTarget::Screen, .. }))
+}
+
 /// A call is about to read from DC `hdc`: when it is the screen's, its
-/// surface becomes the screen as shown now (#919). A program that takes a
-/// screenshot with `BitBlt(memory DC, ..., GetDC(0), ...)`, a magnifier or
-/// a colour picker with GetPixel read the windows, not a surface nothing
-/// was drawn on. `point`: the one logical point's row that is read, else
-/// the whole screen.
-fn read_screen(shared: &mut SharedState, hdc: u32, point: Option<(i32, i32)>) {
-    if !matches!(shared.gdi.dcs.get(&hdc), Some(Dc { target: DcTarget::Screen, .. })) {
+/// surface becomes the screen as shown now (#919), where it reads (#956).
+/// A program that takes a screenshot with `BitBlt(memory DC, ...,
+/// GetDC(0), ...)`, a magnifier or a colour picker with GetPixel read the
+/// windows, not a surface nothing was drawn on. `area`: the logical
+/// rectangle read, (x, y, width, height), its extents negative for a
+/// StretchBlt's mirrored source; `pad`: the pixels more each side read
+/// (a stretch's rounding, a negative extent's first pixel).
+fn read_screen(shared: &mut SharedState, hdc: u32, (x, y, w, h): (i32, i32, i32, i32), pad: i32) {
+    if !is_screen_dc(shared, hdc) {
         return;
     }
+    let Some(resolved) = resolve(shared, hdc) else { return };
+    let (x0, y0) = resolved.ctx.pt(x, y);
+    let (x1, y1) = resolved.ctx.pt(x.saturating_add(w), y.saturating_add(h));
+    // (A mirrored DC's point is the pixel left of its mirror image's.)
+    let (x0, x1) = if resolved.ctx.attrs.mirrored() { (x0.saturating_add(1), x1.saturating_add(1)) } else { (x0, x1) };
+    let area = Rect::new(x0.min(x1).saturating_sub(pad), y0.min(y1).saturating_sub(pad), x0.max(x1).saturating_add(pad), y0.max(y1).saturating_add(pad));
+    refresh_screen(shared, area);
+}
+
+/// The screen DC's surface becomes the screen as shown inside `area` (in
+/// the screen's pixels): from the host (whole rows) or, in the headless
+/// runner, composed (#956).
+fn refresh_screen(shared: &mut SharedState, area: Rect) {
+    let mut surface = std::mem::replace(&mut shared.gdi.screen, Surface::new(0, 0, 24));
     match shared.gdi.shown {
-        Some(read) => {
-            let rows = point.and_then(|(x, y)| Some(resolve(shared, hdc)?.ctx.pt(x, y).1)).map_or(0..i32::MAX, |y| y..y.saturating_add(1));
-            read(&mut shared.gdi.screen, rows)
+        Some(read) => read(&mut surface, area.top..area.bottom),
+        None => {
+            let (w, h) = shared.gui.screen;
+            if (surface.width, surface.height, surface.bits_per_pixel) != (w, h, 24) {
+                surface = Surface::new(w, h, 24);
+            }
+            screen::compose_area(shared, area, &mut surface);
         }
-        None => shared.gdi.screen = crate::win32::user::screen_of(shared),
     }
+    shared.gdi.screen = surface;
 }
 
 /// Show a frame another process drew for its window `hosted`, a child of
@@ -5403,7 +5427,7 @@ pub fn dispatch(
         }
         "GetPixel" => {
             let mut result = u32::MAX;
-            read_screen(&mut ctx.shared.borrow_mut(), args[0], Some((a(1), a(2))));
+            read_screen(&mut ctx.shared.borrow_mut(), args[0], (a(1), a(2), 1, 1), 0);
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let (x, y) = dctx.pt(a(1), a(2));
                 if target.clip.contains(x, y) {
@@ -6627,7 +6651,7 @@ fn with_two_surfaces(
     flatten_for_dc(shared, hdc, false);
     if uses_source {
         flatten_for_dc(shared, src_dc, true);
-        read_screen(shared, src_dc, None);
+        read_screen(shared, src_dc, src, 2);
     }
     let Some(dst) = resolve(shared, hdc) else {
         return false;
