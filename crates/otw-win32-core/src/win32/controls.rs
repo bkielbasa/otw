@@ -704,38 +704,116 @@ fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> {
 /// BCM_GETIDEALSIZE.
 const BCM_GETIDEALSIZE: u32 = 0x1601;
 
-/// BCM_GETIDEALSIZE's answer (#887): the size a button fits its label
-/// in, of comctl32 version 6's button only (version 5's answers 0 and
-/// leaves the SIZE alone). Windows' (LABELS6 guest, run 50394543470, in
-/// DejaVu Sans 16 and 24, lines of 19 and 28, a label DT_CALCRECT
-/// measures 150 and 229 wide, "0" 10 and 15): a push button is its label
-/// and 8 each way (158 x 27, 237 x 36); a check box or a radio button
-/// its label and 2, the 13 of its mark and half a "0" wide, a line and 2
-/// high (170 x 21, 251 x 30); a BS_PUSHLIKE one both (176 x 27, 257 x
-/// 36); a three-state box, a group box and any button without a label
-/// the size it has.
-pub fn button_ideal_size(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
+/// The lines DrawText breaks `text` into in `room` pixels with
+/// DT_WORDBREAK | DT_EDITCONTROL, as DT_CALCRECT measures them: the
+/// widest line and how many. Windows' (#908, `taskdlg.c`, run
+/// 50481261240, through BCM_GETIDEALSIZE of BS_MULTILINE buttons): a
+/// line takes the words that fit; a word wider than the room is cut
+/// into pieces of the characters that fit (one at least), and what is
+/// left of it starts the next line, which goes on with the next words;
+/// a line that ends where a word follows counts the blank after it when
+/// that fits too ("nnnnn mm" and "nnnnnn" in 92 pixels: 90 wide, not
+/// 85); a line feed ends a line. `width` measures a piece of a line.
+pub fn wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> (i32, i32) {
+    let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
+    let (mut widest, mut lines) = (0, 0);
+    for paragraph in text.split(|u| *u == newline) {
+        let paragraph = paragraph.strip_suffix(&[u16::from(b'\r')]).unwrap_or(paragraph);
+        let mut line: Vec<u16> = Vec::new();
+        for word in paragraph.split(|u| *u == space) {
+            let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
+            if width(&joined) <= room {
+                line = joined;
+                continue;
+            }
+            if !line.is_empty() {
+                let with_blank = width(&[line.as_slice(), &[space]].concat());
+                widest = widest.max(if with_blank <= room { with_blank } else { width(&line) });
+                lines += 1;
+            }
+            // The word alone, cut where it does not fit.
+            let mut rest = word;
+            while width(rest) > room && rest.len() > 1 {
+                let fits = (1..rest.len()).take_while(|&n| width(&rest[..n]) <= room).last().unwrap_or(1);
+                widest = widest.max(width(&rest[..fits]));
+                lines += 1;
+                rest = &rest[fits..];
+            }
+            line = rest.to_vec();
+        }
+        widest = widest.max(width(&line));
+        lines += 1;
+    }
+    (widest, lines)
+}
+
+const BS_MULTILINE: u32 = 0x2000;
+
+/// BCM_GETIDEALSIZE's answer (#887, #908): the size a button fits its
+/// label in, of comctl32 version 6's button only (version 5's answers 0
+/// and leaves the SIZE alone). `given` is the SIZE the program passed.
+/// Windows' (LABELS6 guest, run 50394543470; `taskdlg.c`, run
+/// 50481261240; in DejaVu Sans 16 and 24, lines of 19 and 28, a label
+/// DT_CALCRECT measures 150 and 229 wide, "0" 10 and 15):
+///
+/// - a push button is its label and 8 each way (158 x 27, 237 x 36); a
+///   split button its label and 40 wide (190 x 27, 269 x 36); a check
+///   box or a radio button its label and 2, the 13 of its mark and half
+///   a "0" wide, a line and 2 high (170 x 21, 251 x 30); a BS_PUSHLIKE
+///   one both (176 x 27, 257 x 36); a three-state box, a group box and
+///   any button without a label the size it has;
+/// - a line feed in the label starts a line, BS_MULTILINE or not ("one"
+///   and "two", 29 wide: a push button 37 x 46);
+/// - a BS_MULTILINE button given a width (a SIZE that is not 0 x 0)
+///   breaks its label into the room that width leaves beside what
+///   surrounds the label (`wrapped_extent`), and answers the widest
+///   line and the lines with the same surroundings, which may be
+///   narrower than the width given: 60 given, 58 x 84 (four lines);
+/// - given a width with no room for the label (8 or less for a push
+///   button), it answers that width, and the height given or 6 if that
+///   is more (13 with a mark, 19 push-like): -1 x 6, 0 x 500.
+///
+/// (Not measured into OTW: a button with an image or an image list and
+/// a command link, which OTW's button does not have.)
+pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -> Option<(i32, i32)> {
     if !crate::win32::uxtheme::themed(ctx) {
         return None;
     }
     let window = ctx.shared.borrow().gui.window(hwnd).cloned()?;
     let units = without_mnemonic(&crate::win32::unicode::title_units(&window.title));
     let (kind, push_like) = (window.style & 0xF, window.style & 0x1000 != 0);
-    let mark = matches!(kind, 2 | 3 | 4 | 9);
-    if units.is_empty() || !(mark || matches!(kind, 0 | 1)) {
+    let (mark, split) = (matches!(kind, 2 | 3 | 4 | 9), matches!(kind, 0xC | 0xD));
+    if units.is_empty() || !(mark || split || matches!(kind, 0 | 1)) {
         return Some(client_size(&window));
     }
     let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Memory);
     select_font(ctx, hwnd, hdc);
-    let (width, line) = label_extent(ctx, hdc, &units);
+    let line = label_extent(ctx, hdc, &units).1;
     let zero = units_extent(ctx, hdc, &[u16::from(b'0')]).0;
-    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { label_extent(ctx, hdc, piece).0 };
     let beside = 13 + zero / 2;
-    Some(match (mark, push_like) {
-        (false, _) => (width + 8, line + 8),
-        (true, true) => (width + 8 + beside, line + 8),
-        (true, false) => (width + 2 + beside, (line + 2).max(13)),
-    })
+    // What surrounds the label, and the least height.
+    let (around, above, least) = match (mark, push_like, split) {
+        (_, _, true) => (40, 8, 6),
+        (false, ..) => (8, 8, 6),
+        (true, true, _) => (8 + beside, 8, 19),
+        (true, false, _) => (2 + beside, 2, 13),
+    };
+    let wrapping = window.style & BS_MULTILINE != 0 && given != (0, 0);
+    let size = if wrapping && given.0 <= around {
+        (given.0, given.1.max(least))
+    } else {
+        let (widest, lines) = wrapped_extent(&width, &units, if wrapping { given.0 - around } else { i32::MAX });
+        (widest + around, (lines * line + above).max(if mark && !push_like { 13 } else { 0 }))
+    };
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    Some(size)
+}
+
+/// [`button_ideal_size_given`] with a SIZE of 0 x 0: the label on its
+/// own lines.
+pub fn button_ideal_size(ctx: &ApiContext, hwnd: u32) -> Option<(i32, i32)> {
+    button_ideal_size_given(ctx, hwnd, (0, 0))
 }
 
 fn button_proc(
@@ -748,7 +826,7 @@ fn button_proc(
 ) -> u32 {
     let kind = window_style(ctx, hwnd) & 0xF;
     match msg {
-        BCM_GETIDEALSIZE => match button_ideal_size(ctx, hwnd).filter(|_| lparam != 0) {
+        BCM_GETIDEALSIZE => match (lparam != 0).then(|| (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32)).and_then(|given| button_ideal_size_given(ctx, hwnd, given)) {
             Some((cx, cy)) => {
                 let _ = memory.write_u32(lparam, cx as u32);
                 let _ = memory.write_u32(lparam + 4, cy as u32);
@@ -8516,6 +8594,116 @@ mod tests {
         memory.write_u32(size + 4, 0);
         assert_eq!(button_proc(&ctx, &mut memory, push, BCM_GETIDEALSIZE, 0, size), 0, "version 5");
         assert_eq!((memory.read_u32(size), memory.read_u32(size + 4)), (Some(60), Some(0)));
+    }
+
+    /// #908: every answer Windows' button gave BCM_GETIDEALSIZE in
+    /// `scripts/windows-oracle/taskdlg.c` (run 50481261240, the "ideal"
+    /// lines of testdata/button-ideal-windows.txt), replayed: push
+    /// buttons, check boxes, radio buttons, push-like ones and split
+    /// buttons, with and without BS_MULTILINE, six labels, thirty widths
+    /// given, heights given, and two fonts. (The lines of buttons with
+    /// images and of command links are in the file for the day OTW's
+    /// button has them.)
+    #[test]
+    fn bcm_getidealsize_answers_what_windows_measured() {
+        let ctx = ApiContext::default();
+        if dejavu(&ctx).is_none() {
+            return;
+        }
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let button = |style: u32, title: &str, height: i32, size: (i32, i32)| {
+            let hwnd = 0x900 + ctx.shared.borrow().gui.windows.len() as u32 * 4;
+            let font = font_handle(&ctx, "DejaVu Sans", height);
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Button".into(), style: WS_CHILD | style, title: title.into(), font, width: size.0, height: size.1, ..Default::default() });
+            hwnd
+        };
+        let style_of = |kind: &str| -> Option<u32> {
+            let (kind, multiline) = match kind.strip_suffix(" multiline") {
+                Some(kind) => (kind, BS_MULTILINE),
+                None => (kind, 0),
+            };
+            Some(multiline
+                | match kind {
+                    "push" => 0x0,
+                    "default push" => 0x1,
+                    "check box" => 0x3,
+                    "radio" => 0x9,
+                    "push-like check" => 0x3 | 0x1000,
+                    "split" => 0xC,
+                    "default split" => 0xD,
+                    "3-state" => 0x6,
+                    "group" => 0x7,
+                    _ => return None,
+                })
+        };
+        // "60:58x84" or "60,500:58x84(1)": the SIZE given and the answer.
+        let answer = |token: &str| -> Option<((i32, i32), (i32, i32))> {
+            let (given, size) = token.split_once(':')?;
+            let size = size.split('(').next()?;
+            let (w, h) = size.split_once('x')?;
+            let given = match given.split_once(',') {
+                Some((cx, cy)) => (cx.parse().ok()?, cy.parse().ok()?),
+                None => (given.parse().ok()?, 0),
+            };
+            Some((given, (w.parse().ok()?, h.parse().ok()?)))
+        };
+        let mut checked = 0;
+        for line in include_str!("testdata/button-ideal-windows.txt").lines() {
+            let Some(rest) = line.strip_prefix("ideal ") else { continue };
+            let (head, answers) = match rest.split_once("\":") {
+                Some((head, answers)) => (format!("{head}\""), answers),
+                None => match rest.split_once(':') {
+                    Some((head, answers)) => (head.to_string(), answers),
+                    None => continue,
+                },
+            };
+            // "more KIND, N pixels" or "KIND "LABEL"".
+            let (kind, label, height) = if let Some(more) = head.strip_prefix("more ") {
+                let Some((kind, pixels)) = more.split_once(", ") else { continue };
+                (kind.to_string(), "nnnnn mm nnnnnn".to_string(), if pixels.starts_with("24") { -24 } else { -16 })
+            } else {
+                let Some((kind, label)) = head.split_once(" \"") else { continue };
+                (kind.to_string(), label.trim_end_matches('"').replace("\\n", "\n"), -16)
+            };
+            let Some(style) = style_of(&kind) else { continue };
+            let mut parts = answers.split(';');
+            let hwnd = button(style, &label, height, (50, 20));
+            for token in parts.next().unwrap_or("").split_whitespace() {
+                let Some((given, size)) = answer(token) else { continue };
+                assert_eq!(button_ideal_size_given(&ctx, hwnd, given), Some(size), "{kind} \"{label}\" at {height}, given {given:?}");
+                checked += 1;
+            }
+            // "cy 500 given: 60:WxH 0:WxH" and "the button 300 x 90: 0:WxH 60:WxH".
+            for (part, cy, own) in [(parts.next(), 500, (50, 20)), (parts.next(), 0, (300, 90))] {
+                let Some(part) = part.filter(|p| p.contains("cy 500 given") || p.contains("the button 300 x 90")) else { continue };
+                let hwnd = button(style, &label, height, own);
+                for token in part.rsplit(": ").next().unwrap_or("").split_whitespace() {
+                    let Some(((cx, _), size)) = answer(token) else { continue };
+                    assert_eq!(button_ideal_size_given(&ctx, hwnd, (cx, cy)), Some(size), "{kind} \"{label}\", given {cx} x {cy}, the button {own:?}");
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 2012, "the answers replayed");
+    }
+
+    /// #908: the lines a label is broken into, as Windows' DrawText
+    /// measures them (`wrapped_extent`), every character 10 wide but
+    /// "m" 15 and a blank 5 (DejaVu Sans 16's "n", "m" and blank).
+    #[test]
+    fn a_label_is_broken_into_lines_as_drawtext_breaks_it() {
+        let width = |piece: &[u16]| piece.iter().map(|&u| if u == u16::from(b'm') { 15 } else if u == u16::from(b' ') { 5 } else { 10 }).sum::<i32>();
+        let units: Vec<u16> = "nnnnn mm nnnnnn".encode_utf16().collect();
+        let broken = |room: i32| wrapped_extent(&width, &units, room);
+        assert_eq!(broken(i32::MAX), (150, 1));
+        assert_eq!(broken(149), (90, 2), "the blank after the first line's last word counts");
+        assert_eq!(broken(87), (85, 2), "unless it does not fit");
+        assert_eq!(broken(62), (60, 3));
+        assert_eq!(broken(48), (45, 4), "what is left of a word cut goes on with the next: nnnn, n mm, nnnn, nn");
+        assert_eq!(broken(32), (30, 5));
+        assert_eq!(broken(1), (15, 13), "a character a line at least");
+        let two: Vec<u16> = "one\r\ntwo".encode_utf16().collect();
+        assert_eq!(wrapped_extent(&width, &two, i32::MAX), (30, 2), "a line feed ends a line");
     }
 
     fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {
