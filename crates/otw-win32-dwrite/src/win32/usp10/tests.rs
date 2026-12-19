@@ -1530,8 +1530,11 @@ fn script_justify_says_s_false_when_no_glyph_takes_the_width() {
     assert_eq!(call(&[0, 0, 2], &[16, 10, 13], 21), (S_FALSE, vec![16, 10, 13]));
     assert_eq!(call(&[0, 2, 2, 4, 2], &[10, 10, 10, 10, 10], -24), (S_FALSE, vec![10, 10, 10, 10, 10]));
     assert_eq!(call(&[0, 4], &[4, 13], -5), (S_FALSE, vec![4, 13]));
-    // A zero-width character is of no class.
-    assert_eq!(call(&[2 | ZERO_WIDTH, 2], &[0, 8], 5), (S_FALSE, vec![0, 8]));
+    // A zero-width character takes width like any other (#929; Windows,
+    // run 50470916569, `sj6 z 56`: two of them, 0 and 20 wide, 71 wider
+    // is S_OK and 71 to the first).
+    assert_eq!(call(&[2 | ZERO_WIDTH, 2 | ZERO_WIDTH], &[0, 20], 71), (S_OK, vec![71, 20]));
+    assert_eq!(call(&[2 | ZERO_WIDTH, 2], &[0, 8], 5), (S_OK, vec![5, 8]));
     // One glyph alone: S_OK, and as it was.
     assert_eq!(call(&[2], &[8], 1), (S_OK, vec![8]));
     assert_eq!(call(&[2, 2], &[8, 8], 3), (S_OK, vec![11, 8]));

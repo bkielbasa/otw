@@ -453,20 +453,25 @@ fn widen(out: &mut [i32], class: &dyn Fn(usize) -> u8, average: i32, dx: i32) {
 ///   wider: 14 15 13 15 14 8 becomes 16 17 16 18 17 8; Hebrew, whose
 ///   space is a character like its letters: "shalom" 15 6 12 16
 ///   becomes 19 10 17 16);
-/// - a glyph of no class (SCRIPT_JUSTIFY_NONE: a mark, which OTW has as
-///   a zero-width character) takes none, and Arabic letters none
-///   (GCP_JUSTIFY without GCP_KASHIDA widens Arabic at its spaces only);
+/// - a glyph of no class (SCRIPT_JUSTIFY_NONE: a mark, a joiner) takes
+///   none, and Arabic letters none (GCP_JUSTIFY without GCP_KASHIDA
+///   widens Arabic at its spaces only);
+/// - fZeroWidth changes nothing but the average: a zero-width blank or
+///   character takes its share like any other (#929, run 50470916569,
+///   the `sj6 z` lines: two zero-width characters made 71 wider give
+///   the first 71, and "2z 2 0" made 4 wider is 2 2 0; kept in
+///   `testdata/justify929-windows.txt`);
 /// - less width is taken from every glyph, the last and those of no
 ///   class too, what does not divide from the last ones ("ab cd ef" 5
 ///   narrower: its last five glyphs one less), and an advance may go
 ///   under 0; a single glyph, or a line whose first glyph has no class,
-///   is left as it is.
+///   is left as it is. fZeroWidth and fDiacritic change nothing there
+///   (#929, run 50483223736).
 pub fn justified(kinds: &[u8], zero_width: &[bool], advances: &[i32], dx: i32) -> Vec<i32> {
     let mut out = advances.to_vec();
     let n = kinds.len().min(out.len());
     let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
-    // (A mark is SCRIPT_JUSTIFY_NONE on Windows.)
-    let class = |i: usize| if zero(i) && kinds[i] == JUSTIFY_CHARACTER { 0 } else { kinds[i] };
+    let class = |i: usize| kinds[i];
     if dx == 0 || n == 0 {
         return out;
     }
@@ -590,9 +595,7 @@ pub fn kashida_points(kinds: &[u8], diacritics: &[bool]) -> Vec<(usize, Option<u
 /// (ScriptShape gives a mark none): Windows moves some widths there
 /// that this does not, and for some such lines (a blank that is a
 /// diacritic before a KASHIDA, SEEN or SEEN_M, with no kashida used)
-/// its ScriptJustify never returns (#930). And a zero-width character
-/// (fZeroWidth with class 2) takes none here, as in `justified`, where
-/// Windows gives it a character's share (#929).
+/// its ScriptJustify never returns (#930).
 pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool], advances: &[i32], dx: i32, min_kashida: i32) -> Vec<i32> {
     let n = kinds.len().min(advances.len());
     if dx <= 0 || n < 2 {
@@ -600,9 +603,7 @@ pub fn justified_kashida(kinds: &[u8], zero_width: &[bool], diacritics: &[bool],
     }
     let zero = |i: usize| zero_width.get(i).copied().unwrap_or(false);
     let diacritic = |i: usize| diacritics.get(i).copied().unwrap_or(false);
-    // (A mark is SCRIPT_JUSTIFY_NONE on Windows.)
-    let kinds: Vec<u8> = (0..n).map(|i| if zero(i) && kinds[i] == JUSTIFY_CHARACTER { 0 } else { kinds[i] }).collect();
-    let kinds = &kinds[..];
+    let kinds = &kinds[..n];
     let mut out = advances.to_vec();
     let points = kashida_points(kinds, diacritics);
     if min_kashida > 0 && !points.is_empty() {
@@ -1063,10 +1064,14 @@ mod tests {
         // every glyph but it, one more to the last four takers.
         assert_eq!(j(&[2, 2, 2, 2, 2, 2, 2, 2, 2, 4], &[15, 12, 6, 14, 8, 15, 6, 12, 16, 8], 13), [16, 13, 7, 15, 9, 17, 8, 14, 18, 8]);
         // Arabic: the space takes it all (8 becomes 48); letters alone
-        // take none, nor is a zero-width glyph a taker.
+        // take none. A zero-width character is a taker like any other
+        // (#929; Windows, `sj6 z 1175`: classes 2z 2 0 of 7 1 12 made
+        // 4 wider gain 2 2 0), a glyph of no class is none.
         assert_eq!(j(&[7, 7, 1, 7, 7], &[10, 10, 8, 10, 10], 40), [10, 10, 48, 10, 10]);
         assert_eq!(j(&[7, 7, 7], &[14, 17, 24], 20), [14, 17, 24]);
-        assert_eq!(justified(&[2, 2, 2], &[false, true, false], &[5, 0, 5], 4), [9, 0, 5]);
+        assert_eq!(justified(&[2, 2, 2], &[false, true, false], &[5, 0, 5], 4), [7, 2, 5]);
+        assert_eq!(justified(&[2, 0, 2], &[false, true, false], &[5, 0, 5], 4), [9, 0, 5]);
+        assert_eq!(justified(&[2, 2, 0], &[true, false, false], &[7, 1, 12], 4), [9, 3, 12]);
         assert_eq!(j(&latin("ab"), &[5, 5], 0), [5, 5]);
     }
 
@@ -1102,9 +1107,11 @@ mod tests {
         // takers, the last ones first.
         assert_eq!(j(&line[..7], &tens[..7], 73), [12, 12, 42, 12, 42, 13, 10]);
         // A glyph of no class takes nothing when the line widens, and is
-        // counted in the average; one flagged zero-width is not counted.
+        // counted in the average; one flagged zero-width is not counted
+        // (the average 12, the blank's limit 36) and takes its share of
+        // the 14 left.
         assert_eq!(j(&[2, 0, 4, 2, 2], &[10, 10, 10, 10, 10], 50), [16, 10, 47, 17, 10]);
-        assert_eq!(justified(&[2, 2, 4, 2, 2], &[false, true, false, false, false], &[12, 0, 12, 12, 12], 50), [16, 0, 53, 17, 12]);
+        assert_eq!(justified(&[2, 2, 4, 2, 2], &[false, true, false, false, false], &[12, 0, 12, 12, 12], 50), [15, 3, 52, 16, 12]);
         // Glyphs the font lacks (0 wide) are characters: "ab shalom cd"
         // in the System font to 109, and Arabic "salam alaykum" to 102.
         assert_eq!(j(&[2, 2, 4, 2, 2, 2, 2, 4, 2, 2], &[8, 8, 4, 0, 0, 0, 0, 4, 7, 8], 70), [13, 13, 19, 6, 6, 6, 6, 19, 13, 8]);
@@ -1122,7 +1129,10 @@ mod tests {
         // One glyph, or no class on the first: as it was.
         assert_eq!(j(&[2], &[10], -4), [10]);
         assert_eq!(j(&[0, 2, 2], &[10, 10, 10], -4), [10, 10, 10]);
-        assert_eq!(justified(&[2, 2, 2], &[true, false, false], &[0, 10, 10], -4), [0, 10, 10]);
+        assert_eq!(justified(&[0, 2, 2], &[true, false, false], &[0, 10, 10], -4), [0, 10, 10]);
+        // A zero-width character first gives like any other (#929, run
+        // 50483223736: all 1000 narrower lines with the flags).
+        assert_eq!(justified(&[2, 2, 2], &[true, false, false], &[0, 10, 10], -4), [-1, 9, 8]);
     }
 
     /// GCP_JUSTIFY on a line: the glyphs' advances and their clusters'
@@ -1211,8 +1221,9 @@ mod tests {
     /// uJustification (0x100: no cluster start, 0x200: fDiacritic, 0x400:
     /// fZeroWidth), "a" their advances, iDx, iMinKashida, the HRESULT and
     /// what each glyph gained. (Not among them: the lines Windows never
-    /// returned for, those with a diacritic of a class of its own, and
-    /// those with a zero-width character, which takes none here.)
+    /// returned for and those with a diacritic of a class of its own;
+    /// those with a zero-width character are in
+    /// `testdata/justify929-windows.txt`.)
     #[test]
     fn justified_kashida_is_windows_on_the_kept_lines() {
         let mut modes = [0; 3];
@@ -1238,6 +1249,33 @@ mod tests {
         // lines with no Arabic class.
         assert!(modes.iter().all(|&m| m > 300), "{modes:?}");
         assert!(wrong_hr.is_empty(), "{} {:?}", wrong_hr.len(), &wrong_hr[..wrong_hr.len().min(12)]);
+    }
+
+    /// ScriptJustify with zero-width characters (#929) as Windows
+    /// 10.0.26100 justified them (the file's head names the runs): a
+    /// glyph with fZeroWidth and uJustification 2 takes its share like
+    /// any character, wider and narrower.
+    #[test]
+    fn a_zero_width_character_takes_its_share_as_on_windows() {
+        let (mut wider, mut narrower) = (0, 0);
+        for line in include_str!("testdata/justify929-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let field = |word: &str| numbers(line.split_once(word).unwrap().1);
+            let (flags, advances, dx, min) = (field(" c "), field(" a "), field(" dx ")[0], field(" min ")[0]);
+            let kinds: Vec<u8> = flags.iter().map(|f| (f & 0xF) as u8).collect();
+            let zero: Vec<bool> = flags.iter().map(|f| f & 0x400 != 0).collect();
+            let diacritics: Vec<bool> = flags.iter().map(|f| f & 0x200 != 0).collect();
+            let out = justified_kashida(&kinds, &zero, &diacritics, &advances, dx, min);
+            let got: Vec<i32> = out.iter().zip(&advances).map(|(o, a)| o - a).collect();
+            assert_eq!(got, numbers(line.split_once(": ").unwrap().1), "{line}");
+            assert_eq!(justify_does_nothing(&kinds, &diacritics, dx), line.contains("hr=1:"), "{line}");
+            if dx < 0 {
+                narrower += 1;
+            } else {
+                assert!((0..kinds.len()).any(|i| zero[i] && kinds[i] == JUSTIFY_CHARACTER), "{line}");
+                wider += 1;
+            }
+        }
+        assert_eq!((wider, narrower), (428, 250));
     }
 
     /// The kashida points, one a word: the highest class, the first of

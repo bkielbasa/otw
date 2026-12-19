@@ -2788,3 +2788,71 @@ fn an_edits_text_is_placed_as_uniscribe_places_it() {
     assert!(other.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(known.len(), 63, "{}", wrong.join("\n"));
 }
+
+/// uJustification and fZeroWidth of zero-width characters as Windows'
+/// ScriptShape gives them (#929; Windows Server 2025 10.0.26100.34034,
+/// run 50481723269, uspprobe's `zero60` lines in
+/// `testdata/zero60-windows.txt`, DejaVu Sans): a joiner in a Latin,
+/// Cyrillic, Greek, digit, punctuation or Arabic item has no class and
+/// is zero-width, a cluster of its own; a control item's glyph — a bidi
+/// mark or control, a tab, a control character — is a blank, zero-width
+/// unless the font draws its missing glyph for it. Each item Windows
+/// made that OTW makes too is shaped and its glyphs' classes compared.
+/// (Not compared: items with a combining mark, which are not this
+/// matter; Hebrew items with a joiner, whose glyphs differ from font to
+/// font on Windows; and Thai, Mongolian and Devanagari, which DejaVu
+/// Sans has no glyphs for.)
+#[test]
+fn zero_width_glyphs_have_windows_classes() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(hdc) = dc_with(&ctx, &mut memory, "DejaVu Sans", 24) else { return };
+    let (mut checked, mut zero_width, mut blanks) = (0, 0, 0);
+    let mut wrong = Vec::new();
+    for line in include_str!("testdata/zero60-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+        let rest = line.strip_prefix("zero60 DejaVu Sans level ").unwrap();
+        let level: u8 = rest[..1].parse().unwrap();
+        let (text, items) = rest[3..].split_once("):").unwrap();
+        let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+        let ours = itemize_with(&text, &Controls::at_level(level));
+        let measured: Vec<&str> = items.split('[').skip(1).collect();
+        for (k, item) in measured.iter().enumerate() {
+            let Some((head, rest)) = item.split_once(" glyphs ") else { continue };
+            let head: Vec<u32> = head.split(' ').filter_map(|v| v.parse().ok()).collect();
+            let (start, script, rtl) = (head[0] as usize, head[1], head[2] != 0);
+            let end = measured.get(k + 1).map_or(text.len(), |next| next.split(' ').next().unwrap().parse().unwrap());
+            let classes: Vec<&str> = rest.split_once(" classes ").unwrap().1.split_once(" adv").unwrap().0.split(' ').collect();
+            let part = &text[start..end];
+            let joiner_in_hebrew = script == 24 && part.iter().any(|&u| matches!(u, 0x200C | 0x200D));
+            let marked = part.iter().any(|&u| matches!(u, 0x0301 | 0x034F | 0x05B8));
+            if joiner_in_hebrew || marked || matches!(script, 31 | 62 | 34) || !(script == 23 || classes.iter().any(|c| c.contains('z'))) {
+                continue;
+            }
+            // OTW's item of the same characters.
+            let Some(at) = ours.iter().position(|i| i.pos == start) else { continue };
+            if ours.get(at + 1).map_or(text.len(), |i| i.pos) != end || ours[at].analysis.rtl() != rtl || (ours[at].analysis.script() == script::CONTROL) != (script == 23) {
+                continue;
+            }
+            let _ = memory.write_bytes(0x1000, &part.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+            let _ = memory.write_u32(0x2200, 0);
+            let _ = memory.write_u32(0x2004, ours[at].analysis.0);
+            let hr = usp(&ctx, &mut memory, "ScriptShape", &[hdc, 0x2200, 0x1000, part.len() as u32, 64, 0x2004, 0x5000, 0x5200, 0x5400, 0x5600]);
+            assert_eq!(hr, S_OK, "{line}");
+            let count = memory.read_u32(0x5600).unwrap() as usize;
+            let got: Vec<String> = memory
+                .read_bytes(0x5400, count * 2)
+                .unwrap()
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .map(|a| format!("{}{}{}{}", a & 0xF, if a & 0x20 != 0 { "d" } else { "" }, if a & 0x40 != 0 { "z" } else { "" }, if a & 0x10 != 0 { "" } else { "n" }))
+                .collect();
+            checked += 1;
+            zero_width += usize::from(classes.iter().any(|&c| c == "0z"));
+            blanks += usize::from(classes.iter().any(|&c| c == "4z" || c == "4"));
+            if got != classes {
+                wrong.push(format!("{line}: item {start} is {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(checked >= 75 && zero_width >= 30 && blanks >= 30, "{checked} {zero_width} {blanks}");
+}

@@ -2676,11 +2676,373 @@ static void ninth(HFONT tahoma, HFONT dejavu, HFONT liberation) {
     tags_only = 0;
 }
 
+/* The round `justify60` (#929, #930, #931). The uJustification ScriptShape
+ * gives zero-width characters in Latin, Hebrew and other items; lines of
+ * ScriptJustify with a blank or a character that is a diacritic before a
+ * KASHIDA, SEEN or SEEN_M glyph (each in a child process, see `flagged`);
+ * and where ScriptTextOut with piJustify puts three kashidas or more.
+ * `narrow60`: narrower lines with fDiacritic and fZeroWidth. */
+static void line60(int k) {
+    static const int mins[] = {0, 200, 7, 1, 0, 200};
+    static const int own[] = {8, 14, 15}, taker[] = {1, 2, 4, 2, 4, 1, 0, 7};
+    int c[12], a[12], out[12], salt = 60000;
+    int n = 3 + mix(k, salt + 1) % 6, at = 1 + mix(k, salt + 5) % (n - 1);
+    int dx = 1 + (int)(mix(k, salt + 2) % 120), min = mins[k % 6];
+    SCRIPT_VISATTR va[12];
+    memset(va, 0, sizeof va);
+    for (int i = 0; i < 9; i++) {
+        unsigned r = mix(k, salt + 30 + i) % 24;
+        c[i] = r < 13 ? cls5[r] : r < 16 ? 7 : r < 18 ? 0 : r < 20 ? 1 : r < 22 ? 2 : 4;
+        a[i] = 1 + mix(k, salt + 50 + i) % 20;
+        if (mix(k, salt + 70 + i) % 9 == 0)
+            c[i] |= 0x400;
+    }
+    if (k < 2400) {
+        c[at] = own[mix(k, salt + 6) % 3];
+        c[at - 1] = taker[mix(k, salt + 7) % 8] | 0x200;
+        if (at > 1 && mix(k, salt + 8) % 3 == 0)
+            c[at - 2] |= 0x200;
+    } else {
+        /* From line 2400 on (`narrow60`): narrower, any flags. */
+        n = 1 + mix(k, salt + 1) % 8;
+        dx = -1 - (int)(mix(k, salt + 2) % 60);
+        for (int i = 0; i < n; i++) {
+            unsigned flags = mix(k, salt + 90 + i);
+            if (flags % 6 == 0)
+                c[i] |= 0x200;
+            if ((flags >> 4) % 3 == 0)
+                c[i] |= 0x400;
+            if ((flags >> 8) % 4 == 0)
+                a[i] = 0;
+        }
+    }
+    for (int g = 0; g < n; g++) {
+        va[g].uJustification = c[g] & 15;
+        va[g].fClusterStart = 1;
+        va[g].fDiacritic = (c[g] & 0x200) != 0;
+        va[g].fZeroWidth = (c[g] & 0x400) != 0;
+    }
+    printf("sj60 %d c", k);
+    for (int g = 0; g < n; g++)
+        printf(" %d", c[g]);
+    printf(" a");
+    for (int g = 0; g < n; g++)
+        printf(" %d", a[g]);
+    printf(" dx %d min %d", dx, min);
+    fflush(stdout);
+    HRESULT hr = ScriptJustify(va, a, n, dx, min, out);
+    printf(" hr=%lx:", hr);
+    for (int g = 0; g < n; g++)
+        printf(" %d", out[g] - a[g]);
+    printf("\n");
+    fflush(stdout);
+}
+
+static void child60(int first, int count, const char *state) {
+    for (int k = first; k < count; k++) {
+        FILE *f = fopen(state, "w");
+        if (f) {
+            fprintf(f, "%d\n", k);
+            fclose(f);
+        }
+        line60(k);
+    }
+}
+
+/* As `flagged`, a stuck child ended after a second without progress (one
+ * that has not started its first line yet is given twenty). */
+static void flagged60(const char *self, const char *fonts, int first, int count) {
+    const char *state = "sj60.state";
+    int hangs = 0;
+    DeleteFileA(state);
+    while (first < count && hangs < 700) {
+        char command[2 * MAX_PATH + 64];
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        snprintf(command, sizeof command, "\"%s\" \"%s\" sj60child %d %d %s", self, fonts, first, count, state);
+        fflush(stdout);
+        if (!CreateProcessA(0, command, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+            printf("sj60 CreateProcess failed %lu\n", GetLastError());
+            return;
+        }
+        int at = -1, still = 0, waited = 0, done = 0;
+        for (;;) {
+            if (WaitForSingleObject(pi.hProcess, 250) == WAIT_OBJECT_0) {
+                done = 1;
+                break;
+            }
+            int now = -1;
+            FILE *f = fopen(state, "r");
+            if (f) {
+                if (fscanf(f, "%d", &now) != 1)
+                    now = -1;
+                fclose(f);
+            }
+            if (now < first) {
+                if (++waited >= 80)
+                    break;
+                continue;
+            }
+            still = now == at ? still + 1 : 0;
+            at = now;
+            if (still >= 4)
+                break;
+        }
+        if (done) {
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            break;
+        }
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        if (at < first) {
+            printf("sj60 child did not start\n");
+            return;
+        }
+        printf(" HANG\n");
+        fflush(stdout);
+        hangs++;
+        first = at + 1;
+    }
+    printf("sj60: lines to %d, %d did not return\n", count, hangs);
+}
+
+/* Each item's glyphs with their uJustification, fDiacritic (d) and
+ * fZeroWidth (z), at paragraph level 0 and 1. */
+static void zero60(const char *face_name) {
+    static const WCHAR *texts[] = {
+        L"a\x200d" L"b", L"a\x200c" L"b", L"a\x200b" L"b", L"a\x200e" L"b", L"a\x200f" L"b", L"\x200d" L"a", L"a\x200d", L"\x200d", L"\x200c", L"\x200b", L"\x200e", L"\x200f",
+        L"a\x00ad" L"b", L"a\x2060" L"b", L"a\xfeff" L"b", L"a\x034f" L"b", L"a\x061c" L"b", L"a\x180e" L"b", L"a\xfe0f" L"b", L"a\x202a" L"b\x202c" L"c", L"a\x2066" L"b\x2069" L"c",
+        L"a\x202e" L"b\x202c", L"a\x206a" L"b", L"a\x206f" L"b", L"a\tb", L"a\x0001" L"b", L"a\x001f" L"b", L"a\x007f" L"b", L"a\x0085" L"b", L"a\x2028" L"b", L"a\x2029" L"b",
+        L"a \x200d b", L"a\x200d \x200d" L"b", L"a\x0301" L"b", L"\x0301", L" \x0301", L"a\x200d\x0301" L"b", L"a\x00a0" L"b", L"a\x2003" L"b", L"a\x3000" L"b", L"a\x2009" L"b",
+        L"\x05d0\x200d\x05d1", L"\x05d0\x200c\x05d1", L"\x05d0\x200b\x05d1", L"\x05d0\x200e\x05d1", L"\x05d0\x200f\x05d1", L"\x200f\x05d0", L"\x05d0\x200f", L"\x05d0\x200d",
+        L"\x05d0\x05b8\x05d1", L"\x05d0\x00ad\x05d1", L"\x05d0\x034f\x05d1", L"\x05d0\x2060\x05d1", L"\x05d0\x202a\x05d1\x202c", L"\x05d0\t\x05d1", L"\x05d0 \x05d1", L"\x05d0\x00a0\x05d1",
+        L"\x0628\x200b\x0628", L"\x0628\x200e\x0628", L"\x0628\x200f\x0628", L"\x0628\x061c\x0628", L"\x0628\x00ad\x0628", L"\x0628\x034f\x0628", L"\x0628\x2060\x0628", L"\x0628\t\x0628",
+        L"\x0431\x200d\x0432", L"\x0431\x200c\x0432", L"\x03b1\x200d\x03b2", L"\x0e01\x200d\x0e02", L"\x0e01\x200b\x0e02", L"\x0e01\x0e31\x0e02", L"1\x200d" L"2", L"1\x200e" L"2", L".\x200d.",
+        L"\x4e00\x200d\x4e01", L"\x0915\x200d\x0916", L"\x0915\x094d\x200d\x0916", L"\x0915\x094d\x200c\x0916"};
+    for (int level = 0; level < 2; level++)
+        for (int k = 0; k < (int)(sizeof texts / sizeof texts[0]); k++) {
+            const WCHAR *s = texts[k];
+            int n = lstrlenW(s), count = 0;
+            SCRIPT_ITEM items[16];
+            SCRIPT_CONTROL control = {0};
+            SCRIPT_STATE state = {0};
+            SCRIPT_CACHE sc = 0;
+            state.uBidiLevel = level;
+            ScriptItemize(s, n, 15, &control, &state, items, &count);
+            printf("zero60 %s level %d (", face_name, level);
+            hex(s, n);
+            printf("):");
+            for (int i = 0; i < count; i++) {
+                int start = items[i].iCharPos, len = items[i + 1].iCharPos - start, ng = 0, adv[64];
+                WORD glyphs[64], clusters[64];
+                SCRIPT_VISATTR va[64];
+                GOFFSET off[64];
+                ABC abc;
+                HRESULT hr;
+                printf(" [%d script %d rtl %d", start, items[i].a.eScript, items[i].a.fRTL);
+                if (FAILED(hr = ScriptShape(dc, &sc, s + start, len, 64, &items[i].a, glyphs, clusters, va, &ng))) {
+                    printf(" failed %08lx]", hr);
+                    continue;
+                }
+                ScriptPlace(dc, &sc, glyphs, ng, va, &items[i].a, adv, off, &abc);
+                printf(" glyphs");
+                for (int g = 0; g < ng; g++)
+                    printf(" %u", glyphs[g]);
+                printf(" classes");
+                for (int g = 0; g < ng; g++)
+                    printf(" %d%s%s%s", va[g].uJustification, va[g].fDiacritic ? "d" : "", va[g].fZeroWidth ? "z" : "", va[g].fClusterStart ? "" : "n");
+                printf(" adv");
+                for (int g = 0; g < ng; g++)
+                    printf(" %d", adv[g]);
+                printf(" clusters");
+                for (int c = 0; c < len; c++)
+                    printf(" %u", clusters[c]);
+                printf("]");
+            }
+            printf("\n");
+            ScriptFreeCache(&sc);
+        }
+}
+
+/* Rows of the picture, a hexadecimal digit of darkness a pixel. */
+static void dark_rows(const char *what, int top, int bottom, int left, int right) {
+    for (int y = top; y <= bottom; y++) {
+        printf("%s row %2d: ", what, y);
+        for (int x = left; x <= right; x++) {
+            int g = (bits[y * W + x] >> 8) & 0xFF;
+            putchar(g == 0xFF ? '.' : "0123456789abcdef"[(255 - g) >> 4]);
+        }
+        printf("\n");
+    }
+}
+
+/* ScriptTextOut with piJustify, one glyph `more` wider, against the same
+ * glyphs with kashida glyphs before it in each of several layouts. */
+static void drawn60(const char *face_name) {
+    static const WCHAR *words[] = {L"\x0628\x0628\x0628", L"\x0633\x0644\x0627\x0645", L"\x0628 \x0628\x0628", L"\x0628\x0640\x0628"};
+    SCRIPT_CACHE fc = 0;
+    SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+    ScriptGetFontProperties(dc, &fc, &fp);
+    ScriptFreeCache(&fc);
+    int kw = 0;
+    ABC kabc = {0};
+    if (fp.wgKashida != 0xFFFF) {
+        GetCharABCWidthsI(dc, fp.wgKashida, 1, 0, &kabc);
+        kw = kabc.abcA + (int)kabc.abcB + kabc.abcC;
+    }
+    printf("drawn60 %s: kashida glyph %u width %d abc %d %u %d\n", face_name, fp.wgKashida, kw, kabc.abcA, kabc.abcB, kabc.abcC);
+    if (kw <= 0)
+        return;
+    for (int k = 0; k < 4; k++) {
+        const WCHAR *s = words[k];
+        int n = lstrlenW(s), count = 0, ng = 0, adv[32], just[32];
+        SCRIPT_ITEM items[8];
+        SCRIPT_CACHE sc = 0;
+        WORD glyphs[32], clusters[32];
+        SCRIPT_VISATTR va[32];
+        GOFFSET off[32];
+        ABC abc;
+        ScriptItemize(s, n, 7, 0, 0, items, &count);
+        if (count != 1 || FAILED(ScriptShape(dc, &sc, s, n, 32, &items[0].a, glyphs, clusters, va, &ng))) {
+            printf("drawn60 %s word %d: %d items\n", face_name, k, count);
+            continue;
+        }
+        ScriptPlace(dc, &sc, glyphs, ng, va, &items[0].a, adv, off, &abc);
+        printf("drawn60 %s word %d (", face_name, k);
+        hex(s, n);
+        printf("): glyphs");
+        for (int g = 0; g < ng; g++)
+            printf(" %u/%d/%d", glyphs[g], va[g].uJustification, adv[g]);
+        printf("\n");
+        for (int target = 0; target < ng; target++) {
+            for (int more = k ? 13 : 1; more <= (k ? 31 : 64); more += (k && more < 15) ? 2 : 1) {
+                for (int g = 0; g < ng; g++)
+                    just[g] = adv[g] + (g == target ? more : 0);
+                clear();
+                ScriptTextOut(dc, &sc, 10, 4, 0, 0, &items[0].a, 0, 0, glyphs, ng, adv, just, off);
+                SHOT a = shot();
+                keep();
+                clear();
+                ScriptTextOut(dc, &sc, 10, 4, 0, 0, &items[0].a, 0, 0, glyphs, ng, just, 0, off);
+                SHOT left = shot();
+                printf("drawn60 %s word %d glyph %d class %d +%d: ink %d..%d hash %08x;%s", face_name, k, target, va[target].uJustification, more, a.left, a.right, a.hash,
+                       left.hash == a.hash ? " the wider cell;" : "");
+                /* Layouts: `c` kashidas, the one at `odd` taking what is
+                 * left (or less), or all of them sharing evenly (odd = c:
+                 * the first ones one more; c + 1: the last ones). */
+                int found = 0, first_c = (more + kw - 1) / kw;
+                for (int c = first_c > 1 ? first_c - 1 : 1; c <= first_c + 1 && left.hash != a.hash; c++)
+                    for (int odd = 0; odd <= c + 1; odd++) {
+                        WORD list[96];
+                        int dx[96], m = 0, bad = 0;
+                        GOFFSET goff[96];
+                        if (c + ng > 90)
+                            continue;
+                        for (int g = 0; g < ng; g++) {
+                            if (g == target)
+                                for (int j = 0; j < c; j++) {
+                                    int w = odd < c ? (j == odd ? more - (c - 1) * kw : kw) : more / c + (odd == c ? j < more % c : j >= c - more % c);
+                                    if (w < 0)
+                                        bad = 1;
+                                    list[m] = fp.wgKashida;
+                                    goff[m].du = goff[m].dv = 0;
+                                    dx[m++] = w;
+                                }
+                            list[m] = glyphs[g];
+                            goff[m] = off[g];
+                            dx[m++] = adv[g];
+                        }
+                        if (bad)
+                            continue;
+                        clear();
+                        ScriptTextOut(dc, &sc, 10, 4, 0, 0, &items[0].a, 0, 0, list, m, dx, 0, goff);
+                        SHOT with = shot();
+                        if (with.hash == a.hash) {
+                            printf(" %d kashidas", c);
+                            if (odd < c)
+                                printf(" the odd one %d (%d wide)", odd, more - (c - 1) * kw);
+                            else
+                                printf(" even %s", odd == c ? "first more" : "last more");
+                            printf(";");
+                            found = 1;
+                        } else if (c == first_c && odd == 0 && (more == 15 || more == 16 || more == 23 || more == 30) && k == 0 && target == 1) {
+                            char what[96];
+                            printf(" (first narrower: ");
+                            print_changed();
+                            printf(")");
+                            snprintf(what, sizeof what, "\ndrawn60 %s +%d first narrower", face_name, more);
+                            dark_rows(what, a.top, a.bottom, 0, a.right + 2);
+                        }
+                    }
+                printf("%s\n", found || left.hash == a.hash ? "" : " NONE");
+                if (!found && left.hash != a.hash && k == 0 && target == 1 && more <= 31) {
+                    char what[96];
+                    snprintf(what, sizeof what, "drawn60 %s +%d justified", face_name, more);
+                    memcpy(bits, kept, sizeof kept);
+                    dark_rows(what, a.top, a.bottom, 0, a.right + 2);
+                }
+            }
+        }
+        ScriptFreeCache(&sc);
+    }
+}
+
+/* Fonts with Arabic letters and no kashida glyph: SSA_FIT and GCP_KASHIDA. */
+static void no_kashida60(void) {
+    static const WCHAR *faces[] = {L"Arial", L"Times New Roman", L"Courier New", L"Microsoft Sans Serif", L"Segoe UI", L"Calibri", L"Cambria", L"Consolas", L"Verdana", L"Georgia",
+                                   L"Trebuchet MS", L"Sylfaen", L"Lucida Sans Unicode", L"Lucida Console", L"Arial Unicode MS", L"Nirmala UI", L"Ebrima", L"Gadugi", L"Leelawadee UI",
+                                   L"Malgun Gothic", L"Microsoft YaHei", L"Yu Gothic", L"MS Gothic", L"SimSun", L"Segoe UI Historic", L"Segoe UI Symbol", L"Arabic Typesetting",
+                                   L"Simplified Arabic", L"Traditional Arabic", L"Andalus", L"Aldhabi", L"Sakkal Majalla", L"Urdu Typesetting", L"Microsoft Uighur", L"Courier", L"MS Sans Serif",
+                                   L"System", L"Fixedsys", L"Terminal", L"Liberation Sans", L"Caladea", L"Carlito"};
+    int swept = 0;
+    for (int f = 0; f < (int)(sizeof faces / sizeof faces[0]); f++) {
+        HFONT font = font_of(faces[f], 24, DEFAULT_CHARSET);
+        HGDIOBJ old = SelectObject(dc, font);
+        WCHAR face[64] = {0};
+        WORD beh = 0xFFFF;
+        SCRIPT_CACHE sc = 0;
+        SCRIPT_FONTPROPERTIES fp = {sizeof fp};
+        char name[80];
+        GetTextFaceW(dc, 64, face);
+        GetGlyphIndicesW(dc, L"\x0628", 1, &beh, GGI_MARK_NONEXISTING_GLYPHS);
+        ScriptGetFontProperties(dc, &sc, &fp);
+        ScriptFreeCache(&sc);
+        snprintf(name, sizeof name, "%ls", faces[f]);
+        printf("nokashida60 %s: face \"%ls\" beh %u kashida %u\n", name, face, beh, fp.wgKashida);
+        if (!lstrcmpiW(face, faces[f]) && beh != 0xFFFF && fp.wgKashida == 0xFFFF && swept < 2) {
+            swept++;
+            kashida_sweep(name);
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+}
+
+static void justify60(const char *self, const char *fonts, HFONT tahoma, HFONT dejavu, HFONT segoe) {
+    struct { HFONT f; const char *name; } faces[] = {{dejavu, "DejaVu Sans"}, {tahoma, "Tahoma"}, {segoe, "Segoe UI"}};
+    for (int f = 0; f < 3; f++) {
+        SelectObject(dc, faces[f].f);
+        zero60(faces[f].name);
+        if (f < 2)
+            drawn60(faces[f].name);
+    }
+    no_kashida60();
+    fflush(stdout);
+    flagged60(self, fonts, 0, 2400);
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
     if (argc > 6 && !strcmp(argv[2], "sj6child")) {
         flagged_child(atoi(argv[3]), atoi(argv[4]), atoi(argv[5]), argv[6]);
+        return 0;
+    }
+    if (argc > 5 && !strcmp(argv[2], "sj60child")) {
+        child60(atoi(argv[3]), atoi(argv[4]), argv[5]);
         return 0;
     }
     for (int k = 0; k < 4 && argc > 1; k++) {
@@ -2706,6 +3068,14 @@ int main(int argc, char **argv) {
                                                    {tahoma_hebrew, "Tahoma HEBREW_CHARSET"}, {tahoma_ansi, "Tahoma ANSI_CHARSET"}, {liberation, "Liberation Sans"}};
     (void)version;
     printf("GetVersion %08lx\n", GetVersion());
+    if (argc > 2 && !strcmp(argv[2], "narrow60")) {
+        flagged60(argv[0], argv[1], 2400, 3400);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "justify60")) {
+        justify60(argv[0], argv[1], tahoma, dejavu, segoe);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "seventh")) {
         seventh();
         return 0;

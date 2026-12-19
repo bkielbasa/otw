@@ -1869,8 +1869,9 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             unit_of.push(i);
             let justify = if unit == 0x20 { JUSTIFY_BLANK } else { JUSTIFY_CHARACTER };
             if is_joiner(unit) {
+                // (No class, as with glyph indices below.)
                 glyphs.push(blank_glyph(0x20));
-                attrs.push(justify | CLUSTER_START | ZERO_WIDTH);
+                attrs.push(CLUSTER_START | ZERO_WIDTH);
             } else {
                 glyphs.push(LinkedGlyph { font: 0, glyph: unit, visible: true });
                 attrs.push(justify | CLUSTER_START);
@@ -1920,8 +1921,22 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             // (A space inside a Hebrew item is a character like its
             // letters to Windows' justification: uJustification 2, where
             // a Latin item's is 4; run 50315332375.)
+            // A zero-width joiner, non-joiner or space has no class
+            // (SCRIPT_JUSTIFY_NONE) in a Latin, Cyrillic, Greek, digit,
+            // punctuation or ideograph item as in an Arabic one, and
+            // every glyph of a control item — a bidi mark or control, a
+            // tab, a line or paragraph end, a control character with a
+            // glyph or without — is a blank (SCRIPT_JUSTIFY_BLANK).
+            // Windows, #929, run 50481723269, uspprobe's `zero60` lines
+            // (DejaVu Sans, Tahoma and Segoe UI alike): "a" ZWJ "b" is
+            // classes 2 0 2, the joiner fZeroWidth and a cluster of its
+            // own; LRM alone 4 with fZeroWidth; U+0001 4 with the
+            // missing glyph's width. (A Hebrew item's zero-width space
+            // is a character; what its joiners are depends on the font.)
             let justify = match &forms {
                 Some(forms) if arabic::classed(code) => u16::from(arabic::justification(code, forms[at])),
+                _ if control => JUSTIFY_BLANK,
+                _ if is_joiner(unit) && !(unit == ZWSP && analysis.script() == script::HEBREW) => 0,
                 _ if code == 0x20 && analysis.script() != script::HEBREW => JUSTIFY_BLANK,
                 _ => JUSTIFY_CHARACTER,
             };
@@ -1943,7 +1958,9 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             // (U+061C, the Arabic letter mark, is in the Arabic item it
             // stands in, and like the other bidi marks the blank glyph
             // of no width there: #816, measured on Windows.)
-            let zero = is_joiner(unit) || code == 0x061C || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || code >= 0x1C)) || unit == 0x09;
+            // (U+007F in a control item is the font's missing glyph at
+            // its width, as U+0001 is: #929, `zero60`.)
+            let zero = is_joiner(unit) || code == 0x061C || (control && (matches!(code, 0x09 | 0x0A | 0x0D) || (code >= 0x1C && code != 0x7F))) || unit == 0x09;
             unit_of.push(at);
             if zero {
                 cluster_of[at] = glyphs.len();
@@ -2290,12 +2307,12 @@ pub fn justify(visattrs: &[u16], advances: &[i32], dx: i32, min_kashida: i32) ->
 
 /// Whether ScriptJustify answers S_FALSE and leaves the advances as they
 /// were (`lpk::justify_does_nothing`: nothing takes the width; a
-/// zero-width character takes none).
+/// zero-width character does, #929).
 /// (Windows, #865: run 50362900312, uspprobe's `sj` lines; run
 /// 50375119556, the USP guest's made-up lines: "0 4" 147 wider and
 /// "0 2 2 4 ..." 24 narrower are S_FALSE, one glyph alone S_OK.)
 pub fn justify_does_nothing(visattrs: &[u16], dx: i32) -> bool {
-    let kinds: Vec<u8> = visattrs.iter().map(|&a| if a & ZERO_WIDTH != 0 && a & 0xF == 2 { 0 } else { (a & 0xF) as u8 }).collect();
+    let kinds: Vec<u8> = visattrs.iter().map(|&a| (a & 0xF) as u8).collect();
     let diacritics: Vec<bool> = visattrs.iter().map(|&a| a & DIACRITIC != 0).collect();
     crate::win32::lpk::justify_does_nothing(&kinds, &diacritics, dx)
 }
