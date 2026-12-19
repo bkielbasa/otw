@@ -1567,6 +1567,25 @@ pub struct ListView {
     /// The marquee being dragged on no item (#764): its frame on the
     /// client, drawn dotted over the items.
     marquee: Option<crate::win32::gfx::Rect>,
+    /// An icon view scrolled (#898): in list view the columns left of its
+    /// client area, in large and small icons the pixels above it.
+    scrolled: i32,
+    /// Where the list was when its scroll bars last followed it: down
+    /// (the top row, or the icons' pixels) and across (the report's
+    /// pixels, or the list view's columns). The bars move by what the
+    /// list moved since, not to where it is (`sync_list_scroll`).
+    synced: (i32, i32),
+    /// What its bars were asked to move by since then (down, across):
+    /// `move_list`.
+    asked: (i32, i32),
+    /// An item an icon view brings into view when its bars next follow
+    /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
+    reveal: Option<usize>,
+    /// The widest label of a small-icon or list view, in font `.0`:
+    /// their cells' width. Kept while no label, image list or font
+    /// changes (`listview_proc`), so that a list filled item by item
+    /// measures each label once.
+    widest: Option<(u32, i32)>,
 }
 
 /// A label edited in place (LVM_EDITLABEL): its Edit control and item;
@@ -1598,6 +1617,7 @@ impl ListView {
     }
 }
 
+const LVS_NOSCROLL: u32 = 0x2000;
 const LVS_SORTASCENDING: u32 = 0x10;
 const LVS_SORTDESCENDING: u32 = 0x20;
 const LVS_OWNERDRAWFIXED: u32 = 0x400;
@@ -2829,6 +2849,9 @@ struct IconLayout {
     /// Where the items start down: under the header when it is shown
     /// in this view (LVS_EX_HEADERINALLVIEWS, #627).
     top: i32,
+    /// How far the view is scrolled (#898): the pixels of its items left
+    /// of and above its client area.
+    origin: (i32, i32),
 }
 
 impl IconLayout {
@@ -2842,11 +2865,37 @@ impl IconLayout {
         let image = image.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
         let top = header_height(ctx, hwnd);
         let (width, height) = client_size(ctx, hwnd);
-        Self { view, cell, image, row, size: (width, height - top), list, top }
+        let style = list_style(ctx, hwnd);
+        // A list view's columns are as high as fit above its horizontal
+        // bar, whether the bar is there or not (#898: 4 rows of 16 in a
+        // client area 96 high, the fifth item in a second column; run
+        // 50468784227).
+        let reserved = if view == LVS_LIST && style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
+        let scrolled = with_list(ctx, hwnd, |list| list.scrolled);
+        let origin = if view == LVS_LIST { (scrolled * cell.0, 0) } else { (0, scrolled) };
+        Self { view, cell, image, row, size: (width, height - top - reserved), list, top, origin }
     }
 
     fn cell_of(&self, index: usize) -> crate::win32::gfx::Rect {
-        icon_cell(self.view, index, self.size, self.cell).offset(0, self.top)
+        icon_cell(self.view, index, self.size, self.cell).offset(-self.origin.0, self.top - self.origin.1)
+    }
+
+    /// What `count` items take: a list view's columns; the height of
+    /// large and small icons `across` to a row, from the first's top to
+    /// two pixels under the last's bottom (Windows: 30 small icons 16
+    /// high, one to a row, give a range of 0 to 481; run 50468784227).
+    fn extent(&self, count: usize, across: i32) -> i32 {
+        let count = count as i32;
+        if count == 0 {
+            return 0;
+        }
+        if self.view == LVS_LIST {
+            let rows = (self.size.1 / self.cell.1.max(1)).max(1);
+            return (count + rows - 1) / rows;
+        }
+        let rows = (count + across.max(1) - 1) / across.max(1);
+        let item = if self.view == LVS_ICON { self.image.1 + 4 + self.row } else { self.cell.1 };
+        (rows - 1) * self.cell.1 + item + 2
     }
 
     /// Item `index`'s parts, its label `text_width` wide.
@@ -3007,6 +3056,11 @@ fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
 }
 
 fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
+    if view_of(ctx, hwnd) != LVS_REPORT {
+        // (When the bars next follow the list: `sync_list_scroll`.)
+        with_list(ctx, hwnd, |list| list.reveal = Some(index));
+        return;
+    }
     let rows = visible_rows(ctx, hwnd);
     with_list(ctx, hwnd, |list| {
         if index < list.top {
@@ -3178,7 +3232,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let mut shown = Vec::new();
     for (index, (label, image, state)) in items.into_iter().enumerate() {
         let at = layout.cell_of(index);
-        if at.top >= height || at.left >= width {
+        if at.top >= height || at.left >= width || at.bottom <= 0 || at.right <= 0 {
             continue;
         }
         let image = list_image(ctx, layout.list, image).1;
@@ -3990,6 +4044,8 @@ fn begin_label_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
     }
     set_selection(ctx, memory, hwnd, index);
     ensure_visible(ctx, hwnd, index);
+    // (An icon view comes to the item as its bars follow it.)
+    sync_list_scroll(ctx, memory, hwnd);
     let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
     let text = display_text(ctx, memory, hwnd, index, 0);
     let font = ListFont::of(ctx, hwnd);
@@ -4356,25 +4412,39 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     // scrolled to: the scroll bars follow at once (#881), as a tree
     // view's do (#759). Not WM_DESTROY and after, nor the paint.
     let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
-        || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
+        || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1029 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
     if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
+        widest_after(ctx, hwnd, msg, result);
         sync_list_scroll(ctx, memory, hwnd);
     }
     result
 }
 
-/// A report view's scroll bars are its window's own (#881: Windows
-/// Server 2022 and 2025, windows-oracle run 50393678413, core's
-/// testdata/frame883-windows.txt): WS_VSCROLL while its rows do not fit
-/// under the header, WS_HSCROLL while its columns are wider than its
-/// client area, each set and cleared as that changes (one may bring the
-/// other: it takes 17 pixels of the room), whatever the style it was
-/// made with said; none with LVS_NOSCROLL. The vertical bar counts rows
-/// (0 to the count less one, a page the rows that fit whole, the position
-/// the top row), the horizontal one pixels (0 to the columns' width less
-/// one, a page the client's width).
+/// A list view's scroll bars are its window's own (#881, #898: Windows
+/// Server 2022 and 2025, windows-oracle runs 50393678413 and 50468784227,
+/// core's testdata/frame883-windows.txt and wrap897-windows.txt), each
+/// set and cleared as the items, the columns and the room change (one may
+/// bring the other: it takes 17 pixels of the room), whatever the style
+/// it was made with said; none with LVS_NOSCROLL.
+///
+/// * Report view: WS_VSCROLL while its rows do not fit under the header,
+///   counting rows (0 to the count less one, a page the rows that fit
+///   whole, the position the top row); WS_HSCROLL while its columns are
+///   wider than its client area, counting pixels (0 to the columns' width
+///   less one, a page the client's width).
+/// * List view: WS_HSCROLL while it has more columns than fit whole,
+///   counting columns (a page the columns that fit whole); no vertical
+///   bar.
+/// * Large and small icons: WS_VSCROLL while the items end below the
+///   client area, counting pixels (0 to the last item's bottom and one
+///   more, a page the client's height). (Windows also gives them a
+///   horizontal bar for a label wider than its cell; not here.)
+///
+/// The bars follow the list by what it moved, not to where it is: after
+/// a program's own SetScrollInfo the bar says the program's position
+/// and the list has not moved, and the next line down moves both by one
+/// from where each was.
 fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    const LVS_NOSCROLL: u32 = 0x2000;
     let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
         let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
@@ -4382,40 +4452,211 @@ fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }) else {
         return;
     };
-    if view_of(ctx, hwnd) != LVS_REPORT {
-        // (The other views do not scroll yet.)
-        return;
-    }
-    let (total, columns) = with_list(ctx, hwnd, |list| (list.items.len() as i32, list.columns.iter().map(|c| c.1).sum::<i32>()));
-    let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
-    let fit = |height: i32| ((height - header) / row).max(0);
+    let view = view_of(ctx, hwnd);
     let bar = user::SCROLL_SIZE;
-    let (vertical, horizontal) = if style & LVS_NOSCROLL != 0 {
-        (false, false)
+    let scrolls = style & LVS_NOSCROLL == 0;
+    let total = with_list(ctx, hwnd, |list| list.items.len());
+    // Each bar's last value and page, and where the list is: down, across
+    // (`raw` before it is kept inside its items).
+    let (down, across, place, raw);
+    if view == LVS_REPORT {
+        let (total, columns) = (total as i32, with_list(ctx, hwnd, |list| list.columns.iter().map(|c| c.1).sum::<i32>()));
+        let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
+        let fit = |height: i32| ((height - header) / row).max(0);
+        let (vertical, horizontal) = if scrolls {
+            let mut horizontal = columns > width;
+            let vertical = total > fit(height - if horizontal { bar } else { 0 });
+            if vertical && !horizontal {
+                horizontal = columns > width - bar;
+            }
+            (total > fit(height - if horizontal { bar } else { 0 }), horizontal)
+        } else {
+            (false, false)
+        };
+        user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+        user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+        let client = width - if vertical { bar } else { 0 };
+        let rows = fit(height - if horizontal { bar } else { 0 });
+        (raw, place) = with_list(ctx, hwnd, |list| {
+            let raw = (list.top.min(i32::MAX as usize) as i32, list.left);
+            list.top = list.top.min((total - rows.max(1)).max(0) as usize);
+            list.left = list.left.clamp(0, (columns - client).max(0));
+            (raw, (list.top as i32, list.left))
+        });
+        down = ((total - 1).max(0), rows.min(total).max(1) as u32);
+        across = ((columns - 1).max(0), columns.min(client).max(0) as u32);
     } else {
-        let mut horizontal = columns > width;
-        let vertical = total > fit(height - if horizontal { bar } else { 0 });
-        if vertical && !horizontal {
-            horizontal = columns > width - bar;
+        let font = ListFont::of(ctx, hwnd);
+        let widest = [icon_widest(ctx, hwnd, view, &font)];
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
+        let room = (height - layout.top).max(0);
+        let fit = |width: i32| (width / layout.cell.0.max(1)).max(0);
+        let (last, page);
+        if view == LVS_LIST {
+            let columns = layout.extent(total, 0);
+            page = fit(width);
+            user::show_scroll_bar(ctx, memory, hwnd, 1, false);
+            user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
+            last = (columns - page.max(1)).max(0);
+            down = (0, 0);
+            across = ((columns - 1).max(0), page as u32);
+        } else {
+            let vertical = scrolls && layout.extent(total, fit(width)) > room;
+            user::show_scroll_bar(ctx, memory, hwnd, 0, false);
+            user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+            let content = layout.extent(total, fit(width - if vertical { bar } else { 0 }));
+            page = room;
+            last = (content - room).max(0);
+            down = ((content - 1).max(0), room as u32);
+            across = (0, 0);
         }
-        (total > fit(height - if horizontal { bar } else { 0 }), horizontal)
-    };
-    user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
-    user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
-    let client = width - if vertical { bar } else { 0 };
-    let rows = fit(height - if horizontal { bar } else { 0 });
-    let (top, left) = with_list(ctx, hwnd, |list| {
-        list.top = list.top.min((total - rows.max(1)).max(0) as usize);
-        list.left = list.left.clamp(0, (columns - client).max(0));
-        (list.top as i32, list.left)
-    });
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        if style & LVS_NOSCROLL == 0 {
-            w.scroll[1] = (0, (total - 1).max(0), top, rows.min(total).max(1) as u32);
-            w.scroll[0] = (0, (columns - 1).max(0), left, columns.min(client).max(0) as u32);
+        // The item to bring into view, by the least that shows it whole
+        // (Windows: LVM_ENSUREVISIBLE of the last of 30 large icons puts
+        // its bottom on the client's; of one above, its top on the top).
+        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < total);
+        let wanted = reveal.map(|index| {
+            // (As the bars now leave the client area.)
+            let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
+            let cell = icon_cell(view, index, layout.size, layout.cell);
+            if view == LVS_LIST {
+                let column = cell.left / layout.cell.0.max(1);
+                (column, column + 1)
+            } else {
+                (cell.top, cell.top + layout.extent(1, 1) - 2)
+            }
+        });
+        let (was, scrolled) = with_list(ctx, hwnd, |list| {
+            if let Some((start, end)) = wanted {
+                if start < list.scrolled {
+                    list.scrolled = start;
+                } else if end > list.scrolled + page.max(1) {
+                    list.scrolled = end - page.max(1);
+                }
+            }
+            let was = list.scrolled;
+            list.scrolled = list.scrolled.clamp(0, last);
+            (was, list.scrolled)
+        });
+        (raw, place) = if view == LVS_LIST { ((0, was), (0, scrolled)) } else { ((was, 0), (scrolled, 0)) };
+    }
+    // What the list moved by since the bars were last brought up to
+    // date, and what its bars' arrows, tracks and thumbs asked for (all
+    // of it, where the list had less to go: Windows' SB_LEFT of a bar a
+    // program put at 4 over a list at its first column leaves the bar at
+    // 0).
+    let (before, asked) = with_list(ctx, hwnd, |list| (core::mem::replace(&mut list.synced, place), core::mem::take(&mut list.asked)));
+    if scrolls {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            for (index, (last, page), moved) in [(1, down, raw.0 - before.0 + asked.0), (0, across, raw.1 - before.1 + asked.1)] {
+                w.scroll[index] = (0, last, user::scroll_position(0, last, page, w.scroll[index].2.saturating_add(moved)), page);
+            }
         }
     }
     layout_header(ctx, memory, hwnd);
+}
+
+/// The widest label a small-icon or list view keeps (its cells' width;
+/// large icons' cells are the icon spacing), in its font. The labels its
+/// parent keeps (LPSTR_TEXTCALLBACK) are not asked for here.
+fn icon_widest(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont) -> i32 {
+    if view == LVS_ICON {
+        return 0;
+    }
+    if let Some((_, width)) = with_list(ctx, hwnd, |list| list.widest).filter(|kept| kept.0 == font.handle) {
+        return width;
+    }
+    let labels: Vec<Vec<u16>> = with_list(ctx, hwnd, |list| list.items.labels().flatten().map(<[u16]>::to_vec).collect());
+    let widest = labels.iter().map(|label| font.line_width(label)).max().unwrap_or(0);
+    with_list(ctx, hwnd, |list| list.widest = Some((font.handle, widest)));
+    widest
+}
+
+/// The widest label kept (`icon_widest`) after message `msg`, which gave
+/// `result`: an item put in is measured alone; what may change the other
+/// labels or their size forgets it.
+fn widest_after(ctx: &ApiContext, hwnd: u32, msg: u32, result: u32) {
+    match msg {
+        // LVM_INSERTITEMA/W
+        0x1007 | 0x104D if result != u32::MAX => {
+            let Some((handle, widest)) = with_list(ctx, hwnd, |list| list.widest) else { return };
+            let font = ListFont::of(ctx, hwnd);
+            let label = with_list(ctx, hwnd, |list| list.items.labels().nth(result as usize).flatten().map(<[u16]>::to_vec));
+            let width = label.map_or(0, |label| font.line_width(&label));
+            with_list(ctx, hwnd, |list| list.widest = (font.handle == handle).then_some((handle, widest.max(width))));
+        }
+        // LVM_SETITEM, LVM_SETITEMTEXT, LVM_DELETEITEM, LVM_DELETEALLITEMS,
+        // LVM_SETIMAGELIST, LVM_SETVIEW, WM_SETFONT.
+        0x1006 | 0x104C | 0x102E | 0x1074 | 0x1008 | 0x1009 | 0x1003 | 0x108E | 0x0030 => with_list(ctx, hwnd, |list| list.widest = None),
+        _ => {}
+    }
+}
+
+/// How far a line of the vertical bar scrolls large and small icons:
+/// half the large icons' spacing down, in both views (Windows: 21 of 43;
+/// run 50468784227).
+const ICON_LINE: i32 = ICON_CELL.1 / 2;
+
+/// WM_VSCROLL and WM_HSCROLL (#881, #898): the bar's arrows, track and
+/// thumb. A report view's vertical line is a row and its page the rows
+/// that fit, its horizontal line 6 pixels and its page the client's
+/// width; a list view's line is a column and its page the columns that
+/// fit; the icons' line is `ICON_LINE` and their page the client's
+/// height. The thumb's place is the bar's (GetScrollInfo's nTrackPos),
+/// not the message's high word: sent SB_THUMBTRACK with a position while
+/// nobody drags the thumb, a list view stays where it is. The list moves
+/// by as much as the bar's position does, from where it is.
+fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32) {
+    let Some((min, max, pos, page)) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.scroll[vertical as usize]) else { return };
+    let (line, turn) = match (view_of(ctx, hwnd), vertical) {
+        (LVS_REPORT, true) => (1, visible_rows(ctx, hwnd) as i32),
+        (LVS_REPORT, false) => (6, client_size(ctx, hwnd).0),
+        (LVS_LIST, false) => (1, (page as i32).max(1)),
+        (LVS_ICON | LVS_SMALLICON, true) => (ICON_LINE, page as i32),
+        _ => return,
+    };
+    let last = user::scroll_position(min, max, page, i32::MAX);
+    let target = match code {
+        0 => pos - line,
+        1 => pos + line,
+        2 => pos - turn,
+        3 => pos + turn,
+        4 | 5 => user::scroll_track_pos(ctx, hwnd, vertical as usize),
+        6 => min,
+        7 => last,
+        _ => pos,
+    };
+    move_list(ctx, hwnd, vertical, target.clamp(min, last) - pos);
+}
+
+/// Move the list by `by` of its bar's units, down or across; its bars
+/// follow when they are next brought up to date, which also keeps the
+/// list inside its items.
+fn move_list(ctx: &ApiContext, hwnd: u32, vertical: bool, by: i32) {
+    let view = view_of(ctx, hwnd);
+    with_list(ctx, hwnd, |list| {
+        match (view, vertical) {
+            (LVS_REPORT, true) => {
+                list.top = (list.top as i64 + i64::from(by)).max(0) as usize;
+                list.synced.0 = list.top.min(i32::MAX as usize) as i32;
+            }
+            (LVS_REPORT, false) => {
+                list.left = list.left.saturating_add(by).max(0);
+                list.synced.1 = list.left;
+            }
+            (LVS_LIST, false) => {
+                list.scrolled = list.scrolled.saturating_add(by).max(0);
+                list.synced.1 = list.scrolled;
+            }
+            (LVS_ICON | LVS_SMALLICON, true) => {
+                list.scrolled = list.scrolled.saturating_add(by).max(0);
+                list.synced.0 = list.scrolled;
+            }
+            _ => return,
+        }
+        let asked = if vertical { &mut list.asked.0 } else { &mut list.asked.1 };
+        *asked = asked.saturating_add(by);
+    });
+    invalidate_control(ctx, hwnd);
 }
 
 fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -4935,7 +5176,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x1037 => with_list(ctx, hwnd, |list| list.ex_style),
         // LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_GETCOUNTPERPAGE
         0x1032 => with_list(ctx, hwnd, |list| list.items.selected_count() as u32),
-        0x1027 => with_list(ctx, hwnd, |list| list.top as u32),
+        0x1027 => match view_of(ctx, hwnd) {
+            LVS_REPORT => with_list(ctx, hwnd, |list| list.top as u32),
+            // (A list view's: the first item of its first column on show.)
+            LVS_LIST => {
+                let font = ListFont::of(ctx, hwnd);
+                let layout = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]);
+                (with_list(ctx, hwnd, |list| list.scrolled) * (layout.size.1 / layout.cell.1.max(1)).max(1)) as u32
+            }
+            _ => 0,
+        },
         0x1028 => visible_rows(ctx, hwnd) as u32,
         // LVM_SETITEMCOUNT: a list that asks its parent for its items
         // (LVS_OWNERDATA) has that many; others only make room.
@@ -4967,7 +5217,12 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if wparam > LVS_LIST {
                 return u32::MAX;
             }
-            with_list(ctx, hwnd, |list| list.view = Some(wparam));
+            with_list(ctx, hwnd, |list| {
+                if list.view != Some(wparam) {
+                    list.scrolled = 0;
+                }
+                list.view = Some(wparam);
+            });
             if wparam == LVS_REPORT {
                 ensure_header(ctx, memory, hwnd);
             }
@@ -5047,6 +5302,39 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_CREATEDRAGIMAGE(item, &upper left): an image list of the
         // item's icon and label as the list draws them (#723).
         LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, lparam),
+        // LVM_SCROLL(dx, dy), pixels: a report view goes down by the rows
+        // they come to and a list view across by the columns (a part of
+        // one counts as one: 40 pixels are 3 rows of 16, 100 are 2
+        // columns of 96 and 1 is one), the icons by the pixels (#898).
+        0x1014 => {
+            let (dx, dy) = (wparam as i32, lparam as i32);
+            let whole = |pixels: i32, unit: i32| (pixels.abs() + unit.max(1) - 1) / unit.max(1) * pixels.signum();
+            match view_of(ctx, hwnd) {
+                LVS_REPORT => {
+                    move_list(ctx, hwnd, true, whole(dy, row_height(ctx, hwnd)));
+                    move_list(ctx, hwnd, false, dx);
+                }
+                LVS_LIST => {
+                    let font = ListFont::of(ctx, hwnd);
+                    let widest = [icon_widest(ctx, hwnd, LVS_LIST, &font)];
+                    let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
+                    move_list(ctx, hwnd, false, whole(dx, column));
+                }
+                _ => move_list(ctx, hwnd, true, dy),
+            }
+            1
+        }
+        // LVM_GETORIGIN(POINT): how far large and small icons are
+        // scrolled; a report and a list view have none (FALSE).
+        0x1029 => {
+            if matches!(view_of(ctx, hwnd), LVS_REPORT | LVS_LIST) || lparam == 0 {
+                return 0;
+            }
+            let scrolled = with_list(ctx, hwnd, |list| list.scrolled);
+            let _ = memory.write_u32(lparam, 0);
+            let _ = memory.write_u32(lparam + 4, scrolled as u32);
+            1
+        }
         // LVM_GETIMAGELIST and the rest: none.
         0x1000..=0x10FF => 0,
         // DI_GETDRAGIMAGE ("ShellGetDragImage", from the source helper's
@@ -5196,59 +5484,32 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // WM_RBUTTONUP: taken by WM_RBUTTONDOWN's loop (sent by a program
         // after it, it is no second context menu).
         0x0205 => 0,
-        // WM_MOUSEWHEEL
+        // WM_MOUSEWHEEL: three rows a notch in report view; a column in
+        // list view; in large and small icons three lines, or as many as
+        // leave a line of the page in sight (#898: 63 of a page of 96,
+        // 42 of one of 79; run 50468784227).
         0x020A => {
             let delta = (wparam >> 16) as i16 as i32;
-            let rows = visible_rows(ctx, hwnd);
-            with_list(ctx, hwnd, |list| {
-                let max = list.items.len().saturating_sub(rows) as i32;
-                list.top = (list.top as i32 - delta / 40).clamp(0, max) as usize;
-            });
+            match view_of(ctx, hwnd) {
+                LVS_REPORT => {
+                    let rows = visible_rows(ctx, hwnd);
+                    with_list(ctx, hwnd, |list| {
+                        let max = list.items.len().saturating_sub(rows) as i32;
+                        list.top = (list.top as i32 - delta / 40).clamp(0, max) as usize;
+                    });
+                }
+                LVS_LIST => move_list(ctx, hwnd, false, -delta / 120),
+                _ => {
+                    let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
+                    move_list(ctx, hwnd, true, -delta / 120 * (page / ICON_LINE - 1).clamp(1, 3) * ICON_LINE);
+                }
+            }
             invalidate_control(ctx, hwnd);
             0
         }
-        // WM_VSCROLL (#881: the window's own bar, as its arrows, track
-        // and thumb say): a line is a row, a page the rows that fit.
-        0x0115 if view_of(ctx, hwnd) == LVS_REPORT => {
-            let rows = visible_rows(ctx, hwnd) as i64;
-            with_list(ctx, hwnd, |list| {
-                let top = list.top as i64;
-                let max = (list.items.len() as i64 - rows).max(0);
-                let target = match wparam & 0xFFFF {
-                    0 => top - 1,
-                    1 => top + 1,
-                    2 => top - rows,
-                    3 => top + rows,
-                    4 | 5 => (wparam >> 16) as i64,
-                    6 => 0,
-                    7 => max,
-                    _ => top,
-                };
-                list.top = target.clamp(0, max) as usize;
-            });
-            invalidate_control(ctx, hwnd);
-            0
-        }
-        // WM_HSCROLL: pixels; a line is 6 of them (Windows': run
-        // 50393678413), a page the client's width.
-        0x0114 if view_of(ctx, hwnd) == LVS_REPORT => {
-            let (width, _) = client_size(ctx, hwnd);
-            with_list(ctx, hwnd, |list| {
-                let total: i32 = list.columns.iter().map(|c| c.1).sum();
-                let max = (total - width).max(0);
-                let target = match wparam & 0xFFFF {
-                    0 => list.left - 6,
-                    1 => list.left + 6,
-                    2 => list.left - width,
-                    3 => list.left + width,
-                    4 | 5 => (wparam >> 16) as i32,
-                    6 => 0,
-                    7 => max,
-                    _ => list.left,
-                };
-                list.left = target.clamp(0, max);
-            });
-            invalidate_control(ctx, hwnd);
+        // WM_VSCROLL, WM_HSCROLL: the window's own bars.
+        0x0115 | 0x0114 => {
+            scroll_list(ctx, hwnd, msg == 0x0115, wparam & 0xFFFF);
             0
         }
         // WM_KEYDOWN: the parent hears of every key (LVN_KEYDOWN: 7-Zip
@@ -10435,6 +10696,345 @@ mod tests {
         // The bars it was made with go while nothing needs them.
         let made = list_of(&mut program, user::WS_VSCROLL | user::WS_HSCROLL);
         assert_eq!((bars(made), client_size(&ctx, made)), (0, (146, 96)));
+    }
+
+    /// A list view 150 x 100 with WS_EX_CLIENTEDGE, as the Windows
+    /// measurements of #881 and #898 make them.
+    fn small_list(ctx: &ApiContext, program: &mut Program, style: u32) -> u32 {
+        let params = user::CreateParams { class: "SysListView32".into(), style: 0x5000_0000 | style, ex_style: user::WS_EX_CLIENTEDGE, parent: PARENT, x: 10, y: 10, width: 150, height: 100, ..Default::default() };
+        user::create_window(ctx, program, params)
+    }
+
+    /// Its window's scroll bar styles, and a bar (0 across, 1 down).
+    fn list_bars(ctx: &ApiContext, list: u32) -> u32 {
+        ctx.shared.borrow().gui.window(list).unwrap().style & (user::WS_VSCROLL | user::WS_HSCROLL)
+    }
+
+    fn list_bar(ctx: &ApiContext, list: u32, bar: usize) -> (i32, i32, i32, u32) {
+        ctx.shared.borrow().gui.window(list).unwrap().scroll[bar]
+    }
+
+    /// How a list, small-icon or large-icon view lays its items out now.
+    fn icons_of(ctx: &ApiContext, list: u32) -> IconLayout {
+        let view = view_of(ctx, list);
+        let font = ListFont::of(ctx, list);
+        let widest = [icon_widest(ctx, list, view, &font)];
+        IconLayout::of(ctx, list, view, &font, &widest)
+    }
+
+    /// A notch of the wheel, down (-1) or up (1).
+    fn wheel(ctx: &ApiContext, program: &mut Program, list: u32, notches: i16) {
+        listview_proc(ctx, program, list, 0x020A, u32::from((notches * 120) as u16) << 16, 0);
+    }
+
+    /// The thumb of a list's bar dragged to `to`: what the tracker does
+    /// (`user::scroll_track`), the bar's track position set while it
+    /// sends SB_THUMBTRACK with it.
+    fn drag_thumb(ctx: &ApiContext, program: &mut Program, list: u32, vertical: bool, to: i32) {
+        ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll_track[vertical as usize] = Some(to);
+        listview_proc(ctx, program, list, if vertical { 0x0115 } else { 0x0114 }, 5 | (to as u32) << 16, 0);
+        ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll_track[vertical as usize] = None;
+    }
+
+    /// #898 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227 of scripts/windows-oracle/wrap897.c): a list view
+    /// (LVS_LIST) scrolls across, by columns, and its bar is its
+    /// window's. 150 x 100 with WS_EX_CLIENTEDGE and labels 96 wide,
+    /// Windows fits 4 rows of 16 above where the bar goes (so with 4
+    /// items too, which have no bar): 5 items make a second column and
+    /// the style 50100003, the client 146 x 79, SB_HORZ 0..1 page 1; 30
+    /// items 0..7. A line is a column, a page the columns that fit
+    /// whole; the thumb goes where the bar's track position says, not
+    /// the message; WM_VSCROLL does nothing; a notch of the wheel is a
+    /// column; LVM_ENSUREVISIBLE scrolls the least; LVM_SCROLL takes a
+    /// part of a column for a whole one; after the program's own
+    /// SetScrollInfo the list moves by what the bar does (its pos 3,
+    /// then SB_LINERIGHT: pos 4 and the second column first, then
+    /// SB_LEFT: pos 0); LVS_NOSCROLL has no bar.
+    #[test]
+    fn a_list_views_columns_scroll_under_its_windows_own_bar() {
+        const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/wrap897-windows.txt");
+        for line in [
+            "  4 items: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "  5 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..1 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "  5 items: count 5, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16\n",
+            "  30 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0\n",
+            "   WM_HSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 1, track pos 1, top index 4, origin 0,0\n",
+            "   WM_HSCROLL code 3, the message's position 0; the bar's pos 1, track pos 1; after it pos 2, track pos 2, top index 8, origin 0,0\n",
+            "   WM_HSCROLL code 5, the message's position 5; the bar's pos 2, track pos 2; after it pos 2, track pos 2, top index 8, origin 0,0\n",
+            "   WM_HSCROLL code 4, the message's position 5; the bar's pos 2, track pos 2; after it pos 2, track pos 2, top index 8, origin 0,0\n",
+            "   WM_HSCROLL code 7, the message's position 0; the bar's pos 2, track pos 2; after it pos 7, track pos 7, top index 28, origin 0,0\n",
+            "   WM_HSCROLL code 2, the message's position 0; the bar's pos 7, track pos 7; after it pos 6, track pos 6, top index 24, origin 0,0\n",
+            "   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 4, origin 0,0\n",
+            "  after LVM_ENSUREVISIBLE 29: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 7;",
+            "  after LVM_ENSUREVISIBLE 13: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 3;",
+            "  after LVM_SCROLL 100,0: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 2;",
+            "  after LVM_SCROLL 1,0: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 3;",
+            "  after a wheel notch down: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 1;",
+            "  after SetScrollInfo(SB_HORZ, pos 3) by the program: count 30, per page 4, top index 0,",
+            "  then SB_LINERIGHT: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 4;",
+            "  then SB_LINERIGHT: count 30, per page 4, top index 4,",
+            "  then SB_LEFT: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0;",
+            "   WM_HSCROLL code 5, the message's position 3; the bar's pos 1, track pos 3; after it pos 3, track pos 3,",
+            "  300 x 100: style 50100003, client 296 x 79 at 2,2; SB_HORZ 1: 0..7 page 3 pos 0;",
+            "  150 x 200: style 50100003, client 146 x 179 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0;",
+            "  LVS_NOSCROLL, 30 items: style 50002003, client 146 x 96 at 2,2; SB_HORZ 0:",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        let (ctx, mut program, _) = program_list(4, LVS_LIST);
+        let list = small_list(&ctx, &mut program, LVS_LIST);
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)), "empty");
+        insert_item(&ctx, &mut program, list, Some("item"), 0, 0, 0);
+        let cell = icons_of(&ctx, list).cell;
+        // The rows of a column: what fits above the bar's place, though
+        // the bar is not there. The columns that fit whole: a page.
+        let rows = 79 / cell.1;
+        let page = 146 / cell.0;
+        let step = page.max(1);
+        assert!(rows > 1 && rows < 96 / cell.1 + 1 && rows * step < 20, "{cell:?}");
+        // As many as its columns hold: no bar. One more: the bar.
+        for index in 1..rows * step {
+            insert_item(&ctx, &mut program, list, Some("item"), index as u32, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)));
+        let place = |index: usize| {
+            let cell = icons_of(&ctx, list).cell_of(index);
+            (cell.left, cell.top)
+        };
+        assert_eq!(place(rows as usize - 1), (0, (rows - 1) * cell.1), "the last of the first column");
+        if step == 1 {
+            insert_item(&ctx, &mut program, list, Some("item"), rows as u32, 0, 0);
+            assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 0)), (user::WS_HSCROLL, (146, 79), (0, 1, 0, page as u32)));
+            assert_eq!(place(rows as usize), (cell.0, 0), "the first of the second column");
+        }
+        let count = listview_proc(&ctx, &mut program, list, 0x1004, 0, 0);
+        for index in count..30 {
+            insert_item(&ctx, &mut program, list, Some("item"), index, 0, 0);
+        }
+        let columns = (30 + rows - 1) / rows;
+        let last = columns - step;
+        assert!(last >= 4, "{columns} columns, {page} to a page");
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (user::WS_HSCROLL, (146, 79)));
+        assert_eq!((list_bar(&ctx, list, 0), list_bar(&ctx, list, 1)), ((0, columns - 1, 0, page as u32), (0, 0, 0, 0)));
+        // The bar's arrows and track: a column, a page.
+        let pos = || list_bar(&ctx, list, 0).2;
+        let top = |program: &mut Program| listview_proc(&ctx, program, list, 0x1027, 0, 0) as i32;
+        listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+        assert_eq!((pos(), top(&mut program), place(0)), (1, rows, (-cell.0, 0)), "SB_LINERIGHT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 3, 0);
+        assert_eq!((pos(), top(&mut program)), (1 + step, (1 + step) * rows), "SB_PAGERIGHT");
+        // (The thumb, with nobody dragging it: the bar's track position
+        // is its position, whatever the message says.)
+        listview_proc(&ctx, &mut program, list, 0x0114, 5 | 5 << 16, 0);
+        listview_proc(&ctx, &mut program, list, 0x0114, 4 | 5 << 16, 0);
+        assert_eq!(pos(), 1 + step, "SB_THUMBTRACK and SB_THUMBPOSITION 5 of nobody's drag");
+        listview_proc(&ctx, &mut program, list, 0x0114, 7, 0);
+        assert_eq!((pos(), top(&mut program), place(29).0), (last, last * rows, (columns - 1 - last) * cell.0), "SB_RIGHT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+        assert_eq!(pos(), last, "at the end");
+        listview_proc(&ctx, &mut program, list, 0x0114, 2, 0);
+        assert_eq!(pos(), last - step, "SB_PAGELEFT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 0, 0);
+        assert_eq!(pos(), last - step - 1, "SB_LINELEFT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
+        assert_eq!((pos(), top(&mut program), place(0)), (0, 0, (0, 0)), "SB_LEFT");
+        listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+        assert_eq!((pos(), top(&mut program), list_bar(&ctx, list, 1)), (0, 0, (0, 0, 0, 0)), "WM_VSCROLL");
+        // The thumb dragged: to the bar's track position.
+        drag_thumb(&ctx, &mut program, list, false, 3);
+        assert_eq!((pos(), top(&mut program)), (3, 3 * rows));
+        // LVM_ENSUREVISIBLE: by the least that shows the item's column.
+        listview_proc(&ctx, &mut program, list, 0x1013, 29, 0);
+        assert_eq!(pos(), last, "the last item");
+        listview_proc(&ctx, &mut program, list, 0x1013, 13, 0);
+        assert_eq!(pos(), (13 / rows).min(last), "one before: its column first");
+        listview_proc(&ctx, &mut program, list, 0x1013, 0, 0);
+        assert_eq!(pos(), 0);
+        // LVM_SCROLL: pixels, a part of a column a whole one.
+        assert_eq!(listview_proc(&ctx, &mut program, list, 0x1014, cell.0 as u32 + 4, 0), 1);
+        assert_eq!(pos(), 2);
+        listview_proc(&ctx, &mut program, list, 0x1014, 1, 0);
+        assert_eq!(pos(), 3);
+        listview_proc(&ctx, &mut program, list, 0x1014, -cell.0 as u32, 0);
+        assert_eq!(pos(), 2);
+        listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
+        // The wheel: a column a notch.
+        wheel(&ctx, &mut program, list, -1);
+        assert_eq!((pos(), top(&mut program)), (1, rows));
+        wheel(&ctx, &mut program, list, 1);
+        assert_eq!((pos(), top(&mut program)), (0, 0));
+        // The program's own SetScrollInfo stays, and the list where it
+        // was; then both move by a line from where each is.
+        ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll[0].2 = 3;
+        listview_proc(&ctx, &mut program, list, 0x1004, 0, 0);
+        user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 150, 100, 0x14);
+        assert_eq!((pos(), top(&mut program)), (3, 0), "not put back");
+        listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+        assert_eq!((pos(), top(&mut program)), (4, rows), "SB_LINERIGHT");
+        listview_proc(&ctx, &mut program, list, 0x0114, 6, 0);
+        assert_eq!((pos(), top(&mut program)), (0, 0), "SB_LEFT");
+        // Wider: more columns to a page. Higher: more rows to a column.
+        user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 300, 100, 0x14);
+        assert_eq!((client_size(&ctx, list), list_bar(&ctx, list, 0)), ((296, 79), (0, columns - 1, 0, (296 / cell.0) as u32)));
+        user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 150, 200, 0x14);
+        let rows = 179 / cell.1;
+        assert_eq!((client_size(&ctx, list), list_bar(&ctx, list, 0)), ((146, 179), (0, (30 + rows - 1) / rows - 1, 0, page as u32)));
+        // No items: no bar. LVS_NOSCROLL: never one.
+        listview_proc(&ctx, &mut program, list, 0x1009, 0, 0);
+        assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 196)));
+        let plain = small_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL);
+        for index in 0..30 {
+            insert_item(&ctx, &mut program, plain, Some("item"), index, 0, 0);
+        }
+        assert_eq!((list_bars(&ctx, plain), client_size(&ctx, plain)), (0, (146, 96)));
+    }
+
+    /// #898 (the same run): large and small icons scroll down, by
+    /// pixels, and their bar is their window's. 150 x 100 with
+    /// WS_EX_CLIENTEDGE on Windows, 6 large icons (three to a row of 43)
+    /// have no bar and 7 the style 50200000, the client 129 x 96 and
+    /// SB_VERT 0..110 page 96: to a pixel past the last item's bottom,
+    /// which is 2 under its label's; 5 small icons 16 high none and 6
+    /// 0..97. A line is 21 pixels (half the large icons' spacing, in
+    /// both views), a page the client's height; the thumb goes where
+    /// the bar's track position says; a notch of the wheel is 3 lines,
+    /// fewer where a page has not that many (42 with a page of 79);
+    /// LVM_ENSUREVISIBLE puts the last item's bottom on the client's and
+    /// one above it at the top; LVM_SCROLL is pixels; LVM_GETORIGIN says
+    /// how far down; after the program's own SetScrollInfo (pos 50) a
+    /// line down gives 71 with the view 21 down.
+    #[test]
+    fn large_and_small_icons_scroll_under_their_windows_own_bar() {
+        const ORACLE: &str = include_str!("../../../otw-win32-core/src/win32/testdata/wrap897-windows.txt");
+        for line in [
+            "  6 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0\n",
+            "  7 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..110 page 96 pos 0\n",
+            "   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 21, track pos 21, top index 0, origin 0,21\n",
+            "   WM_VSCROLL code 3, the message's position 0; the bar's pos 21, track pos 21; after it pos 100, track pos 100, top index 0, origin 0,100\n",
+            "   WM_VSCROLL code 5, the message's position 200; the bar's pos 100, track pos 100; after it pos 100, track pos 100, top index 0, origin 0,100\n",
+            "   WM_VSCROLL code 7, the message's position 0; the bar's pos 100, track pos 100; after it pos 333, track pos 333, top index 0, origin 0,333\n",
+            "   WM_VSCROLL code 0, the message's position 0; the bar's pos 333, track pos 333; after it pos 312, track pos 312, top index 0, origin 0,312\n",
+            "   WM_VSCROLL code 2, the message's position 0; the bar's pos 312, track pos 312; after it pos 233, track pos 233, top index 0, origin 0,233\n",
+            "  after LVM_ENSUREVISIBLE 29: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 331\n",
+            "  after LVM_ENSUREVISIBLE 13: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 172\n",
+            "  after LVM_SCROLL 0,40: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 40\n",
+            "  after a wheel notch down: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 42\n",
+            "  after SetScrollInfo(SB_VERT, pos 50) by the program: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 50\n",
+            "  then SB_LINEDOWN: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 71\n",
+            "   WM_VSCROLL code 5, the message's position 178; the bar's pos 0, track pos 178; after it pos 178, track pos 178,",
+            "  no items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0:",
+            "  LVS_NOSCROLL, 30 items: style 50002000, client 146 x 96 at 2,2; SB_HORZ 0:",
+            "  5 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0\n",
+            "  6 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..97 page 96 pos 0\n",
+            "  30 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 0\n",
+            "   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 21, track pos 21, top index 0, origin 0,21\n",
+            "  after a wheel notch down: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 63\n",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        for view in [LVS_ICON, LVS_SMALLICON] {
+            let (ctx, mut program, _) = program_list(4, view);
+            let list = small_list(&ctx, &mut program, view);
+            assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)), "empty");
+            insert_item(&ctx, &mut program, list, Some("item"), 0, 0, 0);
+            let cell = icons_of(&ctx, list).cell;
+            // An item's height, and the items of a row without the bar
+            // and beside it.
+            let item = icons_of(&ctx, list).extent(1, 1) - 2;
+            let (wide, narrow) = ((146 / cell.0).max(1), (129 / cell.0).max(1));
+            let height = |count: i32, across: i32| ((count + across - 1) / across - 1) * cell.1 + item + 2;
+            // While they end inside the client area: no bar.
+            let mut count = 1;
+            while height(count + 1, wide) <= 96 {
+                insert_item(&ctx, &mut program, list, Some("item"), count as u32, 0, 0);
+                count += 1;
+                assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (0, (146, 96)), "view {view}, {count} items");
+            }
+            insert_item(&ctx, &mut program, list, Some("item"), count as u32, 0, 0);
+            count += 1;
+            assert_eq!((list_bars(&ctx, list), client_size(&ctx, list)), (user::WS_VSCROLL, (129, 96)), "view {view}, {count} items");
+            assert_eq!((list_bar(&ctx, list, 1), list_bar(&ctx, list, 0)), ((0, height(count, narrow) - 1, 0, 96), (0, 0, 0, 0)), "view {view}");
+            for index in count..30 {
+                insert_item(&ctx, &mut program, list, Some("item"), index as u32, 0, 0);
+            }
+            let content = height(30, narrow);
+            let last = content - 96;
+            assert!(last > 160, "view {view}: {content}");
+            assert_eq!(list_bar(&ctx, list, 1), (0, content - 1, 0, 96), "view {view}");
+            let pos = || list_bar(&ctx, list, 1).2;
+            // LVM_GETORIGIN, and where the first item is.
+            let origin = |program: &mut Program| {
+                assert_eq!(listview_proc(&ctx, program, list, 0x1029, 0, 0x7_0000), 1);
+                (program.read_u32(0x7_0000).unwrap() as i32, program.read_u32(0x7_0004).unwrap() as i32, icons_of(&ctx, list).cell_of(0).top)
+            };
+            let down = |by: i32| (0, by, -by);
+            assert_eq!(ICON_LINE, 28, "half the spacing of large icons down");
+            listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+            assert_eq!((pos(), origin(&mut program)), (ICON_LINE, down(ICON_LINE)), "SB_LINEDOWN, view {view}");
+            listview_proc(&ctx, &mut program, list, 0x0115, 3, 0);
+            assert_eq!((pos(), origin(&mut program)), (ICON_LINE + 96, down(ICON_LINE + 96)), "SB_PAGEDOWN");
+            listview_proc(&ctx, &mut program, list, 0x0115, 5 | 200 << 16, 0);
+            listview_proc(&ctx, &mut program, list, 0x0115, 4 | 200 << 16, 0);
+            assert_eq!(pos(), ICON_LINE + 96, "SB_THUMBTRACK and SB_THUMBPOSITION 200 of nobody's drag");
+            listview_proc(&ctx, &mut program, list, 0x0115, 7, 0);
+            assert_eq!((pos(), origin(&mut program)), (last, down(last)), "SB_BOTTOM");
+            listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+            assert_eq!(pos(), last, "at the end");
+            listview_proc(&ctx, &mut program, list, 0x0115, 0, 0);
+            assert_eq!(pos(), last - ICON_LINE, "SB_LINEUP");
+            listview_proc(&ctx, &mut program, list, 0x0115, 2, 0);
+            assert_eq!(pos(), last - ICON_LINE - 96, "SB_PAGEUP");
+            listview_proc(&ctx, &mut program, list, 0x0115, 6, 0);
+            assert_eq!((pos(), origin(&mut program)), (0, down(0)), "SB_TOP");
+            listview_proc(&ctx, &mut program, list, 0x0114, 1, 0);
+            assert_eq!((pos(), origin(&mut program), list_bar(&ctx, list, 0)), (0, down(0), (0, 0, 0, 0)), "WM_HSCROLL");
+            // The thumb dragged: to the bar's track position.
+            drag_thumb(&ctx, &mut program, list, true, 150);
+            assert_eq!((pos(), origin(&mut program)), (150, down(150)));
+            // LVM_ENSUREVISIBLE: the last item's bottom on the client's,
+            // one above's top on its top.
+            let row_of = |index: i32| index / narrow * cell.1;
+            listview_proc(&ctx, &mut program, list, 0x1013, 29, 0);
+            assert_eq!(pos(), row_of(29) + item - 96, "view {view}");
+            assert_eq!(pos(), last - 2);
+            listview_proc(&ctx, &mut program, list, 0x1013, 3, 0);
+            assert_eq!(pos(), row_of(3), "view {view}");
+            listview_proc(&ctx, &mut program, list, 0x1013, 0, 0);
+            assert_eq!(pos(), 0);
+            // LVM_SCROLL: pixels.
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1014, 0, 40), 1);
+            assert_eq!((pos(), origin(&mut program)), (40, down(40)));
+            listview_proc(&ctx, &mut program, list, 0x1014, 0, -40i32 as u32);
+            // The wheel: three lines a notch.
+            wheel(&ctx, &mut program, list, -1);
+            assert_eq!(pos(), (96 / ICON_LINE - 1).clamp(1, 3) * ICON_LINE);
+            wheel(&ctx, &mut program, list, 1);
+            assert_eq!(pos(), 0);
+            // The program's own SetScrollInfo stays, and the view where
+            // it was; a line down moves both from where each is.
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().scroll[1].2 = 50;
+            listview_proc(&ctx, &mut program, list, 0x1004, 0, 0);
+            user::set_window_pos(&ctx, &mut program, list, 0, 10, 10, 150, 100, 0x14);
+            assert_eq!((pos(), origin(&mut program)), (50, down(0)), "not put back");
+            listview_proc(&ctx, &mut program, list, 0x0115, 1, 0);
+            assert_eq!((pos(), origin(&mut program)), (50 + ICON_LINE, down(ICON_LINE)), "SB_LINEDOWN");
+            listview_proc(&ctx, &mut program, list, 0x0115, 6, 0);
+            assert_eq!((pos(), origin(&mut program)), (0, down(0)), "SB_TOP");
+            // The items drawn are the ones scrolled to: the first is
+            // above the client area, and found where it is.
+            listview_proc(&ctx, &mut program, list, 0x0115, 7, 0);
+            assert!(icons_of(&ctx, list).cell_of(0).bottom < 0);
+            assert_eq!(icon_item_at(&ctx, &mut program, list, view, 5, 96 - 2 - item / 2), Some(29 / narrow as usize * narrow as usize), "view {view}");
+            // No items: no bar. LVS_NOSCROLL: never one.
+            listview_proc(&ctx, &mut program, list, 0x1009, 0, 0);
+            assert_eq!((list_bars(&ctx, list), client_size(&ctx, list), list_bar(&ctx, list, 1).2), (0, (146, 96), 0));
+            let plain = small_list(&ctx, &mut program, view | LVS_NOSCROLL);
+            for index in 0..30 {
+                insert_item(&ctx, &mut program, plain, Some("item"), index, 0, 0);
+            }
+            assert_eq!((list_bars(&ctx, plain), client_size(&ctx, plain)), (0, (146, 96)));
+        }
     }
 
     /// LVM_INSERTITEMW of `label` (None: LPSTR_TEXTCALLBACK) at `index`

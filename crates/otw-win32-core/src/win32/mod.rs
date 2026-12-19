@@ -646,6 +646,11 @@ pub struct GuestWindow {
     /// vertical bar (a scroll bar control's in the first): ESB_DISABLE_LTUP
     /// 1, ESB_DISABLE_RTDN 2 (#859).
     pub scroll_disabled: [u8; 2],
+    /// Where the thumb of the horizontal and the vertical bar is while it
+    /// is dragged: GetScrollInfo's nTrackPos (the position itself stays
+    /// until the window sets it), which a list view scrolls to (#898).
+    /// None: not dragged, nTrackPos is the position.
+    pub scroll_track: [Option<i32>; 2],
     pub font: u32,
     pub maximized: bool,
     pub minimized: bool,

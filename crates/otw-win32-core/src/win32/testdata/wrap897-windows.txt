@@ -1,0 +1,1241 @@
+pointer size 8, screen 1024 x 768, SM_CYMENU 20, SM_CYMENUSIZE 19
+a menu bar that wraps (#897): a WS_OVERLAPPEDWINDOW window 200 x 200 with a menu bar of 9 (File Edit View Window Help Tools Options Language Settings), each a popup of two
+  as made: window 200 x 200, client 184 x 103 at 8,89; the bar 8 31 192 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88
+  WM_NCHITTEST along y = 30: 0..19=10 19..182=2 182..200=11
+  WM_NCHITTEST along y = 31: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 40: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 59: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 78: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 87: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 88: 0..8=10 8..192=5 192..200=11
+  WM_NCHITTEST along y = 89: 0..8=10 8..192=1 192..200=11
+  WM_NCHITTEST along x = 20: 0..8=12 8..30=3 30..31=2 31..89=5 89..192=1 192..200=15
+  WM_NCHITTEST along x = 180: 0..8=12 8..30=20 30..31=2 31..89=5 89..192=1 192..200=15
+  MenuItemFromPoint along y = 40: 0..8=-1 8..40=0 40..74=1 74..113=2 113..171=3 171..200=-1
+  MenuItemFromPoint along y = 50: 0..8=-1 8..47=4 47..89=5 89..145=6 145..200=-1
+  MenuItemFromPoint along y = 59: 0..8=-1 8..47=4 47..89=5 89..145=6 145..200=-1
+  MenuItemFromPoint along y = 78: 0..8=-1 8..74=7 74..130=8 130..200=-1
+  MenuItemFromPoint along y = 88: 0..200=-1
+ its width changes (SetWindowPos, SWP_NOMOVE | SWP_NOZORDER):
+  (made 400 wide)
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 0006
+   WM_SIZE 384 x 122
+  400 wide: window 400 x 200, client 384 x 122 at 8,70; the bar 8 31 392 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 171 31 210 50 5: 210 31 252 50 6: 252 31 308 50 7: 308 31 374 50 8: 8 50 64 69
+  (made 250 wide)
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 1006
+   WM_SIZE 234 x 122
+  250 wide: window 250 x 200, client 234 x 122 at 8,70; the bar 8 31 242 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 171 31 210 50 5: 8 50 50 69 6: 50 50 106 69 7: 106 50 172 69 8: 172 50 228 69
+  200 wide: window 200 x 200, client 184 x 103 at 8,89; the bar 8 31 192 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88
+  172 wide: window 172 x 200, client 156 x 84 at 8,108; the bar 8 31 164 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 147 69 6: 8 69 64 88 7: 64 69 130 88 8: 8 88 64 107
+  171 wide: window 171 x 200, client 155 x 84 at 8,108; the bar 8 31 163 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 147 69 6: 8 69 64 88 7: 64 69 130 88 8: 8 88 64 107
+  150 wide: window 150 x 200, client 134 x 84 at 8,108; the bar 8 31 142 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 74 88 130 107
+  136 wide: window 136 x 200, client 120 x 65 at 8,127; the bar 8 31 128 126; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 8 107 64 126
+  100 wide: window 136 x 200, client 120 x 65 at 8,127; the bar 8 31 128 126; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 8 107 64 126
+  60 wide: window 136 x 200, client 120 x 65 at 8,127; the bar 8 31 128 126; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 8 107 64 126
+  200 wide: window 200 x 200, client 184 x 103 at 8,89; the bar 8 31 192 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88
+ its height changes: a window too low for its rows
+  200 x 60: window 200 x 60, client 184 x 0 at 8,89; the bar 8 31 192 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88
+  WM_NCHITTEST along x = 20: 0..8=12 8..30=3 30..31=2 31..52=5 52..60=15
+ its items change:
+  (AppendMenu of a tenth item, "&Wide tenth item")
+  after AppendMenu: window 200 x 200, client 184 x 103 at 8,89; the bar -300 -200 -300 -200; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88 9: 8 88 107 107
+  (DrawMenuBar)
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 0037
+   WM_SIZE 184 x 84
+  after DrawMenuBar: window 200 x 200, client 184 x 84 at 8,108; the bar 8 31 192 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88 9: 8 88 107 107
+  7 items removed (three left): window 200 x 200, client 184 x 84 at 8,108; the bar -300 -200 -300 -200; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50
+  (DrawMenuBar)
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 0037
+   WM_SIZE 184 x 141
+  after DrawMenuBar: window 200 x 200, client 184 x 141 at 8,51; the bar 8 31 192 50; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50
+  (SetMenu(0))
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 0037
+   WM_SIZE 184 x 161
+  no menu: window 200 x 200, client 184 x 161 at 8,31
+  (SetMenu of a bar of 9 again)
+   WM_NCCALCSIZE 1
+   WM_NCPAINT
+   WM_WINDOWPOSCHANGED flags 0037
+   WM_SIZE 184 x 103
+  the bar of 9 again: window 200 x 200, client 184 x 103 at 8,89; the bar 8 31 192 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 47 50 89 69 6: 89 50 145 69 7: 8 69 74 88 8: 74 69 130 88
+ the keys, the bar of 9 in the window 200 wide (rows: 0 to 3, 4 to 6, 7 and 8):
+   [F10]
+   WM_SYSCOMMAND f100 0
+   WM_ENTERMENULOOP
+   WM_MENUSELECT of the bar: item 0 flags 0090
+   (now: no popup)
+   [Right]
+   WM_MENUSELECT of the bar: item 1 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 2 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 3 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 4 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 5 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 6 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 7 flags 0090
+   [Right]
+   WM_MENUSELECT of the bar: item 8 flags 0090
+   [Right]
+   WM_MENUSELECT of a popup: item 0 flags 2090
+   [Right]
+   WM_MENUSELECT of the bar: item 0 flags 0090
+   [Left]
+   WM_MENUSELECT of a popup: item 0 flags 2090
+   [Left]
+   WM_MENUSELECT of the bar: item 8 flags 0090
+   [Left]
+   WM_MENUSELECT of the bar: item 7 flags 0090
+   [Up]
+   WM_INITMENUPOPUP index 7 system 0
+   WM_MENUSELECT of a popup: item 170 flags 0080
+   (now: popup at 8,88 145 x 50;)
+   [Escape]
+   WM_MENUSELECT of the bar: item 7 flags 0090
+   (now: no popup)
+   [Right]
+   WM_MENUSELECT of the bar: item 8 flags 0090
+   [Down]
+   WM_INITMENUPOPUP index 8 system 0
+   WM_MENUSELECT of a popup: item 180 flags 0080
+   (now: popup at 74,88 145 x 50;)
+   [Right]
+   WM_MENUSELECT of the bar: item 8 flags 0090
+   WM_MENUSELECT of a popup: item 0 flags 2090
+   WM_INITMENUPOPUP index 0 system 1
+   WM_MENUSELECT of a popup: item 61728 flags 2083
+   (now: popup at 8,30 185 x 147;)
+   [Right]
+   WM_MENUSELECT of a popup: item 0 flags 2090
+   WM_MENUSELECT of the bar: item 0 flags 0090
+   WM_INITMENUPOPUP index 0 system 0
+   WM_MENUSELECT of a popup: item 100 flags 0080
+   (now: popup at 8,50 145 x 50;)
+   [Right]
+   WM_MENUSELECT of the bar: item 0 flags 0090
+   WM_MENUSELECT of the bar: item 1 flags 0090
+   WM_INITMENUPOPUP index 1 system 0
+   WM_MENUSELECT of a popup: item 110 flags 0080
+   (now: popup at 40,50 145 x 50;)
+   [Right]
+   WM_MENUSELECT of the bar: item 1 flags 0090
+   WM_MENUSELECT of the bar: item 2 flags 0090
+   WM_INITMENUPOPUP index 2 system 0
+   WM_MENUSELECT of a popup: item 120 flags 0080
+   (now: popup at 74,50 145 x 50;)
+   [Left]
+   WM_MENUSELECT of the bar: item 2 flags 0090
+   WM_MENUSELECT of the bar: item 1 flags 0090
+   WM_INITMENUPOPUP index 1 system 0
+   WM_MENUSELECT of a popup: item 110 flags 0080
+   (now: popup at 40,50 145 x 50;)
+   [Down]
+   WM_MENUSELECT of a popup: item 111 flags 0080
+   [Up]
+   WM_MENUSELECT of a popup: item 110 flags 0080
+   [Up]
+   WM_MENUSELECT of a popup: item 111 flags 0080
+   (now: popup at 40,50 145 x 50;)
+   [Escape]
+   WM_MENUSELECT of the bar: item 1 flags 0090
+   (now: no popup)
+   [Home]
+   [End]
+   [Escape]
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   (now: no popup)
+   [Alt+L]
+   WM_SYSCOMMAND f100 108
+   WM_ENTERMENULOOP
+   WM_MENUSELECT of the bar: item 7 flags 0090
+   WM_INITMENUPOPUP index 7 system 0
+   WM_MENUSELECT of a popup: item 170 flags 0080
+   (now: popup at 8,88 145 x 50;)
+   [Escape]
+   WM_MENUSELECT of the bar: item 7 flags 0090
+   [Escape]
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   [Alt+S]
+   WM_SYSCOMMAND f100 115
+   WM_ENTERMENULOOP
+   WM_MENUSELECT of the bar: item 8 flags 0090
+   WM_INITMENUPOPUP index 8 system 0
+   WM_MENUSELECT of a popup: item 180 flags 0080
+   (now: popup at 74,88 145 x 50;)
+   [Enter]
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   WM_COMMAND 180
+   (now: no popup)
+ the mouse, the same bar:
+   [the pointer goes to 110,59: Options, in the second row]
+   [the left button goes down]
+   WM_SYSCOMMAND f090 16974234
+   WM_ENTERMENULOOP
+   WM_MENUSELECT of the bar: item 6 flags 8090
+   WM_INITMENUPOPUP index 6 system 0
+   [the left button goes up]
+   (now: popup at 89,69 145 x 50;)
+   [the pointer goes to 100,78: Settings, in the third row]
+   WM_MENUSELECT of a popup: item 160 flags 8080
+   (now: popup at 89,69 145 x 50;)
+   [the pointer goes to 20,40: File]
+   WM_MENUSELECT of the bar: item 6 flags 8090
+   WM_MENUSELECT of the bar: item 0 flags 8090
+   WM_INITMENUPOPUP index 0 system 0
+   (now: popup at 8,50 145 x 50;)
+   [the pointer goes to 180,78: right of the third row's items]
+   (now: popup at 8,50 145 x 50;)
+   [the left button goes down]
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   WM_SYSCOMMAND f090 18219488
+   WM_ENTERMENULOOP
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   [the left button goes up]
+   (now: no popup)
+   [Escape]
+   [Escape]
+   [the pointer goes to 100,78: Settings]
+   [the left button goes down]
+   WM_SYSCOMMAND f090 18219408
+   WM_ENTERMENULOOP
+   WM_MENUSELECT of the bar: item 8 flags 8090
+   WM_INITMENUPOPUP index 8 system 0
+   (now: popup at 74,88 145 x 50;)
+   [the pointer goes to 100,100: its popup's first item]
+   WM_MENUSELECT of a popup: item 180 flags 8080
+   [the left button goes up]
+   WM_MENUSELECT: the menu closed
+   WM_EXITMENULOOP
+   WM_COMMAND 180
+   (now: no popup)
+ breaks and a right-justified item, in a window 400 wide and then 200 wide:
+  the fourth of 6 with MF_MENUBREAK
+   400 wide: window 400 x 200, client 384 x 122 at 8,70; the bar 8 31 392 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 148 69
+   200 wide: window 200 x 200, client 184 x 122 at 8,70; the bar 8 31 192 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 148 69
+   130 wide: window 136 x 200, client 120 x 103 at 8,89; the bar 8 31 128 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 51 88
+  the fourth of 6 with MF_MENUBARBREAK
+   400 wide: window 400 x 200, client 384 x 122 at 8,70; the bar 8 31 392 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 148 69
+   200 wide: window 200 x 200, client 184 x 122 at 8,70; the bar 8 31 192 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 105 50 148 69
+   130 wide: window 136 x 200, client 120 x 103 at 8,89; the bar 8 31 128 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 51 88
+  the last of 6 with MF_HELP (right-justified)
+   400 wide: window 400 x 200, client 384 x 141 at 8,51; the bar 8 31 392 50; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 171 31 210 50 5: 350 31 392 50
+   200 wide: window 200 x 200, client 184 x 122 at 8,70; the bar 8 31 192 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 8 50 47 69 5: 150 50 192 69
+   130 wide: window 136 x 200, client 120 x 103 at 8,89; the bar 8 31 128 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 86 69 128 88
+  the fourth of 6 with MF_HELP
+   400 wide: window 400 x 200, client 384 x 141 at 8,51; the bar 8 31 392 50; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 253 31 311 50 4: 311 31 350 50 5: 350 31 392 50
+   200 wide: window 200 x 200, client 184 x 122 at 8,70; the bar 8 31 192 69; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 113 31 171 50 4: 111 50 150 69 5: 150 50 192 69
+   130 wide: window 136 x 200, client 120 x 103 at 8,89; the bar 8 31 128 88; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: -11 50 47 69 4: 66 50 105 69 5: 86 69 128 88
+ other frames, each 150 wide with the bar of 9:
+  WS_CAPTION | WS_SYSMENU: window 150 x 200, client 134 x 84 at 8,108; the bar 8 31 142 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 74 88 130 107
+  WS_POPUP | WS_BORDER: window 150 x 200, client 148 x 121 at 1,78; the bar 1 1 149 77; items 0: 1 1 33 20 1: 33 1 67 20 2: 67 1 106 20 3: 1 20 59 39 4: 59 20 98 39 5: 98 20 141 39 6: 1 39 57 58 7: 57 39 123 58 8: 1 58 57 77
+  WS_OVERLAPPEDWINDOW, WS_EX_CLIENTEDGE: window 150 x 200, client 130 x 80 at 10,110; the bar 8 31 142 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 74 88 130 107
+  WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_HSCROLL: window 150 x 200, client 117 x 67 at 8,108; the bar 8 31 142 107; items 0: 8 31 40 50 1: 40 31 74 50 2: 74 31 113 50 3: 8 50 66 69 4: 66 50 105 69 5: 8 69 50 88 6: 50 69 106 88 7: 8 88 74 107 8: 74 88 130 107
+a list view's other views (#898), each made 150 x 100 with WS_EX_CLIENTEDGE, no image lists, items "item N":
+ LVS_LIST, item by item:
+  empty: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  empty: count 0, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds none icon none label none
+  1 items: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  1 items: count 1, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16
+  2 items: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  2 items: count 2, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32
+  3 items: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  4 items: style 50000003, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  5 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..1 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  5 items: count 5, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16
+  6 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..1 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  6 items: count 6, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 5: bounds 96 16 192 32
+  7 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..1 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  7 items: count 7, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 6: bounds 96 32 192 48
+  8 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..1 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  9 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  10 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  11 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  12 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  13 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..3 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  14 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..3 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  30 items: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  30 items: count 30, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 29: bounds 672 16 768 32
+   WM_HSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 1, track pos 1, top index 4, origin 0,0
+   WM_HSCROLL code 3, the message's position 0; the bar's pos 1, track pos 1; after it pos 2, track pos 2, top index 8, origin 0,0
+   WM_HSCROLL code 5, the message's position 5; the bar's pos 2, track pos 2; after it pos 2, track pos 2, top index 8, origin 0,0
+   WM_HSCROLL code 4, the message's position 5; the bar's pos 2, track pos 2; after it pos 2, track pos 2, top index 8, origin 0,0
+   WM_HSCROLL code 7, the message's position 0; the bar's pos 2, track pos 2; after it pos 7, track pos 7, top index 28, origin 0,0
+  after SB_RIGHT: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 7; SB_VERT 1: 0..0 page 0 pos 0
+  after SB_RIGHT: count 30, per page 4, top index 28, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -672 0 -576 16 icon -672 0 -672 16 label -672 0 -576 16; item 1: bounds -672 16 -576 32; item 4: bounds -576 0 -480 16; item 29: bounds 0 16 96 32
+   WM_HSCROLL code 1, the message's position 0; the bar's pos 7, track pos 7; after it pos 7, track pos 7, top index 28, origin 0,0
+   WM_HSCROLL code 2, the message's position 0; the bar's pos 7, track pos 7; after it pos 6, track pos 6, top index 24, origin 0,0
+   WM_HSCROLL code 6, the message's position 0; the bar's pos 6, track pos 6; after it pos 0, track pos 0, top index 0, origin 0,0
+   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 4, origin 0,0
+  after LVM_ENSUREVISIBLE 29: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 7; SB_VERT 1: 0..0 page 0 pos 0
+  after LVM_ENSUREVISIBLE 29: count 30, per page 4, top index 28, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -672 0 -576 16 icon -672 0 -672 16 label -672 0 -576 16; item 1: bounds -672 16 -576 32; item 4: bounds -576 0 -480 16; item 29: bounds 0 16 96 32
+  after LVM_ENSUREVISIBLE 13: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 3; SB_VERT 1: 0..0 page 0 pos 0
+  after LVM_ENSUREVISIBLE 13: count 30, per page 4, top index 12, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -288 0 -192 16 icon -288 0 -288 16 label -288 0 -192 16; item 1: bounds -288 16 -192 32; item 4: bounds -192 0 -96 16; item 29: bounds 384 16 480 32
+  after LVM_ENSUREVISIBLE 0: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  LVM_SCROLL 100,0 gives 1
+  after LVM_SCROLL 100,0: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 2; SB_VERT 1: 0..0 page 0 pos 0
+  after LVM_SCROLL 100,0: count 30, per page 4, top index 8, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -192 0 -96 16 icon -192 0 -192 16 label -192 0 -96 16; item 1: bounds -192 16 -96 32; item 4: bounds -96 0 0 16; item 29: bounds 480 16 576 32
+  LVM_SCROLL 1,0 gives 1
+  after LVM_SCROLL 1,0: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 3; SB_VERT 1: 0..0 page 0 pos 0
+  after a wheel notch down: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 1; SB_VERT 1: 0..0 page 0 pos 0
+  after a wheel notch down: count 30, per page 4, top index 4, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -96 0 0 16 icon -96 0 -96 16 label -96 0 0 16; item 1: bounds -96 16 0 32; item 4: bounds 0 0 96 16; item 29: bounds 576 16 672 32
+  after a wheel notch up: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  after SetScrollInfo(SB_HORZ, pos 3) by the program: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 3; SB_VERT 1: 0..0 page 0 pos 0
+  after SetScrollInfo(SB_HORZ, pos 3) by the program: count 30, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 29: bounds 672 16 768 32
+  then SB_LINERIGHT: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 4; SB_VERT 1: 0..0 page 0 pos 0
+  then SB_LINERIGHT: count 30, per page 4, top index 4, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds -96 0 0 16 icon -96 0 -96 16 label -96 0 0 16; item 1: bounds -96 16 0 32; item 4: bounds 0 0 96 16; item 29: bounds 576 16 672 32
+  then SB_LEFT: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  (its thumb is dragged 40 to the right)
+   [the pointer goes to 36,99: the thumb]
+   [the left button goes down]
+   WM_HSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index -12, origin 0,0
+   [the pointer goes to 56,99]
+   WM_HSCROLL code 5, the message's position 1; the bar's pos 0, track pos 1; after it pos 1, track pos 1, top index -8, origin 0,0
+   [the pointer goes to 76,99]
+   WM_HSCROLL code 5, the message's position 3; the bar's pos 1, track pos 3; after it pos 3, track pos 3, top index 0, origin 0,0
+   [the left button goes up]
+   WM_HSCROLL code 4, the message's position 3; the bar's pos 3, track pos 3; after it pos 3, track pos 3, top index 0, origin 0,0
+   WM_HSCROLL code 8, the message's position 0; the bar's pos 3, track pos 3; after it pos 0, track pos 3, top index 0, origin 0,0
+  after the drag: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..7 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  after the drag: count 30, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 29: bounds 672 16 768 32
+  300 x 100: style 50100003, client 296 x 79 at 2,2; SB_HORZ 1: 0..7 page 3 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  300 x 100: count 30, per page 12, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 96 0 192 16; item 29: bounds 672 16 768 32
+  150 x 200: style 50100003, client 146 x 179 at 2,2; SB_HORZ 1: 0..2 page 1 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  150 x 200: count 30, per page 11, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 0 16 96 32; item 4: bounds 0 64 96 80; item 29: bounds 192 112 288 128
+  12 items, the first's label wide: style 50100003, client 146 x 79 at 2,2; SB_HORZ 1: 0..2 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  12 items, the first's label wide: count 12, per page 0, top index 0, spacing 43 x 43 (small 295 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 295 16 icon 0 0 0 16 label 0 0 295 16; item 1: bounds 0 16 295 32; item 4: bounds 295 0 590 16; item 11: bounds 590 48 885 64
+  LVS_NOSCROLL, 30 items: style 50002003, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  LVS_NOSCROLL, 30 items: count 30, per page 0, top index 0, spacing 43 x 43 (small 96 x 16), origin 0: 0,0, view rect 1: 2147483647 0 0 0; item 0: bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16; item 1: bounds 96 0 192 16; item 4: bounds 384 0 480 16; item 29: bounds 2784 0 2880 16
+ LVS_ICON, item by item:
+  empty: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  empty: count 0, per page 0, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 146 96; item 0: bounds none icon none label none
+  1 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  1 items: count 1, per page 1, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 146 96; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23
+  2 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  3 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  4 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  4 items: count 4, per page 4, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 146 96; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23
+  5 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  6 items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  7 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..110 page 96 pos 0
+  7 items: count 7, per page 7, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 111; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 6: bounds 3 86 40 109
+  8 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..110 page 96 pos 0
+  8 items: count 8, per page 8, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 111; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 7: bounds 46 86 83 109
+  9 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..110 page 96 pos 0
+  10 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..153 page 96 pos 0
+  11 items: style 50200000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..153 page 96 pos 0
+  12 items: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 0; SB_VERT 1: 0..153 page 79 pos 0
+  30 items: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 0; SB_VERT 1: 0..411 page 79 pos 0
+  30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 131 412; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 29: bounds 86 387 129 410
+   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 21, track pos 21, top index 0, origin 0,21
+   WM_VSCROLL code 3, the message's position 0; the bar's pos 21, track pos 21; after it pos 100, track pos 100, top index 0, origin 0,100
+   WM_VSCROLL code 5, the message's position 200; the bar's pos 100, track pos 100; after it pos 100, track pos 100, top index 0, origin 0,100
+   WM_VSCROLL code 4, the message's position 200; the bar's pos 100, track pos 100; after it pos 100, track pos 100, top index 0, origin 0,100
+   WM_VSCROLL code 7, the message's position 0; the bar's pos 100, track pos 100; after it pos 333, track pos 333, top index 0, origin 0,333
+  after SB_BOTTOM: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 0; SB_VERT 1: 0..411 page 79 pos 333
+  after SB_BOTTOM: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,333, view rect 1: 0 -333 131 79; item 0: bounds 3 -333 40 -310 icon 13 -333 29 -329 label 3 -327 40 -310; item 1: bounds 46 -333 83 -310; item 4: bounds 46 -290 83 -267; item 29: bounds 86 54 129 77
+   WM_VSCROLL code 1, the message's position 0; the bar's pos 333, track pos 333; after it pos 333, track pos 333, top index 0, origin 0,333
+   WM_VSCROLL code 0, the message's position 0; the bar's pos 333, track pos 333; after it pos 312, track pos 312, top index 0, origin 0,312
+   WM_VSCROLL code 2, the message's position 0; the bar's pos 312, track pos 312; after it pos 233, track pos 233, top index 0, origin 0,233
+   WM_VSCROLL code 6, the message's position 0; the bar's pos 233, track pos 233; after it pos 0, track pos 0, top index 0, origin 0,0
+   WM_HSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 2, track pos 2, top index 0, origin 2,0
+  after LVM_ENSUREVISIBLE 29: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 331
+  after LVM_ENSUREVISIBLE 29: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,331, view rect 1: -2 -331 129 81; item 0: bounds 1 -331 38 -308 icon 11 -331 27 -327 label 1 -325 38 -308; item 1: bounds 44 -331 81 -308; item 4: bounds 44 -288 81 -265; item 29: bounds 84 56 127 79
+  after LVM_ENSUREVISIBLE 13: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 172
+  after LVM_ENSUREVISIBLE 13: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,172, view rect 1: -2 -172 129 240; item 0: bounds 1 -172 38 -149 icon 11 -172 27 -168 label 1 -166 38 -149; item 1: bounds 44 -172 81 -149; item 4: bounds 44 -129 81 -106; item 29: bounds 84 215 127 238
+  after LVM_ENSUREVISIBLE 0: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 0
+  LVM_SCROLL 0,40 gives 1
+  after LVM_SCROLL 0,40: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 40
+  after LVM_SCROLL 0,40: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,40, view rect 1: -2 -40 129 372; item 0: bounds 1 -40 38 -17 icon 11 -40 27 -36 label 1 -34 38 -17; item 1: bounds 44 -40 81 -17; item 4: bounds 44 3 81 26; item 29: bounds 84 347 127 370
+  after a wheel notch down: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 42
+  after a wheel notch down: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,42, view rect 1: -2 -42 129 370; item 0: bounds 1 -42 38 -19 icon 11 -42 27 -38 label 1 -36 38 -19; item 1: bounds 44 -42 81 -19; item 4: bounds 44 1 81 24; item 29: bounds 84 345 127 368
+  after a wheel notch up: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 0
+  after SetScrollInfo(SB_VERT, pos 50) by the program: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 50
+  after SetScrollInfo(SB_VERT, pos 50) by the program: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,0, view rect 1: -2 0 129 412; item 0: bounds 1 0 38 23 icon 11 0 27 4 label 1 6 38 23; item 1: bounds 44 0 81 23; item 4: bounds 44 43 81 66; item 29: bounds 84 387 127 410
+  then SB_LINEDOWN: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 71
+  then SB_LINEDOWN: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,21, view rect 1: -2 -21 129 391; item 0: bounds 1 -21 38 2 icon 11 -21 27 -17 label 1 -15 38 2; item 1: bounds 44 -21 81 2; item 4: bounds 44 22 81 45; item 29: bounds 84 366 127 389
+  then SB_TOP: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 0
+  (its thumb is dragged 30 down)
+   [the pointer goes to 149,33: the thumb]
+   [the left button goes down]
+   WM_VSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 0, origin 2,-50
+   [the pointer goes to 149,48]
+   WM_VSCROLL code 5, the message's position 178; the bar's pos 0, track pos 178; after it pos 178, track pos 178, top index 0, origin 2,128
+   [the pointer goes to 149,63]
+   WM_VSCROLL code 5, the message's position 333; the bar's pos 178, track pos 333; after it pos 333, track pos 333, top index 0, origin 2,283
+   [the left button goes up]
+   WM_VSCROLL code 4, the message's position 333; the bar's pos 333, track pos 333; after it pos 333, track pos 333, top index 0, origin 2,283
+   WM_VSCROLL code 8, the message's position 0; the bar's pos 333, track pos 333; after it pos 283, track pos 333, top index 0, origin 2,283
+  after the drag: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 2; SB_VERT 1: 0..411 page 79 pos 283
+  after the drag: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 2,283, view rect 1: -2 -283 129 129; item 0: bounds 1 -283 38 -260 icon 11 -283 27 -279 label 1 -277 38 -260; item 1: bounds 44 -283 81 -260; item 4: bounds 44 -240 81 -217; item 29: bounds 84 104 127 127
+  300 x 100: style 50200000, client 279 x 96 at 2,2; SB_HORZ 1: 0..130 page 131 pos 0; SB_VERT 1: 0..411 page 96 pos 0
+  300 x 100: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 279 412; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 29: bounds 86 387 129 410
+  150 x 100 again: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..130 page 129 pos 0; SB_VERT 1: 0..411 page 79 pos 0
+  150 x 100 again: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 131 412; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 29: bounds 86 387 129 410
+  no items: style 50000000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  LVS_NOSCROLL, 30 items: style 50002000, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  LVS_NOSCROLL, 30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 150 412; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 46 0 83 23; item 4: bounds 46 43 83 66; item 29: bounds 86 387 129 410
+  LVS_ALIGNLEFT, 30 items: style 50100800, client 146 x 79 at 2,2; SB_HORZ 1: 0..646 page 146 pos 0; SB_VERT 1: 0..100 page 0 pos 0
+  LVS_ALIGNLEFT, 30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 647 79; item 0: bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23; item 1: bounds 3 43 40 66; item 4: bounds 89 0 126 23; item 29: bounds 602 43 645 66
+ LVS_SMALLICON, item by item:
+  1 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  1 items: count 1, per page 1, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 146 96; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16
+  2 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  2 items: count 2, per page 2, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 146 96; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32
+  3 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  4 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  5 items: style 50000002, client 146 x 96 at 2,2; SB_HORZ 0: 0..0 page 0 pos 0; SB_VERT 0: 0..0 page 0 pos 0
+  6 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..97 page 96 pos 0
+  6 items: count 6, per page 6, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 98; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32; item 4: bounds 0 64 37 80; item 5: bounds 0 80 37 96
+  7 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..113 page 96 pos 0
+  7 items: count 7, per page 7, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 114; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32; item 4: bounds 0 64 37 80; item 6: bounds 0 96 37 112
+  8 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..129 page 96 pos 0
+  9 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..145 page 96 pos 0
+  10 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..161 page 96 pos 0
+  11 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..177 page 96 pos 0
+  12 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..193 page 96 pos 0
+  13 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..209 page 96 pos 0
+  13 items: count 13, per page 13, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 210; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32; item 4: bounds 0 64 37 80; item 12: bounds 0 192 43 208
+  14 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..225 page 96 pos 0
+  30 items: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 0
+  30 items: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 129 482; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32; item 4: bounds 0 64 37 80; item 29: bounds 0 464 43 480
+   WM_VSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 21, track pos 21, top index 0, origin 0,21
+   WM_VSCROLL code 3, the message's position 0; the bar's pos 21, track pos 21; after it pos 117, track pos 117, top index 0, origin 0,117
+   WM_VSCROLL code 5, the message's position 200; the bar's pos 117, track pos 117; after it pos 117, track pos 117, top index 0, origin 0,117
+   WM_VSCROLL code 7, the message's position 0; the bar's pos 117, track pos 117; after it pos 386, track pos 386, top index 0, origin 0,386
+  after SB_BOTTOM: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 386
+  after SB_BOTTOM: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,386, view rect 1: 0 -386 129 96; item 0: bounds 0 -386 37 -370 icon 0 -386 0 -370 label 0 -386 37 -370; item 1: bounds 0 -370 37 -354; item 4: bounds 0 -322 37 -306; item 29: bounds 0 78 43 94
+  after a wheel notch down: style 50200002, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 63
+  after a wheel notch down: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,63, view rect 1: 0 -63 129 419; item 0: bounds 0 -63 37 -47 icon 0 -63 0 -47 label 0 -63 37 -47; item 1: bounds 0 -47 37 -31; item 4: bounds 0 1 37 17; item 29: bounds 0 401 43 417
+  300 x 100: style 50200002, client 279 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..481 page 96 pos 0
+  300 x 100: count 30, per page 30, top index 0, spacing 43 x 43 (small 96 x 16), origin 1: 0,0, view rect 1: 0 0 279 482; item 0: bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16; item 1: bounds 0 16 37 32; item 4: bounds 0 64 37 80; item 29: bounds 0 464 43 480
+ a report view, 30 rows, one column 300 wide: its thumbs dragged
+  30 rows: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 0; SB_VERT 1: 0..29 page 3 pos 0
+  (the vertical thumb is dragged 30 down)
+   [the pointer goes to 149,33: the thumb]
+   [the left button goes down]
+   WM_VSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 0, origin 0,0
+   [the pointer goes to 149,48]
+   WM_VSCROLL code 5, the message's position 14; the bar's pos 0, track pos 14; after it pos 14, track pos 14, top index 14, origin 0,0
+   [the pointer goes to 149,63]
+   WM_VSCROLL code 5, the message's position 27; the bar's pos 14, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0
+   [the left button goes up]
+   WM_VSCROLL code 4, the message's position 27; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0
+   WM_VSCROLL code 8, the message's position 0; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0
+  after the drag: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 0; SB_VERT 1: 0..29 page 3 pos 27
+  (the horizontal thumb is dragged 30 to the right)
+   [the pointer goes to 49,99: the thumb]
+   [the left button goes down]
+   WM_HSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 27, origin 0,0
+   [the pointer goes to 64,99]
+   WM_HSCROLL code 5, the message's position 48; the bar's pos 0, track pos 48; after it pos 48, track pos 48, top index 27, origin 0,0
+   [the pointer goes to 79,99]
+   WM_HSCROLL code 5, the message's position 95; the bar's pos 48, track pos 95; after it pos 95, track pos 95, top index 27, origin 0,0
+   [the left button goes up]
+   WM_HSCROLL code 4, the message's position 95; the bar's pos 95, track pos 95; after it pos 95, track pos 95, top index 27, origin 0,0
+   WM_HSCROLL code 8, the message's position 0; the bar's pos 95, track pos 95; after it pos 95, track pos 95, top index 27, origin 0,0
+  after the drag: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 95; SB_VERT 1: 0..29 page 3 pos 27
+   WM_VSCROLL code 4, the message's position 3; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0
+   WM_HSCROLL code 5, the message's position 3; the bar's pos 95, track pos 95; after it pos 95, track pos 95, top index 27, origin 0,0
+  after a wheel notch down: style 50300001, client 129 x 79 at 2,2; SB_HORZ 1: 0..299 page 129 pos 95; SB_VERT 1: 0..29 page 3 pos 27
+a tree view's horizontal scroll bar (#899), each made 150 x 100 with WS_EX_CLIENTEDGE:
+ 30 items "node", the 21st (row 20) wide, no TVS_ styles:
+  as made: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 0
+  as made: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..31), row 20's text (1) at 0 360 288 378
+  scrolled to row 14: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 14
+  scrolled to row 14: count 30, visible count 4, first visible is row 14, the root (1) at 0 -252 129 -234 (its text 0..31), row 20's text (1) at 0 108 288 126
+  scrolled to row 15: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 15
+  scrolled to row 15: count 30, visible count 4, first visible is row 15, the root (1) at 0 -270 129 -252 (its text 0..31), row 20's text (1) at 0 90 288 108
+  scrolled to row 16: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 16
+  scrolled to row 16: count 30, visible count 4, first visible is row 16, the root (1) at 0 -288 129 -270 (its text 0..31), row 20's text (1) at 0 72 288 90
+  scrolled to row 17: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 17
+  scrolled to row 17: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text 0..31), row 20's text (1) at 0 54 288 72
+  scrolled to row 19: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 19
+  scrolled to row 19: count 30, visible count 4, first visible is row 19, the root (1) at 0 -342 129 -324 (its text 0..31), row 20's text (1) at 0 18 288 36
+  scrolled to row 20: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 20
+  scrolled to row 20: count 30, visible count 4, first visible is row 20, the root (1) at 0 -360 129 -342 (its text 0..31), row 20's text (1) at 0 0 288 18
+  scrolled to row 21: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 21
+  scrolled to row 21: count 30, visible count 4, first visible is row 21, the root (1) at 0 -378 129 -360 (its text 0..31), row 20's text (1) at 0 -18 288 0
+  scrolled to row 25: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 25
+  scrolled to row 25: count 30, visible count 4, first visible is row 25, the root (1) at 0 -450 129 -432 (its text 0..31), row 20's text (1) at 0 -90 288 -72
+  scrolled to row 18: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 18
+  scrolled to row 18: count 30, visible count 4, first visible is row 18, the root (1) at 0 -324 129 -306 (its text 0..31), row 20's text (1) at 0 36 288 54
+   WM_HSCROLL code 1, the message's position 0; the bar's pos 0, track pos 0; after it pos 5, track pos 5
+   WM_HSCROLL code 3, the message's position 0; the bar's pos 5, track pos 5; after it pos 129, track pos 129
+   WM_HSCROLL code 5, the message's position 50; the bar's pos 129, track pos 129; after it pos 50, track pos 50
+   WM_HSCROLL code 4, the message's position 60; the bar's pos 50, track pos 50; after it pos 60, track pos 60
+  after SB_THUMBPOSITION 60: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 60; SB_VERT 1: 0..29 page 4 pos 18
+  after SB_THUMBPOSITION 60: count 30, visible count 4, first visible is row 18, the root (1) at 0 -324 129 -306 (its text -60..-29), row 20's text (1) at -60 36 228 54
+   WM_HSCROLL code 7, the message's position 0; the bar's pos 60, track pos 60; after it pos 159, track pos 159
+  after SB_RIGHT: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 159; SB_VERT 1: 0..29 page 4 pos 18
+  after SB_RIGHT: count 30, visible count 4, first visible is row 18, the root (1) at 0 -324 129 -306 (its text -159..-128), row 20's text (1) at -159 36 129 54
+   WM_HSCROLL code 1, the message's position 0; the bar's pos 159, track pos 159; after it pos 159, track pos 159
+   WM_HSCROLL code 0, the message's position 0; the bar's pos 159, track pos 159; after it pos 154, track pos 154
+   WM_HSCROLL code 2, the message's position 0; the bar's pos 154, track pos 154; after it pos 30, track pos 30
+  after SB_PAGELEFT: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 30; SB_VERT 1: 0..29 page 4 pos 18
+  after SB_PAGELEFT: count 30, visible count 4, first visible is row 18, the root (1) at 0 -324 129 -306 (its text -30..1), row 20's text (1) at -30 36 258 54
+  scrolled up to row 0 (the wide item out of sight), the horizontal position kept?: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 30; SB_VERT 1: 0..29 page 4 pos 0
+  scrolled up to row 0 (the wide item out of sight), the horizontal position kept?: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text -30..1), row 20's text (1) at -30 360 258 378
+  after TVM_ENSUREVISIBLE of the wide item: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 17
+  after TVM_ENSUREVISIBLE of the wide item: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text 0..31), row 20's text (1) at 0 54 288 72
+  scrolled right, then TVM_ENSUREVISIBLE of the wide item: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 17
+  scrolled right, then TVM_ENSUREVISIBLE of the wide item: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text 0..31), row 20's text (1) at 0 54 288 72
+  the item above it selected: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 17
+  the item above it selected: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text 0..31), row 20's text (1) at 0 54 288 72
+  after SetScrollInfo(SB_HORZ, pos 40) by the program: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 40; SB_VERT 1: 0..29 page 4 pos 17
+  after SetScrollInfo(SB_HORZ, pos 40) by the program: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text 0..31), row 20's text (1) at 0 54 288 72
+  then SB_LINERIGHT: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 5; SB_VERT 1: 0..29 page 4 pos 17
+  then SB_LINERIGHT: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text -5..26), row 20's text (1) at -5 54 283 72
+  (the horizontal thumb is dragged 30 to the right)
+   [the pointer goes to 50,99: the thumb]
+   [the left button goes down]
+   WM_HSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0
+   [the pointer goes to 65,99]
+   WM_HSCROLL code 5, the message's position 46; the bar's pos 0, track pos 46; after it pos 46, track pos 46
+   [the pointer goes to 80,99]
+   WM_HSCROLL code 5, the message's position 92; the bar's pos 46, track pos 92; after it pos 92, track pos 92
+   [the left button goes up]
+   WM_HSCROLL code 4, the message's position 92; the bar's pos 92, track pos 92; after it pos 92, track pos 92
+   WM_HSCROLL code 8, the message's position 0; the bar's pos 92, track pos 92; after it pos 92, track pos 92
+  after the drag: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 92; SB_VERT 1: 0..29 page 4 pos 17
+  after the drag: count 30, visible count 4, first visible is row 17, the root (1) at 0 -306 129 -288 (its text -92..-61), row 20's text (1) at -92 54 196 72
+  (the vertical thumb is dragged 20 up)
+   [the pointer goes to 149,57: the thumb]
+   [the left button goes down]
+   WM_VSCROLL code 5, the message's position 17; the bar's pos 17, track pos 17; after it pos 17, track pos 17
+   [the pointer goes to 149,47]
+   WM_VSCROLL code 5, the message's position 7; the bar's pos 17, track pos 7; after it pos 7, track pos 7
+   [the pointer goes to 149,37]
+   WM_VSCROLL code 5, the message's position 0; the bar's pos 7, track pos 0; after it pos 0, track pos 0
+   [the left button goes up]
+   WM_VSCROLL code 4, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0
+   WM_VSCROLL code 8, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0
+  after the drag: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 92; SB_VERT 1: 0..29 page 4 pos 0
+  after the drag: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text -92..-61), row 20's text (1) at -92 360 196 378
+  400 x 100: style 50200000, client 379 x 96 at 2,2; SB_HORZ 1: 0..0 page 1 pos 0; SB_VERT 1: 0..29 page 5 pos 0
+  400 x 100: count 30, visible count 5, first visible is row 0, the root (1) at 0 0 379 18 (its text 0..31), row 20's text (1) at 0 360 288 378
+  150 x 100 again: style 50300000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..29 page 4 pos 0
+  150 x 100 again: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..31), row 20's text (1) at 0 360 288 378
+ TVS_NOHSCROLL, 3 wide items and 3 "node":
+  as made: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..5 page 5 pos 0
+  as made: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  after SB_LINERIGHT: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..5 page 5 pos 0
+  after SB_LINERIGHT: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  30 items: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..29 page 5 pos 0
+  30 items: count 30, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+ TVS_NOSCROLL, 3 wide items and 3 "node":
+  as made: style 50002000, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  as made: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 146 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  after SB_LINERIGHT: style 50002000, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  after SB_LINERIGHT: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 146 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  30 items: style 50002000, client 146 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  30 items: count 30, visible count 5, first visible is row 0, the root (1) at 0 0 146 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+ TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT, 3 wide items and 3 "node":
+  as made: style 50300007, client 129 x 79 at 2,2; SB_HORZ 1: 0..306 page 129 pos 0; SB_VERT 1: 0..5 page 4 pos 0
+  as made: count 6, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 19..307), row 3's text (1) at 19 54 50 72
+  after SB_LINERIGHT: style 50300007, client 129 x 79 at 2,2; SB_HORZ 1: 0..306 page 129 pos 5; SB_VERT 1: 0..5 page 4 pos 0
+  after SB_LINERIGHT: count 6, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 14..302), row 3's text (1) at 14 54 45 72
+  30 items: style 50300007, client 129 x 79 at 2,2; SB_HORZ 1: 0..306 page 129 pos 5; SB_VERT 1: 0..29 page 4 pos 0
+  30 items: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 14..302), row 3's text (1) at 14 54 45 72
+ TVS_FULLROWSELECT, 3 wide items and 3 "node":
+  as made: style 50301000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 0; SB_VERT 1: 0..5 page 4 pos 0
+  as made: count 6, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  after SB_LINERIGHT: style 50301000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 5; SB_VERT 1: 0..5 page 4 pos 0
+  after SB_LINERIGHT: count 6, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text -5..283), row 3's text (1) at -5 54 26 72
+  30 items: style 50301000, client 129 x 79 at 2,2; SB_HORZ 1: 0..287 page 129 pos 5; SB_VERT 1: 0..29 page 4 pos 0
+  30 items: count 30, visible count 4, first visible is row 0, the root (1) at 0 0 129 18 (its text -5..283), row 3's text (1) at -5 54 26 72
+ TVS_NOHSCROLL, made with WS_HSCROLL, 3 wide items and 3 "node":
+  as made: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..5 page 5 pos 0
+  as made: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  after SB_LINERIGHT: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..5 page 5 pos 0
+  after SB_LINERIGHT: count 6, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+  30 items: style 50208000, client 129 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..29 page 5 pos 0
+  30 items: count 30, visible count 5, first visible is row 0, the root (1) at 0 0 129 18 (its text 0..288), row 3's text (1) at 0 54 31 72
+ 3 "node" items in a tree view 150 x 100, its width changing to where the widest no longer fits:
+  150 wide: count 3, visible count 5, first visible is row 0, the root (1) at 0 0 146 18 (its text 19..50), row 1's text (1) at 19 18 50 36
+  75 wide: style 50000007, client 71 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  74 wide: style 50000007, client 70 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  73 wide: style 50000007, client 69 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  72 wide: style 50000007, client 68 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  71 wide: style 50000007, client 67 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  70 wide: style 50000007, client 66 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  69 wide: style 50000007, client 65 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  68 wide: style 50000007, client 64 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+  60 wide: style 50000007, client 56 x 96 at 2,2; SB_HORZ 1: 0..100 page 0 pos 0; SB_VERT 1: 0..0 page 0 pos 0
+a click into a window that does not activate (#895): the owner "A" WS_OVERLAPPEDWINDOW 250 x 150 at 100,100, active, with the focus; each popup "P" 120 x 80 at 400,120, its procedure DefWindowProc, shown with SW_SHOWNA
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A (style 84800000, ex style 08000080):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE, owned by A (style 84800000, ex style 08000000):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, not owned (style 84800000, ex style 08000080):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGED flags 1803
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGED flags 1803
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, not owned (style 84800000, ex style 08000088):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_TOOLWINDOW (no WS_EX_NOACTIVATE), owned by A (style 84800000, ex style 00000080):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A, the click on a child of it (style 84800000, ex style 08000080):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_PARENTNOTIFY 0201
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P's child: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P's child: WM_LBUTTONDOWN
+  P's child: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_PARENTNOTIFY 0204
+  P: WM_MOUSEACTIVATE hit 1 message 0204, DefWindowProc answers 1
+  P's child: WM_MOUSEACTIVATE hit 1 message 0204, DefWindowProc answers 1
+  P's child: WM_RBUTTONDOWN
+  P's child: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_OVERLAPPEDWINDOW, WS_EX_NOACTIVATE, not owned (style 04cf0000, ex style 08000100):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0053
+  P: WM_WINDOWPOSCHANGED flags 1857
+  (active "A", focus "A", foreground "A")
+  (a left click in it)
+  P: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGED flags 1803
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGED flags 1803
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ WS_POPUP | WS_BORDER, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A, shown with SW_SHOW (style 84800000, ex style 08000080):
+  (it is shown)
+  P: WM_WINDOWPOSCHANGING flags 0043
+  A: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_WINDOWPOSCHANGED flags 1847
+  (active "P", focus "P", foreground "P")
+  (a left click in it)
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (the key X)
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+  (a right click in it)
+  P: WM_RBUTTONDOWN
+  P: WM_RBUTTONUP
+  (active "P", focus "P", foreground "P")
+  (a left click in A's client area)
+  A: WM_MOUSEACTIVATE hit 1 message 0201, DefWindowProc answers 1
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 2 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_LBUTTONDOWN
+  A: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetActiveWindow(P) gives A)
+  (active "P", focus "P", foreground "P")
+  (SetFocus(P))
+  (active "P", focus "P", foreground "P")
+  P: WM_NCACTIVATE 0
+  P: WM_ACTIVATE 0 (minimized 0) other "A"
+  P: WM_WINDOWPOSCHANGING flags 0013
+  A: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_NCACTIVATE 1
+  A: WM_ACTIVATE 1 (minimized 0) other "P"
+  P: WM_KILLFOCUS
+  A: WM_SETFOCUS
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_WINDOWPOSCHANGED flags 1803
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 1 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  (SetForegroundWindow(A), then SetForegroundWindow(P) gives 1)
+  (active "P", focus "P", foreground "P")
+ the same popup (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, owned by A) whose procedure answers WM_MOUSEACTIVATE itself:
+ answer 1, WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+ answer 1, without WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 1
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+ answer 2, WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 2
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+ answer 2, without WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 2
+  A: WM_NCACTIVATE 0
+  A: WM_ACTIVATE 0 (minimized 0) other "P"
+  P: WM_WINDOWPOSCHANGING flags 0003
+  A: WM_WINDOWPOSCHANGING flags 0013
+  P: WM_NCACTIVATE 1
+  P: WM_ACTIVATE 2 (minimized 0) other "A"
+  A: WM_KILLFOCUS
+  P: WM_SETFOCUS
+  P: WM_LBUTTONUP
+  (active "P", focus "P", foreground "P")
+  P: WM_KEYDOWN 58
+  P: WM_CHAR 78
+  P: WM_KEYUP 58
+ answer 3, WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 3
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_KEYDOWN 58
+  A: WM_CHAR 78
+  A: WM_KEYUP 58
+ answer 3, without WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 3
+  P: WM_LBUTTONDOWN
+  P: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_KEYDOWN 58
+  A: WM_CHAR 78
+  A: WM_KEYUP 58
+ answer 4, WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 4
+  P: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_KEYDOWN 58
+  A: WM_CHAR 78
+  A: WM_KEYUP 58
+ answer 4, without WS_EX_NOACTIVATE:
+  P: WM_MOUSEACTIVATE hit 1 message 0201, answered 4
+  P: WM_LBUTTONUP
+  (active "A", focus "A", foreground "A")
+  A: WM_KEYDOWN 58
+  A: WM_CHAR 78
+  A: WM_KEYUP 58
+done

@@ -8685,6 +8685,7 @@ fn scroll_track(
                     };
                 if value != current {
                     current = value;
+                    set_scroll_track(ctx, hwnd, vertical, Some(value));
                     send(ctx, memory, hwnd, message, make_long(5, value), 0);
                     flush_paints(ctx, memory);
                 }
@@ -8697,8 +8698,26 @@ fn scroll_track(
             _ => {}
         }
     }
+    set_scroll_track(ctx, hwnd, vertical, Some(current));
     send(ctx, memory, hwnd, message, make_long(4, current), 0);
+    set_scroll_track(ctx, hwnd, vertical, None);
     send(ctx, memory, hwnd, message, 8, 0);
+}
+
+fn set_scroll_track(ctx: &ApiContext, hwnd: u32, vertical: bool, value: Option<i32>) {
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        window.scroll_track[vertical as usize] = value;
+    }
+}
+
+/// GetScrollInfo's nTrackPos of a window's own bar (0 the horizontal one,
+/// 1 the vertical): where its thumb is dragged to, else its position
+/// (#898: Windows Server 2022 and 2025, run 50468784227: while the thumb
+/// is dragged the position stays what the window last set and nTrackPos
+/// goes with the pointer, as WM_xSCROLL's high word does; otherwise the
+/// two are the same).
+pub fn scroll_track_pos(ctx: &ApiContext, hwnd: u32, bar: usize) -> i32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll_track[bar & 1].unwrap_or(w.scroll[bar & 1].2))
 }
 
 // ── Resources ────────────────────────────────────────────────────────────
@@ -11795,14 +11814,14 @@ fn scroll_api(
             ok(position as u32)
         }
         "GetScrollInfo" => {
-            let (min, max, pos, page) = ctx
+            let ((min, max, pos, page), track) = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| w.scroll[index])
-                .unwrap_or((0, 0, 0, 0));
-            let values = [min as u32, max as u32, page, pos as u32, pos as u32];
+                .map(|w| (w.scroll[index], if is_ctl { None } else { w.scroll_track[index] }))
+                .unwrap_or(((0, 0, 0, 0), None));
+            let values = [min as u32, max as u32, page, pos as u32, track.unwrap_or(pos) as u32];
             for (offset, value) in values.iter().enumerate() {
                 let _ = memory.write_u32(args[2] + 8 + offset as u32 * 4, *value);
             }
@@ -14780,6 +14799,99 @@ mod tests {
             }
             let ctx = self.ctx;
             Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    /// A program whose window (0x20) has its own vertical scroll bar:
+    /// at each WM_VSCROLL it asks GetScrollInfo and records the code,
+    /// the message's position, the bar's nPos and its nTrackPos; with
+    /// `follows` it then sets the bar's position to the thumb's.
+    struct TrackProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        seen: Vec<(u32, i32, i32, i32)>,
+        follows: bool,
+    }
+
+    impl GuestMemory for TrackProgram<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+            let ctx = self.ctx;
+            if msg == WM_VSCROLL {
+                // SCROLLINFO: cbSize 28, fMask SIF_ALL | SIF_TRACKPOS.
+                let info = 0x9000;
+                self.write_u32(info, 28);
+                self.write_u32(info + 4, 0x17 | 0x10);
+                let got = crate::win32::dispatch_with_memory(ctx, self, "USER32.dll", &ImportName::ByName("GetScrollInfo".into()), &[hwnd, 1, info], 0).unwrap().value;
+                assert_eq!(got, 1);
+                let field = |program: &mut Self, at: u32| program.read_u32(info + at).unwrap() as i32;
+                let (pos, track) = (field(self, 20), field(self, 24));
+                self.seen.push((wparam & 0xFFFF, (wparam >> 16) as i16 as i32, pos, track));
+                if self.follows && matches!(wparam & 0xFFFF, 4 | 5) {
+                    ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().scroll[1].2 = track;
+                }
+                return Some(0);
+            }
+            Some(def_window_proc(ctx, self, hwnd, msg, wparam, lparam))
+        }
+    }
+
+    /// #898 (Windows Server 2022 and 2025, windows-oracle run
+    /// 50468784227): while a window's scroll bar's thumb is dragged,
+    /// GetScrollInfo's nTrackPos is where the thumb is — what
+    /// SB_THUMBTRACK's high word says — and nPos stays what the window
+    /// last set: a list view dragged from 0 hears SB_THUMBTRACK 14 with
+    /// "the bar's pos 0, track pos 14", sets its position, then 27 with
+    /// "pos 14, track pos 27". With the thumb let go (SB_ENDSCROLL) and
+    /// at any other time nTrackPos is nPos.
+    #[test]
+    fn a_dragged_thumbs_place_is_get_scroll_infos_track_position() {
+        const ORACLE: &str = include_str!("testdata/wrap897-windows.txt");
+        for line in [
+            "   WM_VSCROLL code 5, the message's position 14; the bar's pos 0, track pos 14; after it pos 14, track pos 14, top index 14, origin 0,0\n",
+            "   WM_VSCROLL code 5, the message's position 27; the bar's pos 14, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0\n",
+            "   WM_VSCROLL code 4, the message's position 27; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0\n",
+            "   WM_VSCROLL code 8, the message's position 0; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0\n",
+        ] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        for follows in [true, false] {
+            let ctx = ApiContext::default();
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.screen = (1024, 768);
+                shared.gui.windows.push(GuestWindow { hwnd: 0x20, class: "Scrolled".into(), style: WS_POPUP | WS_VSCROLL, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 200, height: 200, scroll: [(0, 0, 0, 0), (0, 100, 0, 10)], ..Default::default() });
+                // The left button, held on the thumb; the pointer goes
+                // down twice and the button up.
+                shared.gui.keys[0x01] = 0x80;
+                shared.gui.input.push_back(RawInput::Move { x: 290, y: 150 });
+                shared.gui.input.push_back(RawInput::Move { x: 290, y: 190 });
+                shared.gui.input.push_back(RawInput::Button { x: 290, y: 190, button: 0, down: false });
+            }
+            assert_eq!(scroll_track_pos(&ctx, 0x20, 1), 0, "nobody drags: the position");
+            let mut program = TrackProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new(), follows };
+            scroll_track(&ctx, &mut program, 0x20, true, 290, 100 + SCROLL_SIZE + 3);
+            let codes: Vec<u32> = program.seen.iter().map(|m| m.0).collect();
+            assert_eq!(codes, [5, 5, 4, 8], "follows {follows}");
+            let (first, second) = (program.seen[0].1, program.seen[1].1);
+            assert!(0 < first && first < second && second <= 91, "{:?}", program.seen);
+            if follows {
+                // (code, the message's position, nPos, nTrackPos)
+                assert_eq!(program.seen, [(5, first, 0, first), (5, second, first, second), (4, second, second, second), (8, 0, second, second)]);
+            } else {
+                assert_eq!(program.seen, [(5, first, 0, first), (5, second, 0, second), (4, second, 0, second), (8, 0, 0, 0)], "a window that leaves its bar alone");
+            }
+            assert_eq!(scroll_track_pos(&ctx, 0x20, 1), if follows { second } else { 0 });
         }
     }
 
