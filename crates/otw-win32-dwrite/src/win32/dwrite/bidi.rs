@@ -9,11 +9,21 @@
 //! direction), fInvertPreBoundDir and fInvertPostBoundDir (the context
 //! before and after the string the paragraph's opposite), and
 //! ScriptStringAnalyse's pbInClass (GetCharacterPlacement's classes).
-//! Paired brackets take the direction of the text they enclose (rule N0,
-//! with BD14-BD16's pairing, #806) unless SCRIPT_CONTROL's
-//! fUseStandardBidi skips that "matching pair algorithm"; SCRIPT_STATE's
+//! Paired brackets take the direction of the text they enclose (#806;
+//! Uniscribe's own pairing, `uniscribe_brackets`, not rule N0) unless
+//! SCRIPT_CONTROL's fUseStandardBidi skips that "matching pair
+//! algorithm"; SCRIPT_STATE's
 //! fArabicNumContext puts Arabic before the paragraph for rule W2
 //! (European digits before any strong letter are Arabic numbers, #807).
+//!
+//! Where ScriptItemize is not Unicode's algorithm (Windows, #920, runs
+//! 50481309882, 50482740003 and 50484299033; the lines are
+//! `usp10/testdata/bidi60*-windows.txt`, replayed by
+//! `usp10/bidi60_tests.rs`): the deepest embedding is 29; a code right
+//! after the same code, and a PDF right after a PDF, do nothing; the
+//! brackets pair by a rule of its own; and the neutrals beside an
+//! embedding code or an Arabic number are resolved as
+//! `uniscribe_neutrals` tells.
 //!
 //! Within a sequence the weak, neutral and implicit rules are the ones
 //! the analyzer applied to a whole paragraph before (its W1, W4 and
@@ -146,16 +156,6 @@ pub fn has_bracket(text: &[u16]) -> bool {
     text.iter().any(|&u| bracket(u32::from(u)).is_some_and(|(_, opening)| opening))
 }
 
-/// A bracket as BD16 compares it: U+2329 and U+232A as their canonical
-/// equivalents U+3008 and U+3009.
-fn canonical(code: u32) -> u32 {
-    match code {
-        0x2329 => 0x3008,
-        0x232A => 0x3009,
-        _ => code,
-    }
-}
-
 /// GetCharacterPlacement's class of a character (GCPCLASS_*, the low
 /// bits of a pbInClass byte) as a bidi class; 0 (or another): its own.
 pub fn gcp_class(value: u8) -> Option<Class> {
@@ -220,8 +220,12 @@ pub struct Resolved {
     pub overridden: Vec<bool>,
 }
 
-/// The deepest embedding level (UAX #9's max_depth).
-const MAX_DEPTH: u8 = 125;
+/// Uniscribe's deepest embedding level. (Windows, #920, run
+/// 50482740003, uspprobe's `bidi60b` lines: 140 RLEs with text after
+/// each stop at level 29, 140 LREs at 28, alternating ones at 29; the
+/// codes past it are counted and each takes a PDF to close, as UAX #9's
+/// overflow has it.)
+const MAX_DEPTH: u8 = 29;
 /// DirectWrite's: Unicode's before 6.3 (Windows, #834: the 31st of 31
 /// nested RLEs in a left-to-right paragraph reports 61 and the 32nd 61
 /// again; alternating RLE and LRE stop at 61 too).
@@ -349,8 +353,21 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
         stack[0].over = Some(dir_of(base));
     }
     let (mut overflow_isolates, mut overflow_embeddings, mut valid_isolates) = (0usize, 0usize, 0usize);
+    // The embedding and override codes that start a level.
+    let mut opened = vec![false; n];
     for i in 0..n {
         let top = *stack.last().unwrap();
+        // Uniscribe takes a run of one embedding or override code as one
+        // code, and a run of PDFs as one PDF: "RLE RLE RLE a PDF b" has
+        // its b back at the paragraph's level, and "RLE LRE a PDF PDF
+        // b" its b still in the RLE. Text between them, or a different
+        // code, makes each count. (Windows, #920, run 50482740003:
+        // every sequence of up to five of RLE, LRE, RLO, LRO and PDF,
+        // with text after each code and without, 15620 lines.)
+        if !options.direct_write && i > 0 && original[i - 1] == original[i] && matches!(original[i], RLE | LRE | RLO | LRO | PDF) {
+            levels[i] = levels[i - 1];
+            continue;
+        }
         match types[i] {
             RLE | LRE | RLO | LRO => {
                 let rtl = matches!(types[i], RLE | RLO);
@@ -360,6 +377,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
                     // Its explicit level: the one it starts (X9 removes
                     // it; its resolved level is set at the end).
                     levels[i] = level;
+                    opened[i] = true;
                     let over = match types[i] {
                         RLO => Some(R),
                         LRO => Some(L),
@@ -499,6 +517,8 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     // the explicit levels: an earlier sequence's resolved ones are not
     // the embedding's), and rules W1-W7 over it.
     let mut resolved: Vec<Sequence> = Vec::with_capacity(sequences.len());
+    let mut carry = dir_of(base);
+    let mut en_after_an = vec![false; n];
     for seq in &sequences {
         let first = seq[0];
         let last = *seq.last().unwrap();
@@ -526,22 +546,51 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
             }
         }
         let context = if at_start && options.arabic_context { AL } else { sos };
-        let s = Sequence { level, sos, eos, context, original: &original };
-        resolve_weak(seq, &mut types, &s);
+        let w7 = if !options.direct_write && prev_level.is_some_and(|p| p < level) { Some(carry) } else { None };
+        let s = Sequence { level, sos, eos, context, original: &original, w7 };
+        carry = resolve_weak(seq, &mut types, &s, &mut en_after_an);
         resolved.push(s);
+    }
+    // Uniscribe: the characters under an override as they would be
+    // without it, which is how the brackets and the neutrals before
+    // the override see them.
+    let mut natural = types.clone();
+    if !options.direct_write {
+        let mut last = dir_of(base);
+        for &i in &live {
+            if overridden[i] {
+                natural[i] = match original[i] {
+                    L => L,
+                    R | AL => R,
+                    EN if last == L => L,
+                    EN => EN,
+                    AN => AN,
+                    _ => ON,
+                };
+                if matches!(original[i], L | R | AL) {
+                    last = natural[i];
+                }
+            } else if matches!(types[i], L | R) && original[i] != EN {
+                last = types[i];
+            }
+        }
     }
     // N0: the paired brackets.
     if options.brackets && options.direct_write {
         direct_write_brackets(&sequences, &resolved, &live, &explicit, &mut types, &points);
     } else if options.brackets {
-        for (seq, s) in sequences.iter().zip(&resolved) {
-            let pairs = bracket_pairs(seq, &types, &points);
-            resolve_brackets(seq, &mut types, s, &pairs);
+        uniscribe_brackets(&sequences, &resolved, &live, &explicit, &opened, base, &mut natural, &points, &en_after_an);
+        for &i in live.iter().filter(|&&i| !overridden[i]) {
+            types[i] = natural[i];
         }
     }
     // N1, N2, I1, I2.
-    for (seq, s) in sequences.iter().zip(&resolved) {
-        resolve_neutrals(seq, &mut types, &mut levels, s);
+    if options.direct_write {
+        for (seq, s) in sequences.iter().zip(&resolved) {
+            resolve_neutrals(seq, &mut types, &mut levels, s);
+        }
+    } else {
+        uniscribe_neutrals(&sequences, &resolved, &live, &explicit, base, &natural, &overridden, !options.numeric_override, &mut types, &mut levels);
     }
 
     // The removed characters take the level of the character before them
@@ -591,42 +640,6 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
     out
 }
 
-/// The deepest BD16 bracket stack: an opening bracket past it leaves the
-/// sequence without pairs.
-const MAX_BRACKETS: usize = 63;
-
-/// BD16: the bracket pairs of an isolating run sequence (positions in
-/// it, by opening bracket); a bracket is one only while its class is ON
-/// (not under an override, nor a class pbInClass gave it).
-fn bracket_pairs(seq: &[usize], types: &[Class], points: &[(usize, u32, usize)]) -> Vec<(usize, usize)> {
-    let mut stack: Vec<(u32, usize)> = Vec::new();
-    let mut pairs = Vec::new();
-    for (k, &i) in seq.iter().enumerate() {
-        if types[i] != ON {
-            continue;
-        }
-        let code = points[i].1;
-        match bracket(code) {
-            Some((pair, true)) => {
-                if stack.len() == MAX_BRACKETS {
-                    return Vec::new();
-                }
-                stack.push((canonical(pair), k));
-            }
-            Some((_, false)) => {
-                let closing = canonical(code);
-                if let Some(at) = stack.iter().rposition(|&(want, _)| want == closing) {
-                    pairs.push((stack[at].1, k));
-                    stack.truncate(at);
-                }
-            }
-            None => {}
-        }
-    }
-    pairs.sort_unstable();
-    pairs
-}
-
 /// What an isolating run sequence is resolved with besides its
 /// characters.
 struct Sequence<'a> {
@@ -639,11 +652,16 @@ struct Sequence<'a> {
     context: Class,
     /// The characters' classes before the weak rules (N0's marks).
     original: &'a [Class],
+    /// Uniscribe, in a run an embedding code starts: the strong type
+    /// rule W7 starts from, the last one before the code (None: sos).
+    w7: Option<Class>,
 }
 
 /// W1-W7 over an isolating run sequence (indices of characters, in
-/// order), as the analyzer resolves a whole paragraph.
-fn resolve_weak(seq: &[usize], types: &mut [Class], s: &Sequence) {
+/// order), as the analyzer resolves a whole paragraph. Gives the strong
+/// type rule W7 ends with, and marks in `en_after_an` the European
+/// numbers with an Arabic number since the last letter before them.
+fn resolve_weak(seq: &[usize], types: &mut [Class], s: &Sequence, en_after_an: &mut [bool]) -> Class {
     let sos = s.sos;
     // W1: a mark takes the type before it (neutral after a separator or
     // an isolate's start or end).
@@ -701,14 +719,25 @@ fn resolve_weak(seq: &[usize], types: &mut [Class], s: &Sequence) {
             types[i] = ON;
         }
     }
-    let mut strong = sos;
+    let mut strong = s.w7.unwrap_or(sos);
+    let mut number = false;
     for &i in seq {
         match types[i] {
-            L | R => strong = types[i],
-            EN if strong == L => types[i] = L,
+            L | R => {
+                strong = types[i];
+                number = false;
+            }
+            AN => number = true,
+            EN => {
+                en_after_an[i] = number;
+                if strong == L {
+                    types[i] = L;
+                }
+            }
             _ => {}
         }
     }
+    strong
 }
 
 /// A class's direction for the neutral rules: numbers are right to left.
@@ -720,37 +749,236 @@ fn direction(t: Class) -> Option<Class> {
     }
 }
 
-/// Unicode's N0 over a sequence's bracket pairs (`bracket_pairs`,
-/// positions in the sequence): a pair takes the embedding's direction
-/// when strong text of it is inside; else, with strong text of the other
-/// inside, the direction of the strong text before it (sos at the
-/// start); else stays neutral. Marks after a changed bracket follow it.
-fn resolve_brackets(seq: &[usize], types: &mut [Class], s: &Sequence, pairs: &[(usize, usize)]) {
-    let e = dir_of(s.level);
-    for &(open, close) in pairs {
-        let mut opposite = false;
-        let mut embedding = false;
-        for &i in &seq[open + 1..close] {
-            match direction(types[i]) {
-                Some(d) if d == e => {
-                    embedding = true;
-                    break;
+/// A character of a chain of level runs (`uniscribe_brackets`), or the
+/// embedding between two of them as its direction.
+enum Piece {
+    Character(usize),
+    Deeper(Class),
+}
+
+/// Uniscribe's "matching pair algorithm" (Windows, #920, runs
+/// 50481309882 and 50484299033, uspprobe's `bidi60` lines: a pair with
+/// each kind of text before, inside and after it, nested pairs, and
+/// pairs round and inside an embedding, at both paragraph levels, with
+/// fUseStandardBidi and without). The level runs of one level with only
+/// deeper text between them make a chain, as for DirectWrite, and `e`
+/// below is the paragraph's direction in every chain. It is not
+/// Unicode's N0:
+///
+/// - An embedding between two characters of a chain, an empty one too,
+///   counts as one strong character of its direction ("a(RLE PDF)a" in
+///   a right-to-left paragraph has its pair right to left, as a Hebrew
+///   letter inside would make it).
+/// - A chain inside an embedding has the embedding's direction before
+///   it, and after it too when that is left to right: right to left
+///   after it is neither direction ("RLE(a)PDF" in a right-to-left
+///   paragraph has its pair left to right, "LRE(H)PDF" in a
+///   left-to-right one left to right too).
+/// - Under LRO or RLO the brackets pair as they would without it, which
+///   only the neutrals before the override see.
+/// - An European number after an Arabic one is right-to-left text here
+///   ("(N)1" in a left-to-right paragraph has its pair right to left),
+///   though the neutrals' rules read it as rule W7 leaves it.
+/// - Brackets pair only when every one of the chain nests properly: one
+///   closing bracket with no partner, or one left open, and no pair is
+///   made at all ("a(H))H" resolves as with fUseStandardBidi); nor when
+///   more than 100 are open at once (run 50484299033: 100 nested pairs
+///   resolve, 101 do not). U+2329 and U+232A do not pair with U+3008 and
+///   U+3009.
+/// - The pairs are taken outermost first. A pair with strong text of the
+///   embedding's direction `e` inside takes `e`. With strong text of the
+///   other direction only, it takes that other direction unless the
+///   strong text before it and after it are both `e`. With none inside
+///   it takes `e`, unless both are the other direction: then it is left
+///   to the neutrals' rules ("H([])H" in a left-to-right paragraph is 1
+///   0 0 0 0 1: the inner pair, with nothing known after it, is left to
+///   right, and the outer brackets are neutrals between Hebrew and
+///   that).
+/// - European digits inside a pair are no strong text; before and after
+///   it they are right-to-left text (left-to-right after a left-to-right
+///   letter, rule W7), as Arabic digits are.
+/// - "Before" stops at the opening bracket of the pair around this one
+///   and is that pair's direction (a pair left to the neutrals' rules is
+///   looked through). "After" is that pair's direction at its closing
+///   bracket (looked through likewise), and past such a bracket only
+///   left to right counts: right to left there is neither direction
+///   ("H(H[a])H" in a right-to-left paragraph has its inner pair left
+///   to right, "a(H[])H" in a left-to-right one its inner pair left to
+///   right too).
+///
+/// Marks after a changed bracket follow it.
+#[allow(clippy::too_many_arguments)]
+fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[usize], explicit: &[u8], opened: &[bool], base: u8, types: &mut [Class], points: &[(usize, u32, usize)], en_after_an: &[bool]) {
+    const NONE: usize = usize::MAX;
+    const UNISCRIBE_MAX_BRACKETS: usize = 100;
+    struct Chain {
+        level: u8,
+        sos: Class,
+        eos: Class,
+        pieces: Vec<Piece>,
+        last: usize,
+        open: bool,
+    }
+    let original = resolved.first().map(|s| s.original).unwrap_or(&[]);
+    // The first embedding started between two characters, deeper than
+    // `level`: its direction.
+    let deeper = |from: usize, to: usize, level: u8| (from + 1..to).find(|&j| opened[j] && explicit[j] > level).map(|j| dir_of(explicit[j]));
+    let extend = |pieces: &mut Vec<Piece>, seq: &[usize], level: u8| {
+        for &i in seq {
+            if let Some(&Piece::Character(before)) = pieces.last() {
+                if let Some(d) = deeper(before, i, level) {
+                    pieces.push(Piece::Deeper(d));
                 }
-                Some(_) => opposite = true,
+            }
+            pieces.push(Piece::Character(i));
+        }
+    };
+    let mut chains: Vec<Chain> = Vec::new();
+    for (seq, s) in sequences.iter().zip(resolved) {
+        for chain in chains.iter_mut().filter(|c| c.level > s.level) {
+            chain.open = false;
+        }
+        match chains.iter_mut().find(|c| c.open && c.level == s.level) {
+            Some(chain) => {
+                let (from, to) = (chain.last, seq[0]);
+                let between = deeper(from, to, s.level).unwrap_or_else(|| dir_of(explicit[live[live.partition_point(|&i| i <= from)]]));
+                chain.pieces.push(Piece::Deeper(between));
+                extend(&mut chain.pieces, &seq[..], s.level);
+                chain.eos = s.eos;
+                chain.last = *seq.last().unwrap();
+            }
+            None => {
+                let mut pieces = Vec::new();
+                extend(&mut pieces, &seq[..], s.level);
+                chains.push(Chain { level: s.level, sos: s.sos, eos: s.eos, pieces, last: *seq.last().unwrap(), open: true });
+            }
+        }
+    }
+    let e = dir_of(base);
+    let other = if e == L { R } else { L };
+    for chain in &chains {
+        let pieces = &chain.pieces;
+        let mut stack: Vec<(u32, usize)> = Vec::new();
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut proper = true;
+        for (k, piece) in pieces.iter().enumerate() {
+            let &Piece::Character(i) = piece else { continue };
+            if types[i] != ON {
+                continue;
+            }
+            let code = points[i].1;
+            match bracket(code) {
+                Some((pair, true)) => {
+                    if stack.len() == UNISCRIBE_MAX_BRACKETS {
+                        proper = false;
+                        break;
+                    }
+                    stack.push((pair, k));
+                }
+                Some((_, false)) => match stack.pop() {
+                    Some((want, open)) if want == code => pairs.push((open, k)),
+                    _ => {
+                        proper = false;
+                        break;
+                    }
+                },
                 None => {}
             }
         }
-        let resolved = if embedding {
-            e
-        } else if opposite {
-            seq[..open].iter().rev().find_map(|&i| direction(types[i])).unwrap_or(s.sos)
-        } else {
+        if !proper || !stack.is_empty() || pairs.is_empty() {
             continue;
+        }
+        pairs.sort_unstable();
+        // Each position's partner, when it is a pair's bracket.
+        let mut close_of = vec![NONE; pieces.len()];
+        let mut open_of = vec![NONE; pieces.len()];
+        for &(open, close) in &pairs {
+            close_of[open] = close;
+            open_of[close] = open;
+        }
+        let strong = |types: &[Class], piece: &Piece| match *piece {
+            Piece::Deeper(d) => Some(d),
+            Piece::Character(i) if en_after_an[i] => Some(R),
+            Piece::Character(i) => match types[i] {
+                L => Some(L),
+                R | EN | AN => Some(R),
+                _ => None,
+            },
         };
-        for at in [open, close] {
-            types[seq[at]] = resolved;
-            for &i in seq[at + 1..].iter().take_while(|&&i| s.original[i] == NSM) {
-                types[i] = resolved;
+        let (sos, eos) = if chain.level == base { (Some(chain.sos), Some(chain.eos)) } else { (Some(dir_of(chain.level)), Some(dir_of(chain.level)).filter(|&d| d == L)) };
+        let mut taken: Vec<Option<Class>> = vec![None; pieces.len()];
+        for &(open, close) in &pairs {
+            let (mut inside_e, mut inside_other) = (false, false);
+            for k in open + 1..close {
+                if close_of[k] != NONE || open_of[k] != NONE {
+                    continue;
+                }
+                if let Piece::Character(i) = pieces[k] {
+                    if matches!(original[i], EN | ES | ET | CS) {
+                        continue;
+                    }
+                }
+                match strong(types, &pieces[k]) {
+                    Some(d) if d == e => inside_e = true,
+                    Some(_) => inside_other = true,
+                    None => {}
+                }
+            }
+            let mut before = sos;
+            for k in (0..open).rev() {
+                if close_of[k] != NONE {
+                    if close_of[k] > close && taken[k].is_some() {
+                        before = taken[k];
+                        break;
+                    }
+                } else if open_of[k] == NONE {
+                    if let Some(d) = strong(types, &pieces[k]) {
+                        before = Some(d);
+                        break;
+                    }
+                }
+            }
+            let mut after = eos;
+            let mut left_only = false;
+            for k in close + 1..pieces.len() {
+                if open_of[k] != NONE {
+                    if open_of[k] < open {
+                        left_only = true;
+                        if taken[k].is_some() {
+                            after = taken[k];
+                            break;
+                        }
+                    }
+                } else if close_of[k] == NONE {
+                    if let Some(d) = strong(types, &pieces[k]) {
+                        after = Some(d);
+                        break;
+                    }
+                }
+            }
+            if left_only {
+                after = after.filter(|&d| d == L);
+            }
+            let direction = if inside_e {
+                e
+            } else if inside_other {
+                if before == Some(e) && after == Some(e) { e } else { other }
+            } else if before == Some(other) && after == Some(other) {
+                continue;
+            } else {
+                e
+            };
+            taken[open] = Some(direction);
+            taken[close] = Some(direction);
+        }
+        for (k, direction) in taken.into_iter().enumerate() {
+            let (Some(direction), &Piece::Character(i)) = (direction, &pieces[k]) else { continue };
+            types[i] = direction;
+            for piece in &pieces[k + 1..] {
+                match *piece {
+                    Piece::Character(mark) if original[mark] == NSM => types[mark] = direction,
+                    _ => break,
+                }
             }
         }
     }
@@ -865,6 +1093,101 @@ fn direct_write_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: 
                 }
             }
         }
+    }
+}
+
+/// Uniscribe's neutrals (N1, N2) and levels (I1, I2). (Windows, #920,
+/// runs 50481309882 and 50484299033, the `bidi60` lines with
+/// fUseStandardBidi; H is a Hebrew letter, N an Arabic-Indic digit.)
+///
+/// - A run of neutrals goes on through the embedding and override codes
+///   that open deeper levels, and ends where the level falls below the
+///   one it started at. All of it takes one direction, the starting
+///   level's embedding direction when the text before and after differ:
+///   "a ! RLE ! b ! PDF ! c" in a right-to-left paragraph has levels 2
+///   2 . 4 4 3 . 1 2 (the marks round the RLE left to right between a
+///   and b), "a ! RLE ! H" in a left-to-right one 0 0 . 2 1 (the mark
+///   in the RLE left to right, as the paragraph is), and "a ( RLE ) PDF
+///   c" in a right-to-left one 2 2 . 4 . 2.
+/// - The text after the run, when it is deeper, is read as it would be
+///   without LRO or RLO (`natural`): "a ! RLO a PDF a" in a
+///   right-to-left paragraph has its mark at 2, "a ! LRO H PDF a" at 1.
+/// - A run that starts a level run has Unicode's sos before it, and
+///   where the level falls, eos after it.
+/// - The neutrals after an Arabic number look through it at the text
+///   before it: "a N ! H" is 0 2 0 1.
+/// - An European number keeps a number's level in an embedding, where
+///   rule W7 makes it a letter for the neutrals beside it: "a LRE 1 a
+///   PDF a" is 0 . 4 2 . 0.
+#[allow(clippy::too_many_arguments)]
+fn uniscribe_neutrals(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[usize], explicit: &[u8], base: u8, natural: &[Class], overridden: &[bool], numbers: bool, types: &mut [Class], levels: &mut [u8]) {
+    let mut seq_of = vec![0usize; types.len()];
+    for (k, seq) in sequences.iter().enumerate() {
+        for &i in seq {
+            seq_of[i] = k;
+        }
+    }
+    let original = resolved.first().map(|s| s.original).unwrap_or(&[]);
+    let given = types.to_vec();
+    let mut k = 0;
+    while k < live.len() {
+        if direction(types[live[k]]).is_some() {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        let level = explicit[live[start]];
+        while k + 1 < live.len() && direction(types[live[k + 1]]).is_none() && explicit[live[k + 1]] >= level {
+            k += 1;
+        }
+        let e = dir_of(level);
+        // Before: the strong text of this level run, Arabic numbers
+        // looked through; else sos.
+        let mut before = None;
+        let mut q = start;
+        while q > 0 && explicit[live[q - 1]] == level {
+            q -= 1;
+            if given[live[q]] == AN {
+                continue;
+            }
+            if let Some(d) = direction(given[live[q]]) {
+                before = Some(d);
+                break;
+            }
+        }
+        let before = before.unwrap_or(resolved[seq_of[live[start]]].sos);
+        let mut after = None;
+        for &j in &live[k + 1..] {
+            if explicit[j] < level {
+                after = Some(e);
+                break;
+            }
+            let seen = if explicit[j] == level { types[j] } else { natural[j] };
+            if let Some(d) = direction(seen) {
+                after = Some(d);
+                break;
+            }
+        }
+        let after = after.unwrap_or_else(|| {
+            let end = &resolved[seq_of[*live.last().unwrap()]];
+            if end.level == level { end.eos } else { dir_of(level.max(base)) }
+        });
+        let direction = if before == after { before } else { e };
+        for &i in &live[start..=k] {
+            types[i] = direction;
+        }
+        k += 1;
+    }
+    for &i in live {
+        let level = explicit[i];
+        let number = numbers && level >= 2 && original[i] == EN && !overridden[i] && types[i] == L;
+        levels[i] = match (odd(level), types[i]) {
+            (false, R) => level + 1,
+            (false, AN | EN) => level + 2,
+            (false, L) if number => level + 2,
+            (true, L | EN | AN) => level + 1,
+            _ => level,
+        };
     }
 }
 

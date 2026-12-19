@@ -632,68 +632,48 @@ fn hebrew_caps(text: &str) -> String {
     text.chars().map(|c| if c.is_ascii_uppercase() { char::from_u32(0x5D0 + (c as u32 - 'A' as u32)).unwrap() } else { c }).collect()
 }
 
-/// The text shown at these levels (L2's reversal, L4's mirrored brackets
-/// at odd levels), Hebrew letters back as capitals.
-fn display(text: &str, levels: &[u8]) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let (order, _) = layout(levels);
-    order
-        .iter()
-        .map(|&i| {
-            let c = chars[i];
-            let c = if levels[i] & 1 != 0 { char::from_u32(analyzer::mirrored(c as u32)).unwrap() } else { c };
-            if (0x5D0..=0x5EA).contains(&(c as u32)) {
-                char::from_u32('A' as u32 + (c as u32 - 0x5D0)).unwrap()
-            } else {
-                c
-            }
-        })
-        .collect()
-}
-
 fn with_brackets(level: u8) -> Options {
     Options { base: level, brackets: true, ..Options::default() }
 }
 
-/// BidiCharacterTest.txt's form: the text (capitals right to left), the
-/// paragraph's level, each character's resolved level, the display.
+/// Uniscribe's own pairing (#920): the text (capitals right to left),
+/// the paragraph's level, each character's level, as Windows itemizes
+/// them (run 50481309882 and 50484299033, the `bidi60` lines of
+/// `testdata/bidi60-windows.txt`, where H is the Hebrew letter; the
+/// whole of it is replayed in `bidi60_tests`).
 #[test]
-fn bracket_pairs_resolve_as_uax9_examples() {
-    for (text, base, want_levels, want_display) in [
-        // UAX #9 N0's examples, in a right-to-left paragraph. 1: the
-        // outer pair has R inside; the inner pair only L, and CD before
-        // it, so R.
-        ("AB(CD[&ef]!)gh", 1, &[1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 2, 2][..], "gh(![ef&]DC)BA"),
-        // 2: L and R inside, R the embedding's direction.
-        ("smith (fabrikam ARABIC) HEBREW", 1, &[2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1][..], "WERBEH (CIBARA fabrikam) smith"),
-        // 3: only L inside, L before it: the pair is L.
-        ("ARABIC book(s)", 1, &[1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2][..], "book(s) CIBARA"),
-        // Hebrew with "(abc)" in a left-to-right paragraph: the pair has
-        // L inside, the paragraph's direction.
-        ("AB (abc) CD", 0, &[1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1][..], "BA (abc) DC"),
-        // Nested "[x(y)z]" in a right-to-left paragraph after Latin: both
-        // pairs L (L inside, L before), so ']' too.
-        ("A ab [x(y)z] B", 1, &[1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1][..], "B ab [x(y)z] A"),
-        // Hebrew in brackets in a left-to-right paragraph after Hebrew:
-        // the pair is R, ')' with it.
-        ("AB(CD)ab", 0, &[1, 1, 1, 1, 1, 1, 0, 0][..], "(DC)BAab"),
-        // No strong text inside: the pair stays neutral (N1).
-        ("A(!)a", 0, &[1, 0, 0, 0, 0][..], "A(!)a"),
-        // Crossed brackets: ')' pairs with '(' (the '[' between them
-        // dropped, BD16) and ']' with nothing; D inside makes the pair R.
-        ("ab(c[D)E]", 1, &[2, 2, 1, 2, 1, 1, 1, 1, 1][..], "[E(D]c)ab"),
+fn bracket_pairs_resolve_as_uniscribe_pairs_them() {
+    for (text, base, want_levels) in [
+        // Latin inside, the other direction than the paragraph's: the
+        // pair is left to right when Latin is before it or after it
+        // (Unicode's N0 looks before only).
+        ("A(a)a", 1, &[1, 2, 2, 2, 2][..]),
+        ("A(a)A", 1, &[1, 1, 2, 1, 1][..]),
+        ("a(A)A", 0, &[0, 1, 1, 1, 1][..]),
+        ("a(A)a", 0, &[0, 0, 1, 0, 0][..]),
+        // The embedding's direction inside: the pair has it.
+        ("A(Aa)a", 1, &[1, 1, 1, 2, 1, 2][..]),
+        // Nothing strong inside the inner pair, nothing known after it:
+        // left to right, and the outer brackets neutrals beside it.
+        ("A([])A", 0, &[1, 0, 0, 0, 0, 1][..]),
+        // The inner pair ends at the outer one's closing bracket: that
+        // is no right-to-left text after it.
+        ("a(A[])A", 0, &[0, 1, 1, 0, 0, 1, 1][..]),
+        ("A(A[a])A", 1, &[1, 1, 1, 2, 2, 2, 1, 1][..]),
+        // One bracket too many: no pair at all.
+        ("a(A))A", 0, &[0, 0, 1, 1, 1, 1][..]),
+        ("a((A)A", 0, &[0, 0, 0, 1, 1, 1][..]),
     ] {
         let t = hebrew_caps(text);
-        let got = levels(&t, with_brackets(base));
-        assert_eq!(got, want_levels, "{text:?} levels");
-        assert_eq!(display(&t, &got), want_display, "{text:?} display");
+        assert_eq!(levels(&t, with_brackets(base)), want_levels, "{text:?} levels");
     }
 }
 
 #[test]
-fn bracket_pairing_follows_bd16() {
-    // U+2329 pairs with U+3009 (canonical equivalents of U+3008/9).
-    assert_eq!(levels(&hebrew_caps("A\u{2329}B\u{3009}a"), with_brackets(0)), [1, 1, 1, 1, 0]);
+fn bracket_pairing_is_uniscribes() {
+    // U+2329 pairs with U+232A, not with U+3009.
+    assert_eq!(levels(&hebrew_caps("a\u{2329}A\u{232a}A"), with_brackets(0)), [0, 1, 1, 1, 1]);
+    assert_eq!(levels(&hebrew_caps("a\u{2329}A\u{3009}A"), with_brackets(0)), [0, 0, 1, 1, 1]);
     assert_eq!(bidi::bracket(0x28), Some((0x29, true)));
     assert_eq!(bidi::bracket(0x5D), Some((0x5B, false)));
     assert_eq!(bidi::bracket(0xFD3E), None, "ornate parentheses do not pair");
@@ -702,13 +682,15 @@ fn bracket_pairing_follows_bd16() {
     // a combining acute after ')' and Latin: the acute R with ')'.
     assert_eq!(levels(&hebrew_caps("A(B)\u{301}a"), with_brackets(0)), [1, 1, 1, 1, 1, 0]);
     assert_eq!(levels(&hebrew_caps("A(B)\u{301}a"), base(0)), [1, 1, 1, 0, 0, 0]);
-    // Past 63 open brackets BD16 stops: no pairs.
-    let deep = hebrew_caps(&format!("A{}B)a", "(".repeat(64)));
-    let got = levels(&deep, with_brackets(0));
-    assert_eq!(got[got.len() - 2], 0, "the ')' stays neutral");
-    let shallow = hebrew_caps(&format!("A{}B)a", "(".repeat(63)));
-    let got = levels(&shallow, with_brackets(0));
-    assert_eq!(got[got.len() - 2], 1, "the ')' pairs");
+    // 100 nested pairs resolve, 101 do not: "a ((...(b A)...)) A", whose
+    // closing brackets are left to right with the pairs (b inside) and
+    // right to left without them (between Hebrew letters).
+    for (n, level) in [(100, 0), (101, 1)] {
+        let deep = hebrew_caps(&format!("a {}b A{} A", "(".repeat(n), ")".repeat(n)));
+        let got = levels(&deep, with_brackets(0));
+        assert_eq!(got[2 + n + 3], level, "{n} pairs: the first ')'");
+        assert_eq!(got[2 + n + 3 + n - 1], level, "{n} pairs: the last ')'");
+    }
     // An overridden bracket (no longer ON) is no bracket: ')' is left
     // alone, between B and a at the paragraph's level.
     assert_eq!(levels(&hebrew_caps("A\u{202d}(\u{202c}B)a"), with_brackets(0)), [1, 1, 2, 2, 1, 0, 0]);

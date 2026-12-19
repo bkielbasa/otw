@@ -1492,7 +1492,7 @@ fn mixtext_lines_measure_alike_in_every_text_function() {
 /// them (the guest left it out too).
 #[test]
 fn analyze_bidis_order_draws_as_gdi_draws_the_logical_text() {
-    const LINES: [(&str, &str, bool); 11] = [
+    const LINES: [(&str, &str, bool); 10] = [
         ("Hebrew ! RLM ltr", "\u{5d0}\u{5d1}\u{5d2}!\u{200f}", false),
         ("Hebrew ! ltr", "\u{5d0}\u{5d1}\u{5d2}!", false),
         ("abc ! LRM rtl", "abc!\u{200e}", true),
@@ -1502,7 +1502,8 @@ fn analyze_bidis_order_draws_as_gdi_draws_the_logical_text() {
         ("LRE a b PDF ltr", "\u{202a}ab\u{202c}", false),
         ("a RLE PDF b rtl", "a\u{202b}\u{202c}b", true),
         ("a (b Hebrew) Hebrew ltr", "a (b \u{5d0}) \u{5d1}", false),
-        ("AB(CD[&ef]!)gh rtl", "\u{5d0}\u{5d1}(\u{5d2}\u{5d3}[&ef]!)gh", true),
+        // (Not UAX #9's "AB(CD[&ef]!)gh": Uniscribe has the inner pair
+        // left to right there, DirectWrite right to left; #920.)
         ("Hebrew (Hebrew) abc ltr", "\u{5d0} (\u{5d1}) abc", false),
     ];
     fn visual(text: &[u16], levels: &[u8]) -> Vec<u16> {

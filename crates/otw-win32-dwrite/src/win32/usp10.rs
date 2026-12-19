@@ -761,8 +761,8 @@ impl Controls {
     pub fn merge_neutral_items(&self) -> bool {
         self.control() & 1 << 24 != 0
     }
-    /// fUseStandardBidi: the "matching pair algorithm" (UAX #9's rule
-    /// N0, paired brackets) skipped (#806).
+    /// fUseStandardBidi: the "matching pair algorithm" (the paired
+    /// brackets, by a rule of Uniscribe's own: #806, #920) skipped.
     pub fn use_standard_bidi(&self) -> bool {
         self.control() & 1 << 25 != 0
     }
@@ -1419,7 +1419,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
     // Each character under an override (fOverrideDirection, LRO, RLO).
     let mut overridden = vec![false; n];
     let mut strength: Vec<u8> = Vec::new();
-    // Paired brackets need rule N0 (unless fUseStandardBidi), which only
+    // Paired brackets need their rule (unless fUseStandardBidi), which only
     // the full algorithm has.
     let brackets = !controls.use_standard_bidi();
     // The text as the bidi algorithm reads it (`bidi_text`).
@@ -1535,11 +1535,20 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 }
                 i += 1;
             }
+            // (The embedding codes after such a number are at its level,
+            // as after any character: "a 1 RLE b PDF 1 c" is 0 2 2 2 2
+            // 2 0. Windows, #920, run 50481309882.)
+            let mut raised = false;
             for i in 0..n {
+                raised &= matches!(text[i], 0x202A..=0x202E);
+                if raised {
+                    levels_v[i] = 2;
+                }
                 // Numbers the algorithm left at level 0 (or at the level
                 // above a right-to-left paragraph's) are at level 2.
                 if !overridden[i] && !controls.numeric_override() && (levels_v[i] == 0 || (base_level & 1 != 0 && levels_v[i] == base_level + 1)) && is_numeric(scripts[i]) {
                     levels_v[i] = 2;
+                    raised = true;
                 }
                 // A joiner is as strong as what follows it.
                 if i > 0 && is_joiner(text[i]) {
@@ -1671,7 +1680,12 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         }
         let level_break = levels.as_ref().is_some_and(|l| l[cnt] != items.last().map_or(0, |it| it.analysis.level()));
         let strength_break = !level_break && !strength.is_empty() && text[cnt] != NUMERIC_SPACE && str_ != strength[cnt];
-        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL;
+        // An embedding code or PDF is an item alone: the space after it
+        // starts one too ("a LRE a PDF a" with spaces between, in a
+        // right-to-left paragraph, is five items at level 2; Windows,
+        // #920, run 50484299033).
+        let after_code = levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E);
+        let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || new_script == CONTROL || after_code;
         // Letters with a mark are an item of their own (`marked_runs`).
         // (and two marked runs of different scripts two items).
         let marked_break = text[cnt] != NUMERIC_SPACE && in_marked.is_some_and(|(m, b)| m != marked[cnt] || (m && b != base[cnt]));
@@ -4772,6 +4786,8 @@ mod tests;
 mod opentype_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod bidi60_tests;
 #[cfg(test)]
 mod state60_tests;
 #[cfg(test)]
