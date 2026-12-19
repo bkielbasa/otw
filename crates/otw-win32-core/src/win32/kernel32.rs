@@ -1468,6 +1468,10 @@ pub fn dispatch(
             let path = crt::read_path(ctx, memory, args[0]);
             let access = args[1];
             let disposition = args[4];
+            // A file on a share (#479).
+            if let Some(handle) = crate::win32::netfs::create_file(ctx, &path, access, disposition) {
+                return ok(handle);
+            }
             let (read, write, append) = file_access(access);
             let (create, truncate, must_not_exist) = match disposition {
                 1 => (true, false, true),
@@ -1904,6 +1908,9 @@ pub fn dispatch(
         }
         "GetFileAttributesA" => {
             let path = crt::read_path(ctx, memory, args[0]);
+            if let Some(attributes) = crate::win32::netfs::attributes(ctx, &path) {
+                return ok(attributes);
+            }
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 let found = crt::host_path_in(ctx, &path).is_some_and(|p| p.exists());
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
@@ -1933,6 +1940,9 @@ pub fn dispatch(
         // make.
         "SetFileAttributesA" => {
             let path = crt::read_path(ctx, memory, args[0]);
+            if let Some(done) = crate::win32::netfs::set_file_attributes(ctx, &path, args[1]) {
+                return ok(done);
+            }
             let paths = crt::Paths::of(ctx);
             let result = crate::win32::slow::io(ctx, || match paths.resolve_existing(&path, FileOp::Write) {
                 Ok(host) if host.exists() => crate::win32::fileattr::set(&host, args[1]),
@@ -1952,6 +1962,9 @@ pub fn dispatch(
         }
         "DeleteFileA" => {
             let path = crt::read_path(ctx, memory, args[0]);
+            if let Some(done) = crate::win32::netfs::delete_file(ctx, &path) {
+                return ok(done);
+            }
             // Found, checked and deleted without the process's lock
             // (`slow`): Ok(deleted), Err((code, a sharing violation)).
             let paths = crt::Paths::of(ctx);
@@ -2000,6 +2013,10 @@ pub fn dispatch(
             let moving = name == "MoveFileA";
             // MoveFileA has two arguments; only CopyFileA has bFailIfExists.
             let fail_if_exists = !moving && args.get(2).is_some_and(|&a| a != 0);
+            // On a share, or between a share and a drive (#479).
+            if let Some(done) = crate::win32::netfs::move_or_copy(ctx, &from, &to, moving, !moving && !fail_if_exists) {
+                return ok(done);
+            }
             // Moved or copied (whole, on the bare-metal kernel) without
             // the process's lock (`slow`): Ok(done), Err(error code).
             let paths = crt::Paths::of(ctx);
@@ -2062,6 +2079,9 @@ pub fn dispatch(
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
             let path = crt::read_path(ctx, memory, args[0]);
+            if let Some(done) = crate::win32::netfs::directory(ctx, &path, name == "CreateDirectoryA") {
+                return ok(done);
+            }
             // A folder that is there already is reported so, whoever asks
             // (before whether they may make folders in its parent):
             // NSIS makes each folder of a path in turn, and a standard
@@ -2136,6 +2156,10 @@ pub fn dispatch(
         }
         "FindFirstFileA" | "FindNextFileA" => {
             if name == "FindNextFileA" {
+                // A search of a folder on a share (#479).
+                if let Some(found) = crate::win32::netfs::find_next(ctx, memory, args[0], args[1]) {
+                    return ok(found);
+                }
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(search) = shared.finds.get_mut(&args[0]) else {
                     drop(shared);
@@ -2157,6 +2181,9 @@ pub fn dispatch(
             let path = crt::read_path(ctx, memory, args[0]);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?}", String::from_utf8_lossy(&path));
+            }
+            if let Some(handle) = crate::win32::netfs::find_first(ctx, memory, &path, args[1]) {
+                return ok(handle);
             }
             let split = path.iter().rposition(|b| *b == b'\\' || *b == b'/');
             let (pattern_dir, pattern) = match split {
@@ -2248,6 +2275,7 @@ pub fn dispatch(
             }
         }
         "FindClose" => {
+            crate::win32::netfs::find_close(ctx, args[0]);
             ctx.shared.borrow_mut().finds.remove(&args[0]);
             ok(1)
         }
@@ -2258,6 +2286,10 @@ pub fn dispatch(
         }
         "SetCurrentDirectoryA" => {
             let path = crt::absolute(ctx, &crt::read_path(ctx, memory, args[0]));
+            // A folder on a share (#479).
+            if let Some(done) = crate::win32::netfs::set_current_directory(ctx, &path) {
+                return ok(done);
+            }
             if let Err(code) = crt::resolve(ctx, &path, FileOp::List) {
                 set_error(ctx, code);
                 return ok(0);

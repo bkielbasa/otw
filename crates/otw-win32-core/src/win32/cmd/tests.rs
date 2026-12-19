@@ -1587,10 +1587,38 @@ fn pushd_to_a_unc_path_maps_a_drive_until_popd() {
 }
 
 #[test]
+fn cd_refuses_a_unc_path() {
+    // Windows' text (#479: measured); the current directory stays.
+    let mut host = MemoryHost::new();
+    host.share("\\\\srv\\data");
+    assert_eq!(run(&mut host, "cd /d \\\\srv\\data"), 1);
+    assert_eq!(host.err(), "'\\\\srv\\data'\r\nCMD does not support UNC paths as current directories.\r\n");
+}
+
+#[test]
+fn net_use_maps_lists_and_deletes_drives() {
+    let mut host = MemoryHost::new();
+    host.share_file("\\\\srv\\data", "f.txt", "x");
+    assert_eq!(run(&mut host, "net use"), 0);
+    assert_eq!(host.out(), "New connections will be remembered.\r\n\r\nThere are no entries in the list.\r\n\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "net use * \\\\srv\\data & type Z:\\f.txt"), 0);
+    assert_eq!(host.out(), "Drive Z: is now connected to \\\\srv\\data.\r\n\r\nThe command completed successfully.\r\n\r\nx");
+    host.clear_output();
+    assert_eq!(run(&mut host, "net use Z: /delete"), 0);
+    assert_eq!(host.out(), "Z: was deleted successfully.\r\n\r\n");
+    assert_eq!(run(&mut host, "net use Z: /delete"), 2);
+    assert_eq!(host.err(), "The network connection could not be found.\r\n\r\nMore help is available by typing NET HELPMSG 2250.\r\n\r\n");
+    host.clear_output();
+    assert_eq!(run(&mut host, "net use Y: \\\\srv\\nosuch"), 2);
+    assert_eq!(host.err(), "System error 67 has occurred.\r\n\r\nThe network name cannot be found.\r\n\r\n");
+}
+
+#[test]
 fn pushd_to_a_missing_unc_path_fails() {
     let mut host = MemoryHost::new();
     assert_eq!(run(&mut host, "pushd \\\\nowhere\\share"), 1);
-    assert_eq!(host.err(), "The network path was not found.\r\n");
+    assert_eq!(host.err(), "The network name cannot be found.\r\n");
     host.clear_output();
     run(&mut host, "pushd & cd");
     assert_eq!(host.out(), "C:\\\r\n");

@@ -765,6 +765,7 @@ dependencies = [
 name = "otw-win32-net"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "getrandom",
  "otw-kernel",
  "otw-platform",
@@ -772,6 +773,7 @@ dependencies = [
  "rustls",
  "rustls-rustcrypto",
  "rustls-webpki 0.103.17",
+ "sha2",
  "webpki-roots 0.26.11",
 ]
 

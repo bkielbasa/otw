@@ -237,11 +237,32 @@ pub trait Host {
     }
     /// Map a network share (`\\server\share`) to a free drive letter, the
     /// last one first, for `pushd \\server\share`.
-    fn connect_share(&mut self, _share: &str) -> Result<char, Error> {
-        Err(Error::Other("The network path was not found.".to_string()))
+    fn connect_share(&mut self, share: &str) -> Result<char, Error> {
+        let letter = self.free_drive().ok_or(Error::system(85))?;
+        self.add_connection(Some(letter), share, None, None).map(|()| letter)
     }
     /// Remove the mapping of a drive `connect_share` made.
-    fn disconnect_share(&mut self, _drive: char) {}
+    fn disconnect_share(&mut self, drive: char) {
+        let _ = self.cancel_connection(&format!("{drive}:"));
+    }
+    /// The last drive letter no drive has (`net use *`, `pushd`).
+    fn free_drive(&mut self) -> Option<char> {
+        None
+    }
+    /// Connect a drive letter (or none) to a share, as `net use` does
+    /// (WNetAddConnection2): with these credentials, or the user's.
+    fn add_connection(&mut self, _local: Option<char>, _remote: &str, _user: Option<&str>, _password: Option<&str>) -> Result<(), Error> {
+        Err(Error::system(67))
+    }
+    /// Remove a connection (`Z:` or `\\server\share`), as `net use
+    /// /delete` does (WNetCancelConnection2).
+    fn cancel_connection(&mut self, _name: &str) -> Result<(), Error> {
+        Err(Error::system(2250))
+    }
+    /// The connections there are: drive letter (or none) and share.
+    fn connections(&mut self) -> Vec<(Option<char>, String)> {
+        Vec::new()
+    }
     /// The volume of a drive (an upper-case letter), when there is one.
     fn volume(&mut self, _drive: char) -> Option<Volume> {
         None

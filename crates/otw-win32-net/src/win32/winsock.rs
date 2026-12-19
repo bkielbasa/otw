@@ -2146,6 +2146,7 @@ impl crate::win32::dlls::Dll for Network {
         use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::arg_count(name)
             .or_else(|| net::arg_count(name))
+            .or_else(|| crate::win32::smb::wnet::arg_count(name))
             .or_else(|| iphlp::arg_count(name))
             .or_else(|| dhcpcsvc::arg_count(name))
             .or_else(|| winhttp::arg_count(name))
@@ -2157,6 +2158,7 @@ impl crate::win32::dlls::Dll for Network {
         use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::call(ctx, memory, name, a)
             .or_else(|| net::call(ctx, memory, name, a))
+            .or_else(|| crate::win32::smb::wnet::call(ctx, memory, name, a))
             .or_else(|| iphlp::call(ctx, memory, name, a))
             .or_else(|| dhcpcsvc::call(ctx, memory, name, a))
             .or_else(|| winhttp::call(ctx, memory, name, a))
@@ -2171,10 +2173,16 @@ impl crate::win32::dlls::Dll for Network {
         use crate::win32::nt6::{dhcpcsvc, inet, iphlp, net, winhttp, winhttp_requests};
         inet::FUNCTIONS.contains(&name)
             || net::arg_count(name).is_some()
+            || crate::win32::smb::wnet::arg_count(name).is_some()
             || iphlp::arg_count(name).is_some()
             || dhcpcsvc::arg_count(name).is_some()
             || winhttp::arg_count(name).is_some()
             || winhttp_requests::arg_count(name).is_some()
+    }
+
+    fn redirector(&self) -> Option<&'static dyn crate::win32::netfs::Redirector> {
+        // Network shares (#479).
+        Some(&crate::win32::smb::redirector::REDIRECTOR)
     }
 
     fn wait_ready(&self, shared: &mut SharedState, thread: u32) -> Option<bool> {

@@ -680,7 +680,8 @@ pub fn entry_metadata(entry: &std::fs::DirEntry) -> std::io::Result<std::fs::Met
 
 /// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
 pub fn drive_letters() -> u32 {
-    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A'))
+    // (And the letters mapped to shares, #479.)
+    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A')) | crate::win32::netfs::mapped_letters()
 }
 
 /// The drives' roots as GetLogicalDriveStrings gives them ("C:\", ...).
@@ -1341,15 +1342,35 @@ pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
     absolute_in(&current, guest)
 }
 
+/// Whether a path is a UNC path (`\\server\...`, `//server/...`), not a
+/// device's (`\\.\`, `\\?\`).
+pub fn is_unc(path: &[u8]) -> bool {
+    let slash = |b: u8| b == b'\\' || b == b'/';
+    path.len() > 2 && slash(path[0]) && slash(path[1]) && !(matches!(path[2], b'.' | b'?') && path.get(3).is_none_or(|&b| slash(b)))
+}
+
+/// A UNC path's `\\server\share`.
+fn unc_root(path: &[u8]) -> Vec<u8> {
+    let parts: Vec<&[u8]> = path[2..].split(|&b| b == b'\\' || b == b'/').take(2).collect();
+    [b"\\\\".as_slice(), &parts.join(&b'\\')].concat()
+}
+
 /// [`absolute`] against `current` (a current directory).
 pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+    // A network path (#479): `\\?\UNC\server\share` is `\\server\share`.
+    if let Some(rest) = guest.strip_prefix(b"\\\\?\\UNC\\") {
+        return [b"\\\\".as_slice(), rest].concat();
+    }
     let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
     let has_drive = guest.len() >= 2 && guest[1] == b':';
-    if has_drive {
+    if has_drive || is_unc(guest) {
         return guest.to_vec();
     }
     if guest.first().is_some_and(|b| *b == b'\\' || *b == b'/') {
-        // The root of the current drive.
+        // The root of the current drive (of the current share, #479).
+        if is_unc(current) {
+            return [unc_root(current).as_slice(), guest].concat();
+        }
         let drive = if current.len() >= 2 && current[1] == b':' { current[..2].to_vec() } else { b"C:".to_vec() };
         return [drive.as_slice(), guest].concat();
     }
@@ -1369,6 +1390,11 @@ pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
 pub fn full_path_name(current_dir: &[u8], path: &[u8]) -> Vec<u8> {
     if path.starts_with(b"\\\\?\\") || path.starts_with(b"\\\\.\\") {
         return path.to_vec();
+    }
+    // Relative to a current directory on a share (#479).
+    let has_drive = path.len() >= 2 && path[1] == b':';
+    if is_unc(current_dir) && !is_unc(path) && !has_drive {
+        return full_path_name(b"C:\\", &absolute_in(current_dir, path));
     }
     let path: Vec<u8> = path.iter().map(|&b| if b == b'/' { b'\\' } else { b }).collect();
     let drive = if current_dir.len() >= 2 && current_dir[1] == b':' { current_dir[..2].to_vec() } else { b"C:".to_vec() };
@@ -1763,6 +1789,8 @@ pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
         Some(file) => {
             crate::win32::kernel32::release_kept_times(ctx, handle, &file);
             drop_file(ctx, file);
+            // A file on a share: what the handle wrote goes back (#479).
+            crate::win32::netfs::close(ctx, handle);
             true
         }
         None => false,

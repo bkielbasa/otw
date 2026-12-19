@@ -422,6 +422,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(u32::from(removed))
         }
         "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" => {
+            // A folder on a share (#479).
+            if args[0] != 0 {
+                let path = if name.ends_with('W') { crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, args[0])) } else { crate::win32::crt::read_path(ctx, memory, args[0]) };
+                match crate::win32::netfs::disk_space(ctx, &path) {
+                    Some(Ok((available, total, free))) => {
+                        for (index, value) in [(1, available), (2, total), (3, free)] {
+                            if args[index] != 0 {
+                                write_u64(memory, args[index], value);
+                            }
+                        }
+                        return ok(1);
+                    }
+                    Some(Err(code)) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        return ok(0);
+                    }
+                    None => {}
+                }
+            }
             // The volume's own numbers (#482); a drive whose volume does
             // not say, 8 GB free of 16.
             let letter = crate::win32::crt::root_letter(memory, args[0], name.ends_with('W'));

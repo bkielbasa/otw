@@ -39,6 +39,7 @@ pub mod win32 {
 
     pub mod inet;
     pub mod pac;
+    pub mod smb;
     pub mod winsock;
     pub mod ws2;
     pub mod firewall;

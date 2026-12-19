@@ -444,6 +444,53 @@ impl Host for Win32Host<'_> {
         None
     }
 
+    fn free_drive(&mut self) -> Option<char> {
+        let used = self.api("GetLogicalDrives", &[]);
+        ('D'..='Z').rev().find(|c| used & (1 << (*c as u32 - 'A' as u32)) == 0)
+    }
+
+    /// WNetAddConnection2W, as NET.EXE calls it: a NETRESOURCEW for a
+    /// disk (in the process's layout), the password, the user.
+    fn add_connection(&mut self, local: Option<char>, remote: &str, user: Option<&str>, password: Option<&str>) -> Result<(), Error> {
+        let local = local.map_or(0, |l| self.put_wide(0x1000, &format!("{l}:"), 8));
+        let remote = self.put_wide(0x1100, remote, 0x200);
+        let user = user.map_or(0, |u| self.put_wide(0x1600, u, 0x100));
+        let password = password.map_or(0, |p| self.put_wide(0x1800, p, 0x100));
+        let resource = self.at(0x800);
+        let ptr = if self.x64() { 8 } else { 4 };
+        let mut bytes = vec![0u8; 16 + 4 * ptr];
+        bytes[4] = 1; // RESOURCETYPE_DISK
+        bytes[16..20].copy_from_slice(&local.to_le_bytes());
+        bytes[16 + ptr..20 + ptr].copy_from_slice(&remote.to_le_bytes());
+        let _ = self.memory.write_bytes(resource, &bytes);
+        match self.api_in("MPR.dll", "WNetAddConnection2W", &[resource, password, user, 0]) {
+            0 => Ok(()),
+            code => Err(Error::system(code)),
+        }
+    }
+
+    fn cancel_connection(&mut self, name: &str) -> Result<(), Error> {
+        let va = self.put_wide(0x1000, name, 0x200);
+        match self.api_in("MPR.dll", "WNetCancelConnection2W", &[va, 0, 1]) {
+            0 => Ok(()),
+            code => Err(Error::system(code)),
+        }
+    }
+
+    /// The drive letters mapped (WNetGetConnectionW of each).
+    fn connections(&mut self) -> Vec<(Option<char>, String)> {
+        let mut found = Vec::new();
+        for letter in 'A'..='Z' {
+            let local = self.put_wide(0x1000, &format!("{letter}:"), 8);
+            let (buffer, length) = (self.at(0x2000), self.at(0x1F00));
+            let _ = self.memory.write_u32(length, 0x400);
+            if self.api_in("MPR.dll", "WNetGetConnectionW", &[local, buffer, length]) == 0 {
+                found.push((Some(letter), String::from_utf16_lossy(&crate::win32::unicode::read_wstr(self.memory, buffer))));
+            }
+        }
+        found
+    }
+
     fn volume(&mut self, drive: char) -> Option<Volume> {
         let root = self.put_ansi_path(0, &format!("{drive}:\\"));
         let (label, serial) = (self.at(0x400), self.at(0x800));

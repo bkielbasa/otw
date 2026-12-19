@@ -2291,6 +2291,8 @@ fn native(
                     shared.finds.get(&handle).and_then(|search| search.entries.get(search.next.checked_sub(1)?)).map(|(entry, _)| entry.clone())
                 };
                 let ansi = memory.read_bytes(data, 320).unwrap_or_else(|| vec![0; 320]);
+                // A search of a share: the name as the server gave it.
+                let found = found.or_else(|| crate::win32::netfs::found_name(ctx, handle).map(String::into_bytes));
                 let units = match found {
                     Some(entry) => crate::win32::crt::path_wide(&entry),
                     None => ansi_to_wide(&ansi[44..44 + ansi[44..304].iter().position(|&b| b == 0).unwrap_or(260)]),
@@ -2303,6 +2305,10 @@ fn native(
         }
         "GetFileAttributesExW" => {
             let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            // A share's file (#479).
+            if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, args[2]) {
+                return ok(done);
+            }
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || {
                 paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m)))

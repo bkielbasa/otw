@@ -30,6 +30,7 @@ mod exec;
 mod expand;
 mod files;
 pub mod host;
+mod net;
 mod parse;
 pub mod path;
 mod progs;

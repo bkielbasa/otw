@@ -266,6 +266,12 @@ pub trait Dll: Sync {
     /// A line of GDI's text with characters of a complex script, linked
     /// to its fonts, shaped as the language pack shapes it (`lpk`): the
     /// shaper's (Uniscribe's) answer, None when the leaf shapes nothing.
+    /// The network redirector the leaf provides (#479): UNC paths and
+    /// mapped drive letters in the file functions (`netfs`).
+    fn redirector(&self) -> Option<&'static dyn crate::win32::netfs::Redirector> {
+        None
+    }
+
     fn shape_line(&self, _linked: &crate::win32::ttfont::Linked, _units: &[u16], _how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
         None
     }
@@ -391,6 +397,11 @@ pub fn nt6_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
 }
 
 /// Whether a leaf has `name` go to `nt6` from 32-bit programs.
+/// The first registered leaf's redirector (`netfs`).
+pub fn redirector() -> Option<&'static dyn crate::win32::netfs::Redirector> {
+    dlls().iter().find_map(|leaf| leaf.redirector())
+}
+
 pub fn nt6_for_32_bit(name: &str) -> bool {
     dlls().iter().any(|leaf| leaf.nt6_for_32_bit(name))
 }

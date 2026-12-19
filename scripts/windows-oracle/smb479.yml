@@ -1,0 +1,67 @@
+# Real Windows as the oracle for #479 (network shares): the runner shares
+# a folder as \\localhost\smb479 to a throwaway local account, then
+# smb479.c asks the WNet and file APIs about it, `smb479.py cmd` runs
+# CMD's pushd and `net use`, and `smb479.py wire` records a real SMB2
+# exchange with the runner's own server. See README.md.
+name: windows-oracle-smb479
+on:
+  push:
+    branches: [ci-smb479]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-latest
+    env:
+      SMB479_PW: Smb479-Throwaway-Pw1!
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The share
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cmd /c ver | Out-File out/version.txt
+          [Environment]::OSVersion | Out-File -Append out/version.txt
+          "ImageVersion $env:ImageVersion ImageOS $env:ImageOS computer $env:COMPUTERNAME user $env:USERNAME" | Out-File -Append out/version.txt
+          New-Item -ItemType Directory -Force C:\smb479share\sub | Out-Null
+          [IO.File]::WriteAllText("C:\smb479share\hello.txt", "Hello from the share`r`n")
+          [IO.File]::WriteAllText("C:\smb479share\sub\inner.txt", "inner")
+          $big = New-Object byte[] 200000
+          for ($i = 0; $i -lt $big.Length; $i++) { $big[$i] = $i % 251 }
+          [IO.File]::WriteAllBytes("C:\smb479share\big.bin", $big)
+          net user smb479u $env:SMB479_PW /add /y *>&1 | Out-File out/setup.txt
+          icacls C:\smb479share /grant "smb479u:(OI)(CI)M" *>&1 | Out-File -Append out/setup.txt
+          net share smb479=C:\smb479share /GRANT:smb479u,FULL /GRANT:Everyone,READ *>&1 | Out-File -Append out/setup.txt
+          net share *>&1 | Out-File -Append out/setup.txt
+          Get-SmbServerConfiguration | Format-List * *>&1 | Out-File -Append out/setup.txt
+          Get-SmbClientConfiguration | Format-List * *>&1 | Out-File -Append out/setup.txt
+      - name: CMD and NET
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: python smb479.py cmd $env:SMB479_PW *> out/smb479-cmd.txt
+      - name: The API probe
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 smb479.c mpr.lib netapi32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "smb479.exe > out\smb479-api.txt 2>&1"
+          net use *>&1 | Out-File out/net-use-after-api.txt
+      - name: The wire
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          python -m pip install --quiet cryptography
+          python smb479.py wire $env:SMB479_PW *> out/smb479-wire.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smb479
+          path: scripts/windows-oracle/out

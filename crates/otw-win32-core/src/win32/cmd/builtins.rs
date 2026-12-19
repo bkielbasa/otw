@@ -111,6 +111,7 @@ impl Cmd<'_> {
                 0
             }
             "help" => self.help(io),
+            "net" => self.net(args, io),
             _ => 0,
         })
     }
@@ -242,6 +243,12 @@ impl Cmd<'_> {
             let dir = self.drive_dir(drive_of(&target).unwrap_or('C'));
             self.outln(io, &dir);
             return 0;
+        }
+        // A network path is no current directory to cmd (#479: measured;
+        // `pushd` maps it to a drive).
+        if target.starts_with("\\\\") || target.starts_with("//") {
+            self.errln(io, &format!("'{target}'\r\nCMD does not support UNC paths as current directories."));
+            return 1;
         }
         self.change_dir(&target, switch_drive, io)
     }

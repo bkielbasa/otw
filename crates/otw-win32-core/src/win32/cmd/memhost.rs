@@ -134,6 +134,8 @@ pub struct MemoryHost {
     pub shares: BTreeMap<String, Vec<(String, Option<Vec<u8>>)>>,
     /// The shares mapped to drives now.
     pub mapped: BTreeMap<char, String>,
+    /// The connections to shares with no drive (`net use \\server\share`).
+    pub deviceless: Vec<String>,
     /// Ctrl+C presses still to report to the interpreter.
     pub interrupts: usize,
     /// Ctrl+C is pressed during the next wait (for a key, or a sleep).
@@ -204,6 +206,7 @@ impl MemoryHost {
             reported_cwd: None,
             shares: BTreeMap::new(),
             mapped: BTreeMap::new(),
+            deviceless: Vec::new(),
             interrupts: 0,
             ctrl_c_in_wait: false,
             slept: Vec::new(),
@@ -531,27 +534,59 @@ impl Host for MemoryHost {
         Some(text.chars().next().filter(|c| *c != '\r').unwrap_or('\r'))
     }
 
-    fn connect_share(&mut self, share: &str) -> Result<char, Error> {
-        let content = self.shares.get(&share.to_lowercase()).cloned().ok_or(Error::Other("The network path was not found.".to_string()))?;
-        let letter = ('A'..='Z').rev().find(|c| !self.nodes.contains_key(&key(&format!("{c}:\\")))).ok_or(Error::DiskFull)?;
+    fn free_drive(&mut self) -> Option<char> {
+        ('D'..='Z').rev().find(|c| !self.nodes.contains_key(&key(&format!("{c}:\\"))) && !self.mapped.contains_key(c))
+    }
+
+    fn add_connection(&mut self, local: Option<char>, remote: &str, _user: Option<&str>, _password: Option<&str>) -> Result<(), Error> {
+        let remote = remote.trim_end_matches('\\').to_lowercase();
+        let (share, below) = match remote.get(2..).map(|r| r.splitn(3, '\\').collect::<Vec<_>>()) {
+            Some(parts) if remote.starts_with("\\\\") && parts.len() >= 2 && !parts[1].is_empty() => (format!("\\\\{}\\{}", parts[0], parts[1]), parts.get(2).map(|p| p.to_string()).unwrap_or_default()),
+            _ => return Err(Error::system(67)),
+        };
+        let content = self.shares.get(&share).cloned().ok_or(Error::system(67))?;
+        let Some(letter) = local.map(|l| l.to_ascii_uppercase()) else {
+            self.deviceless.push(remote);
+            return Ok(());
+        };
+        if self.nodes.contains_key(&key(&format!("{letter}:\\"))) || self.mapped.contains_key(&letter) {
+            return Err(Error::system(85));
+        }
         let root = format!("{letter}:\\");
         self.mkdir(&root);
         for (relative, data) in content {
-            let full = path::join(&root, &relative);
+            let Some(relative) = (if below.is_empty() { Some(relative.as_str()) } else { relative.strip_prefix(&below).and_then(|r| r.strip_prefix('\\')) }) else { continue };
+            let full = path::join(&root, relative);
             match data {
                 Some(data) => self.file_bytes(&full, &data),
                 None => self.mkdir(&full),
             }
         }
-        self.mapped.insert(letter, share.to_lowercase());
-        Ok(letter)
+        self.mapped.insert(letter, remote);
+        Ok(())
     }
 
-    fn disconnect_share(&mut self, drive: char) {
-        if self.mapped.remove(&drive).is_some() {
-            let prefix = key(&format!("{drive}:\\"));
-            self.nodes.retain(|k, _| !k.starts_with(&prefix));
+    fn cancel_connection(&mut self, name: &str) -> Result<(), Error> {
+        let name = name.trim_end_matches('\\');
+        let bytes = name.as_bytes();
+        if bytes.len() == 2 && bytes[1] == b':' {
+            let drive = (bytes[0] as char).to_ascii_uppercase();
+            if self.mapped.remove(&drive).is_some() {
+                let prefix = key(&format!("{drive}:\\"));
+                self.nodes.retain(|k, _| !k.starts_with(&prefix));
+                return Ok(());
+            }
+        } else if let Some(at) = self.deviceless.iter().position(|r| r.eq_ignore_ascii_case(name)) {
+            self.deviceless.remove(at);
+            return Ok(());
         }
+        Err(Error::system(2250))
+    }
+
+    fn connections(&mut self) -> Vec<(Option<char>, String)> {
+        let mut all: Vec<(Option<char>, String)> = self.mapped.iter().map(|(l, r)| (Some(*l), r.clone())).collect();
+        all.extend(self.deviceless.iter().map(|r| (None, r.clone())));
+        all
     }
 
     fn volume(&mut self, _drive: char) -> Option<Volume> {

@@ -1,0 +1,202 @@
+//! MPR.DLL's connection functions (#479), on OTW's redirector: what a
+//! program maps a drive letter to a share with, and what it asks of the
+//! mappings. The answers are Windows' (measured,
+//! `scripts/windows-oracle/smb479.c`, run 50527619026):
+//!
+//! - WNetAddConnection2: 0; ERROR_ALREADY_ASSIGNED (85) for a letter in
+//!   use; ERROR_BAD_NET_NAME (67) for a share that is not there, a server
+//!   that is not (at once), a remote name that is not `\\server\share`;
+//!   ERROR_LOGON_FAILURE (1326) for a wrong password;
+//!   ERROR_SESSION_CREDENTIAL_CONFLICT (1219) for other credentials to a
+//!   server already connected to; ERROR_BAD_DEVICE (1200) for a local
+//!   name that is not a letter and a colon. No local name (or an empty
+//!   one) connects with no drive. A closing `\` of the remote name is
+//!   dropped; a folder below the share may be mapped.
+//! - WNetGetConnection: the share, its length left as it was;
+//!   ERROR_MORE_DATA (234) with the length needed (with the NUL) when
+//!   the buffer is too small; ERROR_NOT_CONNECTED (2250) for a letter
+//!   that is not mapped (C: too); ERROR_BAD_DEVICE for `Z`, `Z:\`, "".
+//! - WNetCancelConnection2: 0; ERROR_NOT_CONNECTED for a name that is no
+//!   connection.
+//! - WNetGetLastError: 0, with no error and empty texts, after any of
+//!   them.
+//!
+//! Each returns its error, and sets it as the last error too.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32::netfs::{errors, Caller};
+use crate::win32::nt6::{read_text, write_text};
+use crate::win32::{ApiContext, GuestMemory};
+
+pub const FUNCTIONS: &[(&str, usize)] = &[
+    ("WNetAddConnection2A", 4),
+    ("WNetAddConnection2W", 4),
+    ("WNetAddConnection3A", 5),
+    ("WNetAddConnection3W", 5),
+    ("WNetAddConnectionA", 3),
+    ("WNetAddConnectionW", 3),
+    ("WNetCancelConnection2A", 3),
+    ("WNetCancelConnection2W", 3),
+    ("WNetCancelConnectionA", 2),
+    ("WNetCancelConnectionW", 2),
+    ("WNetGetConnectionA", 3),
+    ("WNetGetConnectionW", 3),
+    ("WNetGetLastErrorA", 5),
+    ("WNetGetLastErrorW", 5),
+];
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    FUNCTIONS.iter().find(|(n, _)| *n == name).map(|&(_, count)| count)
+}
+
+/// A local name as WNetAddConnection2 takes it: none, or a letter and a
+/// colon.
+fn local_name(text: &str) -> Result<Option<char>, u32> {
+    let bytes = text.as_bytes();
+    match bytes {
+        [] => Ok(None),
+        [letter, b':'] if letter.is_ascii_alphabetic() => Ok(Some(letter.to_ascii_uppercase() as char)),
+        _ => Err(errors::BAD_DEVICE),
+    }
+}
+
+/// A remote name as WNetAddConnection2 takes it: `\\server\share`, and
+/// maybe a folder below it; its closing `\` dropped.
+fn remote_name(text: &str) -> Result<String, u32> {
+    let text = text.trim_end_matches('\\');
+    crate::win32::netfs::split_unc(text).ok_or(errors::BAD_NET_NAME)?;
+    Ok(text.to_string())
+}
+
+/// Connect `remote` to `local` as WNetAddConnection2 does.
+pub fn add_connection(ctx: &ApiContext, local: &str, remote: &str, user: Option<String>, password: Option<String>) -> u32 {
+    let result = (|| {
+        let local = local_name(local)?;
+        let remote = remote_name(remote)?;
+        let redirector = crate::win32::netfs::redirector().ok_or(errors::NOT_SUPPORTED)?;
+        let caller = Caller::of(ctx);
+        crate::win32::slow::io(ctx, move || redirector.add_connection(&caller, local, &remote, user.as_deref(), password.as_deref()))
+    })();
+    finish(ctx, result)
+}
+
+/// Remove the connection `name` names (`Z:` or `\\server\share`).
+pub fn cancel_connection(ctx: &ApiContext, name: &str, force: bool) -> u32 {
+    let result = match crate::win32::netfs::redirector() {
+        Some(redirector) => {
+            let name = name.to_string();
+            crate::win32::slow::io(ctx, move || redirector.cancel_connection(&name, force))
+        }
+        None => Err(errors::NOT_CONNECTED),
+    };
+    finish(ctx, result)
+}
+
+/// The share `local` is mapped to: Ok(remote), or the error.
+pub fn connection(local: &str) -> Result<String, u32> {
+    let letter = match local_name(local)? {
+        Some(letter) => letter,
+        None => return Err(errors::BAD_DEVICE),
+    };
+    crate::win32::netfs::redirector().and_then(|r| r.connection_of(letter)).ok_or(errors::NOT_CONNECTED)
+}
+
+fn finish(ctx: &ApiContext, result: Result<(), u32>) -> u32 {
+    let code = result.err().unwrap_or(0);
+    if code != 0 {
+        ctx.shared.borrow_mut().last_error = code;
+    }
+    code
+}
+
+/// A NETRESOURCE at `va`: its lpLocalName and lpRemoteName, in the
+/// process's layout (four DWORDs, then the pointers).
+fn net_resource(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, String) {
+    let ptr = memory.ptr_size() as u32;
+    let read = |memory: &mut dyn GuestMemory, at: u32| -> u32 {
+        if ptr == 8 {
+            memory.read_u64(at).unwrap_or(0) as u32
+        } else {
+            memory.read_u32(at).unwrap_or(0)
+        }
+    };
+    let local = read(memory, va + 16);
+    let remote = read(memory, va + 16 + ptr);
+    (read_text(memory, local, wide), read_text(memory, remote, wide))
+}
+
+fn optional(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
+    (va != 0).then(|| read_text(memory, va, wide))
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    arg_count(name)?;
+    let wide = name.ends_with('W');
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let value = match name.trim_end_matches(['A', 'W']) {
+        "WNetAddConnection2" | "WNetAddConnection3" => {
+            // (WNetAddConnection3 has the owner window first.)
+            let first = if name.starts_with("WNetAddConnection3") { 1 } else { 0 };
+            if p(first) == 0 {
+                finish(ctx, Err(errors::INVALID_PARAMETER))
+            } else {
+                let (local, remote) = net_resource(memory, p(first), wide);
+                let password = optional(memory, p(first + 1), wide);
+                let user = optional(memory, p(first + 2), wide).filter(|u| !u.is_empty());
+                add_connection(ctx, &local, &remote, user, password)
+            }
+        }
+        "WNetAddConnection" => {
+            let remote = read_text(memory, p(0), wide);
+            let password = optional(memory, p(1), wide);
+            let local = read_text(memory, p(2), wide);
+            add_connection(ctx, &local, &remote, None, password)
+        }
+        "WNetCancelConnection2" => {
+            let text = read_text(memory, p(0), wide);
+            cancel_connection(ctx, &text, p(2) != 0)
+        }
+        "WNetCancelConnection" => {
+            let text = read_text(memory, p(0), wide);
+            cancel_connection(ctx, &text, p(1) != 0)
+        }
+        "WNetGetConnection" => {
+            let local = read_text(memory, p(0), wide);
+            match connection(&local) {
+                Ok(remote) => {
+                    let need = crate::win32::nt6::text_units(&remote, wide) + 1;
+                    let room = if p(2) == 0 { 0 } else { memory.read_u32(p(2)).unwrap_or(0) };
+                    if p(1) == 0 || room < need {
+                        if p(2) != 0 {
+                            let _ = memory.write_u32(p(2), need);
+                        }
+                        finish(ctx, Err(errors::MORE_DATA))
+                    } else {
+                        write_text(memory, p(1), &remote, wide);
+                        0
+                    }
+                }
+                Err(code) => finish(ctx, Err(code)),
+            }
+        }
+        "WNetGetLastError" => {
+            // No provider's error: none, and empty texts (measured).
+            if p(0) != 0 {
+                let _ = memory.write_u32(p(0), 0);
+            }
+            if p(1) != 0 && p(2) > 0 {
+                write_text(memory, p(1), "", wide);
+            }
+            if p(3) != 0 && p(4) > 0 {
+                write_text(memory, p(3), "", wide);
+            }
+            0
+        }
+        _ => return None,
+    };
+    Some(u64::from(value))
+}

@@ -83,9 +83,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
-        "WNetGetConnectionA" | "WNetGetConnectionW" | "QueryDosDeviceA" => 3,
+        "QueryDosDeviceA" => 3,
         "SetGraphicsMode" | "GetLogicalDriveStringsA" | "RegUnLoadKeyA" | "ExcludeUpdateRgn"
-        | "GetWindowWord" | "DdeAccessData" | "WNetConnectionDialog" | "WNetCancelConnectionA"
+        | "GetWindowWord" | "DdeAccessData" | "WNetConnectionDialog"
         | "LZCopy" => 2,
         "MakeCriticalSectionGlobal" => 1,
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => 4,
@@ -110,9 +110,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
         "RegLoadKeyA" | "RegSaveKeyA" | "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
-        | "CreateDiscardableBitmap" | "WNetCancelConnection2A" | "WNetAddConnectionA" | "LZOpenFileA" => 3,
-        "CreateScalableFontResourceA" | "WNetAddConnection2A" => 4,
-        "WNetGetLastErrorA" => 5,
+        | "CreateDiscardableBitmap" | "LZOpenFileA" => 3,
+        "CreateScalableFontResourceA" => 4,
         "VerFindFileA" => 8,
         "GetQueueStatus" | "WindowFromDC" | "CoFileTimeNow" => 1,
         "GetExitCodeThread" | "ValidateRgn" => 2,
@@ -480,6 +479,15 @@ pub fn dispatch(
             } else {
                 let from = crate::win32::read_cstr(memory, args[0]);
                 let to = if args[1] == 0 { Vec::new() } else { crate::win32::read_cstr(memory, args[1]) };
+                // On a share (#479).
+                let remote = if to.is_empty() {
+                    crate::win32::netfs::delete_file(ctx, &from)
+                } else {
+                    crate::win32::netfs::move_or_copy(ctx, &from, &to, true, args[2] & MOVEFILE_REPLACE_EXISTING != 0)
+                };
+                if let Some(done) = remote {
+                    return Some(ApiOutcome::new(done, count));
+                }
                 use crate::win32::security::FileOp;
                 use crate::win32::shares;
                 let replace = args[2] & MOVEFILE_REPLACE_EXISTING != 0;
@@ -542,8 +550,6 @@ pub fn dispatch(
             ctx.shared.borrow_mut().last_error = 2;
             0
         }
-        // No network drives.
-        "WNetGetConnectionA" | "WNetGetConnectionW" => 2250, // ERROR_NOT_CONNECTED
         "GetExitCodeThread" => {
             let _ = memory.write_u32(args[1], 0);
             1
@@ -768,11 +774,9 @@ pub fn dispatch(
         }
         "DdeFreeDataHandle" | "DdeUnaccessData" => 1,
         "DdeAccessData" | "DdeGetLastError" => 0,
-        // No network connections.
-        "WNetCancelConnection2A" | "WNetCancelConnectionA" => 2250,
-        "WNetAddConnectionA" | "WNetAddConnection2A" => 50, // ERROR_NOT_SUPPORTED
+        // (The other WNet functions are the redirector's, #479:
+        // `otw-win32-net`'s `smb::wnet`.)
         "WNetConnectionDialog" => 1223, // ERROR_CANCELLED
-        "WNetGetLastErrorA" => 0,
         // LZ32 on uncompressed files: plain file handles.
         "LZOpenFileA" => call(ctx, memory, "KERNEL32.dll", "OpenFile", &args[..3]),
         "LZClose" => call(ctx, memory, "KERNEL32.dll", "CloseHandle", &args[..1]),
@@ -1714,7 +1718,13 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         15 => "The system cannot find the drive specified.",
         18 => "There are no more files.",
         32 => "The process cannot access the file because it is being used by another process.",
+        53 => "The network path was not found.",
+        59 => "An unexpected network error occurred.",
+        64 => "The specified network name is no longer available.",
+        67 => "The network name cannot be found.",
         80 => "The file exists.",
+        85 => "The local device name is already in use.",
+        86 => "The specified network password is not correct.",
         87 => "The parameter is incorrect.",
         112 => "There is not enough space on the disk.",
         122 => "The data area passed to a system call is too small.",
@@ -1739,6 +1749,11 @@ pub fn system_message(code: u32) -> Option<&'static str> {
         1073 => "The specified service already exists.",
         1077 => "No attempts to start the service have been made since the last boot.",
         1078 => "The name is already in use as either a service name or a service display name.",
+        1200 => "The specified device name is invalid.",
+        1219 => "Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. Disconnect all previous connections to the server or shared resource and try again.",
+        1326 => "The user name or password is incorrect.",
+        2250 => "This network connection does not exist.",
+        2401 => "There are open files on this connection.",
         1155 => "No application is associated with the specified file for this operation.",
         1223 => "The operation was canceled by the user.",
         _ => return None,

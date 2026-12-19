@@ -47,6 +47,7 @@ pub mod x86;
 pub mod clock;
 pub mod collate;
 pub mod netcfg;
+pub mod netfs;
 pub mod notifyicon;
 pub mod toasts;
 pub mod jobs;
@@ -4445,6 +4446,10 @@ mod kernel32_base {
             // protected-mode IFSMgr VxD service that the VM does not provide.
             "GetDriveTypeA" => {
                 let path = read_cstr(memory, args[0]);
+                // A share's root, a drive mapped to one (#479).
+                if let Some(kind) = crate::win32::netfs::drive_type(ctx, &path) {
+                    return Some(ApiOutcome::new(kind, count));
+                }
                 // C: (and D:, when a program came from elsewhere) are fixed
                 // disks; A: and B: floppies; others do not exist.
                 let letter = path.first().map(u8::to_ascii_uppercase).unwrap_or(b'C');
@@ -4461,6 +4466,12 @@ mod kernel32_base {
             // SHELL32 only uses the returned flags to classify the drive, so
             // synthetic FAT32 data is observationally sufficient here.
             "GetVolumeInformationA" => {
+                if args[0] != 0 {
+                    let path = crate::win32::crt::read_path(ctx, memory, args[0]);
+                    if let Some(done) = crate::win32::netfs::volume_information(ctx, memory, &path, args) {
+                        return Some(ApiOutcome::new(done, count));
+                    }
+                }
                 // Another drive says what it is (an NTFS disk, say).
                 let letter = if args[0] != 0 { read_cstr(memory, args[0]).first().copied().unwrap_or(b'C') } else { b'C' };
                 let (system, label) = crate::win32::crt::drive_file_system(letter);

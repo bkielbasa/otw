@@ -521,7 +521,7 @@ impl Cmd<'_> {
         code
     }
 
-    fn errln_raw(&mut self, io: Io, text: &str) {
+    pub(super) fn errln_raw(&mut self, io: Io, text: &str) {
         let bytes = self.host.encode(text);
         let _ = self.host.write(io.stderr, &bytes);
     }
