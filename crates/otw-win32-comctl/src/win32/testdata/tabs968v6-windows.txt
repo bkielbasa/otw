@@ -1,0 +1,113 @@
+tabs968 (comctl32 version 6): Windows 6.2.9200
+  labels of several widths in a control 1000 x 60:
+    the default font: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 16:0,6 56:1,6 63:1,4 78:1,6 110:2,6 117:2,4 152:2,6 164:3,6 171:3,4 214:3,6 220:4,6 227:4,4 278:4,6 284:5,6 291:5,4 363:5,6 369:6,6 376:6,4
+    TCM_SETMINTABWIDTH answers (the old one): 0->54 -1->0 20->54 80->20 100->80 -1->100 0->54
+    TCM_SETMINTABWIDTH 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..22,23 text 8] [22 2..50,23 text 16] [50 2..98,23 text 36] [98 2..154,23 text 44] [154 2..218,23 text 52] [218 2..303,23 text 73] [303 2..443,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 16:0,6 22:1,6 29:1,4 44:1,6 50:2,6 57:2,4 92:2,6 98:3,6 105:3,4 148:3,6 154:4,6 161:4,4
+    TCM_SETMINTABWIDTH -1: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_SETMINTABWIDTH 20: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..22,23 text 8] [22 2..50,23 text 16] [50 2..98,23 text 36] [98 2..154,23 text 44] [154 2..218,23 text 52] [218 2..303,23 text 73] [303 2..443,23 text 128]
+    TCM_SETMINTABWIDTH 80: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..82,23 text 8] [82 2..162,23 text 16] [162 2..242,23 text 36] [242 2..322,23 text 44] [322 2..402,23 text 52] [402 2..487,23 text 73] [487 2..627,23 text 128]
+    TCM_SETMINTABWIDTH 100: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..102,23 text 8] [102 2..202,23 text 16] [202 2..302,23 text 36] [302 2..402,23 text 44] [402 2..502,23 text 52] [502 2..602,23 text 73] [602 2..742,23 text 128]
+    TCM_SETMINTABWIDTH -1: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_SETPADDING 0, 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_SETPADDING 2, 2: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_SETPADDING 10, 5: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 16:0,6 56:1,6 63:1,4 78:1,6 110:2,6 117:2,4 152:2,6 164:3,6 171:3,4 214:3,6 220:4,6 227:4,4 278:4,6 284:5,6 291:5,4
+    TCM_SETPADDING 20, 1: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_SETPADDING 6, 3: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+  fonts (WM_SETFONT before the tabs):
+    DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 28] [128 2..174,20 text 34] [174 2..223,20 text 37] [223 2..289,20 text 54] [289 2..394,20 text 93]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 14:0,6 44:1,6 51:1,4 62:1,6 86:2,6 93:2,4 120:2,6 128:3,6 135:3,4 168:3,6 174:4,6 181:4,4 217:4,6 223:5,6 230:5,4 283:5,6 289:6,6 296:6,4
+    DEFAULT_GUI_FONT, TCM_SETMINTABWIDTH 0: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..20,20 text 6] [20 2..44,20 text 12] [44 2..84,20 text 28] [84 2..130,20 text 34] [130 2..179,20 text 37] [179 2..245,20 text 54] [245 2..350,20 text 93]
+    Tahoma -11: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 27] [128 2..173,20 text 33] [173 2..221,20 text 36] [221 2..287,20 text 54] [287 2..392,20 text 93]
+    Tahoma -8: font 10 high, 4 average (WM_GETFONT), rows 1; [2 2..38,17 text 4] [38 2..74,17 text 8] [74 2..110,17 text 20] [110 2..146,17 text 24] [146 2..185,17 text 27] [185 2..235,17 text 38] [235 2..317,17 text 70]
+    Tahoma -16: font 19 high, 7 average (WM_GETFONT), rows 1; [2 2..56,26 text 8] [56 2..110,26 text 17] [110 2..164,26 text 41] [164 2..226,26 text 50] [226 2..294,26 text 56] [294 2..386,26 text 80] [386 2..541,26 text 143]
+    Tahoma -24: font 29 high, 11 average (WM_GETFONT), rows 1; [2 2..80,36 text 13] [80 2..158,36 text 26] [158 2..236,36 text 61] [236 2..322,36 text 74] [322 2..417,36 text 83] [417 2..549,36 text 120] [549 2..771,36 text 210]
+    Segoe UI -13: font 17 high, 7 average (WM_GETFONT), rows 1; [2 2..56,24 text 7] [56 2..110,24 text 15] [110 2..164,24 text 33] [164 2..218,24 text 40] [218 2..278,24 text 48] [278 2..357,24 text 67] [357 2..486,24 text 117]
+    Arial -16: font 18 high, 7 average (WM_GETFONT), rows 1; [2 2..56,25 text 9] [56 2..110,25 text 18] [110 2..164,25 text 40] [164 2..223,25 text 49] [223 2..291,25 text 56] [291 2..382,25 text 79] [382 2..529,25 text 136]
+    DEFAULT_GUI_FONT after the tabs: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 28] [128 2..174,20 text 34] [174 2..223,20 text 37] [223 2..289,20 text 54] [289 2..394,20 text 93]
+  images:
+    an image list 16 x 16, every tab image 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..180,23 text 36] [180 2..258,23 text 44] [258 2..344,23 text 52] [344 2..451,23 text 73] [451 2..613,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 24:0,6 31:0,4 38:0,6 56:1,6 63:1,2 78:1,6 85:1,4 100:1,6 110:2,6 117:2,2 132:2,6 139:2,4 174:2,6 180:3,6 187:3,2 202:3,6 209:3,4 252:3,6 258:4,6 265:4,2 280:4,6 287:4,4
+    TCM_SETMINTABWIDTH 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..44,23 text 8] [44 2..94,23 text 16] [94 2..164,23 text 36] [164 2..242,23 text 44] [242 2..328,23 text 52] [328 2..435,23 text 73] [435 2..597,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 24:0,6 31:0,4 38:0,6 44:1,6 51:1,2 66:1,6 73:1,4 88:1,6 94:2,6 101:2,2 116:2,6 123:2,4 158:2,6 164:3,6 171:3,2 186:3,6 193:3,4 236:3,6 242:4,6 249:4,2 264:4,6 271:4,4
+    TCM_SETPADDING 10, 5: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..44,23 text 8] [44 2..94,23 text 16] [94 2..164,23 text 36] [164 2..242,23 text 44] [242 2..328,23 text 52] [328 2..435,23 text 73] [435 2..597,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 24:0,6 31:0,4 38:0,6 44:1,6 51:1,2 66:1,6 73:1,4 88:1,6 94:2,6 101:2,2 116:2,6 123:2,4 158:2,6 164:3,6 171:3,2 186:3,6 193:3,4 236:3,6 242:4,6 249:4,2 264:4,6 271:4,4
+    an image list 32 x 32, every tab image 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..60,37 text 8] [60 2..126,37 text 16] [126 2..212,37 text 36] [212 2..306,37 text 44] [306 2..408,37 text 52] [408 2..531,37 text 73] [531 2..709,37 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 40:0,6 47:0,4 54:0,6 60:1,6 67:1,2 98:1,6 105:1,4 120:1,6 126:2,6 133:2,2 164:2,6 171:2,4 206:2,6 212:3,6 219:3,2 250:3,6 257:3,4
+    an image list 8 x 8, every tab image 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..172,23 text 36] [172 2..242,23 text 44] [242 2..320,23 text 52] [320 2..419,23 text 73] [419 2..573,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 16:0,6 23:0,4 30:0,6 56:1,6 63:1,2 70:1,6 77:1,4 92:1,6 110:2,6 117:2,2 124:2,6 131:2,4 166:2,6 172:3,6 179:3,2 186:3,6 193:3,4 236:3,6 242:4,6 249:4,2 256:4,6 263:4,4
+    an image list 16 x 30, every tab image 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,35 text 8] [56 2..110,35 text 16] [110 2..180,35 text 36] [180 2..258,35 text 44] [258 2..344,35 text 52] [344 2..451,35 text 73] [451 2..613,35 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,2 24:0,6 31:0,4 38:0,6 56:1,6 63:1,2 78:1,6 85:1,4 100:1,6 110:2,6 117:2,2 132:2,6 139:2,4 174:2,6 180:3,6 187:3,2 202:3,6 209:3,4 252:3,6 258:4,6 265:4,2 280:4,6 287:4,4
+  styles, the default font:
+    TCS_BUTTONS: font 16 high, 7 average (WM_GETFONT), rows 1; [2 0..56,24 text 8] [59 0..113,24 text 16] [116 0..170,24 text 36] [173 0..229,24 text 44] [232 0..296,24 text 52] [299 0..384,24 text 73] [387 0..527,24 text 128]
+    TCS_FLATBUTTONS | TCS_BUTTONS: font 16 high, 7 average (WM_GETFONT), rows 1; [2 0..56,24 text 8] [66 0..120,24 text 16] [130 0..184,24 text 36] [194 0..250,24 text 44] [260 0..324,24 text 52] [334 0..419,24 text 73] [429 0..569,24 text 128]
+    TCS_BOTTOM: font 16 high, 7 average (WM_GETFONT), rows 1; [2 37..56,58 text 8] [56 37..110,58 text 16] [110 37..164,58 text 36] [164 37..220,58 text 44] [220 37..284,58 text 52] [284 37..369,58 text 73] [369 37..509,58 text 128]
+    TCS_FIXEDWIDTH: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..98,23 text 8] [98 2..194,23 text 16] [194 2..290,23 text 36] [290 2..386,23 text 44] [386 2..482,23 text 52] [482 2..578,23 text 73] [578 2..674,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 47:0,4 54:0,6 98:1,6 139:1,4 154:1,6 194:2,6 225:2,4 260:2,6 290:3,6 317:3,4 360:3,6 386:4,6 409:4,4 460:4,6 482:5,6 494:5,4
+    TCS_FORCELABELLEFT | TCS_FIXEDWIDTH: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..98,23 text 8] [98 2..194,23 text 16] [194 2..290,23 text 36] [290 2..386,23 text 44] [386 2..482,23 text 52] [482 2..578,23 text 73] [578 2..674,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 16:0,6 98:1,6 105:1,4 120:1,6 194:2,6 201:2,4 236:2,6 290:3,6 297:3,4 340:3,6 386:4,6 393:4,4 444:4,6 482:5,6 489:5,4
+  TCM_SETPADDING before the tabs:
+    TCM_SETPADDING 0, 0: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..218,23 text 44] [218 2..272,23 text 52] [272 2..345,23 text 73] [345 2..473,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 5:0,4 12:0,6 56:1,6 59:1,4 74:1,6 110:2,6 113:2,4 148:2,6 164:3,6 167:3,4 210:3,6 218:4,6 221:4,4 272:5,6 275:5,4
+    TCM_SETPADDING 0, 0, then WM_SETFONT DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..32,18 text 6] [32 2..62,18 text 12] [62 2..92,18 text 28] [92 2..126,18 text 34] [126 2..163,18 text 37] [163 2..217,18 text 54] [217 2..310,18 text 93]
+    then TCM_SETPADDING 4, 4: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..32,18 text 6] [32 2..62,18 text 12] [62 2..92,18 text 28] [92 2..126,18 text 34] [126 2..163,18 text 37] [163 2..217,18 text 54] [217 2..310,18 text 93]
+    TCM_SETPADDING 2, 2: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..218,23 text 44] [218 2..274,23 text 52] [274 2..351,23 text 73] [351 2..483,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 5:0,4 12:0,6 56:1,6 59:1,4 74:1,6 110:2,6 113:2,4 148:2,6 164:3,6 167:3,4 210:3,6 218:4,6 221:4,4 272:4,6 274:5,6 277:5,4
+    TCM_SETPADDING 2, 2, then WM_SETFONT DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..36,18 text 6] [36 2..70,18 text 12] [70 2..104,18 text 28] [104 2..142,18 text 34] [142 2..183,18 text 37] [183 2..241,18 text 54] [241 2..338,18 text 93]
+    then TCM_SETPADDING 6, 6: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..36,18 text 6] [36 2..70,18 text 12] [70 2..104,18 text 28] [104 2..142,18 text 34] [142 2..183,18 text 37] [183 2..241,18 text 54] [241 2..338,18 text 93]
+    TCM_SETPADDING 10, 5: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..166,23 text 36] [166 2..230,23 text 44] [230 2..302,23 text 52] [302 2..395,23 text 73] [395 2..543,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 13:0,4 20:0,6 56:1,6 67:1,4 82:1,6 110:2,6 121:2,4 156:2,6 166:3,6 177:3,4 220:3,6 230:4,6 241:4,4 292:4,6
+    TCM_SETPADDING 10, 5, then WM_SETFONT DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..52,24 text 6] [52 2..102,24 text 12] [102 2..152,24 text 28] [152 2..206,24 text 34] [206 2..263,24 text 37] [263 2..337,24 text 54] [337 2..450,24 text 93]
+    then TCM_SETPADDING 14, 9: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..52,24 text 6] [52 2..102,24 text 12] [102 2..152,24 text 28] [152 2..206,24 text 34] [206 2..263,24 text 37] [263 2..337,24 text 54] [337 2..450,24 text 93]
+    TCM_SETPADDING 20, 1: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..112,23 text 16] [112 2..188,23 text 36] [188 2..272,23 text 44] [272 2..364,23 text 52] [364 2..477,23 text 73] [477 2..645,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 23:0,4 30:0,6 56:1,6 77:1,4 92:1,6 112:2,6 133:2,4 168:2,6 188:3,6 209:3,4 252:3,6 272:4,6 293:4,4
+    TCM_SETPADDING 20, 1, then WM_SETFONT DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..72,18 text 6] [72 2..142,18 text 12] [142 2..212,18 text 28] [212 2..286,18 text 34] [286 2..363,18 text 37] [363 2..457,18 text 54] [457 2..590,18 text 93]
+    then TCM_SETPADDING 24, 5: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..72,18 text 6] [72 2..142,18 text 12] [142 2..212,18 text 28] [212 2..286,18 text 34] [286 2..363,18 text 37] [363 2..457,18 text 54] [457 2..590,18 text 93]
+    TCM_SETPADDING 6, 3: font 16 high, 7 average (WM_GETFONT), rows 1; [2 2..56,23 text 8] [56 2..110,23 text 16] [110 2..164,23 text 36] [164 2..220,23 text 44] [220 2..284,23 text 52] [284 2..369,23 text 73] [369 2..509,23 text 128]
+    TCM_HITTEST along x at y 12 (item, flags): 0:-1,1 2:0,6 9:0,4 16:0,6 56:1,6 63:1,4 78:1,6 110:2,6 117:2,4 152:2,6 164:3,6 171:3,4 214:3,6 220:4,6 227:4,4 278:4,6 284:5,6 291:5,4
+    TCM_SETPADDING 6, 3, then WM_SETFONT DEFAULT_GUI_FONT: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 28] [128 2..174,20 text 34] [174 2..223,20 text 37] [223 2..289,20 text 54] [289 2..394,20 text 93]
+    then TCM_SETPADDING 10, 7: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 28] [128 2..174,20 text 34] [174 2..223,20 text 37] [223 2..289,20 text 54] [289 2..394,20 text 93]
+  styles and fonts:
+    TCS_BUTTONS, DEFAULT_GUI_FONT 0: font 13 high, 5 average (WM_GETFONT), rows 1; [2 0..44,21 text 6] [47 0..89,21 text 12] [92 0..134,21 text 28] [137 0..183,21 text 34] [186 0..235,21 text 37] [238 0..304,21 text 54] [307 0..412,21 text 93]
+    TCS_FLATBUTTONS | TCS_BUTTONS, DEFAULT_GUI_FONT 0: font 13 high, 5 average (WM_GETFONT), rows 1; [2 0..44,21 text 6] [54 0..96,21 text 12] [106 0..148,21 text 28] [158 0..204,21 text 34] [214 0..263,21 text 37] [273 0..339,21 text 54] [349 0..454,21 text 93]
+    TCS_FIXEDWIDTH, DEFAULT_GUI_FONT 0: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..98,20 text 6] [98 2..194,20 text 12] [194 2..290,20 text 28] [290 2..386,20 text 34] [386 2..482,20 text 37] [482 2..578,20 text 54] [578 2..674,20 text 93]
+    TCS_BUTTONS, Tahoma -11: font 13 high, 5 average (WM_GETFONT), rows 1; [2 0..44,21 text 6] [47 0..89,21 text 12] [92 0..134,21 text 27] [137 0..182,21 text 33] [185 0..233,21 text 36] [236 0..302,21 text 54] [305 0..410,21 text 93]
+    TCS_FLATBUTTONS | TCS_BUTTONS, Tahoma -11: font 13 high, 5 average (WM_GETFONT), rows 1; [2 0..44,21 text 6] [54 0..96,21 text 12] [106 0..148,21 text 27] [158 0..203,21 text 33] [213 0..261,21 text 36] [271 0..337,21 text 54] [347 0..452,21 text 93]
+    TCS_FIXEDWIDTH, Tahoma -11: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..98,20 text 6] [98 2..194,20 text 12] [194 2..290,20 text 27] [290 2..386,20 text 33] [386 2..482,20 text 36] [482 2..578,20 text 54] [578 2..674,20 text 93]
+    TCS_BUTTONS, Tahoma -24: font 29 high, 11 average (WM_GETFONT), rows 1; [2 0..80,37 text 13] [83 0..161,37 text 26] [164 0..242,37 text 61] [245 0..331,37 text 74] [334 0..429,37 text 83] [432 0..564,37 text 120] [567 0..789,37 text 210]
+    TCS_FLATBUTTONS | TCS_BUTTONS, Tahoma -24: font 29 high, 11 average (WM_GETFONT), rows 1; [2 0..80,37 text 13] [90 0..168,37 text 26] [178 0..256,37 text 61] [266 0..352,37 text 74] [362 0..457,37 text 83] [467 0..599,37 text 120] [609 0..831,37 text 210]
+    TCS_FIXEDWIDTH, Tahoma -24: font 29 high, 11 average (WM_GETFONT), rows 1; [2 2..98,36 text 13] [98 2..194,36 text 26] [194 2..290,36 text 61] [290 2..386,36 text 74] [386 2..482,36 text 83] [482 2..578,36 text 120] [578 2..674,36 text 210]
+  TCM_SETMINTABWIDTH's first answer by the font:
+    DEFAULT_GUI_FONT 0: answered 54 before WM_SETFONT, 42 after: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 28] [128 2..174,20 text 34] [174 2..223,20 text 37] [223 2..289,20 text 54] [289 2..394,20 text 93]
+    Tahoma -8: answered 54 before WM_SETFONT, 36 after: font 10 high, 4 average (WM_GETFONT), rows 1; [2 2..38,17 text 4] [38 2..74,17 text 8] [74 2..110,17 text 20] [110 2..146,17 text 24] [146 2..185,17 text 27] [185 2..235,17 text 38] [235 2..317,17 text 70]
+    Tahoma -11: answered 54 before WM_SETFONT, 42 after: font 13 high, 5 average (WM_GETFONT), rows 1; [2 2..44,20 text 6] [44 2..86,20 text 12] [86 2..128,20 text 27] [128 2..173,20 text 33] [173 2..221,20 text 36] [221 2..287,20 text 54] [287 2..392,20 text 93]
+    Tahoma -16: answered 54 before WM_SETFONT, 54 after: font 19 high, 7 average (WM_GETFONT), rows 1; [2 2..56,26 text 8] [56 2..110,26 text 17] [110 2..164,26 text 41] [164 2..226,26 text 50] [226 2..294,26 text 56] [294 2..386,26 text 80] [386 2..541,26 text 143]
+    Tahoma -24: answered 54 before WM_SETFONT, 78 after: font 29 high, 11 average (WM_GETFONT), rows 1; [2 2..80,36 text 13] [80 2..158,36 text 26] [158 2..236,36 text 61] [236 2..322,36 text 74] [322 2..417,36 text 83] [417 2..549,36 text 120] [549 2..771,36 text 210]
+    Segoe UI -13: answered 54 before WM_SETFONT, 54 after: font 17 high, 7 average (WM_GETFONT), rows 1; [2 2..56,24 text 7] [56 2..110,24 text 15] [110 2..164,24 text 33] [164 2..218,24 text 40] [218 2..278,24 text 48] [278 2..357,24 text 67] [357 2..486,24 text 117]
+    Arial -16: answered 54 before WM_SETFONT, 54 after: font 18 high, 7 average (WM_GETFONT), rows 1; [2 2..56,25 text 9] [56 2..110,25 text 18] [110 2..164,25 text 40] [164 2..223,25 text 49] [223 2..291,25 text 56] [291 2..382,25 text 79] [382 2..529,25 text 136]
+    Arial -40: answered 54 before WM_SETFONT, 120 after: font 45 high, 18 average (WM_GETFONT), rows 1; [2 2..122,52 text 22] [122 2..242,52 text 44] [242 2..362,52 text 101] [362 2..493,52 text 123] [493 2..645,52 text 140] [645 2..855,52 text 198] [855 2..1211,52 text 346]
+  balloon tooltips (TTS_BALLOON, TTF_TRACK | TTF_ABSOLUTE at 300,250), the screen 1024 x 768:
+    "A tip", max width 0, margin 0: the text 25 x 15 (1 lines of 15), window 300,250..350,295, client 50 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..350,785
+    "A", max width 0, margin 0: the text 8 x 15 (1 lines of 15), window 300,250..333,295, client 33 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..333,785
+    "W", max width 0, margin 0: the text 11 x 15 (1 lines of 15), window 300,250..336,295, client 36 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..336,785
+    "A much longer tip than that", max width 0, margin 0: the text 147 x 15 (1 lines of 15), window 300,250..472,295, client 172 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..472,785
+    "Two
+lines", max width 200, margin 0: the text 24 x 30 (2 lines of 15), window 300,250..349,315, client 49 x 65; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..349,805
+    "Three
+short
+lines", max width 200, margin 0: the text 30 x 45 (3 lines of 15), window 300,250..355,334, client 55 x 84; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..355,824
+    "A tip", title "Title", max width 0, margin 0: the text 25 x 15 (1 lines of 15), window 300,250..354,324, client 54 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..354,814
+    "A tip", title "A much longer title", max width 0, margin 0: the text 25 x 15 (1 lines of 15), window 300,250..457,324, client 157 x 74; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..457,814
+    "A tip", max width 0, margin 5: the text 25 x 15 (1 lines of 15), window 300,250..350,295, client 50 x 45; TTM_ADJUSTRECT 100,100..200,120: 88,91..211,128
+     then TTM_TRACKPOSITION 300,740: window 300,740..350,785
+done

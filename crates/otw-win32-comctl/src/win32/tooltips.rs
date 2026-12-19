@@ -163,6 +163,17 @@ const BALLOON_ROUNDEDNESS: i32 = 20;
 pub const BALLOON_STEMHEIGHT: i32 = 13;
 const BALLOON_STEMWIDTH: i32 = 10;
 const BALLOON_STEMINDENT: i32 = 20;
+/// A balloon's window round its text (comctl32 version 5, #971:
+/// `scripts/windows-oracle/tabs968.c`, run 50496630221, kept as
+/// `testdata/tabs968-windows.txt`): 26 wider than a line and 18 higher
+/// and its stem ("A" 8 wide: 34 x 46, "A tip" 25: 51 x 46, a line 15
+/// high); TTM_ADJUSTRECT puts 12, 9, 11 and 8 round a text rectangle,
+/// where the text is drawn.
+const BALLOON_SIZE_MARGIN: (i32, i32) = (13, 9);
+const BALLOON_ADJUST: (i32, i32, i32, i32) = (12, 9, 11, 8);
+/// How far left of the point TTM_TRACKPOSITION gives a tracking balloon
+/// without TTF_ABSOLUTE starts (#971, tabs917: 584 for 600).
+const BALLOON_TRACK_INDENT: i32 = 16;
 const BALLOON_TITLE_TEXT_SPACING: i32 = 8;
 /// The ANSI text TTM_GETTEXTA and TTM_ENUMTOOLSA give: 80 bytes at most.
 const MAX_TEXT_SIZE_A: usize = 80;
@@ -738,10 +749,8 @@ pub fn tip_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     if balloon || !title.is_empty() {
         let (_, bold) = faces();
         let (title_w, title_h) = if title.is_empty() { (0, 0) } else { (FaceLine::new(ctx, bold, &title).width(bold), bold.height + BALLOON_TITLE_TEXT_SPACING) };
-        (
-            width.max(title_w) + 2 * BALLOON_TEXT_MARGIN + margin.left + margin.right,
-            title_h + height + 2 * BALLOON_TEXT_MARGIN + margin.top + margin.bottom + BALLOON_STEMHEIGHT,
-        )
+        let (mx, my) = if balloon { BALLOON_SIZE_MARGIN } else { (BALLOON_TEXT_MARGIN, BALLOON_TEXT_MARGIN) };
+        (width.max(title_w) + 2 * mx + margin.left + margin.right, title_h + height + 2 * my + margin.top + margin.bottom + BALLOON_STEMHEIGHT)
     } else {
         let ((left, top, right, bottom), _) = plain_margins(ctx);
         (width + left + right + margin.left + margin.right, height + top + bottom + margin.top + margin.bottom)
@@ -785,13 +794,20 @@ pub fn placement(tool: &Tool, tool_rect: Rect, size: (i32, i32), track: Option<(
                 top -= cy / 2;
             }
         }
-        below = ty + cy <= screen_height;
+        // (A balloon put with TTF_ABSOLUTE stays where it is put, past
+        // the screen's bottom too: #971, "TTM_TRACKPOSITION 300,740:
+        // window 300,740..351,786" on a screen 768 high.)
+        let fixed = balloon && tool.flags & TTF_ABSOLUTE != 0;
+        below = fixed || ty + cy <= screen_height;
         if !below {
             top -= cy;
         }
+        if fixed {
+            return (Rect::sized(left, top, cx, cy), below, stem);
+        }
         if tool.flags & TTF_ABSOLUTE == 0 {
             if balloon {
-                left -= BALLOON_STEMINDENT;
+                left -= BALLOON_TRACK_INDENT;
             } else if left + cx > tool_rect.left && left < tool_rect.right && top + cy > tool_rect.top && top < tool_rect.bottom {
                 // Smart placement: beside the tool, not on it.
                 left = tool_rect.right;
@@ -1523,7 +1539,13 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let sign = if wparam != 0 { 1 } else { -1 };
             let (balloon, margin, titled) = (style_of(ctx, hwnd) & TTS_BALLOON != 0, with_tip(ctx, hwnd, |t| t.margin), with_tip(ctx, hwnd, |t| !t.title.is_empty()));
             let m = BALLOON_TEXT_MARGIN;
-            let (left, top, right, bottom) = if balloon || titled { (m, m, m, m) } else { plain_margins(ctx).1 };
+            let (left, top, right, bottom) = if balloon {
+                BALLOON_ADJUST
+            } else if titled {
+                (m, m, m, m)
+            } else {
+                plain_margins(ctx).1
+            };
             rect.left -= sign * (left + margin.left);
             rect.top -= sign * (top + margin.top);
             rect.right += sign * (right + margin.right);
@@ -1595,7 +1617,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let mut text = Rect::new(0, 0, width, height);
         if balloon || title.is_some() {
             let m = BALLOON_TEXT_MARGIN;
-            text = Rect::new(m + tip.margin.left, m + tip.margin.top, width - m - tip.margin.right, height - m - tip.margin.bottom);
+            let (left, top, right, bottom) = if balloon { BALLOON_ADJUST } else { (m, m, m, m) };
+            text = Rect::new(left + tip.margin.left, top + tip.margin.top, width - right - tip.margin.right, height - bottom - tip.margin.bottom);
             if balloon && tip.below {
                 text.top += BALLOON_STEMHEIGHT;
             }
@@ -2509,32 +2532,123 @@ mod tests {
         }
     }
 
-    /// #918: a tracking tip's window is where TTM_TRACKPOSITION says,
-    /// with and without TTF_ABSOLUTE (off its tool); with TTF_CENTERTIP
-    /// half its window's size up and left of there. Windows (tabs917,
-    /// run 50482346371; the MIRROR guest's run 50472016596): "window
-    /// 300,250..331,269" for both, then "337,261..368,280" once moved;
-    /// "TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP ... window
-    /// 285,241..316,260", a window 31 x 19.
+    /// #918, #971: a tracking tip's window is where TTM_TRACKPOSITION
+    /// says, with and without TTF_ABSOLUTE (off its tool); with
+    /// TTF_CENTERTIP half its window's size up and left of there; a
+    /// balloon's (TTS_BALLOON, whose window is its client area) at the
+    /// point with TTF_ABSOLUTE, 16 left of it without, half its width
+    /// left with TTF_CENTERTIP and not raised. Every tip tabs917 made on
+    /// Windows (Server 2022 and 2025, comctl32 version 5, run
+    /// 50482346371; the MIRROR guest's run 50472016596), before and
+    /// after it is moved by 37,11: "TTS_BALLOON, TTF_TRACK, off the
+    /// window, TTM_TRACKPOSITION 600,450: window 584,450..635,496".
     #[test]
     fn a_tracking_tips_window_is_at_the_point_it_is_put() {
-        for (flags, centred) in [(TTF_TRACK | TTF_ABSOLUTE, false), (TTF_TRACK, false), (TTF_TRACK | TTF_ABSOLUTE | TTF_CENTERTIP, true)] {
+        const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
+        let mut lines = ORACLE.lines().skip_while(|l| !l.starts_with("  tracking tooltips \"A tip\"")).skip(1);
+        // "window 300,250..331,269": its left, top, width and height.
+        let window = |text: &str| -> (i32, i32, i32, i32) {
+            let at = text.split_once("window ").unwrap().1;
+            let n: Vec<i32> = at.split([',', '.', ' ']).filter(|n| !n.is_empty()).take(4).map(|n| n.parse().unwrap()).collect();
+            (n[0], n[1], n[2] - n[0], n[3] - n[1])
+        };
+        // Where Windows' window is from the point, as a share of its own
+        // size or as a number of pixels; ours from the same point by the
+        // same share of its size (its text is in another font here).
+        let from = |windows: i32, size: i32, ours: i32| if windows == -(size / 2) { -(ours / 2) } else { windows };
+        let mut tips = 0;
+        while let Some(line) = lines.next().filter(|l| l.starts_with("    TT")) {
+            let then = lines.next().unwrap();
+            let (name, rest) = line.trim_start().split_once(", TTM_TRACKPOSITION ").unwrap();
+            let (x, y) = rest.split_once(':').unwrap().0.split_once(',').unwrap();
+            let (x, y): (u32, u32) = (x.parse().unwrap(), y.parse().unwrap());
+            let style = if name.contains("TTS_BALLOON") { TTS_BALLOON } else { 0 };
+            let flags = [("TTF_TRACK", TTF_TRACK), ("TTF_ABSOLUTE", TTF_ABSOLUTE), ("TTF_CENTERTIP", TTF_CENTERTIP)].iter().filter(|(n, _)| name.contains(n)).fold(0, |all, (_, bit)| all | bit);
             let (ctx, mut p) = program(4, false);
-            let tip = create_tip(&ctx, &mut p, 0);
+            let tip = create_tip(&ctx, &mut p, style);
             let t = text_at(&mut p, TEXT, "A tip", false);
             info(&mut p, 0, flags, PARENT, 1, Rect::default(), t, 0);
             send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
-            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (250 << 16));
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, x | (y << 16));
             info(&mut p, 0, 0, PARENT, 1, Rect::default(), 0, 0);
             send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
             let place = |ctx: &ApiContext| ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
-            let (x, y, w, h) = place(&ctx);
-            let by = if centred { (w / 2, h / 2) } else { (0, 0) };
-            assert_eq!((x, y), (300 - by.0, 250 - by.1), "flags {flags:#x}");
-            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 337 | (261 << 16));
-            let (x, y, ..) = place(&ctx);
-            assert_eq!((x, y), (337 - by.0, 261 - by.1), "flags {flags:#x}, moved");
+            for (at, windows, what) in [((x as i32, y as i32), window(line), ""), ((x as i32 + 37, y as i32 + 11), window(then), ", moved")] {
+                if !what.is_empty() {
+                    send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, at.0 as u32 | ((at.1 as u32) << 16));
+                }
+                let (ox, oy, ow, oh) = place(&ctx);
+                let (wx, wy, ww, wh) = windows;
+                assert_eq!((ox - at.0, oy - at.1), (from(wx - at.0, ww, ow), from(wy - at.1, wh, oh)), "{name}{what}: ours {ox},{oy} {ow} x {oh}, Windows' {wx},{wy} {ww} x {wh}");
+            }
+            tips += 1;
         }
+        assert_eq!(tips, 9);
+    }
+
+    /// #971: a balloon's window is 26 wider than its line and 18 higher
+    /// and its stem (13), TTM_SETMARGIN's margins wider; TTM_ADJUSTRECT puts 12, 9, 11 and 8 round a
+    /// text rectangle and the margins TTM_SETMARGIN set; put with
+    /// TTF_ABSOLUTE it stays where it is put, past the screen's bottom
+    /// too. Windows (tabs968, run 50496630221, comctl32 version 5): the
+    /// one-line balloons, "the text 25 x 15 ..., window
+    /// 300,250..351,296"; "then TTM_TRACKPOSITION 300,740: window
+    /// 300,740..351,786".
+    #[test]
+    fn a_balloons_size_and_place_are_windows() {
+        const ORACLE: &str = include_str!("testdata/tabs968-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        let lines: Vec<&str> = ORACLE.lines().skip_while(|l| !l.starts_with("  balloon tooltips")).collect();
+        let mut checked = 0;
+        for (at, line) in lines.iter().enumerate() {
+            // (One line of text, no title: the probe's "Two\nlines" are
+            // printed broken.)
+            if !line.starts_with("    \"") || !line.contains("window") || line.contains("title") {
+                continue;
+            }
+            let then = lines[at + 1];
+            let text = line.trim_start().strip_prefix('"').unwrap().split('"').next().unwrap();
+            let (_, rest) = line.split_once("margin ").unwrap();
+            // margin, the text's width and height, its lines and their
+            // height, the window, the client area, TTM_ADJUSTRECT's
+            // rectangle and its answer.
+            let n = numbers(rest);
+            let (margin, (tw, th), window, adjusted) = (n[0], (n[1], n[2]), (n[5], n[6], n[7], n[8]), (n[15], n[16], n[17], n[18]));
+            if n[3] != 1 {
+                continue;
+            }
+            // (With TTM_SETMARGIN 5 Windows' balloon is 10 wider and 14
+            // higher, "window 300,250..361,310": the height not kept.)
+            let height_known = margin == 0;
+            assert_eq!(window.2 - window.0 - tw, 26 + 2 * margin, "{text}: Windows' width");
+            assert!(!height_known || window.3 - window.1 - th == 31, "{text}: Windows' height");
+            let (ctx, mut p) = program(4, false);
+            let tip = create_tip(&ctx, &mut p, TTS_BALLOON);
+            let t = text_at(&mut p, TEXT, text, false);
+            info(&mut p, 0, TTF_TRACK | TTF_ABSOLUTE, PARENT, 1, Rect::default(), t, 0);
+            send(&ctx, &mut p, tip, TTM_ADDTOOLA, 0, TI);
+            if margin != 0 {
+                let _ = crate::win32::gdi::write_rect(&mut p, 0x3_0000, Rect::new(margin, margin, margin, margin));
+                send(&ctx, &mut p, tip, TTM_SETMARGIN, 0, 0x3_0000);
+            }
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (250 << 16));
+            info(&mut p, 0, 0, PARENT, 1, Rect::default(), 0, 0);
+            send(&ctx, &mut p, tip, TTM_TRACKACTIVATE, 1, TI);
+            let (_, ours_w, ours_h) = layout_text(&ctx, tip, &text.encode_utf16().collect::<Vec<u16>>());
+            let place = |ctx: &ApiContext| ctx.shared.borrow().gui.window(tip).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+            let (x, y, w, h) = place(&ctx);
+            assert_eq!((x, y, w), (window.0, window.1, ours_w + 26 + 2 * margin), "{text}");
+            assert!(!height_known || h == ours_h + 31, "{text}: {h} high");
+            let _ = crate::win32::gdi::write_rect(&mut p, 0x3_0000, Rect::new(100, 100, 200, 120));
+            send(&ctx, &mut p, tip, TTM_ADJUSTRECT, 1, 0x3_0000);
+            let r = crate::win32::gdi::read_rect(&mut p, 0x3_0000).unwrap();
+            assert_eq!((r.left, r.top, r.right, r.bottom), adjusted, "{text}: TTM_ADJUSTRECT");
+            let low = numbers(then.split_once("window ").unwrap().1);
+            send(&ctx, &mut p, tip, TTM_TRACKPOSITION, 0, 300 | (740 << 16));
+            assert_eq!((place(&ctx).0, place(&ctx).1), (low[0], low[1]), "{text}: at the screen's bottom");
+            checked += 1;
+        }
+        assert_eq!(checked, 5);
     }
 
     /// #729: DrawText's lines: at line feeds always, between words where
@@ -2571,7 +2685,7 @@ mod tests {
         let balloon = create_tip(&ctx, &mut p, TTS_BALLOON);
         assert_eq!(ctx.shared.borrow().gui.window(balloon).unwrap().style & WS_BORDER, 0, "a balloon frames its region itself");
         with_tip(&ctx, balloon, |t| t.text = "one".encode_utf16().collect());
-        assert_eq!(tip_size(&ctx, balloon), (face.text_width(b"one") + 2 * BALLOON_TEXT_MARGIN, face.height + 2 * BALLOON_TEXT_MARGIN + BALLOON_STEMHEIGHT));
+        assert_eq!(tip_size(&ctx, balloon), (face.text_width(b"one") + 2 * BALLOON_SIZE_MARGIN.0, face.height + 2 * BALLOON_SIZE_MARGIN.1 + BALLOON_STEMHEIGHT));
     }
 
     /// #729: where a tip goes: 20 pixels below the pointer, kept left of

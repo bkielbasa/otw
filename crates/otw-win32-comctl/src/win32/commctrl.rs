@@ -1703,16 +1703,18 @@ fn parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 /// 23:1 46:-3" along their row and "-3:-3" below it; a button, a
 /// separator, two buttons "-3:-5 0:0 23:-2 31:2 54:3 77:-5"; two rows of
 /// two "-3:-3 0:0 23:1 46:-3" and "-3:-5 0:2 23:3 46:-5"; no buttons
-/// -1. (Not modelled: a TBSTYLE_FLAT toolbar answers the count in the
-/// row of pixels under its buttons too.)
-fn hit_test(rects: &[Rect], kinds: &[(bool, bool)], x: i32, y: i32) -> i32 {
+/// -1. A TBSTYLE_FLAT toolbar (`flat`) answers the count in the row of
+/// pixels just under its first row of buttons too (#971: buttons
+/// `0,0..23,22`, "-3:2" at y 22 and "-3:-3" at y 23; only one row of
+/// flat buttons was measured).
+fn hit_test(rects: &[Rect], kinds: &[(bool, bool)], flat: bool, x: i32, y: i32) -> i32 {
     let shown = |i: usize| !kinds[i].1 && !rects[i].is_empty();
     if let Some(i) = (0..rects.len()).find(|&i| shown(i) && rects[i].contains(x, y)) {
         return if kinds[i].0 { -(i as i32) - 1 } else { i as i32 };
     }
     let count = rects.len() as i32;
     let Some(first) = (0..rects.len()).find(|&i| shown(i)) else { return -count - 1 };
-    if y < rects[first].top {
+    if y < rects[first].top || (flat && y == rects[first].bottom) {
         return count;
     }
     // The rows: each starts with the first button shown at a new top.
@@ -2134,7 +2136,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
             let rects = rects(ctx, hwnd);
             let kinds: Vec<(bool, bool)> = with_toolbar(ctx, hwnd, |t| t.buttons.iter().map(|b| (b.style & BTNS_SEP != 0, b.state & TBSTATE_HIDDEN != 0)).collect());
-            hit_test(&rects, &kinds, x, y) as u32
+            hit_test(&rects, &kinds, style_of(ctx, hwnd) & TBSTYLE_FLAT != 0, x, y) as u32
         }
         // TB_GETITEMRECT(index), TB_GETRECT(command)
         0x41D | 0x433 => {
@@ -4416,8 +4418,8 @@ mod tests {
     /// separator and off the buttons, the count above them: every line
     /// tabs917 printed on Windows (Server 2022 and 2025, comctl32
     /// version 5, run 50482346371) for ten toolbars, from Windows' own
-    /// TB_GETITEMRECTs. (But the row under a TBSTYLE_FLAT toolbar's
-    /// buttons, where Windows answers the count once more.)
+    /// TB_GETITEMRECTs, the row just under a TBSTYLE_FLAT toolbar's
+    /// buttons too, where Windows answers the count once more (#971).
     #[test]
     fn tb_hittest_answers_as_windows_does() {
         const ORACLE: &str = include_str!("testdata/tabs917-windows.txt");
@@ -4454,13 +4456,10 @@ mod tests {
                 lines.next();
                 let (y, windows) = line.split_once(':').unwrap();
                 let y: i32 = y.parse().unwrap();
-                if name.ends_with("TBSTYLE_FLAT") && y == 22 {
-                    continue;
-                }
                 let mut ours = String::new();
                 let mut last = i32::MIN;
                 for x in -3..303 {
-                    let hit = hit_test(&rects, kinds, x, y);
+                    let hit = hit_test(&rects, kinds, name.ends_with("TBSTYLE_FLAT"), x, y);
                     if hit != last {
                         ours += &format!(" {x}:{hit}");
                         last = hit;
@@ -4470,7 +4469,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 10 * 11 - 1);
+        assert_eq!(checked, 10 * 11);
     }
 
     /// #918: the message itself, as the MIRROR guest sends it (Windows:
