@@ -863,7 +863,13 @@ cancelled. What Windows does:
   as few as show it whole. A click at or right of the up-down's left
   selects nothing. After tabs past the new range are deleted, or the
   control is made wider, while scrolled, the tabs' rectangles and the
-  up-down's position disagree until the next change (not modelled).
+  up-down's position disagree until the next change: the tabs stay laid
+  out from the tab shown first before (from the start when it is gone)
+  while the position is brought into the new range (#969). Made wide
+  enough for all, the tabs go back to the start and the position to 0;
+  deleted until they fit, the position stays, and the tabs scroll from
+  it again when they no longer fit. TCS_BOTTOM: the tabs end 2 above
+  the client area's bottom, the up-down 2 under their top.
 * TCM_HITTEST: TCHT_ONITEMLABEL (4) from one past the label's start for
   its text's width less one, the tab's whole height; TCHT_ONITEM (6) on
   the rest of the tab. A TCS_FIXEDWIDTH tab's label is in its middle.

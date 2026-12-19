@@ -37,6 +37,7 @@ const TCIF_PARAM: u32 = 0x8;
 const TCIF_STATE: u32 = 0x10;
 
 const TCS_FLATBUTTONS: u32 = 0x0008;
+const TCS_BOTTOM: u32 = 0x0002;
 const TCS_BUTTONS: u32 = 0x0100;
 const TCS_MULTILINE: u32 = 0x0200;
 const TCS_FIXEDWIDTH: u32 = 0x0400;
@@ -104,8 +105,10 @@ pub struct Tabs {
     extended: u32,
     /// TCM_SETPADDING: space either side of a label (and above it).
     padding: (i32, i32),
-    /// The first tab shown, while the tabs are scrolled (#917).
+    /// The first tab shown, while the tabs are scrolled (#917), and the
+    /// one the tabs were last laid out from (#969).
     first: usize,
+    laid_first: usize,
     /// The up-down that scrolls them (0: never needed yet), and whether
     /// it is shown: it is hidden, not destroyed, when the tabs fit again.
     updown: u32,
@@ -114,7 +117,7 @@ pub struct Tabs {
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: None, min_default: true, extended: 0, padding: (PADDING, 3), first: 0, updown: 0, scrolling: false }
+        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: None, min_default: true, extended: 0, padding: (PADDING, 3), first: 0, laid_first: 0, updown: 0, scrolling: false }
     }
 }
 
@@ -161,6 +164,16 @@ fn tab_height(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> i32 {
     (font_metrics(ctx, hwnd).0 + TAB_OVER_FONT).max(if tabs.image_list != 0 { image + TAB_OVER_IMAGE } else { 0 })
 }
 
+/// Where the tabs start down: 2, or with TCS_BOTTOM 2 above the client
+/// area's bottom (#969: "TCS_BOTTOM, 120 x 60: tabs 2,37..56,58").
+fn tab_top(ctx: &ApiContext, hwnd: u32, height: i32) -> i32 {
+    let (style, client) = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map_or((0, 0), |w| (w.style, user::client_size(w).1))
+    };
+    if style & TCS_BOTTOM != 0 && style & TCS_BUTTONS == 0 { client - 2 - height } else { 2 }
+}
+
 /// A TCS_FIXEDWIDTH tab's width: TCM_SETITEMSIZE's, else 96.
 fn fixed_width(style: u32, tabs: &Tabs) -> Option<i32> {
     (style & TCS_FIXEDWIDTH != 0).then(|| if tabs.item_size.0 > 0 { tabs.item_size.0 } else { FIXED_WIDTH })
@@ -205,7 +218,7 @@ fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let (top, height, gap) = if style & TCS_BUTTONS != 0 {
         (0, height + BUTTON_OVER_TAB, if style & TCS_FLATBUTTONS != 0 { FLAT_BUTTON_GAP } else { BUTTON_GAP })
     } else {
-        (2, height, 0)
+        (tab_top(ctx, hwnd, height), height, 0)
     };
     let mut x = 2;
     tabs.tabs
@@ -230,7 +243,7 @@ fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
 /// six tabs 54 wide scrolled by one, "tabs -52,2..2,22 2,2..56,22 ...").
 fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let mut rects = places(ctx, hwnd, tabs);
-    let by = if tabs.scrolling { rects.get(tabs.first).map_or(0, |r| r.left - 2) } else { 0 };
+    let by = if tabs.scrolling { rects.get(tabs.laid_first).map_or(0, |r| r.left - 2) } else { 0 };
     for rect in &mut rects {
         rect.left -= by;
         rect.right -= by;
@@ -276,7 +289,17 @@ fn client_width(ctx: &ApiContext, hwnd: u32) -> i32 {
 /// made the first time the tabs do not fit (not with TCS_MULTILINE or
 /// TCS_BUTTONS), put at the client area's right end, its range the tabs
 /// that can be first; hidden where it was when they fit again.
-fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+///
+/// The tabs are laid out from the first tab shown as it was, and only
+/// then is it brought into the new range, so that after tabs past the
+/// range are deleted or the control is made wider the rectangles keep
+/// the old scroll (none when that tab is gone) until the next change,
+/// as Windows' do (#969: tabs917, "scrolled by 3, then tabs deleted from
+/// the end, then the control made wider"). When they fit again after a
+/// resize (`sized`) the first tab shown and the up-down's position go
+/// back to 0; after a deletion both stay, and the tabs scroll from
+/// there when they no longer fit.
+fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sized: bool) {
     use crate::win32::updown::{UDM_SETPOS32, UDM_SETRANGE32};
     if ctx.shared.borrow().gui.window(hwnd).is_none() {
         return;
@@ -285,18 +308,29 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let width = client_width(ctx, hwnd);
     let range = if style(ctx, hwnd) & (TCS_MULTILINE | TCS_BUTTONS) != 0 { None } else { scroll_range(&places(ctx, hwnd, &tabs), width) };
     let mut updown = if ctx.shared.borrow().gui.window(tabs.updown).is_some_and(|w| w.parent == hwnd) { tabs.updown } else { 0 };
+    with_tabs(ctx, hwnd, |t| t.laid_first = t.first);
     let Some(last) = range else {
         if updown != 0 && tabs.scrolling {
             user::show_window(ctx, memory, updown, 0);
         }
         with_tabs(ctx, hwnd, |t| {
             t.scrolling = false;
-            t.first = 0;
+            if sized {
+                t.first = 0;
+            }
             t.updown = updown;
         });
+        if sized && updown != 0 {
+            user::send(ctx, memory, updown, UDM_SETPOS32, 0, 0);
+        }
         return;
     };
-    let (x, y) = (width - SCROLL_WIDTH, tab_height(ctx, hwnd, &tabs) - SCROLL_HEIGHT);
+    // At the client area's right, its bottom 2 above the tabs' bottom;
+    // with TCS_BOTTOM its top 2 under their top ("TCS_BOTTOM, 120 x 60:
+    // tabs 2,37..56,58 ...; up-down shown at 80,39..120,59").
+    let height = tab_height(ctx, hwnd, &tabs);
+    let y = if style(ctx, hwnd) & TCS_BOTTOM != 0 { tab_top(ctx, hwnd, height) + 2 } else { height - SCROLL_HEIGHT };
+    let x = width - SCROLL_WIDTH;
     if updown == 0 {
         let params = user::CreateParams { class: "msctls_updown32".into(), style: SCROLL_STYLE, parent: hwnd, x, y, width: SCROLL_WIDTH, height: SCROLL_HEIGHT, menu: SCROLL_ID, ..Default::default() };
         updown = user::create_window(ctx, memory, params);
@@ -325,6 +359,7 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, first: usize) {
     let updown = with_tabs(ctx, hwnd, |t| {
         t.first = first;
+        t.laid_first = first;
         t.updown
     });
     user::send(ctx, memory, updown, crate::win32::updown::UDM_SETPOS32, 0, first as u32);
@@ -474,13 +509,21 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let icon_width = crate::win32::comctl32::list_image(ctx, tabs.image_list, -1).0.map_or(16, |(w, _)| w);
     let widths = label_widths(ctx, hwnd, &tabs);
     let label_x = |index: usize, tab: &Tab, r: &Rect| label_start(&tabs, style, tab, r, widths[index], icon_width);
-    let tab_rect = |index: usize, rect: &Rect| if index as i32 == tabs.current { Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1) } else { *rect };
+    // (TCS_BOTTOM: the strip under the body, the selected tab grown
+    // down into it.)
+    let bottom = style & TCS_BOTTOM != 0 && style & TCS_BUTTONS == 0;
+    let tab_rect = |index: usize, rect: &Rect| match (index as i32 == tabs.current, bottom) {
+        (false, _) => *rect,
+        (true, false) => Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1),
+        (true, true) => Rect::new(rect.left - 2, rect.top - 1, rect.right + 2, rect.bottom + 2),
+    };
+    let body = if bottom { Rect::new(0, 0, width, (height - strip).max(2)) } else { Rect::new(0, strip, width, height.max(strip + 2)) };
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
             p.fill(Rect::new(0, 0, width, height), sys_color(15));
             // The body's raised edge, open under the selected tab.
-            p.raised_button(Rect::new(0, strip, width, height.max(strip + 2)));
+            p.raised_button(body);
             for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
                 let r = tab_rect(index, rect);
                 p.fill(r, sys_color(15));
@@ -614,7 +657,8 @@ fn hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> i32 {
 /// height; TCHT_ONITEM (6) on the rest of a tab. Windows, tabs917: tabs
 /// 54 wide labelled "Tab N" (36 wide, the padding 6): "0:-1,1 2:0,6
 /// 9:0,4 44:0,6 56:1,6 63:1,4 98:1,6 ..."; along y, "2:0,4 23:-1,1".
-/// (A tab with an image is not measured: its image answers 6 here.)
+/// TCHT_ONITEMICON (2) on a tab's image: from one past the padding to
+/// its end (#969, tabs968: images 16 wide, "2:0,6 9:0,2 24:0,6 31:0,4").
 fn hit_flags(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (i32, u32) {
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
     let Some(index) = rects(ctx, hwnd, &tabs).iter().position(|r| r.contains(x, y)) else { return (-1, 1) };
@@ -622,7 +666,9 @@ fn hit_flags(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (i32, u32) {
     let label = label_widths(ctx, hwnd, &tabs)[index];
     let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let start = label_start(&tabs, style(ctx, hwnd), &tabs.tabs[index], &rect, label, icon_width);
-    (index as i32, if x > start && x < start + label { 4 } else { 6 })
+    let icon = rect.left + tabs.padding.0;
+    let on_icon = tabs.image_list != 0 && tabs.tabs[index].image >= 0 && x > icon && x < icon + icon_width;
+    (index as i32, if on_icon { 2 } else if x > start && x < start + label { 4 } else { 6 })
 }
 
 // ── For a property sheet's tab control (#732) ──────────────────────────
@@ -712,6 +758,9 @@ pub fn current_tab(ctx: &ApiContext, hwnd: u32) -> i32 {
 pub fn frame_insets(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
     let strip = tab_height(ctx, hwnd, &tabs) + 2;
+    if style(ctx, hwnd) & TCS_BOTTOM != 0 {
+        return (2, 2, 2, strip + 2);
+    }
     (2, strip + 2, 2, 2)
 }
 
@@ -722,7 +771,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         0x1302 => with_tabs(ctx, hwnd, |t| t.image_list),
         0x1303 => {
             let old = with_tabs(ctx, hwnd, |t| std::mem::replace(&mut t.image_list, lparam));
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             old
         }
@@ -741,7 +790,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let Some(mut tab) = with_tabs(ctx, hwnd, |t| t.tabs.get(wparam as usize).cloned()) else { return 0 };
             apply(memory, &mut tab, lparam, wide);
             with_tabs(ctx, hwnd, |t| t.tabs[wparam as usize] = tab);
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             1
         }
@@ -763,7 +812,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 t.focus = t.current;
                 at as u32
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             at
         }
@@ -783,7 +832,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 }
                 true
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             u32::from(removed)
         }
@@ -794,7 +843,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 t.current = -1;
                 t.focus = -1;
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, true);
             invalidate(ctx, hwnd);
             1
         }
@@ -841,11 +890,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         0x1328 => {
             let tabs = with_tabs(ctx, hwnd, |t| t.clone());
             let strip = tab_height(ctx, hwnd, &tabs) + 2;
+            // (The tabs' strip is at the bottom with TCS_BOTTOM.)
+            let (above, below) = if style(ctx, hwnd) & TCS_BOTTOM != 0 { (0, strip) } else { (strip, 0) };
             if let Some(r) = gdi::read_rect(memory, lparam) {
                 let adjusted = if wparam != 0 {
-                    Rect::new(r.left - 2, r.top - strip - 2, r.right + 2, r.bottom + 2)
+                    Rect::new(r.left - 2, r.top - above - 2, r.right + 2, r.bottom + below + 2)
                 } else {
-                    Rect::new(r.left + 2, r.top + strip + 2, r.right - 2, r.bottom - 2)
+                    Rect::new(r.left + 2, r.top + above + 2, r.right - 2, r.bottom - below - 2)
                 };
                 let _ = gdi::write_rect(memory, lparam, adjusted);
             }
@@ -859,14 +910,14 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 t.item_size = (cx, cy);
                 old
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             (old.0 as u32 & 0xFFFF) | ((old.1 as u32) << 16)
         }
         // TCM_SETPADDING
         0x132B => {
             with_tabs(ctx, hwnd, |t| t.padding = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32));
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             0
         }
@@ -905,7 +956,7 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
                 }
                 old
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             invalidate(ctx, hwnd);
             old as u32
         }
@@ -946,14 +997,14 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // dialog leaves the arrows to it.
         0x0087 => 0x1 | 0x80,
         user::WM_SIZE => {
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, true);
             invalidate(ctx, hwnd);
             0
         }
         // WM_SETFONT: the labels' widths change.
         0x0030 => {
             let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll(ctx, memory, hwnd, false);
             answer
         }
         // The up-down's UDN_DELTAPOS goes on to the parent, whose answer
@@ -1426,11 +1477,11 @@ mod tests {
     /// the tabs a tab further); which tab TCM_SETCURSEL, the keys, a
     /// click on a tab cut off by the up-down and TCM_SETCURFOCUS scroll
     /// to; WM_HSCROLL from the program; tabs deleted while scrolled;
-    /// TCM_HITTEST's label; the default tab size (#968). Left out:
-    /// TCS_MULTILINE's rows, TCS_BOTTOM, and what Windows
-    /// shows after the tabs scrolled past the new range are deleted or
-    /// the control is made wider (its rectangles and its up-down
-    /// disagree there until the next change).
+    /// TCM_HITTEST's label; the default tab size (#968); TCS_BOTTOM, and
+    /// what Windows shows after the tabs scrolled past the new range are
+    /// deleted or the control is made wider (#969: its rectangles and its
+    /// up-down disagree there until the next change). Left out:
+    /// TCS_MULTILINE's rows.
     #[test]
     fn tabs_that_do_not_fit_scroll_with_an_up_down_as_windows_does() {
         for (ptr_size, mirrored) in [(4, false), (8, false), (4, true), (8, true)] {
@@ -1510,6 +1561,10 @@ mod tests {
             assert!(updown_of(&ctx, tabs).is_none(), "TCS_MULTILINE");
             let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | TCS_BUTTONS, (120, 28), 6, (54, 0));
             r.expect("TCS_BUTTONS, 120 x 28", &ctx, &mut host, tabs, false);
+            // (#969: the tabs along the bottom, the up-down 2 under their
+            // top.)
+            let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | TCS_BOTTOM, (120, 60), 6, (54, 0));
+            r.expect("TCS_BOTTOM, 120 x 60", &ctx, &mut host, tabs, false);
 
             // The up-down's buttons.
             let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (120, 28), 6, (54, 20));
@@ -1578,9 +1633,21 @@ mod tests {
             // Tabs deleted while scrolled.
             user::send(&ctx, &mut host, tabs, WM_HSCROLL, SB_THUMBPOSITION | 3 << 16, ud);
             r.expect("scrolled to 3", &ctx, &mut host, tabs, true);
-            for index in [5, 4] {
+            for index in [5, 4, 3, 2] {
                 user::send(&ctx, &mut host, tabs, 0x1308, index, 0);
                 r.expect(&format!("tab {index} deleted"), &ctx, &mut host, tabs, true);
+            }
+            // (#969: the tabs laid out from the first shown before, gone
+            // or not; the up-down's position kept while it is hidden.)
+            for at in 2..6 {
+                insert(&ctx, &mut host, tabs, at);
+            }
+            r.expect("six tabs again", &ctx, &mut host, tabs, false);
+            user::send(&ctx, &mut host, tabs, WM_HSCROLL, SB_THUMBPOSITION | 3 << 16, ud);
+            r.expect("scrolled to 3", &ctx, &mut host, tabs, true);
+            for width in [200, 280, 330, 400, 120] {
+                resize(&ctx, &mut host, tabs, width);
+                r.expect(&format!("{width} wide"), &ctx, &mut host, tabs, false);
             }
             user::send(&ctx, &mut host, tabs, 0x1309, 0, 0);
             r.expect("TCM_DELETEALLITEMS", &ctx, &mut host, tabs, false);
@@ -1645,7 +1712,7 @@ mod tests {
 
     /// The next line of `oracle` that starts with `label` (trimmed), and
     /// its tabs: what follows "rows 1;".
-    fn line968(oracle: &'static str, from: &mut usize, label: &str) -> &'static str {
+    fn line968<'a>(oracle: &'a str, from: &mut usize, label: &str) -> &'a str {
         let lines: Vec<&str> = oracle.lines().collect();
         while *from < lines.len() {
             let line = lines[*from].trim_start();
@@ -1700,6 +1767,43 @@ mod tests {
             assert_eq!(tabs968(&ctx, &mut host, tabs), line968(ORACLE968, at, name), "{name}");
             if along != 0 {
                 assert_eq!(hits(&ctx, &mut host, tabs, 12, along), line968(ORACLE968, at, "TCM_HITTEST along x at y 12 (item, flags)"), "{name}");
+            }
+        }
+    }
+
+    /// #968, #969: an image list makes each tab with an image its image's
+    /// width and a padding wider, as high as the images and 3 when that
+    /// is more than the font's height and 5 (32 high: 35), and TCM_HITTEST
+    /// answers TCHT_ONITEMICON (2) on the image, one past the padding to
+    /// its end. Windows: tabs968's "images" lines (16 x 16, 32 x 32,
+    /// 8 x 8, 16 x 30; TCM_SETMINTABWIDTH 0).
+    #[test]
+    fn a_tabs_image_is_hit_and_sized_as_on_windows() {
+        let lines: Vec<&str> = ORACLE968.lines().skip_while(|l| l.trim_start() != "images:").collect();
+        let mut at = 0;
+        for (width, height) in [(16, 16), (32, 32), (8, 8), (16, 30)] {
+            let (ctx, mut host, tabs) = control968(0, false);
+            let list = 0x00A1_0001;
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width, height, ..Default::default() });
+            user::send(&ctx, &mut host, tabs, 0x1303, 0, list);
+            with_tabs(&ctx, tabs, |t| t.tabs.iter_mut().for_each(|tab| tab.image = 0));
+            for step in ["", "TCM_SETMINTABWIDTH 0"] {
+                if !step.is_empty() {
+                    user::send(&ctx, &mut host, tabs, 0x1331, 0, 0);
+                }
+                let label = if step.is_empty() { format!("an image list {width} x {height}, every tab image 0") } else { step.to_string() };
+                let ours = tabs968(&ctx, &mut host, tabs);
+                // (Past the up-down Windows' layout and OTW's agree too;
+                // the probe printed what it laid out.)
+                let theirs = line968(&lines.join("\n"), &mut at, &label).to_string();
+                assert_eq!(ours, theirs, "{width} x {height}: {label}");
+                let line = lines.iter().skip(at).find(|l| l.trim_start().starts_with("TCM_HITTEST along x")).unwrap();
+                let windows = line.split_once(": ").unwrap().1;
+                let ours = hits(&ctx, &mut host, tabs, 12, 1000);
+                assert!(ours.starts_with(windows), "{width} x {height} {label}:\n ours {ours}\n Windows {windows}");
+                if (width, height) != (16, 16) {
+                    break;
+                }
             }
         }
     }
