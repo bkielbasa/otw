@@ -11041,7 +11041,7 @@ mod tests {
             let on_screen = user::window_screen_rect(&ctx.shared.borrow().gui, BAR);
             let mut program = Program::default();
             for x in [on_screen.right - 8, on_screen.left + 8, on_screen.right - 30] {
-                let click = RawInput::Button { x, y: (on_screen.top + on_screen.bottom) / 2, button: 0, down: true };
+                let click = crate::win32::RawInput::Button { x, y: (on_screen.top + on_screen.bottom) / 2, button: 0, down: true };
                 let message = crate::win32::inputhook::raw_message(&ctx.shared.borrow().gui, BAR, &click).unwrap();
                 scrollbar_proc(&ctx, &mut program, BAR, message.message, message.wparam, message.lparam);
             }
