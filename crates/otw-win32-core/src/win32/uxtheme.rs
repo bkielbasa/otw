@@ -3,9 +3,11 @@
 //! Microsoft.Windows.Common-Controls 6, or an activation context made
 //! from one, as Windows Forms' `Application.EnableVisualStyles` makes)
 //! see a theme: `IsAppThemed` is true, `OpenThemeData` gives handles for
-//! the common classes, and the parts draw, measure and colour themselves
-//! as [`look`] says. Every other program sees none, as before (Windows
-//! 95's classic look), since a program that asks takes its themed path.
+//! the classes Windows' style has, whose parts are there, measure and
+//! take fonts as Windows' ([`parts`], measured) and draw and colour
+//! themselves as [`look`] says (OTW's look). Every other program sees
+//! none, as before (Windows 95's classic look), since a program that asks
+//! takes its themed path.
 //!
 //! A theme handle is a class: [`HANDLE_BASE`] plus the class's index.
 
@@ -16,6 +18,8 @@ use crate::platform::prelude::*;
 
 pub mod draw;
 pub mod look;
+pub mod metrics;
+pub mod parts;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -398,7 +402,9 @@ mod tmt {
     pub const CONTENTALIGNMENT: u32 = 4006;
     pub const VALIGN: u32 = 4007;
     pub const GLYPHTYPE: u32 = 4012;
+    pub const FONT: u32 = 210;
     pub const CAPTIONFONT: u32 = 801;
+    pub const MSGBOXFONT: u32 = 805;
     pub const ICONTITLEFONT: u32 = 806;
 }
 
@@ -463,51 +469,66 @@ pub fn theme_bool(class: Class, part: i32, state: i32, property: u32) -> Option<
     }
 }
 
-/// GetThemeMargins' answer (left, right, top, bottom).
+/// GetThemeMargins' answer (left, right, top, bottom): Windows' sizing
+/// and content margins for the part, where it has them ([`parts`]).
 pub fn theme_margins(class: Class, part: i32, state: i32, property: u32) -> Option<(i32, i32, i32, i32)> {
-    part_look(class, part, state)?;
+    let row = parts::find(class.name(), part, state)?;
+    let wide = |m: [i16; 4]| (i32::from(m[0]), i32::from(m[1]), i32::from(m[2]), i32::from(m[3]));
     match property {
-        tmt::CONTENTMARGINS => Some(look::content_margins(class, part)),
-        tmt::SIZINGMARGINS => {
-            let b = look::border_size(class, part, state);
-            Some((b, b, b, b))
-        }
+        tmt::CONTENTMARGINS => row.content.map(wide),
+        tmt::SIZINGMARGINS => row.sizing.map(wide),
         tmt::CAPTIONMARGINS => Some((0, 0, 0, 0)),
         _ => None,
     }
 }
 
 /// GetThemePartSize's answer: TS_MIN (0), TS_TRUE (1) or TS_DRAW (2),
-/// with the rectangle it will be drawn in, if given.
-pub fn part_size(class: Class, part: i32, state: i32, kind: u32, rect: Option<Rect>) -> Option<(i32, i32)> {
-    part_look(class, part, state)?;
-    let own = look::true_size(class, part, state.max(1));
-    Some(match (kind, own, rect) {
-        // The smallest it can be: its border and content margins.
-        (0, None, _) => {
-            let (l, r, t, b) = look::content_margins(class, part);
-            let border = look::border_size(class, part, state) * 2;
-            ((l + r).max(border), (t + b).max(border))
-        }
-        (_, Some(size), _) => size,
-        (2, None, Some(rect)) => (rect.width(), rect.height()),
-        _ => {
-            let border = look::border_size(class, part, state) * 2;
-            (border, border)
-        }
-    })
+/// with the rectangle it will be drawn in, if given; Windows' sizes
+/// ([`parts::size`]), or the HRESULT Windows fails with.
+pub fn part_size(class: Class, part: i32, state: i32, kind: u32, rect: Option<Rect>) -> Result<(i32, i32), u32> {
+    parts::size(class.name(), part, state, kind, rect.map(|r| (r.width(), r.height())))
+}
+
+/// The part's content margins (none: 0).
+fn content_margins(class: Class, part: i32, state: i32) -> (i32, i32, i32, i32) {
+    theme_margins(class, part, state, tmt::CONTENTMARGINS).unwrap_or_default()
 }
 
 /// Content rectangle: the bounds less the content margins.
-pub fn content_rect(class: Class, part: i32, bounds: Rect) -> Rect {
-    let (l, r, t, b) = look::content_margins(class, part);
+pub fn content_rect(class: Class, part: i32, state: i32, bounds: Rect) -> Rect {
+    let (l, r, t, b) = content_margins(class, part, state);
     Rect::new(bounds.left + l, bounds.top + t, bounds.right - r, bounds.bottom - b)
 }
 
 /// The rectangle around a content rectangle (GetThemeBackgroundExtent).
-pub fn extent_rect(class: Class, part: i32, content: Rect) -> Rect {
-    let (l, r, t, b) = look::content_margins(class, part);
+pub fn extent_rect(class: Class, part: i32, state: i32, content: Rect) -> Rect {
+    let (l, r, t, b) = content_margins(class, part, state);
     Rect::new(content.left - l, content.top - t, content.right + r, content.bottom + b)
+}
+
+/// GetThemeFont(TMT_FONT): the part's font in Windows' style, as a
+/// LOGFONTW written to `out` (the message font's, with the part's face,
+/// height, weight and slant).
+fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class, part: i32, state: i32, property: u32, out: u32) -> u32 {
+    let Some((height, weight, italic)) = (property == tmt::FONT).then(|| parts::find(class.name(), part, state).and_then(|row| row.font)).flatten() else {
+        return E_PROP_ID_UNSUPPORTED;
+    };
+    if out == 0 {
+        return E_POINTER;
+    }
+    let result = sys_font(ctx, memory, tmt::MSGBOXFONT, out);
+    if result != S_OK {
+        return result;
+    }
+    let _ = memory.write_u32(out, i32::from(height) as u32);
+    let _ = memory.write_u32(out + 16, weight as u32);
+    let _ = memory.write_bytes(out + 20, &[u8::from(italic)]);
+    let mut face = [0u8; 64];
+    for (i, unit) in parts::FONT_FACE.encode_utf16().enumerate() {
+        face[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+    let _ = memory.write_bytes(out + 28, &face);
+    S_OK
 }
 
 /// Draw a part into the DC: its rectangle and clip rectangle in logical
@@ -697,7 +718,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             S_OK
         }
-        "IsThemePartDefined" => u32::from(class().is_some_and(|class| look::defined(class, int(1), int(2)))),
+        // Windows' parts (the state is not looked at).
+        "IsThemePartDefined" => u32::from(class().is_some_and(|class| parts::defined(class.name(), int(1)))),
         "IsThemeBackgroundPartiallyTransparent" => {
             u32::from(class().and_then(|class| part_look(class, int(1), int(2))).is_none_or(|look| look.partly_transparent()))
         }
@@ -790,9 +812,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(class) = class() else { return ok(E_HANDLE) };
             let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
             let out = if name == "GetThemeBackgroundContentRect" {
-                content_rect(class, int(2), rect)
+                content_rect(class, int(2), int(3), rect)
             } else {
-                extent_rect(class, int(2), rect)
+                extent_rect(class, int(2), int(3), rect)
             };
             if gdi::write_rect(memory, args[5], out).is_none() {
                 return ok(E_POINTER);
@@ -818,12 +840,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (theme, hdc, part, state, rect, TS_*, &SIZE)
             let Some(class) = class() else { return ok(E_HANDLE) };
             match part_size(class, int(2), int(3), args[5], read_rect(memory, args[4])) {
-                Some((w, h)) => {
+                Ok((w, h)) => {
                     let _ = memory.write_u32(args[6], w as u32);
                     let _ = memory.write_u32(args[6] + 4, h as u32);
                     S_OK
                 }
-                None => E_PROP_ID_UNSUPPORTED,
+                Err(error) => error,
             }
         }
         "GetThemeMargins" => {
@@ -881,9 +903,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 || theme_margins(class, part, state, property).is_some();
             write_int(memory, args[4], if found { 2 } else { 4 })
         }
-        // No fonts of their own (as Windows 10's parts): the DC's font
-        // stays.
-        "GetThemeFont" | "GetThemePosition" | "GetThemeRect" | "GetThemeIntList" | "GetThemeString" | "GetThemeFilename"
+        // (theme, hdc, part, state, property, &LOGFONTW).
+        "GetThemeFont" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            theme_font(ctx, memory, class, int(2), int(3), args[4], args[5])
+        }
+        "GetThemePosition" | "GetThemeRect" | "GetThemeIntList" | "GetThemeString" | "GetThemeFilename"
         | "GetThemeSysInt" | "GetThemeSysString" => E_PROP_ID_UNSUPPORTED,
         "GetThemeTransitionDuration" => {
             // (theme, part, from, to, property, &duration): no animation.

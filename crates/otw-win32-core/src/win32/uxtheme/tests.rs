@@ -546,3 +546,158 @@ fn dwm_get_colorization_color_is_the_accents() {
     }
     theme::set_mode(theme::Mode::Dark);
 }
+
+// ── Windows' parts, sizes, margins and fonts (#488) ─────────────────────
+
+/// Every class Windows' style opens, every part it has and every state
+/// that answers differently (scripts/windows-oracle/theme488.c, Server
+/// 2022), replayed through the functions: OpenThemeData,
+/// IsThemePartDefined, GetThemePartSize (TS_MIN, TS_TRUE, TS_DRAW in a
+/// 100x40 rectangle), GetThemeMargins (sizing, content) and GetThemeFont.
+#[test]
+fn parts_measure_as_windows() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let parts = WINDOWS_2022.split("== dark").next().unwrap();
+    let mut theme = 0;
+    let mut part = 0;
+    let (mut classes, mut rows) = (0, 0);
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 100, 40));
+    for line in parts.lines() {
+        if let Some(rest) = line.strip_prefix("class ") {
+            let (name, open) = rest.split_once(" open=").unwrap();
+            if name.contains("::") {
+                theme = 0;
+                continue;
+            }
+            let list = wide(&mut memory, 0x100, name);
+            theme = ux(&ctx, &mut memory, "OpenThemeData", &[0, list]);
+            assert_eq!(u32::from(theme != 0), open.parse::<u32>().unwrap(), "{line}");
+            if theme != 0 {
+                assert_eq!(class_of(theme).map(Class::name), Some(name), "{line}");
+                classes += 1;
+            }
+            continue;
+        }
+        if theme == 0 {
+            continue;
+        }
+        let (state, fields) = if let Some(rest) = line.strip_prefix("part ") {
+            let mut words = rest.splitn(4, ' ');
+            let _class = words.next();
+            part = words.next().unwrap().parse().unwrap();
+            let defined = words.next().unwrap();
+            let defined: u32 = defined.strip_prefix("def=").unwrap().parse().unwrap();
+            assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[theme, part, 0]), defined, "{line}");
+            (1, words.next().unwrap())
+        } else if let Some(rest) = line.strip_prefix("  state ") {
+            let (state, fields) = rest.split_once(' ').unwrap();
+            (state.parse::<u32>().unwrap(), fields)
+        } else {
+            continue;
+        };
+        let want = |name: &str| fields.split(' ').find_map(|f| f.strip_prefix(name).and_then(|f| f.strip_prefix('='))).unwrap();
+        // GetThemeFont's face has a space in it: the font field is the
+        // text between "font=" and " text=".
+        let font_want = &fields[fields.find(" font=").unwrap() + 6..fields.find(" text=").unwrap()];
+        for (kind, name) in [(0, "min"), (1, "true"), (2, "draw")] {
+            let rect = if kind == 2 { 0x300 } else { 0 };
+            let hr = ux(&ctx, &mut memory, "GetThemePartSize", &[theme, 0, part, state, rect, kind, 0x200]);
+            let got = if hr == S_OK {
+                alloc::format!("{}x{}", memory.read_u32(0x200).unwrap() as i32, memory.read_u32(0x204).unwrap() as i32)
+            } else {
+                alloc::format!("{hr:08X}")
+            };
+            assert_eq!(got, want(name), "{name}: {line}");
+        }
+        for (property, name) in [(tmt::SIZINGMARGINS, "sizing"), (tmt::CONTENTMARGINS, "content")] {
+            let hr = ux(&ctx, &mut memory, "GetThemeMargins", &[theme, 0, part, state, property, 0x300, 0x200]);
+            let got = if hr == S_OK {
+                let m: Vec<String> = (0..4).map(|i| (memory.read_u32(0x200 + i * 4).unwrap() as i32).to_string()).collect();
+                m.join(",")
+            } else {
+                "-".into()
+            };
+            assert_eq!(got, want(name), "{name}: {line}");
+        }
+        let hr = ux(&ctx, &mut memory, "GetThemeFont", &[theme, 0, part, state, 210, 0x400]);
+        let got = if hr == S_OK {
+            let face = memory.read_bytes(0x400 + 28, 64).unwrap();
+            let face: Vec<u16> = face.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            let byte = memory.read_bytes(0x400 + 20, 1).unwrap()[0];
+            alloc::format!("{}/{}/{}/{}", String::from_utf16_lossy(&face), memory.read_u32(0x400).unwrap() as i32, memory.read_u32(0x410).unwrap(), byte)
+        } else {
+            "-".into()
+        };
+        assert_eq!(got, font_want, "font: {line}");
+        rows += 1;
+    }
+    assert_eq!(classes, 41);
+    assert_eq!(rows, 853);
+}
+
+/// The classes Windows' style has not (PAGE, TRAYNOTIFY, COMBOBOXEX, ...)
+/// open no theme, as there.
+#[test]
+fn classes_windows_has_not_open_no_theme() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let closed: Vec<&str> = WINDOWS_2022.lines().filter_map(|l| l.strip_prefix("class ")?.strip_suffix(" open=0")).collect();
+    assert!(closed.contains(&"PAGE") && closed.contains(&"COMBOBOXEX"), "{closed:?}");
+    for name in closed {
+        let list = wide(&mut memory, 0x100, name);
+        assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, list]), 0, "{name}");
+    }
+    // The table's classes are the style's, in the handles' order.
+    for (index, class) in look::CLASSES.iter().enumerate() {
+        assert_eq!(class.index() as usize, index);
+        assert_eq!(Class::named(class.name()), Some(*class));
+    }
+}
+
+/// The parts of the classes new to the style look as their roles in
+/// Windows' style: headings and links in the accent, panels filled, text
+/// parts with nothing to draw but text; menus in OTW's palette.
+#[test]
+fn new_classes_draw_in_otws_colours() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let colour = |memory: &mut Sparse, class: Class, part: u32, state: u32, property: u32| {
+        assert_eq!(ux(&ctx, memory, "GetThemeColor", &[handle(class), part, state, property, 0x200]), S_OK, "{class:?} {part} {state}");
+        gfx::colorref_to_rgb(memory.read_u32(0x200).unwrap())
+    };
+    // TEXT_MAININSTRUCTION, TEXT_BODYTEXT, TEXT_HYPERLINKTEXT (disabled).
+    assert_eq!(colour(&mut memory, Class::TextStyle, 1, 1, tmt::TEXTCOLOR), theme::accent_strong());
+    assert_eq!(colour(&mut memory, Class::TextStyle, 4, 1, tmt::TEXTCOLOR), look::INK);
+    assert_eq!(colour(&mut memory, Class::TextStyle, 6, 4, tmt::TEXTCOLOR), look::INK_DISABLED);
+    assert_eq!(colour(&mut memory, Class::Link, 1, 1, tmt::TEXTCOLOR), theme::accent_strong());
+    // TDLG_PRIMARYPANEL white, TDLG_SECONDARYPANEL a face.
+    assert_eq!(look::look(Class::TaskDialog, 1, 1).unwrap().fill, Some(look::FIELD));
+    assert_eq!(look::look(Class::TaskDialog, 9, 1).unwrap().fill, Some(look::FACE_DISABLED));
+    assert_eq!(look::look(Class::TaskDialog, 2, 1).unwrap().fill, None, "the main instruction: text only");
+    // Menus: a hot item in the palette's highlight, a disabled one's
+    // text dimmed.
+    assert_eq!(look::look(Class::Menu, 14, 2).unwrap().fill, Some(theme::menu_hot()));
+    assert_eq!(look::look(Class::Menu, 14, 1).unwrap().fill, None);
+    assert_eq!(look::look(Class::Menu, 14, 3).unwrap().text, theme::text_disabled());
+    assert_eq!(look::look(Class::Menu, 9, 1).unwrap().fill, Some(theme::surface()));
+    // Headings take Windows' fonts: TEXT_MAININSTRUCTION is 16 high,
+    // TEXT_BODYTITLE bold.
+    let text = handle(Class::TextStyle);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeFont", &[text, 0, 1, 1, 210, 0x400]), S_OK);
+    assert_eq!(memory.read_u32(0x400), Some(-16i32 as u32));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeFont", &[text, 0, 3, 1, 210, 0x400]), S_OK);
+    assert_eq!(memory.read_u32(0x410), Some(700));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeFont", &[text, 0, 1, 1, 9999, 0x400]), E_PROP_ID_UNSUPPORTED);
+    // Drawn into a DC, a panel fills and a text part draws nothing.
+    let (dc, bits) = dib_dc(&ctx, &mut memory);
+    let fill = api(&ctx, &mut memory, "GDI32.dll", "GetStockObject", &[4]); // BLACK_BRUSH
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 40, 30));
+    api(&ctx, &mut memory, "USER32.dll", "FillRect", &[dc, 0x300, fill]);
+    gdi::write_rect(&mut memory, 0x310, Rect::new(0, 0, 20, 30));
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[handle(Class::TaskDialog), dc, 1, 1, 0x310, 0]), S_OK);
+    gdi::write_rect(&mut memory, 0x320, Rect::new(20, 0, 40, 30));
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[handle(Class::TaskDialog), dc, 2, 1, 0x320, 0]), S_OK);
+    assert_eq!(pixel(&mut memory, bits, 10, 15), look::FIELD);
+    assert_eq!(pixel(&mut memory, bits, 30, 15), 0);
+}

@@ -699,6 +699,9 @@ pub struct ControlState {
     /// Button check state (BST_*), static icon handle, etc.
     pub check: u32,
     pub pressed: bool,
+    /// BUTTON in a themed program: the pointer is over it (PBS_HOT,
+    /// CBS_*HOT) until WM_MOUSELEAVE.
+    pub hot: bool,
     /// EDIT: caret byte offset and selection anchor.
     pub caret: usize,
     pub anchor: usize,

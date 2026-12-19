@@ -435,8 +435,9 @@ fn paint_command_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
     let pressed = window.control.pressed;
     let extras = window.control.button.clone();
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
-    let face = (pressed || focused || window.style & 0xF == 0xF)
-        .then(|| crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, themed_push_state(disabled, pressed, true)))
+    let hot = window.control.hot;
+    let face = (pressed || focused || hot || window.style & 0xF == 0xF)
+        .then(|| crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, themed_push_state(disabled, pressed, true, hot)))
         .flatten();
     with_client(ctx, hwnd, |p| {
         if let gfx::Fill::Solid(color) = fill {
@@ -515,7 +516,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
         0 | 1 if ctx.shared.borrow().uxtheme.themed => {
             // A themed program (comctl32 6): the theme's push button.
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
-            let state = themed_push_state(disabled, pressed, kind == 1 || focused);
+            let state = themed_push_state(disabled, pressed, kind == 1 || focused, window.control.hot);
             let look = crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, state);
             let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
             with_client(ctx, hwnd, |p| {
@@ -639,7 +640,7 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             // A themed program (comctl32 6): the theme's box.
             let themed_box = ctx.shared.borrow().uxtheme.themed.then(|| {
                 use crate::win32::uxtheme::look::{look, Class};
-                look(Class::Button, if radio { 2 } else { 3 }, themed_check_state(check, pressed, disabled, radio))
+                look(Class::Button, if radio { 2 } else { 3 }, themed_check_state(check, pressed, disabled, radio, window.control.hot))
             }).flatten();
             with_client(ctx, hwnd, |p| {
                 if let gfx::Fill::Solid(color) = fill {
@@ -763,13 +764,46 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
     }
 }
 
+/// Whether a button of style `kind` shows the pointer over it: in a
+/// themed program (comctl32 6), push buttons, check boxes, radio buttons
+/// and command links do (PBS_HOT, CBS_*HOT, RBS_*HOT), as Windows'.
+fn hot_tracks(kind: u32) -> bool {
+    matches!(kind, 0..=6 | 9 | 0xE | 0xF)
+}
+
+/// The pointer moved over a button without the button pressed: a themed
+/// one turns hot and asks for WM_MOUSELEAVE (TrackMouseEvent TME_LEAVE, as
+/// Windows' buttons do) to turn back.
+fn hot_track(ctx: &ApiContext, hwnd: u32, kind: u32) {
+    if !crate::win32::uxtheme::themed(ctx) || !hot_tracks(kind) {
+        return;
+    }
+    let turned = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        let Some(w) = gui.window_mut(hwnd) else { return };
+        if w.disabled || w.control.hot {
+            false
+        } else {
+            w.control.hot = true;
+            gui.mouse_leave = hwnd;
+            true
+        }
+    };
+    if turned {
+        redraw(ctx, hwnd);
+    }
+}
+
 /// The theme's push button state (BP_PUSHBUTTON): disabled, pressed,
 /// defaulted (the default button, or the focused one), normal.
-pub fn themed_push_state(disabled: bool, pressed: bool, default: bool) -> i32 {
+pub fn themed_push_state(disabled: bool, pressed: bool, default: bool, hot: bool) -> i32 {
     if disabled {
         4
     } else if pressed {
         3
+    } else if hot {
+        2
     } else if default {
         5
     } else {
@@ -779,7 +813,7 @@ pub fn themed_push_state(disabled: bool, pressed: bool, default: bool) -> i32 {
 
 /// The theme's check box or radio button state: unchecked, checked, mixed
 /// (check boxes only) x normal, hot, pressed, disabled.
-pub fn themed_check_state(check: u32, pressed: bool, disabled: bool, radio: bool) -> i32 {
+pub fn themed_check_state(check: u32, pressed: bool, disabled: bool, radio: bool, hot: bool) -> i32 {
     let base = match check & 3 {
         0 => 0,
         2 if !radio => 8,
@@ -789,6 +823,8 @@ pub fn themed_check_state(check: u32, pressed: bool, disabled: bool, radio: bool
         4
     } else if pressed {
         3
+    } else if hot {
+        2
     } else {
         1
     }
@@ -1324,6 +1360,7 @@ fn button_proc(
         }
         WM_MOUSEMOVE => {
             if ctx.shared.borrow().gui.capture != hwnd {
+                hot_track(ctx, hwnd, kind);
                 return 0;
             }
             let (cw, ch) = ctx
@@ -1383,6 +1420,14 @@ fn button_proc(
         }
         WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE => {
             redraw(ctx, hwnd);
+            0
+        }
+        // The pointer left a themed button that showed it over it.
+        user::WM_MOUSELEAVE => {
+            let was = ctx.shared.borrow_mut().gui.window_mut(hwnd).is_some_and(|w| core::mem::take(&mut w.control.hot));
+            if was {
+                redraw(ctx, hwnd);
+            }
             0
         }
         WM_GETDLGCODE => match kind {
@@ -11134,6 +11179,69 @@ mod tests {
         assert_eq!(s.get(35, 35), Some(background));
     }
 
+    /// In a themed program a button shows the pointer over it (PBS_HOT,
+    /// CBS_UNCHECKEDHOT, #488): WM_MOUSEMOVE turns it hot and asks for
+    /// WM_MOUSELEAVE, which turns it back. Classic and disabled buttons
+    /// do not.
+    #[test]
+    fn themed_buttons_show_the_pointer_over_them() {
+        use crate::win32::uxtheme::look;
+        for (themed, disabled) in [(true, false), (false, false), (true, true)] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = Sparse::default();
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 200, height: 100, ..Default::default() });
+            for (hwnd, style, y) in [(0x30, 0, 10), (0x31, 3, 50)] {
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                    hwnd,
+                    parent: 0x20,
+                    class: "Button".into(),
+                    style: WS_CHILD | WS_VISIBLE | style,
+                    x: 10,
+                    y,
+                    width: 75,
+                    height: if style == 0 { 23 } else { 15 },
+                    visible: true,
+                    disabled,
+                    ..Default::default()
+                });
+            }
+            let hot = |ctx: &ApiContext, hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().control.hot;
+            let paint = |ctx: &ApiContext, memory: &mut Sparse| {
+                let hdc = crate::win32::user::dispatch(ctx, memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[0x30], 0).unwrap().value;
+                paint_button(ctx, memory, 0x30, hdc);
+                paint_button(ctx, memory, 0x31, hdc);
+                let shared = ctx.shared.borrow();
+                let s = shared.gdi.surfaces.get(&0x20).unwrap();
+                (s.get(10 + 37, 10 + 11), s.get(10, 50 + 8), s.get(10 + 6, 50 + 8))
+            };
+            let leave = |ctx: &ApiContext, memory: &mut Sparse, hwnd: u32| {
+                button_proc(ctx, memory, hwnd, crate::win32::user::WM_MOUSELEAVE, 0, 0);
+            };
+            button_proc(&ctx, &mut memory, 0x30, WM_MOUSEMOVE, 0, make_long(5, 5));
+            assert_eq!(hot(&ctx, 0x30), themed && !disabled, "themed {themed} disabled {disabled}");
+            if !(themed && !disabled) {
+                assert_eq!(ctx.shared.borrow().gui.mouse_leave, 0);
+                continue;
+            }
+            assert_eq!(ctx.shared.borrow().gui.mouse_leave, 0x30, "WM_MOUSELEAVE asked for");
+            let (face, _, _) = paint(&ctx, &mut memory);
+            assert_eq!(face, Some(look::FACE_HOT), "PBS_HOT");
+            leave(&ctx, &mut memory, 0x30);
+            assert!(!hot(&ctx, 0x30));
+            let (face, _, _) = paint(&ctx, &mut memory);
+            assert_eq!(face, Some(look::FACE));
+            // A check box: its box's outline in the accent while hot.
+            button_proc(&ctx, &mut memory, 0x31, WM_MOUSEMOVE, 0, make_long(5, 5));
+            assert!(hot(&ctx, 0x31));
+            let (_, outline, inside) = paint(&ctx, &mut memory);
+            assert_eq!((outline, inside), (Some(crate::win32::theme::accent()), Some(look::FIELD)), "CBS_UNCHECKEDHOT");
+            leave(&ctx, &mut memory, 0x31);
+            let (_, outline, _) = paint(&ctx, &mut memory);
+            assert_eq!(outline, Some(look::LINE));
+        }
+    }
+
     #[test]
     fn a_themed_program_draws_its_buttons_and_check_boxes_through_the_theme() {
         // A program using comctl32 6 (#480): push buttons, check boxes and
@@ -11179,14 +11287,17 @@ mod tests {
                 assert_eq!(s.get(10, 50 + 2), Some(0x7A7A7A), "a classic box's outline");
             }
         }
-        assert_eq!(themed_push_state(true, true, true), 4);
-        assert_eq!(themed_push_state(false, true, true), 3);
-        assert_eq!(themed_push_state(false, false, true), 5);
-        assert_eq!(themed_push_state(false, false, false), 1);
-        assert_eq!(themed_check_state(0, false, false, false), 1);
-        assert_eq!(themed_check_state(1, true, false, false), 7);
-        assert_eq!(themed_check_state(2, false, true, false), 12, "mixed, disabled");
-        assert_eq!(themed_check_state(2, false, false, true), 5, "a radio button has no mixed state");
+        assert_eq!(themed_push_state(true, true, true, true), 4);
+        assert_eq!(themed_push_state(false, true, true, true), 3);
+        assert_eq!(themed_push_state(false, false, true, true), 2, "hot");
+        assert_eq!(themed_push_state(false, false, true, false), 5);
+        assert_eq!(themed_push_state(false, false, false, false), 1);
+        assert_eq!(themed_check_state(0, false, false, false, false), 1);
+        assert_eq!(themed_check_state(0, false, false, false, true), 2, "unchecked hot");
+        assert_eq!(themed_check_state(1, false, false, true, true), 6, "checked hot");
+        assert_eq!(themed_check_state(1, true, false, false, true), 7);
+        assert_eq!(themed_check_state(2, false, true, false, true), 12, "mixed, disabled");
+        assert_eq!(themed_check_state(2, false, false, true, false), 5, "a radio button has no mixed state");
     }
 
     #[test]

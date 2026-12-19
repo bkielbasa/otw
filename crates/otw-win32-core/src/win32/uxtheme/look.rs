@@ -35,9 +35,35 @@ pub enum Class {
     Window,
     Tooltip,
     ListBox,
+    // The classes Windows' style has besides (#488): their parts measure
+    // as Windows' (`parts`) and look as their roles say.
+    Menu,
+    TextStyle,
+    TaskDialog,
+    AeroWizard,
+    Navigation,
+    Link,
+    ExplorerBar,
+    Flyout,
+    MonthCal,
+    DatePicker,
+    ControlPanel,
+    Globals,
+    DragDrop,
+    StartPanel,
+    TaskBand,
+    EmptyMarkup,
+    Taskbar,
+    Static,
+    SearchEditBox,
+    BreadcrumbBar,
+    ListViewPopup,
+    ItemsView,
+    PreviewPane,
+    DwmWindow,
 }
 
-pub const CLASSES: [Class; 17] = [
+pub const CLASSES: [Class; 41] = [
     Class::Button,
     Class::Edit,
     Class::ScrollBar,
@@ -55,6 +81,30 @@ pub const CLASSES: [Class; 17] = [
     Class::Window,
     Class::Tooltip,
     Class::ListBox,
+    Class::Menu,
+    Class::TextStyle,
+    Class::TaskDialog,
+    Class::AeroWizard,
+    Class::Navigation,
+    Class::Link,
+    Class::ExplorerBar,
+    Class::Flyout,
+    Class::MonthCal,
+    Class::DatePicker,
+    Class::ControlPanel,
+    Class::Globals,
+    Class::DragDrop,
+    Class::StartPanel,
+    Class::TaskBand,
+    Class::EmptyMarkup,
+    Class::Taskbar,
+    Class::Static,
+    Class::SearchEditBox,
+    Class::BreadcrumbBar,
+    Class::ListViewPopup,
+    Class::ItemsView,
+    Class::PreviewPane,
+    Class::DwmWindow,
 ];
 
 impl Class {
@@ -63,26 +113,19 @@ impl Class {
     pub fn named(name: &str) -> Option<Class> {
         let name = name.trim();
         let name = name.rsplit("::").next().unwrap_or(name);
-        Some(match name.to_ascii_uppercase().as_str() {
-            "BUTTON" => Class::Button,
-            "EDIT" => Class::Edit,
-            "SCROLLBAR" => Class::ScrollBar,
-            "TAB" => Class::Tab,
-            "PROGRESS" => Class::Progress,
-            "TOOLBAR" => Class::Toolbar,
-            "REBAR" => Class::Rebar,
-            "HEADER" => Class::Header,
-            "LISTVIEW" => Class::ListView,
-            "TREEVIEW" => Class::TreeView,
-            "COMBOBOX" => Class::ComboBox,
-            "STATUS" => Class::Status,
-            "SPIN" => Class::Spin,
-            "TRACKBAR" => Class::TrackBar,
-            "WINDOW" => Class::Window,
-            "TOOLTIP" => Class::Tooltip,
-            "LISTBOX" => Class::ListBox,
-            _ => return None,
-        })
+        let name = name.to_ascii_uppercase();
+        CLASSES.iter().copied().find(|class| class.name() == name)
+    }
+
+    /// The class's name, as Windows' style (and OpenThemeData) has it.
+    pub fn name(self) -> &'static str {
+        super::metrics::CLASSES[self.index() as usize]
+    }
+
+    /// Whether the class is one OTW's style had before #488, whose parts
+    /// have looks of their own; the others look as their roles say.
+    pub fn own_look(self) -> bool {
+        self.index() < 17
     }
 
     pub fn index(self) -> u32 {
@@ -680,73 +723,65 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             3 => item(3),
             _ => item(5),
         },
+
+        // ── MENU (as OTW's own menus: the palette's) ──
+        // MENU_BARBACKGROUND, MENU_POPUPBACKGROUND.
+        (Class::Menu, 7) | (Class::Menu, 9) => Look::new().fill(theme::surface()).text(theme::text()),
+        // MENU_BARITEM: normal, hot, pushed, disabled, disabled hot,
+        // disabled pushed.
+        (Class::Menu, 8) => {
+            let look = if matches!(state, 2 | 3) { Look::new().fill(theme::menu_hot()).radius(2) } else { Look::new() };
+            look.text(if state >= 4 { theme::text_disabled() } else { theme::text() })
+        }
+        // MENU_POPUPBORDERS.
+        (Class::Menu, 10) => Look::new().border(theme::border()).text(theme::text()),
+        // MENU_POPUPCHECK: a check mark or a bullet, normal or disabled.
+        (Class::Menu, 11) => {
+            let color = if state % 2 == 0 { theme::text_disabled() } else { theme::text() };
+            Look::new().glyph(if state >= 3 { Glyph::Dot } else { Glyph::Check }, color)
+        }
+        // MENU_POPUPCHECKBACKGROUND, MENU_POPUPGUTTER: none (OTW's
+        // menus have no gutter).
+        (Class::Menu, 12) | (Class::Menu, 13) => Look::new(),
+        // MENU_POPUPITEM: normal, hot, disabled, disabled hot.
+        (Class::Menu, 14) => {
+            let look = if matches!(state, 2 | 4) { Look::new().fill(theme::menu_hot()).radius(2) } else { Look::new() };
+            look.text(if state >= 3 { theme::text_disabled() } else { theme::text() })
+        }
+        // MENU_POPUPSEPARATOR.
+        (Class::Menu, 15) => Look::new().glyph(Glyph::Separator(false), theme::border()),
+        // MENU_POPUPSUBMENU: normal, disabled.
+        (Class::Menu, 16) => Look::new().glyph(Glyph::Chevron(3), if state == 2 { theme::text_disabled() } else { theme::text() }),
+        // MENU_SYSTEMCLOSE, MAXIMIZE, MINIMIZE, RESTORE: normal, disabled.
+        (Class::Menu, 17..=20) => {
+            let glyph = [theme::GLYPH_CLOSE, theme::GLYPH_MAXIMIZE, theme::GLYPH_MINIMIZE, theme::GLYPH_RESTORE][(part - 17) as usize];
+            Look::new().glyph(Glyph::Caption(glyph), if state == 2 { theme::text_disabled() } else { theme::text() })
+        }
+        // The other classes new to the style: as Windows' parts' roles.
+        (class, _) if !class.own_look() => role_look(class, part, state)?,
         _ => return None,
     })
 }
 
-/// Whether the style has the part (and state; state 0 means any).
-pub fn defined(class: Class, part: i32, state: i32) -> bool {
-    part >= 0 && state >= 0 && look(class, part, state.max(1)).is_some()
-}
-
-/// The part's own size (`GetThemePartSize` TS_TRUE), for parts that have
-/// one; others are as large as they are drawn.
-pub fn true_size(class: Class, part: i32, state: i32) -> Option<(i32, i32)> {
-    let _ = state;
-    Some(match (class, part) {
-        (Class::Button, 2) | (Class::Button, 3) | (Class::Button, 8) | (Class::Button, 9) => (13, 13),
-        (Class::Button, 7) => (20, 20),
-        (Class::ScrollBar, 1) => (17, 17),
-        (Class::ScrollBar, 2) => (17, 17),
-        (Class::ScrollBar, 3) => (17, 17),
-        (Class::ScrollBar, 8) | (Class::ScrollBar, 9) => (8, 8),
-        (Class::ScrollBar, 10) => (17, 17),
-        (Class::Toolbar, 4) => (12, 22),
-        (Class::Toolbar, 5) => (6, 6),
-        (Class::Toolbar, 6) => (6, 6),
-        (Class::Toolbar, 7) => (9, 6),
-        (Class::Rebar, 1) => (5, 20),
-        (Class::Rebar, 2) => (20, 5),
-        (Class::Rebar, 4) => (13, 20),
-        (Class::Rebar, 5) => (20, 13),
-        (Class::Header, 4) => (9, 5),
-        (Class::Header, 5) | (Class::Header, 6) | (Class::Header, 7) => (16, 16),
-        (Class::ListView, 8) | (Class::ListView, 9) => (16, 16),
-        (Class::TreeView, 2) | (Class::TreeView, 4) => (9, 9),
-        (Class::ComboBox, 1) | (Class::ComboBox, 6) | (Class::ComboBox, 7) => (17, 17),
-        (Class::Status, 3) => (12, 12),
-        (Class::Spin, 1) | (Class::Spin, 2) => (15, 11),
-        (Class::Spin, 3) | (Class::Spin, 4) => (11, 15),
-        (Class::TrackBar, 1) => (4, 4),
-        (Class::TrackBar, 2) => (4, 4),
-        (Class::TrackBar, 3) | (Class::TrackBar, 4) | (Class::TrackBar, 5) => (11, 20),
-        (Class::TrackBar, 6) | (Class::TrackBar, 7) | (Class::TrackBar, 8) => (20, 11),
-        (Class::TrackBar, 9) => (1, 4),
-        (Class::TrackBar, 10) => (4, 1),
-        (Class::Window, 13..=24) => (26, 17),
-        (Class::Tooltip, 5) => (10, 10),
-        _ => return None,
+/// A part of a class new to the style (#488), from the roles of
+/// Windows' colours for it: its text in OTW's ink, dimmed ink or accent;
+/// a field's or a face's fill where Windows fills it; nothing else drawn
+/// (Windows draws images there).
+fn role_look(class: Class, part: i32, state: i32) -> Option<Look> {
+    use super::parts::{self, Fill, Ink};
+    let row = parts::find(class.name(), part, state)?;
+    let text = match row.ink {
+        Ink::Dim => INK_DISABLED,
+        Ink::Accent => theme::accent_strong(),
+        Ink::OnDark => FIELD,
+        Ink::None | Ink::Text => INK,
+    };
+    let look = Look::new().text(text);
+    Some(match row.fill {
+        Fill::Field => look.fill(FIELD),
+        Fill::Face => look.fill(FACE_DISABLED),
+        Fill::None => look,
     })
-}
-
-/// Content margins (left, right, top, bottom): where a part's content
-/// (text, an icon) goes inside its rectangle.
-pub fn content_margins(class: Class, part: i32) -> (i32, i32, i32, i32) {
-    match (class, part) {
-        (Class::Button, 1) | (Class::Button, 11) => (3, 3, 3, 3),
-        (Class::Button, 4) | (Class::Button, 10) => (4, 4, 4, 4),
-        (Class::Edit, 1) | (Class::Edit, 5..=9) => (1, 1, 1, 1),
-        (Class::ComboBox, 4) | (Class::ComboBox, 5) => (2, 2, 2, 2),
-        (Class::ListBox, 1..=4) => (1, 1, 1, 1),
-        (Class::Tab, 1..=8) => (6, 6, 2, 2),
-        (Class::Tab, 9) => (1, 1, 1, 1),
-        (Class::Progress, 1) | (Class::Progress, 2) | (Class::Progress, 11) | (Class::Progress, 12) => (1, 1, 1, 1),
-        (Class::Toolbar, 1..=4) => (3, 3, 3, 3),
-        (Class::Header, 1..=3) => (4, 4, 0, 1),
-        (Class::Tooltip, 1..=4) => (6, 6, 3, 3),
-        (Class::Spin, 1..=4) => (1, 1, 1, 1),
-        _ => (0, 0, 0, 0),
-    }
 }
 
 /// The width of the part's outline (TMT_BORDERSIZE): 1 where it has one.
@@ -804,10 +839,9 @@ mod tests {
         ];
         for (class, list) in parts {
             for &part in list {
-                assert!(defined(class, part, 0), "{class:?} part {part}");
-                assert!(defined(class, part, 1), "{class:?} part {part} state 1");
+                assert!(look(class, part, 1).is_some(), "{class:?} part {part} state 1");
             }
-            assert!(!defined(class, 99, 1), "{class:?} has no part 99");
+            assert!(look(class, 99, 1).is_none(), "{class:?} has no part 99");
         }
     }
 
@@ -888,17 +922,7 @@ mod tests {
     }
 
     #[test]
-    fn sizes_and_margins() {
-        assert_eq!(true_size(Class::Button, 3, 1), Some((13, 13)));
-        assert_eq!(true_size(Class::Button, 2, 5), Some((13, 13)));
-        assert_eq!(true_size(Class::Button, 1, 1), None, "a push button is as large as drawn");
-        assert_eq!(true_size(Class::ScrollBar, 1, 1), Some((17, 17)));
-        assert_eq!(true_size(Class::TreeView, 2, 1), Some((9, 9)));
-        assert_eq!(true_size(Class::TrackBar, 3, 1), Some((11, 20)));
-        assert_eq!(true_size(Class::TrackBar, 6, 1), Some((20, 11)));
-        assert_eq!(content_margins(Class::Button, 1), (3, 3, 3, 3));
-        assert_eq!(content_margins(Class::Edit, 1), (1, 1, 1, 1));
-        assert_eq!(content_margins(Class::ScrollBar, 6), (0, 0, 0, 0));
+    fn border_sizes() {
         assert_eq!(border_size(Class::Button, 1, 1), 1);
         assert_eq!(border_size(Class::Progress, 5, 1), 0);
     }
