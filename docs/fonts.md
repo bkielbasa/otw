@@ -250,7 +250,7 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   font, the face's own pixels around the linked ones, lpDx, the extents
   and DrawTextW); `mixtext_lines_measure_alike_in_every_text_function` in
   `crates/otw-win32-dwrite/src/win32/usp10/gdi_tests.rs` makes the checks
-  of MIXTEXT.EXE (`scripts/guests/mixtext.c`, a program to run by hand):
+  of MIXTEXT.EXE (a program run by hand, deleted in #1048):
   every measure of such lines agrees, in a bitmap and a TrueType font.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in

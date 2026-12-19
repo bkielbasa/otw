@@ -3753,7 +3753,7 @@ mod unicode_paths {
         });
     }
 
-    /// IDLIST.EXE and IDLIST32.EXE's `unicode_files` (scripts/guests/idlist.c,
+    /// IDLIST.EXE and IDLIST32.EXE's `unicode_files` (idlist.c until #1048,
     /// #706) step by step, without the programs: a file named in Polish, a
     /// folder in Polish and Japanese made the current one, a file named
     /// with an emoji written relative to it, found by pattern, sized,

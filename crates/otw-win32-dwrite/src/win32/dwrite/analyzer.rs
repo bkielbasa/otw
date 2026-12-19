@@ -1815,7 +1815,7 @@ mod tests {
         }
     }
 
-    /// The lines of DWBIDI.EXE and DWBIDI32.EXE (scripts/guests/dwbidi.c;
+    /// The lines of DWBIDI.EXE and DWBIDI32.EXE (dwbidi.c until #1048;
     /// #808, #813): name, text, right to left, and every code unit's
     /// explicit and resolved level as digits. Windows' answers (run
     /// 50305170450 for the strings asked there, Wine's test_AnalyzeBidi

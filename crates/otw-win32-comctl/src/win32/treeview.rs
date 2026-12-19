@@ -3795,7 +3795,7 @@ mod tests {
         static COUNTED: core::cell::Cell<i32> = const { core::cell::Cell::new(0) };
     }
 
-    /// What TVSORT.EXE and TVSORT32.EXE (scripts/guests/tvsort.c, #724)
+    /// What TVSORT.EXE and TVSORT32.EXE (tvsort.c until #1048, #724)
     /// print of their first tree, line by line as on Windows (the
     /// comments quote them): "Fruit" with "pear", "Apple", "banana" ("z",
     /// "a"), "apple", "0", "cherry", then "Animals" with "cat", each
@@ -3869,7 +3869,7 @@ mod tests {
         }
     }
 
-    /// TVSORT's hidden tree (scripts/guests/tvsort.c, #724, #759), 100 x
+    /// TVSORT's hidden tree (tvsort.c until #1048, #724, #759), 100 x
     /// 100: "p" with 20 children, keys 0..19, sorted by functions that
     /// do not order: "always 1 20 190", "random 1 20 190" (a running
     /// counter), "nested 1 0 21" (a sort from inside fails, the outer one
@@ -3933,7 +3933,7 @@ mod tests {
         }
     }
 
-    /// TVSORT's second tree (scripts/guests/tvsort.c, #733), whose texts
+    /// TVSORT's second tree (tvsort.c until #1048, #733), whose texts
     /// are all the parent's (LPSTR_TEXTCALLBACK, TVN_GETDISPINFOA by the
     /// lParams): "Birds" (cChildren I_CHILDRENCALLBACK, answered 1),
     /// "Mammals" (expanded: "zebra", "lion", "Kangaroo") and "Fish"
@@ -4002,7 +4002,7 @@ mod tests {
         }
     }
 
-    /// TVSORT's third tree (scripts/guests/tvsort.c, #746, #754, #755):
+    /// TVSORT's third tree (tvsort.c until #1048, #746, #754, #755):
     /// "Night" (expanded: "owl", "moon") and "Day" ("sun"). "colors -1
     /// -1 4202512 4202512 -1 -1 -1 65535 65535 -1 0 0 255": the
     /// background's and the text's GET, SET (the old one back), GET, SET

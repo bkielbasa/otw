@@ -3532,7 +3532,7 @@ mod tests {
         crate::win32::shares::with(|s| s.release(owner.0, None));
     }
 
-    /// #893: what FILEDLG.EXE and FILEDLG32.EXE (scripts/guests/filedlg.c)
+    /// #893: what FILEDLG.EXE and FILEDLG32.EXE (filedlg.c until #1048)
     /// printed for their `multi`, `idlist`, `reject`, `small` and `old`
     /// cases, the lines Windows gives too: hooks that drive the dialog
     /// themselves (CDM_SETCONTROLTEXT or SetDlgItemText of File name as

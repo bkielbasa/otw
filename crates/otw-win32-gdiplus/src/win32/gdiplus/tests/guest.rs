@@ -1,11 +1,11 @@
-//! GDIP.EXE's checks (scripts/guests/gdip.c), made here of the flat API
+//! GDIP.EXE's checks (gdip.c until #1048), made here of the flat API
 //! itself: what the program checked on OTW when tests/gdiplus_vm.rs ran it
 //! (#56, #169, #170, #178, #179, #187, #188; #893), one test for each of
 //! its functions and one for the scene it painted in its window. The
 //! values are the program's, which Windows passes (scripts/windows-oracle
-//! runs it there). Its pictures (scripts/guests/gdip_images.py's output,
-//! and the two JPEGs ImageMagick made of quad.ppm, as GDIP.EXE holds them)
-//! are in testdata/gdip.
+//! runs it there). Its pictures (the output of gdip_images.py, deleted
+//! with it in #1048, and the two JPEGs ImageMagick made of quad.ppm, as
+//! GDIP.EXE held them) are in testdata/gdip.
 
 #[allow(unused_imports)]
 use crate::platform as std;

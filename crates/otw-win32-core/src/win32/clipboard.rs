@@ -2815,7 +2815,7 @@ mod tests {
         end(&other2);
     }
 
-    /// DELAYCB.EXE and DELAYCB32.EXE (scripts/guests/delaycb.c, #519) step
+    /// DELAYCB.EXE and DELAYCB32.EXE (delaycb.c until #1048, #519) step
     /// by step, without the program or its two child processes: the owner
     /// promises Unicode text and a format of its own; a second process
     /// finds both (and CF_TEXT) there and its GetClipboardData asks the

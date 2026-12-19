@@ -2253,7 +2253,7 @@ mod tests {
         assert_eq!(memory.read_bytes(0xa00, length as usize + 1).unwrap(), b"Caf\xE9 \x80 \xE9t\xE9\0");
     }
 
-    /// PSHEET.EXE's FormatMessageW (scripts/guests/psheet.c, #767):
+    /// PSHEET.EXE's FormatMessageW (psheet.c until #1048, #767):
     /// FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY of
     /// "Błąd: %1!s!" with a Japanese insert: "formatmessage 14 same".
     #[test]

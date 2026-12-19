@@ -32,10 +32,6 @@
  * bare-metal kernel, read back from its disk image); the exit code is 0
  * when all worked, else the last error.
  *
- * ACLADMIN.EXE is the same program with a manifest asking for
- * administrators' rights (requireAdministrator), so the shell starts it
- * elevated after asking.
- *
  * Built by scripts/build-acl-guest.sh with llvm-mingw's clang, without a
  * C library. */
 #include <windows.h>

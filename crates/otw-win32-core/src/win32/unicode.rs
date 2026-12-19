@@ -3155,7 +3155,7 @@ mod tests {
         }
     }
 
-    /// CHARMSG.EXE and CHARMSG32.EXE (scripts/guests/charmsg.c, #691) line
+    /// CHARMSG.EXE and CHARMSG32.EXE (charmsg.c until #1048, #691) line
     /// by line, without the program: "’éż" typed four times, fetched with
     /// GetMessageA, GetMessageW, GetMessageA and PeekMessageW in turn and
     /// dispatched with the same letter's DispatchMessage, into an ANSI
@@ -4827,7 +4827,7 @@ pub fn version_matches(memory: &mut dyn GuestMemory, args: &[u32], wide: bool, o
 
 /// CompareString, lstrcmp, LCMapString(LCMAP_SORTKEY), CompareStringOrdinal
 /// and FindNLSString as 32- and 64-bit programs call them (#700): what
-/// COLLATE.EXE and COLLATE32.EXE (scripts/guests/collate.c) check when
+/// COLLATE.EXE and COLLATE32.EXE (collate.c until #1048) check when
 /// they are run (on Windows too), without the programs: the
 /// `collate_guest_*` tests hold all of their tables.
 #[cfg(test)]
@@ -5006,7 +5006,7 @@ mod nls_api_tests {
         }
     }
 
-    // COLLATE.EXE's tables (scripts/guests/collate.c), which it checks on
+    // COLLATE.EXE's tables (collate.c until #1048), which it checks on
     // Windows too: Wine's tests of these functions that pass on Windows
     // (dlls/kernel32/tests/locale.c), Microsoft's examples of the flags
     // and #700's. 368 checks a program; all of them are below, asked as

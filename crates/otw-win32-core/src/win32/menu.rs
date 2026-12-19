@@ -3659,7 +3659,7 @@ mod unicode_text {
         assert!(matches!(lines[0].1.as_ref().unwrap().line, FaceLine::Mixed(_)), "the accelerator's Ż linked too");
     }
 
-    /// PSHEET.EXE's MENU resource 200 (scripts/guests/psheet.rc): "&Żółw"
+    /// PSHEET.EXE's MENU resource 200 (psheet.rc until #1048): "&Żółw"
     /// { "&Zażółć\tCtrl+Ż" (2001), "日本語(&J)" (2002), a separator,
     /// "Emoji 😀 ✓" (2003) }, "&Plik ✓" { "&Koniec" (2010) }.
     fn psheet_menu() -> Vec<u8> {
@@ -3747,7 +3747,7 @@ mod unicode_text {
         }
     }
 
-    /// What PSHEET.EXE and PSHEET32.EXE (scripts/guests/psheet.c, #771)
+    /// What PSHEET.EXE and PSHEET32.EXE (psheet.c until #1048, #771)
     /// print of their menus, line by line as on Windows (the comments
     /// quote them: "menu WHAT N same" is GetMenuStringW's or
     /// GetMenuItemInfoW's length N and the text whole; "menua" the A

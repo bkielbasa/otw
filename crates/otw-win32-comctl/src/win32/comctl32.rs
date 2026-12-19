@@ -14841,7 +14841,7 @@ mod tests {
         })
     }
 
-    /// What LVSORT.EXE and LVSORT32.EXE (scripts/guests/lvsort.c, #712,
+    /// What LVSORT.EXE and LVSORT32.EXE (lvsort.c until #1048, #712,
     /// #725) print of their sorted lists and of callbacks that do not
     /// order, line by line as on Windows: where each item of an
     /// LVS_SORTASCENDING and an LVS_SORTDESCENDING list went and their
@@ -14936,7 +14936,7 @@ mod tests {
         }
     }
 
-    /// LVSORT's report list of files (scripts/guests/lvsort.c, #712), its
+    /// LVSORT's report list of files (lvsort.c until #1048, #712), its
     /// column titles clicked as the real-program test clicked them:
     /// "Name" twice (LVM_SORTITEMS: the callback gets the lParams and
     /// compares the names without case, up and then down), "Size" once
@@ -15068,7 +15068,7 @@ mod tests {
         }
     }
 
-    /// What HEADERS.EXE and HEADERS32.EXE (scripts/guests/headers.c,
+    /// What HEADERS.EXE and HEADERS32.EXE (headers.c until #1048,
     /// #608, #619, #626) are told of their header, line by line, driven
     /// as the real-program test drove it: a SysHeader32 with HDS_BUTTONS
     /// | HDS_FILTERBAR | HDS_CHECKBOXES | HDS_OVERFLOW in a 360 x 220
@@ -15251,7 +15251,7 @@ mod tests {
         }
     }
 
-    /// HEADERS.EXE's list view (scripts/guests/headers.c, #636): a report
+    /// HEADERS.EXE's list view (headers.c until #1048, #636): a report
     /// list with LVS_EX_CHECKBOXES, "File" (150), "one" and "two", whose
     /// header has HDS_CHECKBOXES and HDF_CHECKBOX on its title. The
     /// title's checkbox clicked: the list keeps the click (no
@@ -15297,7 +15297,7 @@ mod tests {
         }
     }
 
-    /// LVDRAG.EXE's list (scripts/guests/lvdrag.c): a report view, one
+    /// LVDRAG.EXE's list (lvdrag.c until #1048): a report view, one
     /// column 200 wide, its four files.
     fn lvdrag_list(ptr_size: u32, style: u32) -> (ApiContext, Program, u32) {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT | 0x8 | style);
@@ -15333,7 +15333,7 @@ mod tests {
         program.take().into_iter().map(|s| (s.0, s.1)).collect()
     }
 
-    /// What `LVDRAG.EXE begindrag` (scripts/guests/lvdrag.c, #741, #743)
+    /// What `LVDRAG.EXE begindrag` (lvdrag.c until #1048, #741, #743)
     /// tells of its list, driven as the real-program test drove it; the
     /// comments quote its lines. An item clicked, one added with Ctrl, a
     /// range with Shift, one more with Ctrl; a press on a selected item
@@ -15444,7 +15444,7 @@ mod tests {
         }
     }
 
-    /// `LVDRAG.EXE virtual` (scripts/guests/lvdrag.c, #765): a virtual
+    /// `LVDRAG.EXE virtual` (lvdrag.c until #1048, #765): a virtual
     /// list of 100 million rows, as the real-program test drove it; the
     /// comments quote the guest's lines ("all": LVN_ITEMCHANGED of row
     /// -1, "od": LVN_ODSTATECHANGED, each with uNewState and uOldState).
@@ -15551,7 +15551,7 @@ mod tests {
         Pages { memory: Sparse::default(), ctx: ctx.clone(), told: Vec::new(), refuses: 1, killed: 0 }
     }
 
-    /// What PSHEET.EXE and PSHEET32.EXE (scripts/guests/psheet.c, #732)
+    /// What PSHEET.EXE and PSHEET32.EXE (psheet.c until #1048, #732)
     /// print of their property sheet's pages, in order, driven as the
     /// real-program test drove it (the comments quote the lines; the
     /// guest's page 4, added with PSM_ADDPAGE, is the third page here):

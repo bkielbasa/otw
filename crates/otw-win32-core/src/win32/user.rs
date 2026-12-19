@@ -18830,9 +18830,9 @@ mod tests {
         }
     }
 
-    /// PSHEET.EXE's string table (scripts/guests/psheet.rc, ids 101 to
+    /// PSHEET.EXE's string table (psheet.rc until #1048, ids 101 to
     /// 103: Polish, Japanese, an emoji) read as the guest reads it
-    /// (scripts/guests/psheet.c, #767), with what it prints on Windows:
+    /// (psheet.c until #1048, #767), with what it prints on Windows:
     /// "loadstring 101 17 same", "loadstring 102 8 same", "loadstring 103
     /// 10 same", "loadstringcut 4 same" (a 5-unit buffer), "loadstringptr
     /// 10 same" (no buffer: a pointer to the resource's text),

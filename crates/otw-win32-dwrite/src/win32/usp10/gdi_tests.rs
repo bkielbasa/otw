@@ -1362,7 +1362,7 @@ fn a_controls_draw_text_line_is_kerned_and_the_tabbed_functions_are_it() {
     assert!(!core_gdi::draw_text_line_as_set(&ctx, &mut memory, raster, 4, 8, &units, None));
 }
 
-/// What `MIXTEXT.EXE test` checked (scripts/guests/mixtext.c; #708,
+/// What `MIXTEXT.EXE test` checked (mixtext.c until #1048; #708,
 /// #719), with the same calls on a memory DC, as a 32- and a 64-bit
 /// process: in the stock System font, "Segoe UI" (-16) and "MS Shell
 /// Dlg" (-11) each of its four lines is as wide for
@@ -1479,7 +1479,7 @@ fn mixtext_lines_measure_alike_in_every_text_function() {
     }
 }
 
-/// What DWBIDI.EXE drew (scripts/guests/dwbidi.c; #808, #813): a line
+/// What DWBIDI.EXE drew (dwbidi.c until #1048; #808, #813): a line
 /// put in display order by AnalyzeBidi's resolved levels (rule L2: from
 /// the highest level down to the lowest odd one every run at that level
 /// or above reversed, brackets at odd levels mirrored, the format

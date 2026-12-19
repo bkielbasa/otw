@@ -692,7 +692,7 @@ mod tests {
 }
 
 /// ATTRIB.EXE and ATTRIB32.EXE's `attr`, `short`, `pattern` and `times`
-/// cases (scripts/guests/attrib.c; #772, #773, #775, #738, #752, #778,
+/// cases (attrib.c until #1048; #772, #773, #775, #738, #752, #778,
 /// #784) line by line, without the programs: the same calls in the same
 /// order on a host drive C:, as a 32- and a 64-bit program makes them,
 /// saying what the guest says. (Its `msvcrt` and `ucrt` cases, #789, are

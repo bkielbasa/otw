@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    /// IDLIST.EXE and IDLIST32.EXE's shell checks (scripts/guests/idlist.c
+    /// IDLIST.EXE and IDLIST32.EXE's shell checks (idlist.c until #1048
     /// `test`, #663 and #703), without the programs, for "a.txt" and for a
     /// name the code page cannot say: ILCreateFromPathW's list resolves
     /// with SHGetPathFromIDListW; SHBindToParent gives the file's folder

@@ -8958,7 +8958,7 @@ mod tests {
         assert_eq!(row(&ctx, &mut memory, dc, 0, 2), [GREEN, WHITE]);
     }
 
-    // ── What GDIBLT.EXE checked besides (scripts/guests/gdiblt.c, #893) ──
+    // ── What GDIBLT.EXE checked besides (gdiblt.c until #1048, #893) ──
     //
     // The guest's other checks are the tests above, value for value; these
     // are the ones it made that no test here did.
