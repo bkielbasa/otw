@@ -1434,6 +1434,76 @@ fn the_marks_items_scripts_and_levels_are_windows() {
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// ScriptItemizeOpenType's items of the marks' texts (#911), every row
+/// Windows answered (run 50482272516, uspprobe's `tags9` lines): each
+/// item's position, level and direction, its script where OTW numbers
+/// Windows' one, and its OpenType tag.
+#[test]
+fn script_itemize_open_types_marks_are_windows() {
+    let script_of = |windows: u16| match windows {
+        1 => Some(CR),
+        2 => Some(PUNCTUATION),
+        3 => Some(PUNCTUATION2),
+        4 => Some(NUMERIC),
+        5 => Some(LATIN),
+        7 => Some(GREEK),
+        8 => Some(CYRILLIC),
+        9 => Some(ARMENIAN),
+        10 => Some(GEORGIAN),
+        23 => Some(CONTROL),
+        24 => Some(HEBREW),
+        26 => Some(ARABIC),
+        27 => Some(ARABIC_NUMERIC),
+        30 => Some(SYRIAC),
+        31 => Some(THAI),
+        34 => Some(DEVANAGARI),
+        66 => Some(THAANA),
+        73 => Some(DIACRITICAL),
+        _ => None,
+    };
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in include_str!("testdata/tags911-windows.txt").lines() {
+        // "tags9 NAME (HEX) level L: hr=00000000 [0 script 5 level 2 rtl 0 tag latn] ..."
+        let (name, rest) = line.strip_prefix("tags9 ").unwrap().split_once(" (").unwrap();
+        let (text, rest) = rest.split_once(") level ").unwrap();
+        let (level, items) = rest.split_once(": hr=00000000").unwrap();
+        let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+        let level: u16 = level.parse().unwrap();
+        let expected: Vec<(usize, u16, u8, bool, String)> = items
+            .split('[')
+            .skip(1)
+            .map(|item| {
+                let w: Vec<&str> = item.trim().trim_end_matches(']').split(' ').collect();
+                (w[0].parse().unwrap(), w[2].parse().unwrap(), w[4].parse().unwrap(), w[6] == "1", w[8].replace('-', "\0"))
+            })
+            .collect();
+        if open_type_unrelated(name, &text) {
+            continue;
+        }
+        checked += 1;
+        let got = itemize_open_type(&text, &state(level));
+        let same = got.len() == expected.len()
+            && got.iter().zip(&expected).all(|(it, (pos, script, lvl, rtl, tag))| {
+                let known = script_of(*script);
+                it.pos == *pos && it.analysis.level() == *lvl && it.analysis.rtl() == *rtl && known.is_none_or(|s| s == it.analysis.script() && item_tag(s) == tag.as_bytes())
+            });
+        if !same {
+            let got: Vec<(usize, u16, u8, bool)> = got.iter().map(|it| (it.pos, it.analysis.script(), it.analysis.level(), it.analysis.rtl())).collect();
+            wrong.push(format!("{name} {level}: {got:?}, Windows {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!(checked, 662);
+}
+
+/// Rows of `tags911-windows.txt` that are #912's: a mark of
+/// Devanagari, Thai, Han or kana and a variation selector alone, and
+/// the joiners.
+fn open_type_unrelated(_name: &str, text: &[u16]) -> bool {
+    (text.len() == 1 && matches!(text[0], 0x093C | 0x0E31 | 0x0E47 | 0x302A | 0x3099 | 0xFE00..=0xFE0F)) || text.iter().any(|u| matches!(u, 0x200B..=0x200D))
+}
+
 /// The marked item's own script (#889): its SCRIPT_PROPERTIES are those
 /// of Windows' script 73 (run 50362900312, the `scripts` line: lang 9,
 /// complex, fNeedsCaretInfo, fCDM, fAmbiguousCharSet), and its item is

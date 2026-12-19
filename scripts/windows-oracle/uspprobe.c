@@ -1859,6 +1859,7 @@ static void gcp_clusters(const char *face_name) {
 
 /* One text's items for the marks of #889: with a SCRIPT_CONTROL at
    paragraph level 0 and 1, without one, and their OpenType tags. */
+static int tags_only;
 static void mark_row(const char *name, const WCHAR *s, int shaped) {
     SCRIPT_CONTROL control = {0};
     SCRIPT_STATE state = {0};
@@ -1866,6 +1867,25 @@ static void mark_row(const char *name, const WCHAR *s, int shaped) {
     OPENTYPE_TAG tags[32] = {0};
     int count = 0, n = lstrlenW(s);
     char what[96];
+    if (tags_only) {
+        /* The ninth round (#911): ScriptItemizeOpenType's items alone,
+           with their levels. */
+        for (int level = 0; level < 2; level++) {
+            memset(tags, 0, sizeof tags);
+            state.uBidiLevel = level;
+            HRESULT hr = ScriptItemizeOpenType(s, n, 31, &control, &state, items, tags, &count);
+            printf("tags9 %s (", name);
+            hex(s, n);
+            printf(") level %d: hr=%08lx", level, hr);
+            for (int i = 0; i < count; i++) {
+                DWORD t = tags[i];
+                printf(" [%d script %d level %d rtl %d tag %c%c%c%c]", items[i].iCharPos, items[i].a.eScript, items[i].a.s.uBidiLevel, items[i].a.fRTL, t & 0xff ? (int)(t & 0xff) : '-',
+                       t >> 8 & 0xff ? (int)(t >> 8 & 0xff) : '-', t >> 16 & 0xff ? (int)(t >> 16 & 0xff) : '-', t >> 24 ? (int)(t >> 24) : '-');
+            }
+            printf("\n");
+        }
+        return;
+    }
     sprintf(what, "marks5 %s", name);
     for (int level = 0; level < 2; level++)
         items_with(what, s, level, 0, 0, 1);
@@ -1932,6 +1952,8 @@ static void more_marks(void) {
         sprintf(name, "%04x", marks[k]);
         mark_row(name, s, 0);
     }
+    if (tags_only)
+        return;
     const SCRIPT_PROPERTIES **props = 0;
     int count = 0;
     ScriptGetProperties(&props, &count);
@@ -2510,6 +2532,150 @@ static void eighth(const char *self, const char *fonts, HFONT tahoma, HFONT deja
     flagged(self, fonts, 0, 6000);
 }
 
+/* The ninth round (#913): where ScriptShape puts a dotted circle under a
+   mark that has no letter. Each item of each text, ScriptShape in visual
+   and in logical order, ScriptPlace's advances and offsets. */
+static void circles(const char *face_name) {
+    static const WCHAR *texts[] = {L"\x064e", L"\x05b0", L"\x0301", L"\x0483", L"\x0e31", L"\x093c", L"\x0651\x064e", L"\x064e\x064e", L"\x05b0\x05bc", L"\x0670", L"\x0653",
+                                   L"\x064e\x0628", L"\x05b0\x05d0", L"\x0301" L"a", L" \x064e", L" \x05b0", L" \x0301", L"\x0628 \x064e", L"\x05d0 \x05b0", L"\x0628 \x064e\x0628",
+                                   L"\x00a0\x064e", L"\x25cc\x064e", L"\x25cc\x05b0", L"\x0640\x064e", L"\x200d\x064e", L"\x200c\x064e", L"\x0628\x200c\x064e", L"\x0661\x064e",
+                                   L"\x060c\x064e", L"\x0644\x0627\x064e\x0628", L"\x0644\x0627\x064e\x064e", L"\x0628\x064e", L"\x0628\x064e\x064e", L"\x05d0\x05b0", L"\x0e01\x0e31",
+                                   L"\x0e31\x0e01", L"\x0627\x0644\x0644\x0647\x064e", L"\x0644\x0627\x0651", L"\x0644\x0644\x0627\x064e", L"\x0628\x0644\x0627\x064e", L"\x05d0\x064e",
+                                   L"\x0628\x05b0", L"\x06dd", L"\x06de", L"\x0628\x0301", L"\x00a0\x05b0", L"\x200d\x05b0", L"\x05be\x05b0", L"\x05d0\x200d\x05b0", L"\x05f3\x05b0",
+                                   L"\x05f0\x05b0", L"\xfb2a\x05b0", L"\x05d0\x05b0\x05bc", L"\x05d0 \x05b0\x05bc", L"\x05d0\x05be\x05b0", L"\x064e \x064e", L"\x05d0\x0301\x05b0",
+                                   L"\x05c3\x05b0", L"\x05d0\x200c\x05b0", L"\x05c0\x05b0", L"\x05d0\x05c6\x05b0"};
+    static const char *names[] = {"fatha", "sheva", "acute", "titlo", "mai han-akat", "nukta", "shadda fatha", "fatha fatha", "sheva dagesh", "superscript alef", "maddah",
+                                  "fatha beh", "sheva alef", "acute a", "space fatha", "space sheva", "space acute", "beh space fatha", "alef space sheva", "beh space fatha beh",
+                                  "nbsp fatha", "circle fatha", "circle sheva", "tatweel fatha", "zwj fatha", "zwnj fatha", "beh zwnj fatha", "arabic-indic 1 fatha",
+                                  "arabic comma fatha", "lam alef fatha beh", "lam alef fatha fatha", "beh fatha", "beh fatha fatha", "alef sheva", "ko kai mai han-akat",
+                                  "mai han-akat ko kai", "allah fatha", "lam alef shadda", "lam lam alef fatha", "beh lam alef fatha", "alef fatha", "beh sheva", "end of ayah",
+                                  "rub el hizb", "beh acute", "nbsp sheva", "zwj sheva", "maqaf sheva", "alef zwj sheva", "geresh sheva", "double vav sheva", "shin with dot sheva",
+                                  "alef sheva dagesh", "alef space sheva dagesh", "alef maqaf sheva", "fatha space fatha", "alef acute sheva", "sof pasuq sheva", "alef zwnj sheva",
+                                  "paseq sheva", "alef nun hafukha sheva"};
+    WORD circle[2] = {0, 0};
+    GetGlyphIndicesW(dc, L"\x25cc ", 2, circle, GGI_MARK_NONEXISTING_GLYPHS);
+    printf("circle9 %s: the dotted circle is glyph %u, the space %u\n", face_name, circle[0], circle[1]);
+    {
+        /* The scripts the font has OpenType tables for. */
+        SCRIPT_CACHE sc = 0;
+        OPENTYPE_TAG tags[128];
+        int count = 0;
+        HRESULT hr = ScriptGetFontScriptTags(dc, &sc, 0, 128, tags, &count);
+        printf("scripts9 %s: hr=%08lx", face_name, hr);
+        for (int i = 0; i < count && SUCCEEDED(hr); i++)
+            printf(" %.4s", (char *)&tags[i]);
+        printf("\n");
+        ScriptFreeCache(&sc);
+    }
+    for (int k = 0; k < (int)(sizeof texts / sizeof texts[0]); k++) {
+        const WCHAR *s = texts[k];
+        int n = lstrlenW(s);
+        for (int level = 0; level < 2; level++) {
+            SCRIPT_CONTROL control = {0};
+            SCRIPT_STATE state = {0};
+            SCRIPT_ITEM items[32];
+            int count = 0;
+            SCRIPT_CACHE sc = 0;
+            state.uBidiLevel = level;
+            HRESULT hr = ScriptItemize(s, n, 31, &control, &state, items, &count);
+            if (FAILED(hr)) {
+                printf("circle9 %s %s level %d: ScriptItemize hr=%08lx\n", face_name, names[k], level, hr);
+                continue;
+            }
+            for (int i = 0; i < count; i++) {
+                int start = items[i].iCharPos, len = items[i + 1].iCharPos - start;
+                for (int logical = 0; logical < 2; logical++) {
+                    int ng = 0, adv[64];
+                    WORD glyphs[64], clusters[64];
+                    SCRIPT_VISATTR va[64];
+                    GOFFSET off[64];
+                    ABC abc;
+                    SCRIPT_ANALYSIS a = items[i].a;
+                    a.fLogicalOrder = logical;
+                    memset(clusters, 0xEE, sizeof clusters);
+                    hr = ScriptShape(dc, &sc, s + start, len, 64, &a, glyphs, clusters, va, &ng);
+                    printf("circle9 %s %s level %d item %d (", face_name, names[k], level, i);
+                    hex(s + start, len);
+                    printf(") script %d rtl %d logical %d ScriptShape hr=%08lx glyphs", a.eScript, a.fRTL, a.fLogicalOrder, hr);
+                    if (FAILED(hr)) {
+                        printf("\n");
+                        continue;
+                    }
+                    for (int g = 0; g < ng; g++)
+                        printf(" %u", glyphs[g]);
+                    printf(" clusterstart");
+                    for (int g = 0; g < ng; g++)
+                        printf(" %d", va[g].fClusterStart);
+                    printf(" diacritic");
+                    for (int g = 0; g < ng; g++)
+                        printf(" %d", va[g].fDiacritic);
+                    printf(" zerowidth");
+                    for (int g = 0; g < ng; g++)
+                        printf(" %d", va[g].fZeroWidth);
+                    printf(" justification");
+                    for (int g = 0; g < ng; g++)
+                        printf(" %d", va[g].uJustification);
+                    printf(" clusters");
+                    for (int c = 0; c < len; c++)
+                        printf(" %u", clusters[c]);
+                    hr = ScriptPlace(dc, &sc, glyphs, ng, va, &a, adv, off, &abc);
+                    printf(" place hr=%08lx advances", hr);
+                    for (int g = 0; g < ng; g++)
+                        printf(" %d", adv[g]);
+                    printf(" offsets");
+                    for (int g = 0; g < ng; g++)
+                        printf(" %ld,%ld", (long)off[g].du, (long)off[g].dv);
+                    printf("\n");
+                }
+            }
+            ScriptFreeCache(&sc);
+        }
+    }
+}
+
+/* The ninth round: ScriptItemizeOpenType's items of the marks' texts
+   (#911) and the dotted circle (#913). */
+static void ninth(HFONT tahoma, HFONT dejavu, HFONT liberation) {
+    struct { HFONT f; const char *name; } fonts[] = {{dejavu, "DejaVu Sans"}, {tahoma, "Tahoma"}, {liberation, "Liberation Sans"}};
+    for (int f = 0; f < 3; f++) {
+        SelectObject(dc, fonts[f].f);
+        circles(fonts[f].name);
+    }
+    SelectObject(dc, dejavu);
+    tags_only = 1;
+    more_marks();
+    static const WCHAR *more[] = {L"x\x0301y", L"a\x0301", L"a\x0301 b", L"ab\x0301" L"cd", L"a\x0301" L"b\x0301" L"c", L"a \x0301", L"12a\x0301", L"a.\x0301", L"a\x0436\x0301",
+                                  L"\x0301" L"a", L"\x03b1\x0301\x03b2", L"\x0436\x0301\x0436", L"a\x0301\x0436", L"\x05d0\x0301\x05d1", L"\x0e01\x0301", L"\x0661\x0301",
+                                  L"a\x200d\x0301" L"b", L"\x200d\x0301", L"a\xfe00" L"b", L"x\x0301\xfe00y", L"\x202b" L"a\x0301\x202c", L"a\x0301\x05d0", L"1\x0301.", L"a\x0301" L"1",
+                                  L"$\x0301" L"a", L"a\x0301-b", L"\x0561\x0301\x0562", L"\x10d0\x0301\x10d1"};
+    static const char *more_names[] = {"x acute y", "a acute", "a acute space b", "ab acute cd", "a acute b acute c", "a space acute", "12 a acute", "a dot acute", "a zhe acute", "acute a",
+                                       "alpha acute beta", "zhe acute zhe", "a acute zhe", "alef acute bet", "ko kai acute", "arabic-indic 1 acute", "a zwj acute b", "zwj acute",
+                                       "a vs1 b", "x acute vs1 y", "RLE a acute PDF", "a acute alef", "1 acute dot", "a acute 1", "dollar acute a", "a acute hyphen b", "ayb acute ben",
+                                       "an acute ban"};
+    for (int k = 0; k < (int)(sizeof more / sizeof more[0]); k++)
+        mark_row(more_names[k], more[k], 0);
+    /* Joiners before marks (#912), by ScriptItemize and by
+       ScriptItemizeOpenType. */
+    static const WCHAR *joiners[] = {L"a\x200c\x0301" L"b", L"ab\x200d\x0301" L"c", L"a\x200d\x0301", L"1\x200d\x0301", L".\x200d\x0301", L"\x0436\x200d\x0301\x0436",
+                                     L"a\x0301\x200d\x0301" L"b", L"a\x200d\x200d\x0301" L"b", L"\x200d\x0301" L"a", L"a\x200d\x064e" L"b", L"\x05d0\x200d\x0301",
+                                     L"a\x200b\x0301" L"b", L" \x200d\x0301", L"a\x200d" L"b", L"\x200d" L"a", L"\x200d", L"a\x200d\x0483", L"\x200d\x064e", L"\x200d\x05b0",
+                                     L"a \x200d\x0301", L"\x200c\x0301", L"\x200d\x0301\x0301", L"\x200d\x200d\x0301", L"a\x200d", L"\x0633\x200d\x0301", L"a\x200d\x0301 b",
+                                     L"a b\x200d\x0301", L"\x200d\x0301\x200d\x0301"};
+    static const char *joiner_names[] = {"a zwnj acute b", "ab zwj acute c", "a zwj acute", "1 zwj acute", "dot zwj acute", "zhe zwj acute zhe", "a acute zwj acute b", "a zwj zwj acute b",
+                                         "zwj acute a", "a zwj fatha b", "alef zwj acute", "a zwsp acute b", "space zwj acute", "a zwj b", "zwj a", "zwj", "a zwj titlo", "zwj fatha",
+                                         "zwj sheva", "a space zwj acute", "zwnj acute", "zwj acute acute", "zwj zwj acute", "a zwj", "seen zwj acute", "a zwj acute space b",
+                                         "a space b zwj acute", "zwj acute zwj acute"};
+    for (int k = 0; k < (int)(sizeof joiners / sizeof joiners[0]); k++) {
+        mark_row(joiner_names[k], joiners[k], 0);
+        printf("marks9 %s (", joiner_names[k]);
+        hex(joiners[k], lstrlenW(joiners[k]));
+        printf("):");
+        compact_items(joiners[k]);
+        printf("\n");
+    }
+    tags_only = 0;
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
@@ -2546,6 +2712,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[2], "eighth")) {
         eighth(argv[0], argv[1], tahoma, dejavu, segoe);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "ninth")) {
+        ninth(tahoma, dejavu, liberation);
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "fourth")) {
@@ -2623,5 +2793,6 @@ int main(int argc, char **argv) {
     sixth();
     seventh();
     eighth(argv[0], argv[1], tahoma, dejavu, segoe);
+    ninth(tahoma, dejavu, liberation);
     return 0;
 }

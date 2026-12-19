@@ -1012,7 +1012,41 @@ pub fn itemize_with(text: &[u16], controls: &Controls) -> Vec<Item> {
 /// #799); fLinkStringBefore and fLinkStringAfter set the first item's
 /// fLinkBefore and the last one's fLinkAfter.
 pub fn itemize_classes(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
-    let mut items = itemize_inner(text, controls, classes);
+    itemize_how(text, controls, classes, false)
+}
+
+/// ScriptItemizeOpenType's items. They are ScriptItemize's but for the
+/// combining marks (#911; Windows Server 2025 10.0.26100.34034, run
+/// 50482272516, uspprobe's `tags9` lines, kept as
+/// `usp10/testdata/tags911-windows.txt`): a letter, digit or
+/// punctuation and its mark are no item apart of the marked item's
+/// script. The mark is of the item of the character before it, whatever
+/// that is ("x" U+0301 "y" is one Latin item, "1" U+0301 "a" [1 U+0301]
+/// [a], "." U+0301 a punctuation item, zhe and a fatha one Cyrillic
+/// item), and after a space it is a space ("a", space, U+0301 in a
+/// right-to-left paragraph: the letter at level 2, the other two at
+/// level 1). Only marks with nothing before them keep the marked item's
+/// script (U+0301 alone; U+0301 "a" is [U+0301] [a]). Hebrew points,
+/// the titlo and its like are as in ScriptItemize.
+pub fn itemize_open_type(text: &[u16], controls: &Controls) -> Vec<Item> {
+    itemize_how(text, controls, None, true)
+}
+
+/// The OpenType script tag ScriptItemizeOpenType gives an item (#911,
+/// the same run): the script's, and none for digits, for the
+/// punctuation Windows numbers 2 ("." "-" "("), for spaces and control
+/// characters and for the marked item's script; `latn` for the Latin
+/// letters and the punctuation Windows numbers 3 ("," "$").
+pub fn item_tag(s: u16) -> opentype::Tag {
+    use script::*;
+    match s {
+        NUMERIC | NUMERIC2 | PUNCTUATION | DIACRITICAL | CR | CONTROL | UNDEFINED => [0; 4],
+        _ => shaping::script_tag(s),
+    }
+}
+
+fn itemize_how(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open_type: bool) -> Vec<Item> {
+    let mut items = itemize_inner(text, controls, classes, open_type);
     if controls.control.is_some() && controls.state.is_some() {
         embedding_directions(text, &mut items);
         number_items(text, controls, &mut items);
@@ -1156,7 +1190,7 @@ fn number_items(text: &[u16], controls: &Controls, items: &mut Vec<Item>) {
     }
 }
 
-fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> Vec<Item> {
+fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open_type: bool) -> Vec<Item> {
     use script::*;
     let n = text.len();
     if n == 0 {
@@ -1183,7 +1217,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         let u = text[i];
         let blank = i > 0 && matches!(text[i - 1], 0x20 | 0xA0);
         if joining_mark(u) {
-            if blank {
+            if blank && !open_type {
                 // A letter of the Latin script, a no-break space before
                 // it too.
                 scripts[i] = LATIN;
@@ -1194,8 +1228,12 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
                 scripts[i] = DIACRITICAL;
                 joins[i] = true;
             }
-        } else if arabic_mark(u) && i > 0 && !blank {
-            joins[i] = joins[i - 1] || marked_base(scripts[i - 1]) || scripts[i - 1] == HEBREW;
+        } else if arabic_mark(u) && i > 0 && (!blank || open_type) {
+            joins[i] = joins[i - 1] || marked_base(scripts[i - 1]) || scripts[i - 1] == HEBREW || blank;
+            // (ScriptItemizeOpenType's digits before an Arabic mark are
+            // at level 2 in a left-to-right paragraph too: "1" and a
+            // fatha, where "1" and U+0301 are at level 0.)
+            force_levels |= open_type && joins[i];
         } else if (0xFE00..=0xFE0F).contains(&u) && i > 0 && !blank && scripts[i - 1] != CONTROL {
             // A variation selector is of the character before it, and of
             // a mark's item after a mark: "a", U+FE00, "b" is one item,
@@ -1207,7 +1245,13 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
             scripts[i] = scripts[i - 1];
         }
     }
-    let marked = marked_runs(&scripts, &joins);
+    let mut marked = marked_runs(&scripts, &joins);
+    if open_type {
+        // Only marks with nothing before them are an item apart.
+        for i in 0..n {
+            marked[i] &= joins[i] && (i == 0 || marked[i - 1] || scripts[i - 1] == CONTROL);
+        }
+    }
     let base = scripts.clone();
     for i in 0..n {
         if marked[i] {
@@ -1411,6 +1455,14 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
         if text[i] == NUMERIC_SPACE && !joins[i + 1] && (latin_mark(next) || joining_mark(next) || hebrew_mark(next) || arabic_mark(next)) {
             unspaced[i] = 0x61;
             scripts[i] = scripts[i + 1];
+        }
+    }
+    if open_type {
+        // ScriptItemizeOpenType's mark after a space is a space.
+        for i in 1..n {
+            if joins[i] && !marked[i] && unspaced[i - 1] == NUMERIC_SPACE && (joining_mark(text[i]) || arabic_mark(text[i])) {
+                unspaced[i] = NUMERIC_SPACE;
+            }
         }
     }
     let text = &unspaced[..];
@@ -3366,7 +3418,7 @@ fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64], open_type: bool) -> u
     }
     let text = read_u16s(memory, chars, count as usize);
     let controls = read_controls(memory, a[3], state);
-    let items = itemize_with(&text, &controls);
+    let items = if open_type { itemize_open_type(&text, &controls) } else { itemize_with(&text, &controls) };
     if items.len() + 1 > max_items as usize {
         return E_OUTOFMEMORY;
     }
@@ -3379,7 +3431,7 @@ fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64], open_type: bool) -> u
     bytes.extend_from_slice(&0u32.to_le_bytes());
     write(memory, items_at, &bytes);
     if tags_at != 0 {
-        write_i32s(memory, tags_at, &items.iter().map(|item| tag_value(shaping::script_tag(item.analysis.script())) as i32).collect::<Vec<i32>>());
+        write_i32s(memory, tags_at, &items.iter().map(|item| tag_value(item_tag(item.analysis.script())) as i32).collect::<Vec<i32>>());
     }
     if count_at != 0 {
         write_u32(memory, count_at, items.len() as u32);
