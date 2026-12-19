@@ -40,6 +40,7 @@ compare with it.
 | `wrap897.c` | a menu bar too narrow for its items (#897): the items' rectangles, the client area and WM_NCHITTEST in windows of ten widths and four frames, a window too low for its rows, what AppendMenu, RemoveMenu, DrawMenuBar and SetMenu tell the window, the keys and the mouse across the rows, MF_MENUBREAK, MF_MENUBARBREAK and MF_HELP; a list view in list, icon and small-icon view (#898): the scroll bar styles, client area and GetScrollInfo item by item, every WM_HSCROLL / WM_VSCROLL code with the bar's nPos and nTrackPos before and after, a thumb dragged with SendInput, LVM_ENSUREVISIBLE, LVM_SCROLL, the wheel, a program's own SetScrollInfo, LVS_NOSCROLL; a tree view with a row wider than it (#899): the same for its horizontal bar, with TVS_NOHSCROLL, TVS_NOSCROLL, lines and full-row selection; a click into a WS_EX_NOACTIVATE window whose procedure is DefWindowProc, or answers WM_MOUSEACTIVATE with each of its four values (#895): every activation, focus, button and key message of the popup and its owner. Run as `wrap897.exe menu`, `lists`, `trees` and `activate` | `crates/otw-win32-core/src/win32/testdata/wrap897-windows.txt` (the four outputs one after the other) |
 | `combo861.c` | a combo box's dropped list (#861): a press on the combo's button and its release (who has the capture, when the list is told 0x01AE), the press held and moved into the list, a program taking the capture, the pointer over the list, a press and a release on an item, a press outside (on the desktop, the program's window, the combo's button), F4, the arrows, Enter and Escape sent and as a message loop gives them, WM_GETDLGCODE, the list dropping on the edit's text, an empty list, how high the list drops for the height the combo was made with (CBS_NOINTEGRALHEIGHT too) and where at the foot of the screen, an owner-drawn combo's list style, WM_MEASUREITEM and WM_DRAWITEM, and LB_SETCARETINDEX of a single-selection list box | `crates/otw-win32-core/src/win32/testdata/combo861-drop-windows.txt` (Server 2022; Server 2025's lines are the same), replayed step by step in `controls/combo_tests.rs` |
 | `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) and `trackbar916v6-windows.txt` (version 6) |
+| `track982.c` (and built with `/DTRACK_V6`) | the trackbar past trackbar916.c (#982): TBS_TOOLTIPS' tool (its flags and text) and every message and notification between the tooltip, the trackbar and its parent while the thumb is dragged (both subclassed), the parent writing its own TTN_GETDISPINFOW text; which NM_CUSTOMDRAW items a whole repaint announces after each of 40 changes (and whether the change invalidated the control); the wheel with TBS_NOTIFYBEFOREMOVE | `crates/otw-win32-comctl/src/win32/testdata/track982-windows.txt` and `track982v6-windows.txt` (replayed by the tests of `trackbar.rs`) |
 | `tabs917.c` | a tab control whose tabs do not fit in one row (#917): when its up-down comes and goes, its place, style, id and range, the tabs' rectangles after a click on its buttons (and what the control and its parent are told), TCM_SETCURSEL, the keys, a click on a tab it cuts off, TCM_SETCURFOCUS, WM_HSCROLL from the program, tabs deleted and the control resized while scrolled, TCM_HITTEST along the tabs; and the hit tests and places of #918: HDM_HITTEST along headers of eleven sets of widths, a tree view's label rectangles and TVM_HITTEST along its rows with eleven sets of styles and image lists of several sizes, TB_HITTEST over ten toolbars, tracking tooltips' windows, where a date picker's calendar drops (DTS_RIGHTALIGN, borders); all in an unmirrored and a WS_EX_LAYOUTRTL window | `crates/otw-win32-comctl/src/win32/testdata/tabs917-windows.txt` (replayed by the tests of `tabs.rs`, `header.rs`, `treeview.rs`, `commctrl.rs`, `datetime.rs` and `tooltips.rs` there) |
 | `tabs968.c` (and built with `/DTABS_V6`) | a tab control's default tab sizes (#968): tabs labelled from 8 to 128 pixels wide in the default font, under TCM_SETMINTABWIDTH and TCM_SETPADDING (after and before the tabs), WM_SETFONT of six fonts, image lists of four sizes, TCS_BUTTONS, TCS_FLATBUTTONS, TCS_BOTTOM, TCS_FIXEDWIDTH and TCS_FORCELABELLEFT, with TCM_HITTEST along them (an image's TCHT_ONITEMICON, #969); TCM_SETMINTABWIDTH's answers; and a tracking balloon tooltip's size by its text, title and margin, TTM_ADJUSTRECT, put past the screen's bottom (#971) | `crates/otw-win32-comctl/src/win32/testdata/tabs968-windows.txt` and `tabs968v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `tabs980.c` (and built with `/DTABS_V6`) | what tabs968.c left open: a tab control's tabs under TCM_SETPADDING (#980) sent after the tabs (alone, after TCM_SETMINTABWIDTH, then a tab inserted, a label changed, a resize, WM_SETFONT, an image list) and before them (twenty paddings, then WM_SETFONT of three fonts, with an image list, TCS_BUTTONS, TCS_FIXEDWIDTH and owner-drawn tabs), with TCM_HITTEST along them; and a tracking balloon tooltip's size (#981) by its lines, its font, a title with and without an icon and TTM_SETMARGIN, beside the text's DT_CALCRECT and the title's extent in bold, and in version 6 the TOOLTIP theme's parts' fonts and content margins | `crates/otw-win32-comctl/src/win32/testdata/tabs980-windows.txt` and `tabs980v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
@@ -1152,6 +1153,38 @@ same). What it settled:
   32 and 5) before title and text; TTM_SETMARGIN changes neither its size
   nor TTM_ADJUSTRECT. It broke one text at TTM_SETMAXTIPWIDTH 100 into
   lines 96 wide at most where DrawText's are 99.
+
+Run 50504414120 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022, a workflow of its own on branch `ci-982`: `cl /nologo /W3
+track982.c user32.lib gdi32.lib comctl32.lib` and the same with
+`/DTRACK_V6 /Fetrack982v6.exe`): #982. The Server 2025 output of both
+builds is kept (Server 2022's differs only in TTN_GETDISPINFOW's lParam
+and a press's timing). What it settled:
+
+* TBS_TOOLTIPS' tool has flags 63 (TTF_IDISHWND | TTF_CENTERTIP |
+  TTF_TRACK | 0x40) and LPSTR_TEXTCALLBACK. The tooltip's notifications
+  go to the trackbar: it writes the position in TTN_GETDISPINFOW's
+  szText and passes it on to its parent (the same block, wParam its
+  own handle), whose own text then shows; TTN_SHOW and TTN_POP are
+  passed on too. It sends TTM_TRACKACTIVATE at the press (then, in
+  version 5, TB_THUMBTRACK), and TTM_TRACKPOSITION at the middle of the
+  thumb's edge a pixel outside the control; the tip's window ends up
+  centred there, its edge at the control's.
+* NM_CUSTOMDRAW: a paint announces only the items drawn anew since the
+  last one, none when nothing changed; TBM_SETPOS, TBM_SETRANGE,
+  TBM_SETSEL and TBM_CLEARTICS with a redraw, TBM_SETTICFREQ, the keys
+  and the thumb dragged draw at once (the control is valid afterwards);
+  the same without a redraw leave all three items for the next paint;
+  TBM_SETTIC, WM_ENABLE (channel and thumb in version 5, all in 6), the
+  focus, a new size or style, WM_SYSCOLORCHANGE and WM_SETTINGCHANGE
+  invalidate it (version 6 also WM_THEMECHANGED and the thumb pressed,
+  which it says CDIS_SELECTED). CDDS_POSTPAINT has the thumb's item when
+  the thumb was drawn anew, else item 0.
+* The wheel never sends TRBN_THUMBPOSCHANGING, in either version, and a
+  parent that would refuse changes nothing.
+* (From trackbar916's pictures, read again: a WS_EX_LAYOUTRTL trackbar's
+  pixels read through its mirrored DC are the plain picture's; there is
+  no tick a pixel off.)
 
 Run 50496805347 (2026-12-19, Windows Server 2025, a workflow of its own
 on branch `ci-977`: `cl /nologo /W3 lv977.c user32.lib gdi32.lib

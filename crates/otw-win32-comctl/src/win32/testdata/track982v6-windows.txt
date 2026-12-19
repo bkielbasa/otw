@@ -1,0 +1,777 @@
+track982: comctl32 version 6
+tooltip
+  tooltip of a trackbar style 0 size 150 30: horizontal
+   its tool: flags 63, hwnd the trackbar, id the trackbar, rect 0 0 0 0, text LPSTR_TEXTCALLBACK, lParam 0
+   its delays: initial 500, autopop 5000, reshow 100; max width -1
+   at rest: hidden, text "", window 0 x 0; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   the thumb pressed:
+    the tooltip is sent TTM_TRACKACTIVATE 1 (flags 22, hwnd the trackbar, id the trackbar, text )    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 1; window 400,0..425,20 shown
+    the tooltip is sent TTM_TRACKPOSITION 0 at 325,219    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 313,200..338,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "50", window 25 x 20 at the thumb's left top -7 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 313,200..338,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 20 along:
+    WM_HSCROLL code 5 pos 67 from the trackbar, TBM_GETPOS 67
+    the tooltip is sent TTM_TRACKPOSITION 0 at 345,219    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 333,200..358,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "67", window 25 x 20 at the thumb's left top -7 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 333,200..358,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 1 more:
+    the tooltip is sent TTM_TRACKPOSITION 0 at 345,219 -> 0; window 333,200..358,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "67", window 25 x 20 at the thumb's left top -7 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 333,200..358,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   released:
+    the tooltip is sent TTM_TRACKACTIVATE 0    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+ -> 1; window 333,200..358,220 hidden
+    WM_HSCROLL code 4 pos 67 from the trackbar, TBM_GETPOS 67
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 67
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 25 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 333,200..358,220 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   TBM_SETPOS 1 10 while hidden:
+   the Right key:
+    WM_HSCROLL code 1 pos 0 from the trackbar, TBM_GETPOS 11
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 11
+   the channel pressed and released:
+    WM_HSCROLL code 3 pos 0 from the trackbar, TBM_GETPOS 31
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 31
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 25 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 333,200..358,220 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+  tooltip of a trackbar style 0 size 150 30: horizontal, the parent writing its own text
+   its tool: flags 63, hwnd the trackbar, id the trackbar, rect 0 0 0 0, text LPSTR_TEXTCALLBACK, lParam 0
+   its delays: initial 500, autopop 5000, reshow 100; max width -1
+   at rest: hidden, text "", window 0 x 0; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   the thumb pressed:
+    the tooltip is sent TTM_TRACKACTIVATE 1 (flags 22, hwnd the trackbar, id the trackbar, text )    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 1; window 400,0..440,20 shown
+    the tooltip is sent TTM_TRACKPOSITION 0 at 325,219    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 305,200..345,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "mine", window 40 x 20 at the thumb's left top -15 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 305,200..345,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 20 along:
+    WM_HSCROLL code 5 pos 67 from the trackbar, TBM_GETPOS 67
+    the tooltip is sent TTM_TRACKPOSITION 0 at 345,219    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 325,200..365,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "mine", window 40 x 20 at the thumb's left top -15 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 325,200..365,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 1 more:
+    the tooltip is sent TTM_TRACKPOSITION 0 at 345,219 -> 0; window 325,200..365,220 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "mine", szText "mine", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "mine", window 40 x 20 at the thumb's left top -15 -22    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 325,200..365,220 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   released:
+    the tooltip is sent TTM_TRACKACTIVATE 0    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+ -> 1; window 325,200..365,220 hidden
+    WM_HSCROLL code 4 pos 67 from the trackbar, TBM_GETPOS 67
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 67
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 40 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 325,200..365,220 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   TBM_SETPOS 1 10 while hidden:
+   the Right key:
+    WM_HSCROLL code 1 pos 0 from the trackbar, TBM_GETPOS 11
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 11
+   the channel pressed and released:
+    WM_HSCROLL code 3 pos 0 from the trackbar, TBM_GETPOS 31
+    WM_HSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 31
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 40 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 325,200..365,220 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+  tooltip of a trackbar style 2 size 30 150: vertical
+   its tool: flags 63, hwnd the trackbar, id the trackbar, rect 0 0 0 0, text LPSTR_TEXTCALLBACK, lParam 0
+   its delays: initial 500, autopop 5000, reshow 100; max width -1
+   at rest: hidden, text "", window 0 x 0; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   the thumb pressed:
+    the tooltip is sent TTM_TRACKACTIVATE 1 (flags 22, hwnd the trackbar, id the trackbar, text )    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 1; window 280,0..305,20 shown
+    the tooltip is sent TTM_TRACKPOSITION 0 at 249,295    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 225,285..250,305 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "50", szText "50", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "50", window 25 x 20 at the thumb's left top -27 -5    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 225,285..250,305 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 20 along:
+    WM_VSCROLL code 5 pos 67 from the trackbar, TBM_GETPOS 67
+    the tooltip is sent TTM_TRACKPOSITION 0 at 249,315    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -521 from the tooltip
+    the parent: WM_NOTIFY -521 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+    the trackbar: WM_NOTIFY -12 from the tooltip
+    the trackbar answered 0
+ -> 0; window 225,305..250,325 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "67", window 25 x 20 at the thumb's left top -27 -5    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 225,305..250,325 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   moved 1 more:
+    the tooltip is sent TTM_TRACKPOSITION 0 at 249,315 -> 0; window 225,305..250,325 shown
+    the trackbar: WM_NOTIFY -530 from the tooltip
+     before the trackbar's procedure: from the tooltip, id the trackbar, flags 63, lpszText szText "", szText "", hinst 0, lParam 0
+    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar
+     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+     after it: from the tooltip, id the trackbar, flags 63, lpszText szText "67", szText "67", hinst 0, lParam 0
+    the trackbar answered 0
+   then: shown, text "67", window 25 x 20 at the thumb's left top -27 -5    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 225,305..250,325 shown
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   released:
+    the tooltip is sent TTM_TRACKACTIVATE 0    the trackbar: WM_NOTIFY -522 from the tooltip
+    the parent: WM_NOTIFY -522 from the tooltip, id the trackbar, wParam the trackbar
+    the trackbar answered 0
+ -> 1; window 225,305..250,325 hidden
+    WM_VSCROLL code 4 pos 67 from the trackbar, TBM_GETPOS 67
+    WM_VSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 67
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 25 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 225,305..250,325 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+   TBM_SETPOS 1 10 while hidden:
+   the Right key:
+    WM_VSCROLL code 1 pos 0 from the trackbar, TBM_GETPOS 11
+    WM_VSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 11
+   the channel pressed and released:
+    WM_VSCROLL code 3 pos 0 from the trackbar, TBM_GETPOS 31
+    WM_VSCROLL code 8 pos 0 from the trackbar, TBM_GETPOS 31
+    NM_RELEASEDCAPTURE
+   then: hidden, text "", window 25 x 20    the tooltip is sent TTM_ENUMTOOLSW 0 -> 1; window 225,305..250,325 hidden
+; the tool: flags 63, text LPSTR_TEXTCALLBACK
+custom draw
+  custom draw of a trackbar style 21, CDDS_PREPAINT answered 30 from its creation: CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT
+   created (hidden), then shown:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 8 2 19 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 8 2 19 21 state 0
+   nothing: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGE 1 0..10: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 0 (the same): valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 3: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 0 5: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGE 1 0..10 (the same): valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGEMAX 0 20: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 70 2 81 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 70 2 81 21 state 0
+   TBM_SETTIC 7: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 70 2 81 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 70 2 81 21 state 0
+   TBM_SETTICFREQ 2: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_CLEARTICS 1: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETSEL 1 2..6: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETSELEND 0 8: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 39 2 50 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   TBM_SETPAGESIZE 4: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETLINESIZE 2: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETTHUMBLENGTH 15: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETTIPSIDE: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   disabled: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 39 2 50 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   enabled: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 39 2 50 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   the focus taken: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 39 2 50 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   WM_UPDATEUISTATE UIS_CLEAR UISF_HIDEFOCUS: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the Right key: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   End, then Right at the end: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the focus lost: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 131 2 142 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 131 2 142 21 state 0
+   TBM_SETPOS 1 5, the thumb pressed: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 39 2 50 21 state 1
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 1
+   moved 20 along: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   released: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the channel pressed: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 57 2 68 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 57 2 68 21 state 0
+   released: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the focus given back: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 142 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 57 2 68 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 57 2 68 21 state 0
+   SetWindowPos the same size, SWP_FRAMECHANGED: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   moved: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   resized: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 4 152 16 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 61 2 72 21 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 2 72 21 state 0
+   SetWindowLong TBS_TOP: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 14 152 26 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 61 10 72 29 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SYSCOLORCHANGE: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 14 152 26 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 61 10 72 29 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SETTINGCHANGE: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 14 152 26 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 61 10 72 29 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_THEMECHANGED: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 14 152 26 state 0
+    NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 61 10 72 29 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SETFONT: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   a part invalidated (0 0 10 10):
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 2, the paint answered CDRF_SKIPDEFAULT:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 3, the paint answered 0:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 4, the thumb's item answered CDRF_SKIPDEFAULT: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   WM_PRINTCLIENT:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   WM_PAINT with an HDC:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+  custom draw of a trackbar style 1, CDDS_PREPAINT answered 10 from its creation: CDRF_NOTIFYPOSTPAINT
+   created (hidden), then shown:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 8 2 19 21 state 0
+   nothing: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGE 1 0..10: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 0 (the same): valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 3: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 0 5: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGE 1 0..10 (the same): valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETRANGEMAX 0 20: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 70 2 81 21 state 0
+   TBM_SETTIC 7: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 70 2 81 21 state 0
+   TBM_SETTICFREQ 2: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_CLEARTICS 1: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETSEL 1 2..6: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETSELEND 0 8: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPAGESIZE 4: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETLINESIZE 2: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETTHUMBLENGTH 15: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETTIPSIDE: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   disabled: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   enabled: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   the focus taken: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 0
+   WM_UPDATEUISTATE UIS_CLEAR UISF_HIDEFOCUS: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the Right key: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   End, then Right at the end: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the focus lost: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 131 2 142 21 state 0
+   TBM_SETPOS 1 5, the thumb pressed: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 39 2 50 21 state 1
+   moved 20 along: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   released: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the channel pressed: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 57 2 68 21 state 0
+   released: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the focus given back: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 57 2 68 21 state 0
+   SetWindowPos the same size, SWP_FRAMECHANGED: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   moved: invalid 0 0 150 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   resized: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 2 72 21 state 0
+   SetWindowLong TBS_TOP: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SYSCOLORCHANGE: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SETTINGCHANGE: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_THEMECHANGED: invalid 0 0 160 30
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 2 rc 61 10 72 29 state 0
+   WM_SETFONT: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   a part invalidated (0 0 10 10):
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 2, the paint answered CDRF_SKIPDEFAULT:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 3, the paint answered 0:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   TBM_SETPOS 1 4, the thumb's item answered CDRF_SKIPDEFAULT: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   WM_PRINTCLIENT:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   WM_PAINT with an HDC:
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+   the next paint: valid
+    NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0
+    NM_CUSTOMDRAW POSTPAINT item 0 rc 0 0 0 0 state 0
+wheel
+  the wheel, style 800: TBS_NOTIFYBEFOREMOVE
+   WM_MOUSEWHEEL -120:
+    WM_HSCROLL code 4 pos 6 from the trackbar, TBM_GETPOS 6
+   position 6
+   WM_MOUSEWHEEL 120:
+    WM_HSCROLL code 4 pos 5 from the trackbar, TBM_GETPOS 5
+   position 5
+   WM_MOUSEWHEEL -360:
+    WM_HSCROLL code 4 pos 8 from the trackbar, TBM_GETPOS 8
+   position 8
+   WM_MOUSEWHEEL 60:
+   position 8
+   WM_MOUSEWHEEL 60:
+    WM_HSCROLL code 4 pos 7 from the trackbar, TBM_GETPOS 7
+   position 7
+   WM_MOUSEWHEEL -120 at the end:
+   position 10
+  the wheel, style 800: TBS_NOTIFYBEFOREMOVE, the parent answering 1
+   WM_MOUSEWHEEL -120:
+    WM_HSCROLL code 4 pos 6 from the trackbar, TBM_GETPOS 6
+   position 6
+   WM_MOUSEWHEEL 120:
+    WM_HSCROLL code 4 pos 5 from the trackbar, TBM_GETPOS 5
+   position 5
+   WM_MOUSEWHEEL -360:
+    WM_HSCROLL code 4 pos 8 from the trackbar, TBM_GETPOS 8
+   position 8
+   WM_MOUSEWHEEL 60:
+   position 8
+   WM_MOUSEWHEEL 60:
+    WM_HSCROLL code 4 pos 7 from the trackbar, TBM_GETPOS 7
+   position 7
+   WM_MOUSEWHEEL -120 at the end:
+   position 10
+  the wheel, style 802: TBS_NOTIFYBEFOREMOVE | TBS_VERT
+   WM_MOUSEWHEEL -120:
+    WM_VSCROLL code 4 pos 6 from the trackbar, TBM_GETPOS 6
+   position 6
+   WM_MOUSEWHEEL 120:
+    WM_VSCROLL code 4 pos 5 from the trackbar, TBM_GETPOS 5
+   position 5
+   WM_MOUSEWHEEL -360:
+    WM_VSCROLL code 4 pos 8 from the trackbar, TBM_GETPOS 8
+   position 8
+   WM_MOUSEWHEEL 60:
+   position 8
+   WM_MOUSEWHEEL 60:
+    WM_VSCROLL code 4 pos 7 from the trackbar, TBM_GETPOS 7
+   position 7
+   WM_MOUSEWHEEL -120 at the end:
+   position 10
+done

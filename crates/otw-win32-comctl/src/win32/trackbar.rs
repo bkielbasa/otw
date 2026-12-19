@@ -39,7 +39,15 @@
 //! which the layout, answer, key, press and buddy tests replay too).
 //! Version 6's two differences in what the parent is told are kept: a
 //! press on the thumb says nothing until it moves, and
-//! TBS_NOTIFYBEFOREMOVE asks first (TRBN_THUMBPOSCHANGING).
+//! TBS_NOTIFYBEFOREMOVE asks first (TRBN_THUMBPOSCHANGING; not for the
+//! wheel).
+//!
+//! `scripts/windows-oracle/track982.c` (#982, `testdata/track982-windows.txt`
+//! and `track982v6-windows.txt`) measured the rest: the tooltip's tool
+//! (flags 63, its text asked of the trackbar, which passes the tooltip's
+//! notifications on to its parent) and which NM_CUSTOMDRAW items a paint
+//! announces (only those drawn anew since the last one). Still not done:
+//! version 6's themed look and TBS_TRANSPARENTBKGND.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -146,6 +154,7 @@ const CDRF_SKIPDEFAULT: u32 = 0x4;
 const CDRF_NOTIFYPOSTPAINT: u32 = 0x10;
 const CDRF_NOTIFYITEMDRAW: u32 = 0x20;
 const CDIS_FOCUS: u32 = 0x10;
+const CDIS_SELECTED: u32 = 0x1;
 
 /// The thumb's length when the control has room for it, and with a
 /// selection range; the least one.
@@ -217,11 +226,27 @@ pub struct Trackbar {
     pub ptics: u32,
     /// Version 6 lays it out (a program with the manifest for it).
     pub themed: bool,
+    /// What the next paint draws anew and announces in NM_CUSTOMDRAW
+    /// (#982): `CLEAN`, `THUMB_DIRTY` (the channel and the thumb) or
+    /// `ALL_DIRTY` (the ticks too).
+    pub dirty: u8,
+    /// The client area's size the last layout was made for.
+    pub laid_size: (i32, i32),
 }
+
+/// Nothing changed since the last paint: Windows draws it again from its
+/// own bitmap and announces no item.
+pub const CLEAN: u8 = 0;
+/// The thumb moved (or the control was enabled or disabled, version 5):
+/// the channel and the thumb are drawn anew.
+pub const THUMB_DIRTY: u8 = 1;
+/// The ticks too: a new range, ticks, selection, size, style, focus or
+/// colours.
+pub const ALL_DIRTY: u8 = 2;
 
 impl Default for Trackbar {
     fn default() -> Self {
-        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false }
+        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false, dirty: ALL_DIRTY, laid_size: (0, 0) }
     }
 }
 
@@ -568,11 +593,35 @@ fn invalidate(ctx: &ApiContext, hwnd: u32) {
     shared.gui.mark_dirty();
 }
 
-/// Lay the thumb out again and redraw.
-fn refresh(ctx: &ApiContext, hwnd: u32) {
+/// Lay the thumb out again.
+fn relayout(ctx: &ApiContext, hwnd: u32) {
     let size = client_size(ctx, hwnd);
-    with_trackbar(ctx, hwnd, |t| t.lay_out(size));
+    with_trackbar(ctx, hwnd, |t| {
+        t.lay_out(size);
+        t.laid_size = size;
+    });
+}
+
+/// Mark what the next paint draws anew (#982), no redraw asked for.
+fn mark(ctx: &ApiContext, hwnd: u32, level: u8) {
+    with_trackbar(ctx, hwnd, |t| t.dirty = t.dirty.max(level));
+}
+
+/// Redraw at the next WM_PAINT (#982, `track982.c`: TBM_SETTIC, WM_ENABLE,
+/// the focus, a new size or style, WM_SYSCOLORCHANGE leave the control
+/// invalid).
+fn redraw_later(ctx: &ApiContext, hwnd: u32, level: u8) {
+    mark(ctx, hwnd, level);
     invalidate(ctx, hwnd);
+}
+
+/// Redraw at once (#982, `track982.c`: after TBM_SETPOS, TBM_SETRANGE or
+/// TBM_SETSEL with a redraw asked for, a key, the thumb pressed (version
+/// 5) or dragged the control is valid again, a focus change before it
+/// too, and the next paint announces no item).
+fn redraw_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, level: u8) {
+    redraw_later(ctx, hwnd, level);
+    user::update_window(ctx, memory, hwnd);
 }
 
 fn set_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64, interval: u32) {
@@ -640,9 +689,9 @@ fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, 
 
 /// Move to `to`. For a `code` (a key's, a page's, the thumb's) version 6
 /// asks the parent first with TBS_NOTIFYBEFOREMOVE, which may refuse (the
-/// wheel's move was not measured and does not ask). Whether the position
+/// wheel's move does not ask, #982). Whether the position
 /// changed.
-fn move_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, to: i32, code: Option<u32>) -> bool {
+fn move_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, to: i32, code: Option<u32>, now: bool) -> bool {
     let (pos, style) = with_trackbar(ctx, hwnd, |t| (t.pos, t.style));
     if to == pos {
         return false;
@@ -653,15 +702,21 @@ fn move_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, to: i32, c
         }
     }
     with_trackbar(ctx, hwnd, |t| t.pos = to);
-    refresh(ctx, hwnd);
+    relayout(ctx, hwnd);
+    if now {
+        redraw_now(ctx, memory, hwnd, THUMB_DIRTY);
+    } else {
+        redraw_later(ctx, hwnd, THUMB_DIRTY);
+    }
     true
 }
 
 /// A key's or a page's step: the move, then the parent told the code
-/// (also when nothing moved).
-fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) {
+/// (also when nothing moved). A key's is drawn at once, a press on the
+/// channel's at the next paint (#982: "the channel pressed: invalid").
+fn step(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, now: bool) {
     let to = with_trackbar(ctx, hwnd, |t| t.moved(code));
-    move_to(ctx, memory, hwnd, to, Some(code));
+    move_to(ctx, memory, hwnd, to, Some(code), now);
     scroll(ctx, memory, hwnd, code);
 }
 
@@ -672,7 +727,7 @@ fn page_again(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (track, at) = with_trackbar(ctx, hwnd, |t| (t.track, t.hit(size, t.mouse.0, t.mouse.1)));
     if let Track::Page(code) = track {
         if at == track {
-            step(ctx, memory, hwnd, code);
+            step(ctx, memory, hwnd, code, false);
         }
     }
 }
@@ -693,7 +748,7 @@ fn end_track(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool 
         scroll(ctx, memory, hwnd, TB_THUMBPOSITION);
     }
     scroll(ctx, memory, hwnd, TB_ENDTRACK);
-    invalidate(ctx, hwnd);
+    redraw_now(ctx, memory, hwnd, THUMB_DIRTY);
     true
 }
 
@@ -702,26 +757,28 @@ const TI_FLAGS: usize = 1;
 const TI_HWND: usize = 2;
 const TI_ID: usize = 3;
 const TI_TEXT: usize = 6;
-/// TTF_IDISHWND | TTF_TRACK | TTF_ABSOLUTE: the tip is put where the
-/// trackbar says.
-const TIP_FLAGS: u32 = 0x1 | 0x20 | 0x80;
+/// The tool's flags as Windows gives them (#982, `track982.c`: "flags
+/// 63"): TTF_IDISHWND | TTF_CENTERTIP | TTF_TRACK | 0x40. Its text is
+/// LPSTR_TEXTCALLBACK: the trackbar answers TTN_GETDISPINFOW with the
+/// position and puts the tip itself when it is shown (TTN_SHOW).
+pub const TIP_FLAGS: u32 = 0x1 | 0x2 | 0x20 | 0x40;
 
-/// A TOOLINFO of the trackbar's tool with `text`, for `f`; the block is
-/// the program's memory for the call.
-fn with_tool<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, text: &str, f: impl FnOnce(&mut dyn GuestMemory, u32) -> R) -> Option<R> {
+/// A TOOLINFO of the trackbar's tool (its text LPSTR_TEXTCALLBACK), for
+/// `f`; the block is the program's memory for the call.
+fn with_tool<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, f: impl FnOnce(&mut dyn GuestMemory, u32) -> R) -> Option<R> {
     use crate::win32::tooltips::TOOLINFO;
-    let size = TOOLINFO.size(memory.ptr_size() == 8);
-    let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-    let block = user::scratch(ctx, size + units.len() as u32);
+    let x64 = memory.ptr_size() == 8;
+    let size = TOOLINFO.size(x64);
+    let block = user::scratch(ctx, size);
     if block == 0 {
         return None;
     }
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
-    let _ = memory.write_bytes(block + size, &units);
     let view = View::new(memory, &TOOLINFO, block);
-    for (field, value) in [(0, size), (TI_FLAGS, TIP_FLAGS), (TI_HWND, hwnd), (TI_ID, hwnd), (TI_TEXT, block + size)] {
+    for (field, value) in [(0, size), (TI_FLAGS, TIP_FLAGS), (TI_HWND, hwnd), (TI_ID, hwnd)] {
         view.set(memory, field, value);
     }
+    view.set_wide(memory, TI_TEXT, if x64 { u64::MAX } else { u64::from(u32::MAX) });
     let result = f(memory, block);
     user::free_scratch(ctx, block);
     Some(result)
@@ -738,23 +795,43 @@ fn create_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         return;
     }
     with_trackbar(ctx, hwnd, |t| t.tip = tip);
-    with_tool(ctx, memory, hwnd, "", |memory, ti| user::send(ctx, memory, tip, crate::win32::tooltips::TTM_ADDTOOLW, 0, ti));
+    with_tool(ctx, memory, hwnd, |memory, ti| user::send(ctx, memory, tip, crate::win32::tooltips::TTM_ADDTOOLW, 0, ti));
 }
 
-/// Show the tip with the position beside the thumb, on the tip's side:
-/// outside the control's edge there, its middle at the thumb's.
-fn show_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    use crate::win32::tooltips::{TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW};
+/// Show the tip (TTM_TRACKACTIVATE): it asks for its text and is put by
+/// the trackbar at TTN_SHOW.
+fn activate_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let tip = with_trackbar(ctx, hwnd, |t| t.tip);
+    if exists(ctx, tip) {
+        with_tool(ctx, memory, hwnd, |memory, ti| user::send(ctx, memory, tip, crate::win32::tooltips::TTM_TRACKACTIVATE, 1, ti));
+    }
+}
+
+/// The thumb moved: TTM_TRACKPOSITION at the middle of its edge on the
+/// tip's side, a pixel outside the control ("TTM_TRACKPOSITION 0 at
+/// 325,219" for a thumb whose middle is at 325 in a trackbar whose top is
+/// at 220); the tooltip asks for the text again and is put at TTN_SHOW.
+fn position_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let size = client_size(ctx, hwnd);
-    let (tip, side, vertical, pos, thumb) = with_trackbar(ctx, hwnd, |t| (t.tip, t.tip_side, t.vertical(), t.pos, t.thumb_rect(size)));
+    let (tip, side, vertical, thumb) = with_trackbar(ctx, hwnd, |t| (t.tip, t.tip_side, t.vertical(), t.thumb_rect(size)));
     if !exists(ctx, tip) {
         return;
     }
-    with_tool(ctx, memory, hwnd, &format!("{pos}"), |memory, ti| {
-        user::send(ctx, memory, tip, TTM_UPDATETIPTEXTW, 0, ti);
-        user::send(ctx, memory, tip, TTM_TRACKACTIVATE, 1, ti);
-    });
-    let (w, h) = ctx.shared.borrow().gui.window(tip).map_or((0, 0), |t| (t.width, t.height));
+    let (x, y) = if vertical {
+        (if side == TBTS_RIGHT { size.0 } else { -1 }, (thumb.top + thumb.bottom) / 2)
+    } else {
+        ((thumb.left + thumb.right) / 2, if side == TBTS_BOTTOM { size.1 } else { -1 })
+    };
+    let (sx, sy) = user::rtl::client_to_screen(&ctx.shared.borrow().gui, hwnd, x, y);
+    user::send(ctx, memory, tip, crate::win32::tooltips::TTM_TRACKPOSITION, 0, (sx as u32 & 0xFFFF) | (sy as u32 & 0xFFFF) << 16);
+}
+
+/// TTN_SHOW: the tip put beside the thumb, on the tip's side: outside the
+/// control's edge there, its middle at the thumb's.
+fn place_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let size = client_size(ctx, hwnd);
+    let (tip, side, vertical, thumb) = with_trackbar(ctx, hwnd, |t| (t.tip, t.tip_side, t.vertical(), t.thumb_rect(size)));
+    let Some((w, h)) = ctx.shared.borrow().gui.window(tip).map(|t| (t.width, t.height)) else { return };
     let (x, y) = if vertical {
         (if side == TBTS_RIGHT { size.0 } else { -w }, (thumb.top + thumb.bottom) / 2 - h / 2)
     } else {
@@ -764,20 +841,45 @@ fn show_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // point of its right.
     let flipped = mirrored(ctx, hwnd);
     let (sx, sy) = user::rtl::client_to_screen(&ctx.shared.borrow().gui, hwnd, if flipped { x + w } else { x }, y);
-    user::send(ctx, memory, tip, TTM_TRACKPOSITION, 0, (sx as u32 & 0xFFFF) | (sy as u32 & 0xFFFF) << 16);
-    // The tooltip puts its text there, its border outside it: move it by
-    // what its window is off.
-    let off = ctx.shared.borrow().gui.window(tip).map_or((0, 0), |t| (sx - t.x, sy - t.y));
-    if off != (0, 0) {
-        user::send(ctx, memory, tip, TTM_TRACKPOSITION, 0, ((sx + off.0) as u32 & 0xFFFF) | ((sy + off.1) as u32 & 0xFFFF) << 16);
-    }
+    // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
+    user::set_window_pos(ctx, memory, tip, 0, sx, sy, 0, 0, 0x1 | 0x4 | 0x10);
 }
 
 fn hide_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let tip = with_trackbar(ctx, hwnd, |t| t.tip);
     if exists(ctx, tip) {
-        with_tool(ctx, memory, hwnd, "", |memory, ti| user::send(ctx, memory, tip, crate::win32::tooltips::TTM_TRACKACTIVATE, 0, ti));
+        with_tool(ctx, memory, hwnd, |memory, ti| user::send(ctx, memory, tip, crate::win32::tooltips::TTM_TRACKACTIVATE, 0, ti));
     }
+}
+
+/// Its tooltip's notifications (#982, `track982.c`): TTN_GETDISPINFOW
+/// answered with the position in szText ("lpszText szText \"50\""), then
+/// passed on to the parent, which may write its own; TTN_SHOW puts the
+/// tip, then goes on to the parent; TTN_POP goes on to it. All answered
+/// 0. None from another window.
+fn tip_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    use crate::win32::tooltips::{DISPINFO_W, DI_SZTEXT, DI_TEXT, TTN_GETDISPINFOW, TTN_POP, TTN_SHOW};
+    let (tip, parent, pos) = with_trackbar(ctx, hwnd, |t| (t.tip, t.notify, t.pos));
+    let view = View::new(memory, &NMHDR, lparam);
+    let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
+    if tip == 0 || from != tip || !matches!(code, TTN_GETDISPINFOW | TTN_SHOW | TTN_POP) {
+        return None;
+    }
+    match code {
+        TTN_GETDISPINFOW => {
+            let info = View::new(memory, &DISPINFO_W, lparam);
+            let text = info.at(DI_SZTEXT);
+            let units: Vec<u8> = format!("{pos}").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            let _ = memory.write_bytes(text, &units);
+            info.set(memory, DI_TEXT, text);
+        }
+        TTN_SHOW => place_tip(ctx, memory, hwnd),
+        _ => {}
+    }
+    if exists(ctx, parent) {
+        user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam);
+    }
+    Some(0)
 }
 
 /// Put the buddies at the control's ends: the one before it 2 from its
@@ -835,6 +937,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 *t = Trackbar { notify: parent, style, themed, ..Trackbar::default() };
                 t.tip_side = if style & TBS_TOOLTIPS != 0 { default_tip_side(style) } else { TBTS_TOP };
                 t.lay_out(size);
+                t.laid_size = size;
             });
             if style & TBS_TOOLTIPS != 0 {
                 create_tip(ctx, memory, hwnd);
@@ -861,7 +964,11 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // WM_SIZE: laid out in the new size, the buddies moved with it;
         // WM_MOVE: the buddies.
         user::WM_SIZE => {
-            refresh(ctx, hwnd);
+            let resized = with_trackbar(ctx, hwnd, |t| t.laid_size) != client_size(ctx, hwnd);
+            relayout(ctx, hwnd);
+            if resized {
+                redraw_later(ctx, hwnd, ALL_DIRTY);
+            }
             place_buddies(ctx, memory, hwnd);
             0
         }
@@ -869,9 +976,25 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             place_buddies(ctx, memory, hwnd);
             0
         }
-        // WM_SETFOCUS, WM_KILLFOCUS, WM_ENABLE: drawn anew.
-        0x0007 | 0x0008 | 0x000A => {
-            invalidate(ctx, hwnd);
+        // WM_SETFOCUS, WM_KILLFOCUS, WM_SYSCOLORCHANGE, WM_SETTINGCHANGE:
+        // all drawn anew; WM_ENABLE: the channel and the thumb (all in
+        // version 6); WM_THEMECHANGED: all in version 6 (#982).
+        0x0007 | 0x0008 | 0x0015 | 0x001A => {
+            redraw_later(ctx, hwnd, ALL_DIRTY);
+            if msg == 0x001A {
+                user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+            } else {
+                0
+            }
+        }
+        0x000A => {
+            redraw_later(ctx, hwnd, if crate::win32::uxtheme::themed(ctx) { ALL_DIRTY } else { THUMB_DIRTY });
+            0
+        }
+        0x031A => {
+            if crate::win32::uxtheme::themed(ctx) {
+                redraw_later(ctx, hwnd, ALL_DIRTY);
+            }
             0
         }
         // WM_STYLECHANGED: the style it goes by, laid out by it.
@@ -879,11 +1002,17 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if wparam as i32 == -16 && lparam != 0 {
                 let new = memory.read_u32(lparam + 4).unwrap_or(0);
                 with_trackbar(ctx, hwnd, |t| t.style = new);
-                refresh(ctx, hwnd);
+                relayout(ctx, hwnd);
+                redraw_later(ctx, hwnd, ALL_DIRTY);
             }
             0
         }
-        // WM_GETDLGCODE: DLGC_WANTARROWS.
+        // WM_NOTIFY from its tooltip (#982).
+        WM_NOTIFY if lparam != 0 => tip_notify(ctx, memory, hwnd, wparam, lparam).unwrap_or(0),
+        // WM_NOTIFYFORMAT from its tooltip: Unicode (it is sent
+        // TTN_GETDISPINFOW).
+        0x0055 if wparam != 0 && wparam == with_trackbar(ctx, hwnd, |t| t.tip) => 2,
+                // WM_GETDLGCODE: DLGC_WANTARROWS.
         0x0087 => 1,
         // WM_KEYDOWN: a step for the arrows, the page keys, Home and End
         // (not while disabled); WM_KEYUP of one of them: TB_ENDTRACK.
@@ -893,7 +1022,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             let style = with_trackbar(ctx, hwnd, |t| t.style);
             if let Some(code) = key_code(style, mirrored(ctx, hwnd), wparam) {
-                step(ctx, memory, hwnd, code);
+                step(ctx, memory, hwnd, code, true);
             }
             0
         }
@@ -924,14 +1053,24 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             with_trackbar(ctx, hwnd, |t| t.track = at);
             match at {
                 Track::Thumb(_) => {
-                    if !crate::win32::uxtheme::themed(ctx) {
+                    // The tip shown first, then (version 5) TB_THUMBTRACK,
+                    // then the tip put by the thumb (#982).
+                    let themed = crate::win32::uxtheme::themed(ctx);
+                    activate_tip(ctx, memory, hwnd);
+                    if !themed {
                         scroll(ctx, memory, hwnd, TB_THUMBTRACK);
                     }
-                    show_tip(ctx, memory, hwnd);
-                    invalidate(ctx, hwnd);
+                    position_tip(ctx, memory, hwnd);
+                    // Version 6 draws the thumb pressed (CDIS_SELECTED)
+                    // at the next paint, all of it; version 5 at once.
+                    if themed {
+                        redraw_later(ctx, hwnd, ALL_DIRTY);
+                    } else {
+                        redraw_now(ctx, memory, hwnd, THUMB_DIRTY);
+                    }
                 }
                 Track::Page(code) => {
-                    step(ctx, memory, hwnd, code);
+                    step(ctx, memory, hwnd, code, false);
                     set_timer(ctx, memory, hwnd, TIMER_REPEAT, REPEAT);
                 }
                 Track::None => {}
@@ -957,9 +1096,9 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             match track {
                 Track::Thumb(_) => {
-                    if move_to(ctx, memory, hwnd, to, Some(TB_THUMBTRACK)) {
+                    if move_to(ctx, memory, hwnd, to, Some(TB_THUMBTRACK), true) {
                         scroll(ctx, memory, hwnd, TB_THUMBTRACK);
-                        show_tip(ctx, memory, hwnd);
+                        position_tip(ctx, memory, hwnd);
                     }
                 }
                 Track::Page(_) => page_again(ctx, memory, hwnd),
@@ -1001,7 +1140,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 notches
             });
             let to = with_trackbar(ctx, hwnd, |t| t.clamp(t.pos.saturating_sub(notches)));
-            if move_to(ctx, memory, hwnd, to, None) {
+            if move_to(ctx, memory, hwnd, to, None, true) {
                 scroll(ctx, memory, hwnd, TB_THUMBPOSITION);
             }
             0
@@ -1024,7 +1163,8 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         TBM_SETPOS => {
             with_trackbar(ctx, hwnd, |t| t.pos = t.clamp(lparam as i32));
             if wparam != 0 {
-                refresh(ctx, hwnd);
+                relayout(ctx, hwnd);
+                redraw_now(ctx, memory, hwnd, THUMB_DIRTY);
             }
             0
         }
@@ -1043,7 +1183,10 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 t.range_changed();
             });
             if wparam != 0 {
-                refresh(ctx, hwnd);
+                relayout(ctx, hwnd);
+                redraw_now(ctx, memory, hwnd, ALL_DIRTY);
+            } else {
+                mark(ctx, hwnd, ALL_DIRTY);
             }
             0
         }
@@ -1072,8 +1215,12 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     t.sel_end = -1;
                 }
             });
+            // (Without a redraw the next paint draws all anew, and only
+            // with TBS_ENABLESELRANGE, #982.)
             if wparam != 0 {
-                invalidate(ctx, hwnd);
+                redraw_now(ctx, memory, hwnd, ALL_DIRTY);
+            } else if with_trackbar(ctx, hwnd, |t| t.style) & TBS_ENABLESELRANGE != 0 {
+                mark(ctx, hwnd, ALL_DIRTY);
             }
             0
         }
@@ -1088,7 +1235,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 inside
             });
-            invalidate(ctx, hwnd);
+            redraw_later(ctx, hwnd, ALL_DIRTY);
             u32::from(added)
         }
         // TBM_GETTIC, TBM_GETTICPOS: a tick of the array and its place
@@ -1116,7 +1263,10 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         TBM_CLEARTICS => {
             with_trackbar(ctx, hwnd, |t| t.tics = None);
             if wparam != 0 {
-                refresh(ctx, hwnd);
+                relayout(ctx, hwnd);
+                redraw_now(ctx, memory, hwnd, ALL_DIRTY);
+            } else {
+                mark(ctx, hwnd, ALL_DIRTY);
             }
             0
         }
@@ -1127,7 +1277,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 t.freq = wparam as i32;
                 t.auto_ticks();
             });
-            invalidate(ctx, hwnd);
+            redraw_now(ctx, memory, hwnd, ALL_DIRTY);
             0
         }
         TBM_GETTHUMBRECT => {
@@ -1152,7 +1302,8 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 fixed
             }) {
-                refresh(ctx, hwnd);
+                relayout(ctx, hwnd);
+                redraw_now(ctx, memory, hwnd, ALL_DIRTY);
                 place_buddies(ctx, memory, hwnd);
             }
             0
@@ -1279,19 +1430,36 @@ fn painted(ctx: &ApiContext, hwnd: u32, draw: impl FnOnce(&mut user::Painter<'_>
 /// Paint it: the parent asked first (NM_CUSTOMDRAW: CDDS_PREPAINT, then
 /// with CDRF_NOTIFYITEMDRAW the ticks, the channel and the thumb, each of
 /// which it may draw itself; CDDS_POSTPAINT when it asks for it).
+///
+/// Windows (#982, `track982.c`) draws from a bitmap of its own and asks
+/// about the items it draws anew only: none when nothing changed since
+/// the last paint, the channel and the thumb after a move, all three
+/// after a change of range, ticks, selection, size, style, focus or
+/// colours. CDDS_POSTPAINT carries the thumb's item and rectangle when
+/// the thumb was drawn anew, else item 0 with no rectangle. Version 6
+/// says CDIS_SELECTED of a thumb that is held.
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let size = client_size(ctx, hwnd);
-    let t = with_trackbar(ctx, hwnd, |t| t.clone());
+    let t = with_trackbar(ctx, hwnd, |t| {
+        let copy = t.clone();
+        t.dirty = CLEAN;
+        copy
+    });
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let disabled = !enabled(ctx, hwnd);
     let pic = picture(&t, size);
     let nothing = Rect::new(0, 0, 0, 0);
+    let thumb_state = if t.themed && matches!(t.track, Track::Thumb(_)) { CDIS_SELECTED } else { 0 };
     let answer = custom_draw(ctx, memory, hwnd, hdc, CDDS_PREPAINT, 0, nothing, if focused { CDIS_FOCUS } else { 0 });
     if answer & CDRF_SKIPDEFAULT == 0 {
         let items = answer & CDRF_NOTIFYITEMDRAW != 0;
-        let own = |memory: &mut dyn GuestMemory, item: u32, rect: Rect| items && custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPREPAINT, item, rect, 0) & CDRF_SKIPDEFAULT != 0;
+        let anew = |item: u32| t.dirty == ALL_DIRTY || (t.dirty == THUMB_DIRTY && item != TBCD_TICS);
+        let own = |memory: &mut dyn GuestMemory, item: u32, rect: Rect| {
+            let state = if item == TBCD_THUMB { thumb_state } else { 0 };
+            items && anew(item) && custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPREPAINT, item, rect, state) & CDRF_SKIPDEFAULT != 0
+        };
         painted(ctx, hwnd, |p| p.fill(Rect::new(0, 0, size.0, size.1), sys_color(15)));
         if !own(memory, TBCD_TICS, nothing) {
             painted(ctx, hwnd, |p| {
@@ -1328,7 +1496,11 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             });
         }
         if answer & CDRF_NOTIFYPOSTPAINT != 0 {
-            custom_draw(ctx, memory, hwnd, hdc, CDDS_POSTPAINT, TBCD_THUMB, pic.thumb, 0);
+            if anew(TBCD_THUMB) {
+                custom_draw(ctx, memory, hwnd, hdc, CDDS_POSTPAINT, TBCD_THUMB, pic.thumb, thumb_state);
+            } else {
+                custom_draw(ctx, memory, hwnd, hdc, CDDS_POSTPAINT, 0, nothing, 0);
+            }
         }
     }
     user::end_paint(ctx, hwnd, hdc);
@@ -1407,6 +1579,10 @@ mod tests {
         skip: Vec<u32>,
         /// TRBN_THUMBPOSCHANGING's answer.
         refuse: bool,
+        /// NM_CUSTOMDRAW written down (as the probe's `draw_log`).
+        draws: bool,
+        /// The text a parent writes in TTN_GETDISPINFOW (#982).
+        own_text: Option<&'static str>,
     }
 
     impl Parent {
@@ -1443,6 +1619,23 @@ mod tests {
                     let header = View::new(&self.memory, &NMHDR, lparam);
                     let (from, code) = (header.get32(self, 0), header.get32(self, 2));
                     if !is_trackbar(&ctx, from) {
+                        // Its tooltip's, passed on by the trackbar (#982).
+                        use crate::win32::tooltips::{DISPINFO_W, DI_SZTEXT, DI_TEXT, TTN_GETDISPINFOW};
+                        if ctx.shared.borrow().gui.window(from).is_some_and(|w| w.class == "tooltips_class32") {
+                            let by = if is_trackbar(&ctx, wparam) { "the trackbar" } else { "another" };
+                            let mut line = format!("WM_NOTIFY {} from the tooltip, wParam {by}", code as i32);
+                            if code == TTN_GETDISPINFOW {
+                                let view = View::new(&self.memory, &DISPINFO_W, lparam);
+                                let (text, sz) = (view.get32(self, DI_TEXT), view.at(DI_SZTEXT));
+                                let units: Vec<u16> = self.memory.read_bytes(sz, 160).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+                                line += &format!(", lpszText {} \"{}\"", if text == sz { "szText" } else { "another" }, String::from_utf16_lossy(&units));
+                                if let Some(own) = self.own_text {
+                                    let bytes: Vec<u8> = own.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                                    self.memory.write_bytes(sz, &bytes);
+                                }
+                            }
+                            self.log.push(line);
+                        }
                         return Some(0);
                     }
                     match code {
@@ -1470,7 +1663,9 @@ mod tests {
                                 _ => "?",
                             };
                             let state = view.get32(self, NMCD_STATE);
-                            self.log.push(format!("NM_CUSTOMDRAW {name} item {item} rc {} {} {} {} state {state:x}", r.left, r.top, r.right, r.bottom));
+                            if self.draws {
+                                self.log.push(format!("NM_CUSTOMDRAW {name} item {item} rc {} {} {} {} state {state:x}", r.left, r.top, r.right, r.bottom));
+                            }
                             Some(match stage {
                                 CDDS_PREPAINT => self.draw,
                                 CDDS_ITEMPREPAINT if self.skip.contains(&item) => CDRF_SKIPDEFAULT,
@@ -1498,7 +1693,7 @@ mod tests {
             shared.gui.active_hwnd = PARENT;
             shared.uxtheme.themed = themed;
         }
-        let parent = Parent { memory: Sparse::new(4), ctx: ctx.clone(), log: Vec::new(), draw: 0, skip: Vec::new(), refuse: false };
+        let parent = Parent { memory: Sparse::new(4), ctx: ctx.clone(), log: Vec::new(), draw: 0, skip: Vec::new(), refuse: false, draws: false, own_text: None };
         (ctx, parent)
     }
 
@@ -2274,54 +2469,259 @@ mod tests {
         send(&ctx, &mut m, hwnd, 0x0202, 0, at(10, 13));
     }
 
-    /// #916: NM_CUSTOMDRAW. Each paint asks at CDDS_PREPAINT ("item 0 rc
-    /// 0 0 0 0 state 0", state 10 with the focus); answered
-    /// CDRF_NOTIFYITEMDRAW the ticks (item 1, no rectangle), the channel
-    /// (3) and the thumb (2) are announced in that order ("ITEMPREPAINT
-    /// item 3 rc 8 10 142 14", "item 2 rc 45 2 56 24" at 3 of 0..10),
-    /// also with TBS_NOTICKS and TBS_NOTHUMB; answered
-    /// CDRF_NOTIFYPOSTPAINT a CDDS_POSTPAINT ends it with the thumb's
-    /// item and rectangle; CDRF_SKIPDEFAULT ends it at once. (Windows
-    /// leaves the items out when it repaints from its own bitmap; OTW
-    /// announces them at every paint.)
+    /// What `track982.c` printed (#982), comctl32 version 5 and 6
+    /// (Windows Server 2025, run 50504414120).
+    const ORACLE_982: &str = include_str!("testdata/track982-windows.txt");
+    const ORACLE_982_V6: &str = include_str!("testdata/track982v6-windows.txt");
+
+    /// A paint of the whole control, its NM_CUSTOMDRAW written down.
+    fn painted_all(ctx: &ApiContext, m: &mut Parent, hwnd: u32) -> Vec<String> {
+        invalidate(ctx, hwnd);
+        m.draws = true;
+        user::update_window(ctx, m, hwnd);
+        m.draws = false;
+        m.take()
+    }
+
+    /// #982: NM_CUSTOMDRAW, replayed from `track982.c`'s "custom draw"
+    /// section. Windows draws from a bitmap of its own and asks about the
+    /// items it draws anew only: after each change the probe made, a paint
+    /// of the whole control announces none ("nothing", "TBM_SETPAGESIZE
+    /// 4", a move it drew at once: "TBM_SETPOS 1 3", the keys, the thumb
+    /// dragged), the channel and the thumb (version 5 "disabled",
+    /// "enabled"), or the ticks too (a range or selection set without a
+    /// redraw, "TBM_SETTIC 7", the focus, "resized", a new style,
+    /// WM_SYSCOLORCHANGE, WM_SETTINGCHANGE; version 6 also WM_ENABLE,
+    /// WM_THEMECHANGED and the thumb pressed, said CDIS_SELECTED);
+    /// CDDS_POSTPAINT has the thumb's item when it was drawn anew, else
+    /// item 0.
     #[test]
-    fn the_parent_is_asked_before_each_part_is_drawn() {
-        let paint = |ctx: &ApiContext, m: &mut Parent, hwnd: u32| {
-            send(ctx, m, hwnd, 0x000F, 0, 0);
-            m.take()
-        };
-        let (ctx, mut m, hwnd) = track(0, TBS_AUTOTICKS, (150, 30));
-        send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
-        send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 3);
-        assert_eq!(paint(&ctx, &mut m, hwnd), ["NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0"]);
-        m.draw = CDRF_NOTIFYITEMDRAW;
-        let items = ["NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 0", "NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0", "NM_CUSTOMDRAW ITEMPREPAINT item 3 rc 8 10 142 14 state 0", "NM_CUSTOMDRAW ITEMPREPAINT item 2 rc 45 2 56 24 state 0"];
-        assert_eq!(paint(&ctx, &mut m, hwnd), items);
-        // The parent drawing every part itself changes what is asked not.
-        m.skip = vec![TBCD_TICS, TBCD_CHANNEL, TBCD_THUMB];
-        assert_eq!(paint(&ctx, &mut m, hwnd), items);
-        m.skip.clear();
-        m.draw = CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
-        let mut with_post: Vec<String> = items.iter().map(|s| s.to_string()).collect();
-        with_post.push("NM_CUSTOMDRAW POSTPAINT item 2 rc 45 2 56 24 state 0".into());
-        assert_eq!(paint(&ctx, &mut m, hwnd), with_post);
-        m.draw = CDRF_NOTIFYPOSTPAINT;
-        assert_eq!(paint(&ctx, &mut m, hwnd), [items[0], "NM_CUSTOMDRAW POSTPAINT item 2 rc 45 2 56 24 state 0"]);
-        m.draw = CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
-        assert_eq!(paint(&ctx, &mut m, hwnd), [items[0]]);
-        // "after it takes the focus: PREPAINT item 0 rc 0 0 0 0 state 10".
-        m.draw = 0;
-        user::set_focus(&ctx, &mut m, hwnd);
-        assert_eq!(paint(&ctx, &mut m, hwnd), ["NM_CUSTOMDRAW PREPAINT item 0 rc 0 0 0 0 state 10"]);
-        // TBS_NOTICKS and TBS_NOTHUMB: the three items all the same; a
-        // vertical one's rectangles are its own ("item 3 rc 10 8 14 142",
-        // "item 2 rc 2 45 24 56").
-        for (style, size, channel, thumb) in [(TBS_NOTICKS, (150, 30), "8 10 142 14", "45 2 56 24"), (TBS_AUTOTICKS | TBS_NOTHUMB, (150, 30), "8 10 142 14", "45 2 56 24"), (TBS_AUTOTICKS | TBS_VERT, (30, 150), "10 8 14 142", "2 45 24 56")] {
-            let (ctx, mut m, hwnd) = track(0, style, size);
-            send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
-            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 3);
-            m.draw = CDRF_NOTIFYITEMDRAW;
-            assert_eq!(paint(&ctx, &mut m, hwnd)[1..], ["NM_CUSTOMDRAW ITEMPREPAINT item 1 rc 0 0 0 0 state 0".to_string(), format!("NM_CUSTOMDRAW ITEMPREPAINT item 3 rc {channel} state 0"), format!("NM_CUSTOMDRAW ITEMPREPAINT item 2 rc {thumb} state 0")], "style {style:x}");
+    fn the_parent_is_asked_about_the_parts_drawn_anew() {
+        for (oracle, themed) in [(ORACLE_982, false), (ORACLE_982_V6, true)] {
+            let lines = section_of(oracle, "custom draw");
+            let mut blocks = 0;
+            let mut i = 0;
+            while i < lines.len() {
+                let Some(head) = lines[i].strip_prefix("  custom draw of a trackbar style ") else {
+                    i += 1;
+                    continue;
+                };
+                let style = hex(head.split_whitespace().next().unwrap().trim_end_matches(','));
+                let answer = hex(after(head, "answered")[0]);
+                blocks += 1;
+                i += 1;
+                let (ctx, mut m) = program(themed);
+                m.draw = answer;
+                let hwnd = track_at(&ctx, &mut m, 0, style, (10, 10), (150, 30));
+                let mut released = 0;
+                while i < lines.len() && lines[i].starts_with("   ") {
+                    let label = lines[i].trim();
+                    let (what, _) = label.rsplit_once(':').unwrap();
+                    i += 1;
+                    let expected: Vec<String> = lines[i..].iter().take_while(|l| l.starts_with("    NM_CUSTOMDRAW")).map(|l| l.trim().to_string()).collect();
+                    i += expected.len();
+                    if what.starts_with("WM_PRINTCLIENT") || what.starts_with("WM_PAINT with") {
+                        // (Not replayed: OTW draws these as a WM_PAINT.)
+                        continue;
+                    }
+                    let thumb_middle = |m: &mut Parent| {
+                        let r = rect_of(&ctx, m, hwnd, TBM_GETTHUMBRECT);
+                        (r.left + r.right) / 2
+                    };
+                    let mut paint_answer = answer;
+                    let mut skip_thumb = false;
+                    match what {
+                        "created (hidden), then shown" | "nothing" | "the next paint" => {}
+                        "TBM_SETRANGE 1 0..10" | "TBM_SETRANGE 1 0..10 (the same)" => drop(send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16)),
+                        "TBM_SETPOS 1 0 (the same)" => drop(send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 0)),
+                        "TBM_SETPOS 1 3" => drop(send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 3)),
+                        "TBM_SETPOS 0 5" => drop(send(&ctx, &mut m, hwnd, TBM_SETPOS, 0, 5)),
+                        "TBM_SETRANGEMAX 0 20" => drop(send(&ctx, &mut m, hwnd, TBM_SETRANGEMAX, 0, 20)),
+                        "TBM_SETTIC 7" => drop(send(&ctx, &mut m, hwnd, TBM_SETTIC, 0, 7)),
+                        "TBM_SETTICFREQ 2" => drop(send(&ctx, &mut m, hwnd, TBM_SETTICFREQ, 2, 0)),
+                        "TBM_CLEARTICS 1" => drop(send(&ctx, &mut m, hwnd, TBM_CLEARTICS, 1, 0)),
+                        "TBM_SETSEL 1 2..6" => drop(send(&ctx, &mut m, hwnd, TBM_SETSEL, 1, 2 | 6 << 16)),
+                        "TBM_SETSELEND 0 8" => drop(send(&ctx, &mut m, hwnd, TBM_SETSELEND, 0, 8)),
+                        "TBM_SETPAGESIZE 4" => drop(send(&ctx, &mut m, hwnd, TBM_SETPAGESIZE, 0, 4)),
+                        "TBM_SETLINESIZE 2" => drop(send(&ctx, &mut m, hwnd, TBM_SETLINESIZE, 0, 2)),
+                        "TBM_SETTHUMBLENGTH 15" => drop(send(&ctx, &mut m, hwnd, TBM_SETTHUMBLENGTH, 15, 0)),
+                        "TBM_SETTIPSIDE" => drop(send(&ctx, &mut m, hwnd, TBM_SETTIPSIDE, TBTS_BOTTOM, 0)),
+                        "disabled" => drop(user::enable_window(&ctx, &mut m, hwnd, false)),
+                        "enabled" => drop(user::enable_window(&ctx, &mut m, hwnd, true)),
+                        "the focus taken" => drop(user::set_focus(&ctx, &mut m, hwnd)),
+                        "WM_UPDATEUISTATE UIS_CLEAR UISF_HIDEFOCUS" => drop(send(&ctx, &mut m, hwnd, 0x0128, 2 | 1 << 16, 0)),
+                        "the Right key" => {
+                            send(&ctx, &mut m, hwnd, 0x0100, 0x27, 0);
+                            send(&ctx, &mut m, hwnd, 0x0101, 0x27, 0);
+                        }
+                        "End, then Right at the end" => {
+                            for vk in [0x23, 0x27] {
+                                send(&ctx, &mut m, hwnd, 0x0100, vk, 0);
+                                send(&ctx, &mut m, hwnd, 0x0101, vk, 0);
+                            }
+                        }
+                        "the focus lost" | "the focus given back" => drop(user::set_focus(&ctx, &mut m, PARENT)),
+                        "TBM_SETPOS 1 5, the thumb pressed" => {
+                            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 5);
+                            let x = thumb_middle(&mut m);
+                            send(&ctx, &mut m, hwnd, 0x0201, 1, at(x, 12));
+                        }
+                        "moved 20 along" => {
+                            let x = thumb_middle(&mut m);
+                            send(&ctx, &mut m, hwnd, 0x0200, 1, at(x + 20, 12));
+                        }
+                        "released" if released == 0 => {
+                            released += 1;
+                            let x = thumb_middle(&mut m);
+                            send(&ctx, &mut m, hwnd, 0x0202, 0, at(x, 12));
+                        }
+                        "the channel pressed" => {
+                            user::set_focus(&ctx, &mut m, PARENT);
+                            send(&ctx, &mut m, hwnd, 0x0201, 1, at(140, 12));
+                        }
+                        "released" => drop(send(&ctx, &mut m, hwnd, 0x0202, 0, at(140, 12))),
+                        // SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED.
+                        "SetWindowPos the same size, SWP_FRAMECHANGED" => drop(user::set_window_pos(&ctx, &mut m, hwnd, 0, 0, 0, 150, 30, 0x2 | 0x4 | 0x20)),
+                        "moved" => drop(user::set_window_pos(&ctx, &mut m, hwnd, 0, 20, 20, 0, 0, 0x1 | 0x4)),
+                        "resized" => drop(user::set_window_pos(&ctx, &mut m, hwnd, 0, 0, 0, 160, 30, 0x2 | 0x4)),
+                        "SetWindowLong TBS_TOP" => {
+                            let style = user::full_style(&ctx.shared.borrow().gui.window(hwnd).cloned().unwrap());
+                            user::set_style(&ctx, &mut m, hwnd, -16, style | TBS_TOP);
+                        }
+                        "WM_SYSCOLORCHANGE" => drop(send(&ctx, &mut m, hwnd, 0x0015, 0, 0)),
+                        "WM_SETTINGCHANGE" => drop(send(&ctx, &mut m, hwnd, 0x001A, 0, 0)),
+                        "WM_THEMECHANGED" => drop(send(&ctx, &mut m, hwnd, 0x031A, 0, 0)),
+                        "WM_SETFONT" => drop(send(&ctx, &mut m, hwnd, 0x0030, 0, 0)),
+                        "a part invalidated (0 0 10 10)" => {}
+                        "TBM_SETPOS 1 2, the paint answered CDRF_SKIPDEFAULT" => {
+                            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 2);
+                            paint_answer = CDRF_SKIPDEFAULT;
+                        }
+                        "TBM_SETPOS 1 3, the paint answered 0" => {
+                            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 3);
+                            paint_answer = 0;
+                        }
+                        "TBM_SETPOS 1 4, the thumb's item answered CDRF_SKIPDEFAULT" => {
+                            skip_thumb = true;
+                            m.skip = vec![TBCD_THUMB];
+                            send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 4);
+                        }
+                        other => panic!("a step {other}"),
+                    }
+                    m.take();
+                    m.draw = paint_answer;
+                    let got = painted_all(&ctx, &mut m, hwnd);
+                    m.draw = answer;
+                    if skip_thumb {
+                        m.skip.clear();
+                    }
+                    assert_eq!(got, expected, "themed {themed}, style {style:x}, answered {answer:x}: {what}");
+                }
+            }
+            assert_eq!(blocks, 2);
+        }
+    }
+
+    /// #982: TBS_TOOLTIPS' tool and its notifications (`track982.c`,
+    /// "tooltip"): the tool's flags are 63 (TTF_IDISHWND | TTF_CENTERTIP
+    /// | TTF_TRACK | 0x40) and its text LPSTR_TEXTCALLBACK; the tooltip's
+    /// TTN_GETDISPINFOW goes to the trackbar, which writes the position
+    /// in szText and passes it on to its parent ("the parent: WM_NOTIFY
+    /// -530 from the tooltip, id the trackbar, wParam the trackbar ...
+    /// lpszText szText "50""), whose own text then shows ("text "mine"");
+    /// TTN_SHOW (-521) and, at the release, TTN_POP (-522) are passed on
+    /// too. The tip is put by the thumb all the same.
+    #[test]
+    fn the_tooltips_notifications_go_through_the_trackbar_to_its_parent() {
+        for themed in [false, true] {
+            for own in [None, Some("mine")] {
+                let (ctx, mut m) = program(themed);
+                m.own_text = own;
+                let hwnd = track_at(&ctx, &mut m, 0, TBS_TOOLTIPS, (100, 100), (150, 30));
+                let tip = send(&ctx, &mut m, hwnd, TBM_GETTOOLTIPS, 0, 0) as u32;
+                let tool = crate::win32::tooltips::with_tip(&ctx, tip, |t| t.tools[0].clone());
+                assert_eq!((tool.flags, &tool.text, tool.wide), (0x63, &crate::win32::tooltips::TipText::Callback, true));
+                send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 50);
+                let thumb = rect_of(&ctx, &mut m, hwnd, TBM_GETTHUMBRECT);
+                let x = (thumb.left + thumb.right) / 2;
+                m.take();
+                send(&ctx, &mut m, hwnd, 0x0201, 1, at(x, 12));
+                let log = m.take();
+                let shown = own.unwrap_or("50");
+                assert!(log.contains(&"WM_NOTIFY -530 from the tooltip, wParam the trackbar, lpszText szText \"50\"".to_string()), "{log:?}");
+                assert!(log.contains(&"WM_NOTIFY -521 from the tooltip, wParam the trackbar".to_string()), "{log:?}");
+                let text = |hwnd: u32| crate::win32::tooltips::with_tip(&ctx, hwnd, |t| String::from_utf16_lossy(&t.text));
+                assert_eq!(text(tip), shown);
+                // Version 5 says TB_THUMBTRACK after the tip is shown.
+                let first_show = log.iter().position(|l| l.contains("-521")).unwrap();
+                if !themed {
+                    let scrolled = log.iter().position(|l| l.starts_with("WM_HSCROLL code 5")).unwrap();
+                    assert!(first_show < scrolled, "{log:?}");
+                }
+                // Put above the thumb, its middle at the thumb's.
+                let w = ctx.shared.borrow().gui.window(tip).cloned().unwrap();
+                assert_eq!((w.x - 100 + w.width / 2, w.y + w.height - 100), (x, 0), "{themed} {own:?}");
+                send(&ctx, &mut m, hwnd, 0x0200, 1, at(x + 20, 12));
+                let log = m.take();
+                assert!(log.iter().any(|l| l.contains("lpszText szText \"67\"")), "{log:?}");
+                assert_eq!(text(tip), own.unwrap_or("67"));
+                send(&ctx, &mut m, hwnd, 0x0202, 0, at(x + 20, 12));
+                let log = m.take();
+                assert_eq!(log.first().map(String::as_str), Some("WM_NOTIFY -522 from the tooltip, wParam the trackbar"), "{log:?}");
+                assert!(!ctx.shared.borrow().gui.window(tip).unwrap().visible);
+            }
+        }
+        // The probe's lines say the same.
+        for oracle in [ORACLE_982, ORACLE_982_V6] {
+            assert!(oracle.contains("at rest: hidden, text \"\", window 0 x 0; the tool: flags 63, text LPSTR_TEXTCALLBACK"));
+            assert!(oracle.contains("    the parent: WM_NOTIFY -530 from the tooltip, id the trackbar, wParam the trackbar\n     as the parent gets it: from the tooltip, id the trackbar, flags 63, lpszText szText \"50\", szText \"50\""));
+            assert!(oracle.contains("the parent: WM_NOTIFY -521 from the tooltip") && oracle.contains("the parent: WM_NOTIFY -522 from the tooltip"));
+            assert!(oracle.contains("then: shown, text \"mine\""));
+        }
+    }
+
+    /// #982: the wheel does not ask with TRBN_THUMBPOSCHANGING, in either
+    /// version, and a parent that would refuse changes nothing
+    /// (`track982.c`, "wheel": "WM_MOUSEWHEEL -120: WM_HSCROLL code 4 pos
+    /// 6"), replayed.
+    #[test]
+    fn the_wheel_moves_without_asking() {
+        for (oracle, themed) in [(ORACLE_982, false), (ORACLE_982_V6, true)] {
+            let lines = section_of(oracle, "wheel");
+            let mut blocks = 0;
+            let mut i = 0;
+            while i < lines.len() {
+                let Some(head) = lines[i].strip_prefix("  the wheel, style ") else {
+                    i += 1;
+                    continue;
+                };
+                blocks += 1;
+                let style = hex(head.split(':').next().unwrap());
+                let (ctx, mut m) = program(themed);
+                m.refuse = head.contains("answering 1");
+                let hwnd = track_at(&ctx, &mut m, 0, style, (10, 10), (150, 30));
+                send(&ctx, &mut m, hwnd, TBM_SETRANGE, 1, 10 << 16);
+                send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 5);
+                m.take();
+                i += 1;
+                while i < lines.len() && lines[i].starts_with("   WM_MOUSEWHEEL") {
+                    let words: Vec<&str> = lines[i].split_whitespace().collect();
+                    let delta: i32 = words[1].trim_end_matches(':').parse().unwrap();
+                    if lines[i].contains("at the end") {
+                        send(&ctx, &mut m, hwnd, TBM_SETPOS, 1, 10);
+                        m.take();
+                    }
+                    i += 1;
+                    let expected: Vec<String> = lines[i..].iter().take_while(|l| l.starts_with("    ")).map(|l| l.trim().replace("from the trackbar", "from it")).collect();
+                    i += expected.len();
+                    let position = number(lines[i].trim().trim_start_matches("position "));
+                    i += 1;
+                    send(&ctx, &mut m, hwnd, 0x020A, ((delta as u32) & 0xFFFF) << 16, at(200, 200));
+                    assert_eq!(m.take(), expected, "themed {themed}, {head}: {delta}");
+                    assert_eq!(send(&ctx, &mut m, hwnd, TBM_GETPOS, 0, 0), position);
+                }
+            }
+            assert_eq!(blocks, 3);
         }
     }
 
@@ -2346,12 +2746,10 @@ mod tests {
             }
             let style = hex(rest.split_whitespace().next().unwrap());
             let ex_style = hex(after(rest, "ex")[0]);
-            // Windows' mirrored picture is the plain one seen from the
-            // right but for the middle tick, a pixel off; OTW's is the
-            // exact mirror image.
-            if ex_style != 0 {
-                continue;
-            }
+            // (A WS_EX_LAYOUTRTL control's picture, read through its
+            // mirrored DC, is the plain one: Windows draws it in its
+            // client area's own terms and the DC turns it round, as OTW
+            // does, #982.)
             let size = after(rest, "size");
             let (w, h) = (number(size[0]), number(size[1]));
             let (min, max) = after(rest, "range")[0].split_once("..").map(|(a, b)| (number(a), number(b))).unwrap();
@@ -2376,7 +2774,7 @@ mod tests {
             assert_eq!(of(&pic.selection.into_iter().collect::<Vec<_>>()), cells(b'H'), "the selection of {rest}");
             pictures += 1;
         }
-        assert_eq!(pictures, 9);
+        assert_eq!(pictures, 10);
         // Painting draws inside the window and nowhere else.
         let (ctx, mut m, hwnd) = track(0, TBS_AUTOTICKS | TBS_ENABLESELRANGE, (150, 30));
         send(&ctx, &mut m, hwnd, 0x000F, 0, 0);
