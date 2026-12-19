@@ -1,0 +1,733 @@
+user940: pointer size 8, screen 1024 x 768
+994 the move/size loop: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS 0
+  typed: a press on the caption at 300,110, moved to 310,120, 320,130, 330,60, let go:
+    the window: WM_NCLBUTTONDOWN hit 2, GetCapture none
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 110 110 510 410
+    the window: WM_MOVING, 120 120 520 420
+    the window: WM_MOVING, 130 50 530 350
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 130,50 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 130,50 400 x 300
+    the window: WM_MOVE 138,81
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 130 50 530 350, zoomed 0, placement show 1 max at -1,-1, normal 130 50 530 350, GetCapture none
+  typed: a press on the left edge at 102,250, moved to 150,250, 230,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+    the window: WM_SIZING edge 1, 228 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 228,100 272 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 228,100 272 x 300
+    the window: WM_MOVE 236,131
+    the window: WM_SIZE 0: 256 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 228 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 228 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 530,430, 560,455, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 533 433
+    the window: WM_SIZING edge 8, 100 100 563 458
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 358 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 358
+    the window: WM_SIZE 0: 447 x 319
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 563 458, zoomed 0, placement show 1 max at -1,-1, normal 100 100 563 458, GetCapture none
+  typed: a press on the left edge at 102,250, moved to 150,250, Escape, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+  typed: a press on the top edge at 250,102, moved to 250,150, 250,50, let go:
+    the window: WM_NCLBUTTONDOWN hit 12, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 3, 100 148 500 400
+    the window: WM_SIZING edge 3, 100 48 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,48 400 x 352 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,48 400 x 352
+    the window: WM_MOVE 108,79
+    the window: WM_SIZE 0: 384 x 313
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 48 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 48 500 400, GetCapture none
+  WM_SYSCOMMAND SC_MOVE sent, typed: Right Right Up Enter:
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 111 100 511 400
+    the window: WM_MOVING, 111 100 511 400
+    the window: WM_MOVING, 122 100 522 400
+    the window: WM_MOVING, 122 100 522 400
+    the window: WM_MOVING, 122 89 522 389
+    the window: WM_MOVING, 122 89 522 389
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 122,89 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,89 400 x 300
+    the window: WM_MOVE 130,120
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 122 89 522 389, zoomed 0, placement show 1 max at -1,-1, normal 122 89 522 389, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left Right Right Right Down Down Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+    the window: WM_SIZING edge 7, 133 100 500 411
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 133,100 367 x 311 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 133,100 367 x 311
+    the window: WM_MOVE 141,131
+    the window: WM_SIZE 0: 351 x 272
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 133 100 500 411, zoomed 0, placement show 1 max at -1,-1, normal 133 100 500 411, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Right Right Escape:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 2, 100 100 500 400
+    the window: WM_SIZING edge 2, 100 100 500 400
+    the window: WM_SIZING edge 2, 100 100 511 400
+    the window: WM_SIZING edge 2, 100 100 511 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+994 the move/size loop: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS 0; the procedure snaps WM_SIZING's left edge to 50s and bottom to 40s, and keeps WM_MOVING's top at 150 or below
+  typed: a press on the caption at 300,110, moved to 310,120, 320,130, 330,60, let go:
+    the window: WM_NCLBUTTONDOWN hit 2, GetCapture none
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 110 110 510 410
+     changed to 110 150 510 450
+    the window: WM_MOVING, 120 160 520 460
+    the window: WM_MOVING, 130 90 530 390
+     changed to 130 150 530 450
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 130,150 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 130,150 400 x 300
+    the window: WM_MOVE 138,181
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 130 150 530 450, zoomed 0, placement show 1 max at -1,-1, normal 130 150 530 450, GetCapture none
+  typed: a press on the left edge at 102,250, moved to 150,250, 230,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 228 100 500 400
+     changed to 200 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 200,100 300 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 200,100 300 x 300
+    the window: WM_MOVE 208,131
+    the window: WM_SIZE 0: 284 x 261
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 200 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 200 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 530,430, 560,455, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 533 433
+     changed to 100 100 533 400
+    the window: WM_SIZING edge 8, 100 100 563 458
+     changed to 100 100 563 440
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 340 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 340
+    the window: WM_SIZE 0: 447 x 301
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 563 440, zoomed 0, placement show 1 max at -1,-1, normal 100 100 563 440, GetCapture none
+  WM_SYSCOMMAND SC_MOVE sent, typed: Right Right Up Enter:
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 111 100 511 400
+     changed to 111 150 511 450
+    the window: WM_MOVING, 111 150 511 450
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_MOVING, 122 139 522 439
+     changed to 122 150 522 450
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 122,150 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,150 400 x 300
+    the window: WM_MOVE 130,181
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 122 150 522 450, zoomed 0, placement show 1 max at -1,-1, normal 122 150 522 450, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left Right Right Right Down Down Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+     changed to 100 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+994 the move/size loop: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS 1
+  typed: a press on the caption at 300,110, moved to 310,120, 320,130, 330,60, let go:
+    the window: WM_NCLBUTTONDOWN hit 2, GetCapture none
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 110 110 510 410
+    the window: WM_WINDOWPOSCHANGING 110,110 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 110,110 400 x 300
+    the window: WM_MOVE 118,141
+    the window: WM_MOVING, 120 120 520 420
+    the window: WM_WINDOWPOSCHANGING 120,120 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 120,120 400 x 300
+    the window: WM_MOVE 128,151
+    the window: WM_MOVING, 130 50 530 350
+    the window: WM_WINDOWPOSCHANGING 130,50 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 130,50 400 x 300
+    the window: WM_MOVE 138,81
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 130,50 400 x 300 flags 0205
+    the window: after DefWindowProc 130,50 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 130 50 530 350, zoomed 0, placement show 1 max at -1,-1, normal 130 50 530 350, GetCapture none
+  typed: a press on the left edge at 102,250, moved to 150,250, 230,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+    the window: WM_WINDOWPOSCHANGING 148,100 352 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 148,100 352 x 300
+    the window: WM_MOVE 156,131
+    the window: WM_SIZE 0: 336 x 261
+    the window: WM_SIZING edge 1, 228 100 500 400
+    the window: WM_WINDOWPOSCHANGING 228,100 272 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 228,100 272 x 300
+    the window: WM_MOVE 236,131
+    the window: WM_SIZE 0: 256 x 261
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 228,100 272 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 228,100 272 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 228 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 228 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 530,430, 560,455, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 533 433
+    the window: WM_WINDOWPOSCHANGING 100,100 433 x 333 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 433 x 333
+    the window: WM_SIZE 0: 417 x 294
+    the window: WM_SIZING edge 8, 100 100 563 458
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 358 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 358
+    the window: WM_SIZE 0: 447 x 319
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 358 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 358
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 563 458, zoomed 0, placement show 1 max at -1,-1, normal 100 100 563 458, GetCapture none
+  WM_SYSCOMMAND SC_MOVE sent, typed: Right Right Up Enter:
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 111 100 511 400
+    the window: WM_WINDOWPOSCHANGING 111,100 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 111,100 400 x 300
+    the window: WM_MOVE 119,131
+    the window: WM_MOVING, 111 100 511 400
+    the window: WM_MOVING, 122 100 522 400
+    the window: WM_WINDOWPOSCHANGING 122,100 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,100 400 x 300
+    the window: WM_MOVE 130,131
+    the window: WM_MOVING, 122 100 522 400
+    the window: WM_MOVING, 122 89 522 389
+    the window: WM_WINDOWPOSCHANGING 122,89 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,89 400 x 300
+    the window: WM_MOVE 130,120
+    the window: WM_MOVING, 122 89 522 389
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 122,89 400 x 300 flags 0205
+    the window: after DefWindowProc 122,89 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 122 89 522 389, zoomed 0, placement show 1 max at -1,-1, normal 122 89 522 389, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left Right Right Right Down Down Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_WINDOWPOSCHANGING 111,100 389 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 111,100 389 x 300
+    the window: WM_MOVE 119,131
+    the window: WM_SIZE 0: 373 x 261
+    the window: WM_SIZING edge 1, 111 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_WINDOWPOSCHANGING 122,100 378 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,100 378 x 300
+    the window: WM_MOVE 130,131
+    the window: WM_SIZE 0: 362 x 261
+    the window: WM_SIZING edge 1, 122 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+    the window: WM_WINDOWPOSCHANGING 133,100 367 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 133,100 367 x 300
+    the window: WM_MOVE 141,131
+    the window: WM_SIZE 0: 351 x 261
+    the window: WM_SIZING edge 1, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+    the window: WM_WINDOWPOSCHANGING 133,100 367 x 311 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 133,100 367 x 311
+    the window: WM_SIZE 0: 351 x 272
+    the window: WM_SIZING edge 7, 133 100 500 411
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 133,100 367 x 311 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 133,100 367 x 311
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 133 100 500 411, zoomed 0, placement show 1 max at -1,-1, normal 133 100 500 411, GetCapture none
+994 the move/size loop: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS 1; the procedure snaps WM_SIZING's left edge to 50s and bottom to 40s, and keeps WM_MOVING's top at 150 or below
+  typed: a press on the caption at 300,110, moved to 310,120, 320,130, 330,60, let go:
+    the window: WM_NCLBUTTONDOWN hit 2, GetCapture none
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 110 110 510 410
+     changed to 110 150 510 450
+    the window: WM_WINDOWPOSCHANGING 110,150 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 110,150 400 x 300
+    the window: WM_MOVE 118,181
+    the window: WM_MOVING, 120 160 520 460
+    the window: WM_WINDOWPOSCHANGING 120,160 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 120,160 400 x 300
+    the window: WM_MOVE 128,191
+    the window: WM_MOVING, 130 90 530 390
+     changed to 130 150 530 450
+    the window: WM_WINDOWPOSCHANGING 130,150 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 130,150 400 x 300
+    the window: WM_MOVE 138,181
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 130,150 400 x 300 flags 0205
+    the window: after DefWindowProc 130,150 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 130 150 530 450, zoomed 0, placement show 1 max at -1,-1, normal 130 150 530 450, GetCapture none
+  typed: a press on the left edge at 102,250, moved to 150,250, 230,250, let go:
+    the window: WM_NCLBUTTONDOWN hit 10, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 148 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 228 100 500 400
+     changed to 200 100 500 400
+    the window: WM_WINDOWPOSCHANGING 200,100 300 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 200,100 300 x 300
+    the window: WM_MOVE 208,131
+    the window: WM_SIZE 0: 284 x 261
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 200,100 300 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 200,100 300 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 200 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 200 100 500 400, GetCapture none
+  typed: a press on the bottom right corner at 497,397, moved to 530,430, 560,455, let go:
+    the window: WM_NCLBUTTONDOWN hit 17, GetCapture none
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 8, 100 100 533 433
+     changed to 100 100 533 400
+    the window: WM_WINDOWPOSCHANGING 100,100 433 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 433 x 300
+    the window: WM_SIZE 0: 417 x 261
+    the window: WM_SIZING edge 8, 100 100 563 458
+     changed to 100 100 563 440
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 340 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 340
+    the window: WM_SIZE 0: 447 x 301
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 463 x 340 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 463 x 340
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 563 440, zoomed 0, placement show 1 max at -1,-1, normal 100 100 563 440, GetCapture none
+  WM_SYSCOMMAND SC_MOVE sent, typed: Right Right Up Enter:
+    the window: WM_SYSCOMMAND f010, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_MOVING, 111 100 511 400
+     changed to 111 150 511 450
+    the window: WM_WINDOWPOSCHANGING 111,150 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 111,150 400 x 300
+    the window: WM_MOVE 119,181
+    the window: WM_MOVING, 111 150 511 450
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_WINDOWPOSCHANGING 122,150 400 x 300 flags 80214
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 122,150 400 x 300
+    the window: WM_MOVE 130,181
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_MOVING, 122 139 522 439
+     changed to 122 150 522 450
+    the window: WM_MOVING, 122 150 522 450
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 122,150 400 x 300 flags 0205
+    the window: after DefWindowProc 122,150 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 122 150 522 450, zoomed 0, placement show 1 max at -1,-1, normal 122 150 522 450, GetCapture none
+  WM_SYSCOMMAND SC_SIZE sent, typed: Left Right Right Right Down Down Enter:
+    the window: WM_SYSCOMMAND f000, GetCapture none
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: WM_ENTERSIZEMOVE, GetCapture none
+    the window: WM_SIZING edge 1, 100 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 100 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 111 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 122 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 1, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 400
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+     changed to 100 100 500 400
+    the window: WM_SIZING edge 7, 133 100 500 411
+     changed to 100 100 500 400
+    the window: WM_CAPTURECHANGED, lParam none, GetCapture none
+    the window: WM_WINDOWPOSCHANGING 100,100 400 x 300 flags 0204
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 100,100 400 x 300
+    the window: WM_EXITSIZEMOVE, GetCapture none
+   then: window 100 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal 100 100 500 400, GetCapture none
+998 the wheel typed while a window has the capture: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300, children A at 10,10 and B at 150,10 of its client area, 100 x 100 (their procedures pass it on to DefWindowProc)
+  GetCapture A, focus the window, typed: the wheel -120 over A at 150,170:
+    A: WM_MOUSEWHEEL -120, GetCapture A
+    the window: WM_MOUSEWHEEL -120, GetCapture A
+  GetCapture A, focus the window, typed: the wheel -120 over B at 290,170:
+    B: WM_MOUSEWHEEL -120, GetCapture A
+    the window: WM_MOUSEWHEEL -120, GetCapture A
+  GetCapture A, focus the window, typed: the wheel -120 over the window's client area at 400,300:
+    the window: WM_MOUSEWHEEL -120, GetCapture A
+  GetCapture A, focus the window, typed: the wheel -120 over the desktop at 700,600:
+  GetCapture the window, focus the window, typed: the wheel -120 over A at 150,170:
+    A: WM_MOUSEWHEEL -120, GetCapture the window
+    the window: WM_MOUSEWHEEL -120, GetCapture the window
+  GetCapture the window, focus the window, typed: the wheel -120 over B at 290,170:
+    B: WM_MOUSEWHEEL -120, GetCapture the window
+    the window: WM_MOUSEWHEEL -120, GetCapture the window
+  GetCapture the window, focus the window, typed: the wheel -120 over the window's client area at 400,300:
+    the window: WM_MOUSEWHEEL -120, GetCapture the window
+  GetCapture the window, focus the window, typed: the wheel -120 over the desktop at 700,600:
+  GetCapture none, focus the window, typed: the wheel -120 over A at 150,170:
+    A: WM_MOUSEWHEEL -120, GetCapture none
+    the window: WM_MOUSEWHEEL -120, GetCapture none
+  GetCapture none, focus the window, typed: the wheel -120 over B at 290,170:
+    B: WM_MOUSEWHEEL -120, GetCapture none
+    the window: WM_MOUSEWHEEL -120, GetCapture none
+  GetCapture none, focus the window, typed: the wheel -120 over the window's client area at 400,300:
+    the window: WM_MOUSEWHEEL -120, GetCapture none
+  GetCapture none, focus the window, typed: the wheel -120 over the desktop at 700,600:
+996 a WS_CHILD child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 384 x 261 at 0,0, track 2 x 2 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 384 x 261 flags 8020
+    a Logged window: after DefWindowProc 0,0 384 x 261
+    a Logged window: WM_SIZE 2: 384 x 261
+   then at 0,0 of the parent's client area, 384 x 261, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at 0,0 of the parent's client area, 384 x 261, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 200 x 150
+   then at 20,20 of the parent's client area, 200 x 150, client 200 x 150, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 484 x 361 at 0,0, track 2 x 2 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 484 x 361 flags 8020
+    a Logged window: after DefWindowProc 0,0 484 x 361
+    a Logged window: WM_SIZE 2: 484 x 361
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: after DefWindowProc 0,0 100 x 80
+    a Logged window: WM_SIZE 2: 100 x 80
+   then at 0,0 of the parent's client area, 100 x 80, client 100 x 80, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+996 a WS_CHILD | WS_BORDER child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 386 x 263 at -1,-1, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -1,-1 386 x 263 flags 8020
+    a Logged window: after DefWindowProc -1,-1 386 x 263
+    a Logged window: WM_SIZE 2: 384 x 261
+   then at -1,-1 of the parent's client area, 386 x 263, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at -1,-1 of the parent's client area, 386 x 263, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 198 x 148
+   then at 20,20 of the parent's client area, 200 x 150, client 198 x 148, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 486 x 363 at -1,-1, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -1,-1 486 x 363 flags 8020
+    a Logged window: after DefWindowProc -1,-1 486 x 363
+    a Logged window: WM_SIZE 2: 484 x 361
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: after DefWindowProc 0,0 100 x 80
+    a Logged window: WM_SIZE 2: 98 x 78
+   then at -1,-1 of the parent's client area, 100 x 80, client 98 x 78, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+996 a WS_CHILD | WS_CAPTION child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 400 x 277 flags 8020
+    a Logged window: after DefWindowProc -8,-8 400 x 277
+    a Logged window: WM_SIZE 2: 384 x 238
+   then at -8,-8 of the parent's client area, 400 x 277, client 384 x 238, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at -8,-8 of the parent's client area, 400 x 277, client 384 x 238, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 184 x 111
+   then at 20,20 of the parent's client area, 200 x 150, client 184 x 111, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 500 x 377 flags 8020
+    a Logged window: after DefWindowProc -8,-8 500 x 377
+    a Logged window: WM_SIZE 2: 484 x 338
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: after DefWindowProc 0,0 100 x 80
+    a Logged window: WM_SIZE 2: 84 x 41
+   then at -8,-8 of the parent's client area, 100 x 80, client 84 x 41, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+996 a WS_CHILD | WS_THICKFRAME child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 398 x 275 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -7,-7 398 x 275 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 398 x 275 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: after DefWindowProc -7,-7 398 x 275
+    a Logged window: WM_SIZE 2: 384 x 261
+   then at -7,-7 of the parent's client area, 398 x 275, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at -7,-7 of the parent's client area, 398 x 275, client 384 x 261, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 498 x 375 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 186 x 136
+   then at 20,20 of the parent's client area, 200 x 150, client 186 x 136, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 498 x 375 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -7,-7 498 x 375 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 498 x 375 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: after DefWindowProc -7,-7 498 x 375
+    a Logged window: WM_SIZE 2: 484 x 361
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: WM_GETMINMAXINFO given max 498 x 375 at -7,-7, track 14 x 14 to 1044 x 788
+    a Logged window: after DefWindowProc 0,0 100 x 80
+    a Logged window: WM_SIZE 2: 86 x 66
+   then at -7,-7 of the parent's client area, 100 x 80, client 86 x 66, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+996 a WS_CHILD | WS_OVERLAPPEDWINDOW child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 400 x 277 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc -8,-8 400 x 277
+    a Logged window: WM_SIZE 2: 384 x 238
+   then at -8,-8 of the parent's client area, 400 x 277, client 384 x 238, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at -8,-8 of the parent's client area, 400 x 277, client 384 x 238, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 184 x 111
+   then at 20,20 of the parent's client area, 200 x 150, client 184 x 111, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 500 x 377 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc -8,-8 500 x 377
+    a Logged window: WM_SIZE 2: 484 x 338
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc 0,0 136 x 80
+    a Logged window: WM_SIZE 2: 120 x 41
+   then at -8,-8 of the parent's client area, 136 x 80, client 120 x 41, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+996 a WS_CHILD | WS_OVERLAPPEDWINDOW, ex WS_EX_CLIENTEDGE child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window whose client area is 384 x 261: ShowWindow SW_MAXIMIZE
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 400 x 277 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 400 x 277 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc -8,-8 400 x 277
+    a Logged window: WM_SIZE 2: 380 x 234
+   then at -8,-8 of the parent's client area, 400 x 277, client 380 x 234, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  the parent made 500 x 400:
+    the window: WM_WINDOWPOSCHANGING 0,0 500 x 400 flags 0006
+    the window: WM_GETMINMAXINFO given max 1040 x 784 at -8,-8, track 136 x 39 to 1044 x 788
+    the window: after DefWindowProc 0,0 500 x 400
+    the window: WM_SIZE 0: 484 x 361
+   then at -8,-8 of the parent's client area, 400 x 277, client 380 x 234, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+  SW_RESTORE:
+    a Logged window: WM_WINDOWPOSCHANGING 20,20 200 x 150 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc 20,20 200 x 150
+    a Logged window: WM_SIZE 0: 180 x 107
+   then at 20,20 of the parent's client area, 200 x 150, client 180 x 107, zoomed 0, style has WS_MAXIMIZE 0, placement show 1, normal 20 20 220 170
+  SW_MAXIMIZE again, then SetWindowPos 100 x 80:
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: WM_WINDOWPOSCHANGING -8,-8 500 x 377 flags 8020
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc -8,-8 500 x 377
+    a Logged window: WM_SIZE 2: 480 x 334
+    a Logged window: WM_WINDOWPOSCHANGING 0,0 100 x 80 flags 0006
+    a Logged window: WM_GETMINMAXINFO given max 500 x 377 at -8,-8, track 136 x 39 to 1044 x 788
+    a Logged window: after DefWindowProc 0,0 136 x 80
+    a Logged window: WM_SIZE 2: 116 x 37
+   then at -8,-8 of the parent's client area, 136 x 80, client 116 x 37, zoomed 1, style has WS_MAXIMIZE 1, placement show 3, normal 20 20 220 170
+995 the list window: a combo box 150 wide, made 120 high at 10,150 of a WS_POPUP window at 100,100, 400 x 300
+  CBS_DROPDOWNLIST:
+   closed: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 44808041 ex 00000080, visible 0; EnumWindows finds it; WindowFromPoint inside it a SysListView32 window, ChildWindowFromPoint(the window) none, the window above it a Shell_TrayWnd window
+   dropped: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 54808041 ex 00000088, visible 1; EnumWindows finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the window, the window above it a ForegroundStaging window
+  CBS_DROPDOWN:
+   closed: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 44808041 ex 00000080, visible 0; EnumWindows finds it; WindowFromPoint inside it a SysListView32 window, ChildWindowFromPoint(the window) none, the window above it a Shell_TrayWnd window
+   dropped: GetParent the desktop, GetAncestor GA_PARENT the desktop, GA_ROOT the list, GA_ROOTOWNER the desktop, GW_OWNER none, GWLP_HWNDPARENT none, IsChild(the window) 0, IsChild(the combo box) 0, style 54808041 ex 00000088, visible 1; EnumWindows finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the window, the window above it a ForegroundStaging window
+  CBS_SIMPLE:
+   closed: GetParent the combo box, GetAncestor GA_PARENT the combo box, GA_ROOT the window, GA_ROOTOWNER the window, GW_OWNER none, GWLP_HWNDPARENT the combo box, IsChild(the window) 1, IsChild(the combo box) 1, style 54008041 ex 00000200, visible 1; EnumChildWindows(the window) finds it; WindowFromPoint inside it the list, ChildWindowFromPoint(the window) the combo box, the window above it none
+997 CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS, made 120 high; the parent answers each item 10 + 6 x its number high (the field 20):
+  the window: WM_MEASUREITEM type 3 id 40 item -1, height 18, answered 20
+  the window: WM_MEASUREITEM type 3 id 40 item 0, height 16, answered 10
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16, answered 16
+  the window: WM_MEASUREITEM type 3 id 40 item 2, height 16, answered 22
+  the window: WM_MEASUREITEM type 3 id 40 item 3, height 16, answered 28
+  CB_INSERTSTRING 1:
+  the window: WM_MEASUREITEM type 3 id 40 item 1, height 16, answered 16
+   CB_GETITEMHEIGHT -1 20, 0 10, 1 16, 2 16, 3 22, 4 28, 5 -1
+   LB_GETITEMHEIGHT of the list, 0 10, 1 16, 2 16, 3 22, 4 28, 5 -1
+   dropped: the list at 0 26 150 78 of the combo box, client 148 x 50, LB_GETTOPINDEX 0; LB_GETITEMRECT 0: 0 0 148 10 1: 0 10 148 26 2: 0 26 148 42 3: 0 42 148 64 4: 0 64 148 92 5: (LB_ERR) 0 0 0 0
+   LB_ITEMFROMPOINT y 5: 00000000 y 15: 00000001 y 25: 00000001 y 40: 00000002 y 60: 00010003 y 75: 00010003 y 90: 00010003
+   LB_SETTOPINDEX 3: LB_GETTOPINDEX 3, LB_GETITEMRECT 3 0 0 148 22, 1 0 -32 148 -16
+  CB_SETITEMHEIGHT 2 to 30 returned 0, then CB_GETITEMHEIGHT 2 16, 3 22
+   dropped: the list at 0 26 150 78 of the combo box, client 148 x 50, LB_GETTOPINDEX 0; LB_GETITEMRECT 0: 0 0 148 10 1: 0 10 148 26 2: 0 26 148 56 3: 0 56 148 78 4: 0 78 148 106 5: (LB_ERR) 0 0 0 0
+   LB_ITEMFROMPOINT y 5: 00000000 y 15: 00000001 y 25: 00000001 y 40: 00000002 y 60: 00010002 y 75: 00010002 y 90: 00010002
+   LB_SETTOPINDEX 3: LB_GETTOPINDEX 3, LB_GETITEMRECT 3 0 0 148 22, 1 0 -46 148 -30
+  a LISTBOX, LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 150 x 100, four items:
+  the window: WM_MEASUREITEM type 2 id 41 item 0, height 16, answered 10
+  the window: WM_MEASUREITEM type 2 id 41 item 1, height 16, answered 16
+  the window: WM_MEASUREITEM type 2 id 41 item 2, height 16, answered 22
+  the window: WM_MEASUREITEM type 2 id 41 item 3, height 16, answered 28
+   LB_GETITEMHEIGHT 0 10 1 16 2 22 3 28; LB_GETITEMRECT 0: 0 0 150 10 1: 0 10 150 26 2: 0 26 150 48 3: 0 48 150 76
+done

@@ -39,6 +39,8 @@ mod threadend_tests;
 mod frame_tests;
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod movesize_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;
@@ -136,6 +138,10 @@ pub const WM_CTLCOLORSCROLLBAR: u32 = 0x0137;
 pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const WM_SIZING: u32 = 0x0214;
+pub const WM_MOVING: u32 = 0x0216;
+pub const WM_ENTERSIZEMOVE: u32 = 0x0231;
+pub const WM_EXITSIZEMOVE: u32 = 0x0232;
 
 /// Caps Lock (bit 0), Num Lock (1), Scroll Lock (2) on: the session's, as
 /// the desktop follows the keyboards; GetKeyState's toggle bits for
@@ -6406,6 +6412,12 @@ pub fn def_window_proc(
                     // SC_MOUSEMENU: the window menu from the caption icon.
                     crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
                 }
+                // SC_MOVE and SC_SIZE: from the keyboard; with the frame
+                // part pressed in the low bits (HTCAPTION, WMSZ_LEFT to
+                // WMSZ_BOTTOMRIGHT), the press's loop at lParam's point,
+                // as WM_NCLBUTTONDOWN starts it (#994).
+                0xF010 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTCAPTION, lo(lparam), hi(lparam)),
+                0xF000 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTLEFT + (wparam & 0xF) as i32 - 1, lo(lparam), hi(lparam)),
                 0xF010 => keyboard_move_size(ctx, memory, hwnd, false),
                 0xF000 => keyboard_move_size(ctx, memory, hwnd, true),
                 _ => {}
@@ -6449,9 +6461,15 @@ pub fn def_window_proc(
                 HTSYSMENU => {
                     send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090, lparam);
                 }
-                HTCAPTION => move_size_loop(ctx, memory, hwnd, HTCAPTION, lo(lparam), hi(lparam)),
+                // The caption or the frame: WM_SYSCOMMAND SC_MOVE |
+                // HTCAPTION or SC_SIZE | the WMSZ edge, whose
+                // DefWindowProc runs the loop (#994: Windows' order, and a
+                // window that eats SC_MOVE stays where it is).
+                HTCAPTION => {
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF010 | HTCAPTION as u32, lparam);
+                }
                 HTLEFT..=HTBOTTOMRIGHT => {
-                    move_size_loop(ctx, memory, hwnd, wparam as i32, lo(lparam), hi(lparam))
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF000 | sizing_edge(wparam as i32), lparam);
                 }
                 HTHSCROLL | HTVSCROLL => scroll_track(
                     ctx,
@@ -8749,9 +8767,95 @@ fn is_caption_point(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
     matches!(nc_hit_test(window, x - wx, y - wy), HTCAPTION | HTSYSMENU)
 }
 
+/// How far an arrow key moves the window or its edge in the keyboard's
+/// Move and Size: 11 pixels, as Windows Server 2022 and 2025 moved it at
+/// 1024 x 768 (#994, scripts/windows-oracle/user940.c `994`, run
+/// 50504955567: 100 to 111, 122, 133).
+const KEY_MOVE_STEP: i32 = 11;
+
+/// WM_SIZING's wParam (WMSZ_LEFT 1 to WMSZ_BOTTOMRIGHT 8) for the frame
+/// part a sizing loop moves (HTLEFT to HTBOTTOMRIGHT).
+fn sizing_edge(hit: i32) -> u32 {
+    (hit - HTLEFT + 1).clamp(1, 8) as u32
+}
+
+/// WM_MOVING (`edge` None) or WM_SIZING (the WMSZ edge) with the
+/// rectangle the window is to have, in screen coordinates: what the
+/// window's procedure left there, which the loop goes on with (#994).
+fn ask_moving_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, edge: Option<u32>, rect: Rect) -> Rect {
+    let at = scratch(ctx, 16);
+    if at == 0 {
+        return rect;
+    }
+    let _ = crate::win32::gdi::write_rect(memory, at, rect);
+    match edge {
+        Some(edge) => send(ctx, memory, hwnd, WM_SIZING, edge, at),
+        None => send(ctx, memory, hwnd, WM_MOVING, 0, at),
+    };
+    let left = crate::win32::gdi::read_rect(memory, at).unwrap_or(rect);
+    free_scratch(ctx, at);
+    left
+}
+
+/// A move/size loop's way of placing the window, as Windows does it
+/// (#994, user940.c `994`, run 50504955567): after WM_SYSCOMMAND (and,
+/// for a caption dragged, WM_CAPTURECHANGED) WM_GETMINMAXINFO, for a
+/// move too, then WM_ENTERSIZEMOVE; for each step WM_MOVING or WM_SIZING
+/// with the rectangle the window is to have, which the window may
+/// change; with SPI_GETDRAGFULLWINDOWS the window placed there at once
+/// (SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) when it differs
+/// from where the window is; at the end WM_CAPTURECHANGED (lParam 0),
+/// the window placed where the loop left it (where it began, cancelled
+/// or refused by a WH_CBT hook) whether or not it moved, and
+/// WM_EXITSIZEMOVE.
+struct MoveSize {
+    hwnd: u32,
+    start: Rect,
+    /// Where the window is, or would be without the outline drag.
+    current: Rect,
+    outline: bool,
+    moving: bool,
+}
+
+impl MoveSize {
+    fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: Rect, moving: bool) -> (Self, (i32, i32), (i32, i32)) {
+        let (min, max) = sizing_track(ctx, memory, hwnd);
+        send(ctx, memory, hwnd, WM_ENTERSIZEMOVE, 0, 0);
+        let outline = ctx.shared.borrow().gui.drag_outline;
+        (MoveSize { hwnd, start, current: start, outline, moving }, min, max)
+    }
+
+    /// One step: `rect` offered to the window (WM_MOVING, or WM_SIZING
+    /// with `edge`); what it left.
+    fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, edge: Option<u32>, rect: Rect) -> Rect {
+        let left = ask_moving_rect(ctx, memory, self.hwnd, if self.moving { None } else { edge }, rect);
+        if !self.outline && left != self.current {
+            set_window_pos(ctx, memory, self.hwnd, 0, left.left, left.top, left.width(), left.height(), 0x4 | 0x10 | 0x200);
+            flush_paints(ctx, memory);
+        }
+        self.current = left;
+        left
+    }
+
+    /// The end: the window placed at `rect`, or where it began if a
+    /// WH_CBT hook refuses (HCBT_MOVESIZE, #801).
+    fn end(self, ctx: &ApiContext, memory: &mut dyn GuestMemory, rect: Rect) {
+        loop_lost_capture(ctx, memory, self.hwnd);
+        let rect = if crate::win32::inputhook::move_size_refused(ctx, memory, self.hwnd, rect) { self.start } else { rect };
+        // (SWP_NOSIZE too for a move that followed the pointer.)
+        let flags = 0x4 | 0x200 | u32::from(self.moving && !self.outline);
+        set_window_pos(ctx, memory, self.hwnd, 0, rect.left, rect.top, rect.width(), rect.height(), flags);
+        flush_paints(ctx, memory);
+        send(ctx, memory, self.hwnd, WM_EXITSIZEMOVE, 0, 0);
+    }
+}
+
 /// The window menu's Move and Size: arrow keys (or the mouse) move the
 /// window or its bottom-right corner; Enter or a click accepts, Escape
-/// cancels.
+/// cancels. Each key moves the pointer and then says where it is, so
+/// the window hears two WM_MOVING or WM_SIZING for it (#994): a move
+/// goes on from where the window left the last one; a size from where
+/// the loop began, the window's answers aside.
 fn keyboard_move_size(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -8776,26 +8880,11 @@ fn keyboard_move_size(
     if maximized || child || (size && !sizable) || ctx.shared.borrow().gui.capture != 0 || !interactive(ctx, memory) {
         return;
     }
-    let mut rect = start;
-    let mut anchor: Option<(i32, i32)> = None;
-    let apply = |ctx: &ApiContext, memory: &mut dyn GuestMemory, rect: Rect| {
-        set_window_pos(
-            ctx,
-            memory,
-            hwnd,
-            0,
-            rect.left,
-            rect.top,
-            rect.width(),
-            rect.height(),
-            0x4 | 0x10,
-        );
-        flush_paints(ctx, memory);
-    };
     // (Sizing: held between its track sizes, #954; the first arrow
     // picks the edge that moves, as on Windows, where Left and then
     // Right moves the left edge. Unpicked, the bottom right corner.)
-    let (min, max) = if size { sizing_track(ctx, memory, hwnd) } else { ((0, 0), (0, 0)) };
+    let (mut loop_, min, max) = MoveSize::begin(ctx, memory, hwnd, start, !size);
+    let mut anchor: Option<(i32, i32)> = None;
     let mut edges: (Option<i32>, Option<i32>) = (None, None);
     let mut moved_by = (0, 0);
     let held = |edges: (Option<i32>, Option<i32>), (dx, dy): (i32, i32)| {
@@ -8808,8 +8897,9 @@ fn keyboard_move_size(
             (Some(_), None) => HTRIGHT,
             (None, Some(edge)) => edge,
         };
-        crate::win32::cursor::resized_held(start, hit, dx, dy, min, max)
+        (hit, crate::win32::cursor::resized_held(start, hit, dx, dy, min, max))
     };
+    let mut cancelled = false;
     while let Some(event) = next_raw_input(ctx, memory) {
         // The message filter hooks first (MSGF_SIZE, #802).
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
@@ -8819,10 +8909,10 @@ fn keyboard_move_size(
             RawInput::Key { vk, down: true, .. } => match vk {
                 0x25..=0x28 => {
                     let (dx, dy) = match vk {
-                        0x25 => (-8, 0),
-                        0x26 => (0, -8),
-                        0x27 => (8, 0),
-                        _ => (0, 8),
+                        0x25 => (-KEY_MOVE_STEP, 0),
+                        0x26 => (0, -KEY_MOVE_STEP),
+                        0x27 => (KEY_MOVE_STEP, 0),
+                        _ => (0, KEY_MOVE_STEP),
                     };
                     if size {
                         let picked = if dx != 0 { &mut edges.0 } else { &mut edges.1 };
@@ -8833,54 +8923,63 @@ fn keyboard_move_size(
                                 0x27 => HTRIGHT,
                                 _ => HTBOTTOM,
                             });
-                            continue;
+                        } else {
+                            moved_by = (moved_by.0 + dx, moved_by.1 + dy);
+                            // (No further than the edge can go: a key that
+                            // moves it no more is not counted.)
+                            let (_, next) = held(edges, moved_by);
+                            if next == held(edges, (moved_by.0 - dx, moved_by.1 - dy)).1 {
+                                moved_by = (moved_by.0 - dx, moved_by.1 - dy);
+                            }
                         }
-                        moved_by = (moved_by.0 + dx, moved_by.1 + dy);
-                        // (No further than the edge can go: a key that
-                        // moves it no more is not counted.)
-                        let next = held(edges, moved_by);
-                        if next == rect {
-                            moved_by = (moved_by.0 - dx, moved_by.1 - dy);
-                            continue;
+                        let (hit, rect) = held(edges, moved_by);
+                        for _ in 0..2 {
+                            loop_.step(ctx, memory, Some(sizing_edge(hit)), rect);
                         }
-                        rect = next;
                     } else {
-                        rect = rect.offset(dx, dy);
+                        let rect = loop_.current.offset(dx, dy);
+                        let left = loop_.step(ctx, memory, None, rect);
+                        loop_.step(ctx, memory, None, left);
                     }
-                    apply(ctx, memory, rect);
                 }
                 0x0D => break,
                 0x1B => {
-                    rect = start;
-                    apply(ctx, memory, start);
+                    cancelled = true;
                     break;
                 }
                 _ => {}
             },
             RawInput::Move { x, y } => {
                 let (ax, ay) = *anchor.get_or_insert((x, y));
-                let moved = if size { held(edges, (x - ax, y - ay)) } else { start.offset(x - ax, y - ay) };
-                if moved != rect {
-                    rect = moved;
-                    apply(ctx, memory, rect);
+                if size {
+                    let (hit, rect) = held(edges, (x - ax, y - ay));
+                    if rect != loop_.current {
+                        loop_.step(ctx, memory, Some(sizing_edge(hit)), rect);
+                    }
+                } else {
+                    let rect = start.offset(x - ax, y - ay);
+                    if rect != loop_.current {
+                        loop_.step(ctx, memory, None, rect);
+                    }
                 }
             }
             RawInput::Button { down: true, .. } => break,
             _ => {}
         }
     }
-    loop_lost_capture(ctx, memory, hwnd);
-    // HCBT_MOVESIZE: a hook refusing the new place puts it back (#801).
-    if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, rect) && rect != start {
-        apply(ctx, memory, start);
-    }
+    let rect = if cancelled { start } else { loop_.current };
+    loop_.end(ctx, memory, rect);
 }
 
 /// A window's move/size loop (a press on its caption or frame) followed
 /// with the button held; Escape puts it back. Its input goes past the
 /// thread's message filter hooks (MSGF_SIZE, #802), and its end past the
 /// WH_CBT ones (HCBT_MOVESIZE, the new rectangle: a refusal puts the
-/// window back, #801).
+/// window back, #801). Its messages are `MoveSize`'s: a move goes on
+/// from where the window left the last step, by as far as the pointer
+/// moved since (a window that keeps WM_MOVING's top at 150 stays there,
+/// and then follows the pointer from there, #994); a size from where
+/// the loop began, held between the window's track sizes.
 pub(crate) fn move_size_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -8909,48 +9008,32 @@ pub(crate) fn move_size_loop(
     if hit == HTCAPTION {
         loop_lost_capture(ctx, memory, hwnd);
     }
-    let (min, max) = if hit == HTCAPTION { ((0, 0), (0, 0)) } else { sizing_track(ctx, memory, hwnd) };
+    let moving = hit == HTCAPTION;
+    let (mut loop_, min, max) = MoveSize::begin(ctx, memory, hwnd, start, moving);
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
-    let mut current = start;
+    // Where a move goes on from (its last step, unless the window
+    // changed it), and where the pointer was then.
+    let mut base = start;
+    let mut last = (sx, sy);
+    let mut cancelled = false;
     while let Some(event) = next_raw_input_held(ctx, memory) {
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SIZE, hwnd, &event) {
             continue;
         }
         match event {
             RawInput::Move { x, y } => {
-                let (dx, dy) = (x - sx, y - sy);
-                let mut rect = start;
-                match hit {
-                    HTCAPTION => rect = rect.offset(dx, dy),
+                if moving {
+                    let free = base.offset(x - last.0, y - last.1);
+                    last = (x, y);
+                    // Keep the caption reachable.
+                    let held = Rect::sized(free.left.clamp(-free.width() + 40, screen_w - 40), free.top.clamp(0, (screen_h - TASKBAR_HEIGHT - 20).max(0)), free.width(), free.height());
+                    let left = loop_.step(ctx, memory, None, held);
+                    base = if left == held { free } else { left };
+                } else {
                     // (Between its track sizes, #925, #954.)
-                    _ => rect = crate::win32::cursor::resized_held(start, hit, dx, dy, min, max),
+                    let rect = crate::win32::cursor::resized_held(start, hit, x - sx, y - sy, min, max);
+                    loop_.step(ctx, memory, Some(sizing_edge(hit)), rect);
                 }
-                // Keep the caption reachable.
-                let rect = if hit == HTCAPTION {
-                    let x = rect.left.clamp(-rect.width() + 40, screen_w - 40);
-                    let y = rect.top.clamp(0, (screen_h - TASKBAR_HEIGHT - 20).max(0));
-                    Rect::sized(x, y, rect.width(), rect.height())
-                } else {
-                    rect
-                };
-                let flags = if hit == HTCAPTION {
-                    0x1 | 0x4 | 0x10
-                } else {
-                    0x4 | 0x10
-                };
-                set_window_pos(
-                    ctx,
-                    memory,
-                    hwnd,
-                    0,
-                    rect.left,
-                    rect.top,
-                    rect.width(),
-                    rect.height(),
-                    flags,
-                );
-                current = rect;
-                flush_paints(ctx, memory);
             }
             RawInput::Button {
                 button: 0,
@@ -8962,27 +9045,14 @@ pub(crate) fn move_size_loop(
                 down: true,
                 ..
             } => {
-                current = start;
-                set_window_pos(
-                    ctx,
-                    memory,
-                    hwnd,
-                    0,
-                    start.left,
-                    start.top,
-                    start.width(),
-                    start.height(),
-                    0x4 | 0x10,
-                );
+                cancelled = true;
                 break;
             }
             _ => {}
         }
     }
-    loop_lost_capture(ctx, memory, hwnd);
-    if crate::win32::inputhook::move_size_refused(ctx, memory, hwnd, current) && current != start {
-        set_window_pos(ctx, memory, hwnd, 0, start.left, start.top, start.width(), start.height(), 0x4 | 0x10);
-    }
+    let rect = if cancelled { start } else { loop_.current };
+    loop_.end(ctx, memory, rect);
 }
 
 /// The end of a move/size loop: the window hears WM_CAPTURECHANGED
@@ -11791,7 +11861,17 @@ fn dispatch_call(
                         let _ = memory.write_u32(args[2], 1);
                     }
                 }
-                0x26 | 0x2A => {
+                // SPI_GETDRAGFULLWINDOWS: whether the move/size loop
+                // moves the window with the pointer (#994);
+                // SPI_SETDRAGFULLWINDOWS (uiParam) says.
+                0x26 => {
+                    if args[2] != 0 {
+                        let full = !ctx.shared.borrow().gui.drag_outline;
+                        let _ = memory.write_u32(args[2], u32::from(full));
+                    }
+                }
+                0x25 => ctx.shared.borrow_mut().gui.drag_outline = args[1] == 0,
+                0x2A => {
                     if args[2] != 0 {
                         let _ = memory.write_u32(args[2], 0);
                     }

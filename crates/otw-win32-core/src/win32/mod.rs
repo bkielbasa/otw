@@ -1203,6 +1203,10 @@ pub struct GuiState {
     /// corner or above and as large as the screen becomes the work area
     /// and its frame.
     pub fit_maximized: u32,
+    /// SPI_SETDRAGFULLWINDOWS FALSE: the move/size loop places the
+    /// window once, at its end, and not with each move (#994). Off: the
+    /// window follows the pointer, as on a Windows desktop.
+    pub drag_outline: bool,
     pub hooks: Vec<GuestHook>,
     /// The hooks being called now, innermost last (#793).
     pub running_hooks: Vec<RunningHook>,
@@ -1393,6 +1397,7 @@ impl Default for GuiState {
             async_keys: vec![0; 256],
             capture: 0,
             fit_maximized: 0,
+            drag_outline: false,
             hooks: Vec::new(),
             running_hooks: Vec::new(),
             foreign_send: 0,

@@ -10,6 +10,8 @@
  *   cl /nologo /W3 /DV6 user940.c user32.lib gdi32.lib comctl32.lib /Fe:user940v6.exe
  *   user940.exe > user940.txt
  *   user940v6.exe combo > user940-v6.txt
+ *   user940.exe 994 > user940-994.txt      (#994-#997, added later)
+ *   user940v6.exe 995 > user940-995-v6.txt
  *
  * The v6 build has comctl32 6's manifest, so its COMBOBOX and LISTBOX
  * are comctl32's. Input is typed with SendInput from a second thread
@@ -145,6 +147,11 @@ static void wait_typed(HANDLE t) {
  * 2000 x 1500 at -30,-40. */
 static int mode;
 static int sizing_reported;
+/* #994: every WM_SIZING printed; the procedure changes WM_SIZING's and
+ * WM_MOVING's rectangle. */
+static int all_sizing, edit_rects;
+/* #997: the parent answers WM_MEASUREITEM 10 + 6 x the item's number. */
+static int vary;
 
 static void print_rect(const char *what, const RECT *r) {
     printf("%s %ld %ld %ld %ld", what, r->left, r->top, r->right, r->bottom);
@@ -200,14 +207,46 @@ static LRESULT CALLBACK logged(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_SIZING: {
         RECT *r = (RECT *)lp;
-        if (log_on && sizing_reported < 6) {
+        if (log_on && (sizing_reported < 6 || all_sizing)) {
             printf("    %s: WM_SIZING edge %d", me, (int)wp);
             print_rect(",", r);
             printf("\n");
         }
         sizing_reported++;
+        /* (#994: the window snaps its left edge to 50s, its bottom to 40s.) */
+        if (edit_rects && hwnd == top) {
+            r->left = r->left / 50 * 50;
+            r->bottom = r->bottom / 40 * 40;
+            if (log_on)
+                print_rect("     changed to", r), printf("\n");
+            return TRUE;
+        }
         break;
     }
+    case WM_MOVING: {
+        RECT *r = (RECT *)lp;
+        if (log_on) {
+            printf("    %s: WM_MOVING", me);
+            print_rect(",", r);
+            printf("\n");
+        }
+        /* (#994: the window keeps its top at 100 or below.) */
+        if (edit_rects && hwnd == top && r->top < 150) {
+            OffsetRect(r, 0, 150 - r->top);
+            if (log_on)
+                print_rect("     changed to", r), printf("\n");
+            return TRUE;
+        }
+        break;
+    }
+    case WM_MOUSEWHEEL:
+        if (log_on)
+            printf("    %s: WM_MOUSEWHEEL %d, GetCapture %s\n", me, (int)(short)HIWORD(wp), who(GetCapture()));
+        break;
+    case WM_MOVE:
+        if (log_on && all_sizing)
+            printf("    %s: WM_MOVE %d,%d\n", me, (int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
+        break;
     case WM_GETMINMAXINFO: {
         MINMAXINFO *m = (MINMAXINFO *)lp;
         if (log_on)
@@ -648,7 +687,12 @@ static LRESULT CALLBACK owner_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         printf("  the window: WM_COMMAND code %d\n", HIWORD(wp));
     if (msg == WM_MEASUREITEM && combo_on) {
         MEASUREITEMSTRUCT *mi = (MEASUREITEMSTRUCT *)lp;
-        printf("  the window: WM_MEASUREITEM type %u id %u item %d, height %u\n", mi->CtlType, mi->CtlID, (int)mi->itemID, mi->itemHeight);
+        printf("  the window: WM_MEASUREITEM type %u id %u item %d, height %u", mi->CtlType, mi->CtlID, (int)mi->itemID, mi->itemHeight);
+        if (vary) {
+            mi->itemHeight = (int)mi->itemID == -1 ? 20 : 10 + 6 * mi->itemID;
+            printf(", answered %u", mi->itemHeight);
+        }
+        printf("\n");
         return TRUE;
     }
     if (msg == WM_DRAWITEM)
@@ -875,10 +919,314 @@ static void combos(void) {
     top = 0;
 }
 
+
+/* ── #994, #996: the move/size loop's messages, a child maximized ────── */
+
+static void drag(const char *what, int x0, int y0, const int *to, int n, int escape) {
+    printf("  typed: %s", what);
+    add(MOVE, x0, y0);
+    add(DOWN, x0, y0);
+    for (int i = 0; i < n; i++) {
+        add(MOVE, to[2 * i], to[2 * i + 1]);
+        printf("%s%d,%d", i ? ", " : " moved to ", to[2 * i], to[2 * i + 1]);
+    }
+    if (escape) {
+        add(KEY, VK_ESCAPE, 0);
+        printf(", Escape");
+    }
+    add(UP, to[2 * (n - 1)], to[2 * (n - 1) + 1]);
+    printf(", let go:\n");
+    sizing_reported = 0;
+    HANDLE t = type_later(50);
+    wait_typed(t);
+    where("then", top);
+}
+
+static void keyed(const char *what, WPARAM command, const WORD *keys, int n) {
+    printf("  WM_SYSCOMMAND %s sent, typed:", what);
+    for (int i = 0; i < n; i++) {
+        add(KEY, keys[i], 0);
+        printf(" %s", keys[i] == VK_LEFT ? "Left" : keys[i] == VK_RIGHT ? "Right" : keys[i] == VK_UP ? "Up" : keys[i] == VK_DOWN ? "Down" : keys[i] == VK_RETURN ? "Enter" : "Escape");
+    }
+    printf(":\n");
+    sizing_reported = 0;
+    HANDLE t = type_later(300);
+    SendMessageW(top, WM_SYSCOMMAND, command, 0);
+    wait_typed(t);
+    where("then", top);
+}
+
+static void loops994(void) {
+    BOOL was = 0;
+    SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &was, 0);
+    all_sizing = 1;
+    for (int full = 0; full <= 1; full++) {
+        SystemParametersInfoW(SPI_SETDRAGFULLWINDOWS, full, 0, 0);
+        BOOL now = 0;
+        SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &now, 0);
+        for (edit_rects = 0; edit_rects <= 1; edit_rects++) {
+            printf("994 the move/size loop: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300; SPI_GETDRAGFULLWINDOWS %d%s\n", now, edit_rects ? "; the procedure snaps WM_SIZING's left edge to 50s and bottom to 40s, and keeps WM_MOVING's top at 150 or below" : "");
+            make_windows(WS_OVERLAPPEDWINDOW);
+            log_on = 1;
+            static const int caption[] = {310, 120, 320, 130, 330, 60};
+            drag("a press on the caption at 300,110,", 300, 110, caption, 3, 0);
+            log_on = 0;
+            SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+            log_on = 1;
+            static const int left[] = {150, 250, 230, 250};
+            drag("a press on the left edge at 102,250,", 102, 250, left, 2, 0);
+            log_on = 0;
+            SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+            log_on = 1;
+            static const int corner[] = {530, 430, 560, 455};
+            drag("a press on the bottom right corner at 497,397,", 497, 397, corner, 2, 0);
+            if (!edit_rects && !full) {
+                log_on = 0;
+                SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+                log_on = 1;
+                static const int esc[] = {150, 250};
+                drag("a press on the left edge at 102,250,", 102, 250, esc, 1, 1);
+                log_on = 0;
+                SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+                log_on = 1;
+                static const int top_edge[] = {250, 150, 250, 50};
+                drag("a press on the top edge at 250,102,", 250, 102, top_edge, 2, 0);
+            }
+            log_on = 0;
+            SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+            log_on = 1;
+            static const WORD move_keys[] = {VK_RIGHT, VK_RIGHT, VK_UP, VK_RETURN};
+            keyed("SC_MOVE", SC_MOVE, move_keys, 4);
+            log_on = 0;
+            SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+            log_on = 1;
+            static const WORD size_keys[] = {VK_LEFT, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_DOWN, VK_DOWN, VK_RETURN};
+            keyed("SC_SIZE", SC_SIZE, size_keys, 7);
+            if (!edit_rects && !full) {
+                log_on = 0;
+                SetWindowPos(top, 0, 100, 100, 400, 300, SWP_NOZORDER);
+                log_on = 1;
+                static const WORD esc_keys[] = {VK_RIGHT, VK_RIGHT, VK_ESCAPE};
+                keyed("SC_SIZE", SC_SIZE, esc_keys, 3);
+            }
+            gone();
+        }
+    }
+    edit_rects = 0;
+    all_sizing = 0;
+    SystemParametersInfoW(SPI_SETDRAGFULLWINDOWS, was, 0, 0);
+
+    printf("998 the wheel typed while a window has the capture: a WS_OVERLAPPEDWINDOW window at 100,100, 400 x 300, children A at 10,10 and B at 150,10 of its client area, 100 x 100 (their procedures pass it on to DefWindowProc)\n");
+    make_windows(WS_OVERLAPPEDWINDOW);
+    SetFocus(top);
+    static const struct {
+        const char *what;
+        int x, y;
+    } spots[] = {{"over A", 150, 170}, {"over B", 290, 170}, {"over the window's client area", 400, 300}, {"over the desktop", 700, 600}};
+    for (int c = 0; c < 3; c++) {
+        HWND holder = c == 0 ? wa : c == 1 ? top : 0;
+        for (int i = 0; i < 4; i++) {
+            if (holder)
+                SetCapture(holder);
+            else
+                ReleaseCapture();
+            printf("  GetCapture %s, focus %s, typed: the wheel -120 %s at %d,%d:\n", who(GetCapture()), who(GetFocus()), spots[i].what, spots[i].x, spots[i].y);
+            log_on = 1;
+            add(WHEEL, spots[i].x, spots[i].y);
+            HANDLE t = type_later(50);
+            wait_typed(t);
+            log_on = 0;
+        }
+    }
+    ReleaseCapture();
+    gone();
+
+    static const struct {
+        const char *name;
+        DWORD style;
+    } kids[] = {
+        {"WS_CHILD", WS_CHILD},
+        {"WS_CHILD | WS_BORDER", WS_CHILD | WS_BORDER},
+        {"WS_CHILD | WS_CAPTION", WS_CHILD | WS_CAPTION},
+        {"WS_CHILD | WS_THICKFRAME", WS_CHILD | WS_THICKFRAME},
+        {"WS_CHILD | WS_OVERLAPPEDWINDOW", WS_CHILD | WS_OVERLAPPEDWINDOW},
+        {"WS_CHILD | WS_OVERLAPPEDWINDOW, ex WS_EX_CLIENTEDGE", WS_CHILD | WS_OVERLAPPEDWINDOW},
+    };
+    for (int k = 0; k < 6; k++) {
+        printf("996 a %s child 200 x 150 at 20,20 of a WS_OVERLAPPEDWINDOW window", kids[k].name);
+        make_windows(WS_OVERLAPPEDWINDOW);
+        RECT cr;
+        GetClientRect(top, &cr);
+        printf(" whose client area is %ld x %ld: ShowWindow SW_MAXIMIZE\n", cr.right, cr.bottom);
+        HWND child = CreateWindowExW(k == 5 ? WS_EX_CLIENTEDGE : 0, L"Logged", L"c", kids[k].style | WS_VISIBLE, 20, 20, 200, 150, top, 0, GetModuleHandleW(0), 0);
+        log_on = 1;
+        for (int step = 0; step < 4; step++) {
+            static const char *steps[] = {"SW_MAXIMIZE", "the parent made 500 x 400", "SW_RESTORE", "SW_MAXIMIZE again, then SetWindowPos 100 x 80"};
+            if (step > 0)
+                printf("  %s:\n", steps[step]);
+            if (step == 0 || step == 3)
+                ShowWindow(child, SW_MAXIMIZE);
+            if (step == 1)
+                SetWindowPos(top, 0, 0, 0, 500, 400, SWP_NOMOVE | SWP_NOZORDER);
+            if (step == 2)
+                ShowWindow(child, SW_RESTORE);
+            if (step == 3)
+                SetWindowPos(child, 0, 0, 0, 100, 80, SWP_NOMOVE | SWP_NOZORDER);
+            RECT r;
+            GetWindowRect(child, &r);
+            POINT p = {r.left, r.top};
+            ScreenToClient(top, &p);
+            WINDOWPLACEMENT pl;
+            memset(&pl, 0, sizeof pl);
+            pl.length = sizeof pl;
+            GetWindowPlacement(child, &pl);
+            RECT cc;
+            GetClientRect(child, &cc);
+            printf("   then at %ld,%ld of the parent's client area, %ld x %ld, client %ld x %ld, zoomed %d, style has WS_MAXIMIZE %d, placement show %u", p.x, p.y, r.right - r.left, r.bottom - r.top, cc.right, cc.bottom, IsZoomed(child),
+                   (GetWindowLongW(child, GWL_STYLE) & WS_MAXIMIZE) != 0, pl.showCmd);
+            print_rect(", normal", &pl.rcNormalPosition);
+            printf("\n");
+        }
+        gone();
+    }
+}
+
+/* ── #995, #997: the list window; a variable owner-drawn combo ─────── */
+
+
+static BOOL CALLBACK find_top(HWND h, LPARAM lp) {
+    if (h == (HWND)lp) {
+        printf(" EnumWindows finds it");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL CALLBACK find_child(HWND h, LPARAM lp) {
+    if (h == the_list) {
+        printf(" EnumChildWindows(the window) finds it");
+        return FALSE;
+    }
+    (void)lp;
+    return TRUE;
+}
+
+static void list_window(const char *when) {
+    printf("   %s: GetParent %s, GetAncestor GA_PARENT %s, GA_ROOT %s, GA_ROOTOWNER %s, GW_OWNER %s, GWLP_HWNDPARENT %s, IsChild(the window) %d, IsChild(the combo box) %d, style %08lx ex %08lx, visible %d;", when, who(GetParent(the_list)),
+           who(GetAncestor(the_list, GA_PARENT)), who(GetAncestor(the_list, GA_ROOT)), who(GetAncestor(the_list, GA_ROOTOWNER)), who(GetWindow(the_list, GW_OWNER)), who((HWND)GetWindowLongPtrW(the_list, GWLP_HWNDPARENT)), IsChild(top, the_list),
+           IsChild(the_combo, the_list), (unsigned long)GetWindowLongW(the_list, GWL_STYLE), (unsigned long)GetWindowLongW(the_list, GWL_EXSTYLE), IsWindowVisible(the_list));
+    EnumWindows(find_top, (LPARAM)the_list);
+    EnumChildWindows(top, find_child, 0);
+    RECT lr;
+    GetWindowRect(the_list, &lr);
+    POINT inside = {lr.left + 10, lr.top + 10};
+    printf("; WindowFromPoint inside it %s", who(WindowFromPoint(inside)));
+    POINT local = inside;
+    ScreenToClient(top, &local);
+    printf(", ChildWindowFromPoint(the window) %s", who(ChildWindowFromPoint(top, local)));
+    HWND above = GetWindow(the_list, GW_HWNDPREV);
+    printf(", the window above it %s\n", who(above));
+}
+
+static void combos995(void) {
+    top = CreateWindowExW(0, L"Owner", L"top", WS_POPUP | WS_VISIBLE, 100, 100, 400, 300, 0, 0, GetModuleHandleW(0), 0);
+    SetForegroundWindow(top);
+    spin(100);
+    printf("995 the list window%s: a combo box 150 wide, made 120 high at 10,150 of a WS_POPUP window at 100,100, 400 x 300\n",
+#ifdef V6
+           " with comctl32 6"
+#else
+           ""
+#endif
+    );
+    static const DWORD kinds[] = {CBS_DROPDOWNLIST, CBS_DROPDOWN, CBS_SIMPLE};
+    static const char *names[] = {"CBS_DROPDOWNLIST", "CBS_DROPDOWN", "CBS_SIMPLE"};
+    for (int k = 0; k < 3; k++) {
+        printf("  %s:\n", names[k]);
+        make_combo(kinds[k], 120);
+        fill(5);
+        list_window("closed");
+        if (kinds[k] != CBS_SIMPLE) {
+            SendMessageW(the_combo, CB_SHOWDROPDOWN, TRUE, 0);
+            list_window("dropped");
+            SendMessageW(the_combo, CB_SHOWDROPDOWN, FALSE, 0);
+        }
+        DestroyWindow(the_combo);
+    }
+
+    printf("997 CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS, made 120 high; the parent answers each item 10 + 6 x its number high (the field 20):\n");
+    vary = 1;
+    combo_on = 1;
+    make_combo(CBS_DROPDOWNLIST | CBS_OWNERDRAWVARIABLE | CBS_HASSTRINGS, 120);
+    fill(4);
+    printf("  CB_INSERTSTRING 1:\n");
+    SendMessageW(the_combo, CB_INSERTSTRING, 1, (LPARAM)L"inserted");
+    combo_on = 0;
+    printf("   CB_GETITEMHEIGHT -1 %d", (int)SendMessageW(the_combo, CB_GETITEMHEIGHT, (WPARAM)-1, 0));
+    for (int i = 0; i < 6; i++)
+        printf(", %d %d", i, (int)SendMessageW(the_combo, CB_GETITEMHEIGHT, i, 0));
+    printf("\n   LB_GETITEMHEIGHT of the list");
+    for (int i = 0; i < 6; i++)
+        printf(", %d %d", i, (int)SendMessageW(the_list, LB_GETITEMHEIGHT, i, 0));
+    printf("\n");
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            printf("  CB_SETITEMHEIGHT 2 to 30 returned %d, then CB_GETITEMHEIGHT 2 %d, 3 %d\n", (int)SendMessageW(the_combo, CB_SETITEMHEIGHT, 2, 30), (int)SendMessageW(the_combo, CB_GETITEMHEIGHT, 2, 0),
+                   (int)SendMessageW(the_combo, CB_GETITEMHEIGHT, 3, 0));
+        }
+        SendMessageW(the_combo, CB_SHOWDROPDOWN, TRUE, 0);
+        RECT lr, cr, cl;
+        GetWindowRect(the_list, &lr);
+        GetWindowRect(the_combo, &cr);
+        GetClientRect(the_list, &cl);
+        printf("   dropped: the list at %ld %ld %ld %ld of the combo box, client %ld x %ld, LB_GETTOPINDEX %d; LB_GETITEMRECT", lr.left - cr.left, lr.top - cr.top, lr.right - cr.left, lr.bottom - cr.top, cl.right, cl.bottom,
+               (int)SendMessageW(the_list, LB_GETTOPINDEX, 0, 0));
+        for (int i = 0; i < 6; i++) {
+            RECT ir;
+            LRESULT got = SendMessageW(the_list, LB_GETITEMRECT, i, (LPARAM)&ir);
+            printf(" %d:%s%ld %ld %ld %ld", i, got == LB_ERR ? " (LB_ERR) " : " ", ir.left, ir.top, ir.right, ir.bottom);
+        }
+        printf("\n   LB_ITEMFROMPOINT");
+        static const int ys[] = {5, 15, 25, 40, 60, 75, 90};
+        for (int i = 0; i < 7; i++)
+            printf(" y %d: %08lx", ys[i], (unsigned long)SendMessageW(the_list, LB_ITEMFROMPOINT, 0, MAKELPARAM(10, ys[i])));
+        printf("\n");
+        SendMessageW(the_list, LB_SETTOPINDEX, 3, 0);
+        printf("   LB_SETTOPINDEX 3: LB_GETTOPINDEX %d, LB_GETITEMRECT 3", (int)SendMessageW(the_list, LB_GETTOPINDEX, 0, 0));
+        RECT ir;
+        SendMessageW(the_list, LB_GETITEMRECT, 3, (LPARAM)&ir);
+        printf(" %ld %ld %ld %ld, 1", ir.left, ir.top, ir.right, ir.bottom);
+        SendMessageW(the_list, LB_GETITEMRECT, 1, (LPARAM)&ir);
+        printf(" %ld %ld %ld %ld\n", ir.left, ir.top, ir.right, ir.bottom);
+        SendMessageW(the_combo, CB_SHOWDROPDOWN, FALSE, 0);
+    }
+    DestroyWindow(the_combo);
+    printf("  a LISTBOX, LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 150 x 100, four items:\n");
+    combo_on = 1;
+    HWND lb = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 200, 10, 150, 100, top, (HMENU)41, GetModuleHandleW(0), 0);
+    for (int i = 0; i < 4; i++)
+        SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)L"x");
+    combo_on = 0;
+    printf("   LB_GETITEMHEIGHT");
+    for (int i = 0; i < 4; i++)
+        printf(" %d %d", i, (int)SendMessageW(lb, LB_GETITEMHEIGHT, i, 0));
+    printf("; LB_GETITEMRECT");
+    for (int i = 0; i < 4; i++) {
+        RECT ir;
+        SendMessageW(lb, LB_GETITEMRECT, i, (LPARAM)&ir);
+        printf(" %d: %ld %ld %ld %ld", i, ir.left, ir.top, ir.right, ir.bottom);
+    }
+    printf("\n");
+    DestroyWindow(lb);
+    vary = 0;
+    DestroyWindow(top);
+    top = 0;
+}
+
 static DWORD WINAPI watchdog(void *unused) {
     (void)unused;
-    Sleep(240000);
-    printf("(stopped by the watchdog after 240 s)\n");
+    Sleep(400000);
+    printf("(stopped by the watchdog after 400 s)\n");
     ExitProcess(3);
 }
 
@@ -915,6 +1263,10 @@ int main(int argc, char **argv) {
         styles();
     if (!only || !strcmp(only, "combo"))
         combos();
+    if (only && !strcmp(only, "994"))
+        loops994();
+    if (only && (!strcmp(only, "994") || !strcmp(only, "995")))
+        combos995();
     printf("done\n");
     return 0;
 }

@@ -45,6 +45,13 @@ pub(super) struct Logged<'a> {
     pub memory: Sparse,
     pub lines: Vec<String>,
     pub mode: u32,
+    /// user940.c's `994` sections (#994): WM_NCLBUTTONDOWN,
+    /// WM_SYSCOMMAND, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVING, WM_MOVE,
+    /// every WM_SIZING and the wheel printed too.
+    pub all: bool,
+    /// Its `edit_rects`: WM_SIZING's left edge snapped to 50s and bottom
+    /// to 40s, WM_MOVING's top kept at 150 or below.
+    pub edit_rects: bool,
 }
 
 impl GuestMemory for Logged<'_> {
@@ -70,7 +77,36 @@ impl GuestMemory for Logged<'_> {
         let me = who(hwnd);
         let capture = || who(ctx.shared.borrow().gui.capture);
         let ints = |memory: &mut Sparse, n: usize| -> Vec<i32> { (0..n as u32).map(|i| memory.read_u32(lparam + 4 * i).unwrap_or(0) as i32).collect() };
+        let rect = |memory: &mut Sparse| -> Rect { crate::win32::gdi::read_rect(memory, lparam).unwrap_or_default() };
+        let shown = |r: Rect| format!("{} {} {} {}", r.left, r.top, r.right, r.bottom);
         match msg {
+            WM_NCLBUTTONDOWN if self.all => self.lines.push(format!("{me}: WM_NCLBUTTONDOWN hit {wparam}, GetCapture {}", capture())),
+            WM_SYSCOMMAND if self.all => self.lines.push(format!("{me}: WM_SYSCOMMAND {:04x}, GetCapture {}", wparam & 0xFFF0, capture())),
+            WM_ENTERSIZEMOVE if self.all => self.lines.push(format!("{me}: WM_ENTERSIZEMOVE, GetCapture {}", capture())),
+            WM_EXITSIZEMOVE if self.all => self.lines.push(format!("{me}: WM_EXITSIZEMOVE, GetCapture {}", capture())),
+            WM_MOVE if self.all => self.lines.push(format!("{me}: WM_MOVE {},{}", lo(lparam), hi(lparam))),
+            WM_MOUSEWHEEL if self.all => self.lines.push(format!("{me}: WM_MOUSEWHEEL {}, GetCapture {}", (wparam >> 16) as i16, capture())),
+            WM_SIZING if self.all => {
+                let mut r = rect(&mut self.memory);
+                self.lines.push(format!("{me}: WM_SIZING edge {wparam}, {}", shown(r)));
+                if self.edit_rects && hwnd == TOP {
+                    r.left = r.left / 50 * 50;
+                    r.bottom = r.bottom / 40 * 40;
+                    let _ = crate::win32::gdi::write_rect(&mut self.memory, lparam, r);
+                    self.lines.push(format!("changed to {}", shown(r)));
+                    return Some(1);
+                }
+            }
+            WM_MOVING if self.all => {
+                let r = rect(&mut self.memory);
+                self.lines.push(format!("{me}: WM_MOVING, {}", shown(r)));
+                if self.edit_rects && hwnd == TOP && r.top < 150 {
+                    let r = r.offset(0, 150 - r.top);
+                    let _ = crate::win32::gdi::write_rect(&mut self.memory, lparam, r);
+                    self.lines.push(format!("changed to {}", shown(r)));
+                    return Some(1);
+                }
+            }
             WM_CAPTURECHANGED => self.lines.push(format!("{me}: WM_CAPTURECHANGED, lParam {}, GetCapture {}", who(lparam), capture())),
             WM_CANCELMODE => self.lines.push(format!("{me}: WM_CANCELMODE")),
             0x0211 => self.lines.push(format!("{me}: WM_ENTERMENULOOP {wparam}, GetCapture {}", capture())),
@@ -151,7 +187,7 @@ pub(super) fn context(style: u32) -> ApiContext {
 }
 
 pub(super) fn program(ctx: &ApiContext) -> Logged<'_> {
-    Logged { ctx, memory: Sparse::new(4), lines: Vec::new(), mode: 0 }
+    Logged { ctx, memory: Sparse::new(4), lines: Vec::new(), mode: 0, all: false, edit_rects: false }
 }
 
 pub(super) fn call(program: &mut Logged<'_>, name: &'static str, args: &[u32]) -> u32 {

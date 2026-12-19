@@ -1350,10 +1350,11 @@ mod tests {
 
     /// #801, #802 (HOOKS.EXE's V): the window menu's Move by the keyboard
     /// (WM_SYSCOMMAND, SC_MOVE) gives each key to WH_KEYBOARD, then to
-    /// the message filter with MSGF_SIZE; Right moves the window 8 to the
-    /// right, Enter ends the move, which asks HCBT_MOVESIZE with the new
-    /// rectangle (108, 100): refused, the window is back at 100. Enter's
-    /// release is the program's own loop's.
+    /// the message filter with MSGF_SIZE; Right moves the window 11 to
+    /// the right (as Windows does, #994: user940.c `994`, run
+    /// 50504955567), Enter ends the move, which asks HCBT_MOVESIZE with
+    /// the new rectangle (111, 100): refused, the window is back at 100.
+    /// Enter's release is the program's own loop's.
     #[test]
     fn a_keyboard_move_asks_the_filter_and_hcbt_movesize_as_hooks_exe_saw() {
         let (ctx, mut memory) = hooks_exe(4120, &[(WH_KEYBOARD, KEYS), (WH_CBT, CBT), (WH_MSGFILTER, FILTER)]);
@@ -1367,7 +1368,7 @@ mod tests {
         lines.push(format!("moved {:x}", ctx.shared.borrow().gui.window(0x10).unwrap().x));
         ctx.shared.borrow_mut().gui.script = None;
         hooks_exe_pump(&ctx, &mut memory, &mut lines);
-        assert_eq!(lines, ["key 0 27 0", "filter 4 100 27", "key 0 27 1", "key 0 d 0", "filter 4 100 d", "cbt 0 6c 64", "moved 64", "key 0 d 1"]);
+        assert_eq!(lines, ["key 0 27 0", "filter 4 100 27", "key 0 27 1", "key 0 d 0", "filter 4 100 d", "cbt 0 6f 64", "moved 64", "key 0 d 1"]);
     }
 
     /// #802 (HOOKS.EXE's drag of its scroll bar's thumb): the press
