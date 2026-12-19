@@ -8912,6 +8912,13 @@ fn scroll_track(
     let (start, size) = thumb.unwrap();
     let grab = along - start;
     let mut current = pos;
+    // The press itself says SB_THUMBTRACK with the thumb's place, before
+    // the pointer moves (#926: "[the left button goes down]", then
+    // "WM_HSCROLL code 5, the message's position 0; the bar's pos 0,
+    // track pos 0"; Windows Server 2022 and 2025, run 50468784227).
+    set_scroll_track(ctx, hwnd, vertical, Some(pos));
+    send(ctx, memory, hwnd, message, make_long(5, pos), 0);
+    flush_paints(ctx, memory);
     while let Some(event) = next_raw_input_held(ctx, memory) {
         if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_SCROLLBAR, hwnd, &event) {
             continue;
@@ -15107,6 +15114,9 @@ mod tests {
     fn a_dragged_thumbs_place_is_get_scroll_infos_track_position() {
         const ORACLE: &str = include_str!("testdata/wrap897-windows.txt");
         for line in [
+            // (#926: the press, before the pointer moves.)
+            "   [the left button goes down]\n   WM_VSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0; after it pos 0, track pos 0, top index 0, origin 0,0\n",
+            "   [the left button goes down]\n   WM_HSCROLL code 5, the message's position 0; the bar's pos 0, track pos 0;",
             "   WM_VSCROLL code 5, the message's position 14; the bar's pos 0, track pos 14; after it pos 14, track pos 14, top index 14, origin 0,0\n",
             "   WM_VSCROLL code 5, the message's position 27; the bar's pos 14, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0\n",
             "   WM_VSCROLL code 4, the message's position 27; the bar's pos 27, track pos 27; after it pos 27, track pos 27, top index 27, origin 0,0\n",
@@ -15131,7 +15141,8 @@ mod tests {
             let mut program = TrackProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new(), follows };
             scroll_track(&ctx, &mut program, 0x20, true, 290, 100 + SCROLL_SIZE + 3);
             let codes: Vec<u32> = program.seen.iter().map(|m| m.0).collect();
-            assert_eq!(codes, [5, 5, 4, 8], "follows {follows}");
+            assert_eq!(codes, [5, 5, 5, 4, 8], "follows {follows}");
+            assert_eq!(program.seen.remove(0), (5, 0, 0, 0), "the press: SB_THUMBTRACK where the thumb is");
             let (first, second) = (program.seen[0].1, program.seen[1].1);
             assert!(0 < first && first < second && second <= 91, "{:?}", program.seen);
             if follows {
@@ -15214,17 +15225,6 @@ mod tests {
             most = most.max(rows);
         }
         assert!(most >= 4, "{most} rows in the narrowest");
-        // WM_NCHITTEST: the rows and the line under them are the menu
-        // bar, between the frames; the client area is under them.
-        let rows = state().0;
-        let hit = |x: i32, y: i32| nc_hit_test(ctx.shared.borrow().gui.window(0x20).unwrap(), x, y);
-        let bottom = top + rows * 19 + 1;
-        for y in [top, top + 19, bottom - 2, bottom - 1] {
-            assert!((frame..128 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
-        }
-        assert!((frame..128 - frame).all(|x| hit(x, bottom) == HTCLIENT));
-        assert_eq!(hit(50, top - 1), HTCAPTION);
-        // The bar is drawn in its rows: the last row's label, and the
         // (#925: no narrower. Asked to be 100 or 60 wide, Windows'
         // window is 136, its client area 120 wide; OTW's, whose frame is
         // 4, is 128 with the same client area and the same rows.)
@@ -15237,6 +15237,17 @@ mod tests {
             assert_eq!(ctx.shared.borrow().gui.window(0x20).unwrap().width, 128);
             assert_eq!((state(), state().2 .0), (narrowest, 120), "asked to be {width} wide");
         }
+        // WM_NCHITTEST: the rows and the line under them are the menu
+        // bar, between the frames; the client area is under them.
+        let rows = state().0;
+        let hit = |x: i32, y: i32| nc_hit_test(ctx.shared.borrow().gui.window(0x20).unwrap(), x, y);
+        let bottom = top + rows * 19 + 1;
+        for y in [top, top + 19, bottom - 2, bottom - 1] {
+            assert!((frame..128 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
+        }
+        assert!((frame..128 - frame).all(|x| hit(x, bottom) == HTCLIENT));
+        assert_eq!(hit(50, top - 1), HTCAPTION);
+        // The bar is drawn in its rows: the last row's label, and the
         // line under it.
         {
             let last = rects().last().unwrap().offset(-300, -200);
@@ -15276,17 +15287,6 @@ mod tests {
         // No menu: no rows. The bar of ten again: its rows (SetMenu).
         let items = ctx.shared.borrow().gui.menus[&0x500].items.clone();
         ctx.shared.borrow_mut().gui.menus.insert(0x501, crate::win32::GuestMenu { items: [items.clone(), items.clone(), items].concat(), popup: false });
-        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0]), 1);
-        assert_eq!(state(), (1, top, (192, 200 - 8 - CAPTION_HEIGHT)));
-        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
-        let rows = state().0;
-        assert!(rows > 1);
-        assert_eq!(state(), (rows, top + rows * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)));
-    }
-
-    /// A program of an owner "A" (0x10), a popup "P" (0x20) and P's
-    /// child (0x30), their procedure DefWindowProc: what #895's
-    /// measurement printed of each message, in its words. P answers
         // (#924: the client area moved and changed size, which
         // WM_WINDOWPOSCHANGED says: 0x0037, neither SWP_NOCLIENTSIZE nor
         // SWP_NOCLIENTMOVE; the menu the window has set again: 0x1837,
@@ -15296,14 +15296,14 @@ mod tests {
         }
         assert!(include_str!("testdata/track925-windows.txt").contains("    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n    WM_NCCALCSIZE 1\n    WM_WINDOWPOSCHANGED 10 x 10 flags 1837\n"));
         program.seen.clear();
-    /// WM_MOUSEACTIVATE with `answer` when it has one.
-    struct ClickProgram<'a> {
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0]), 1);
+        assert_eq!(state(), (1, top, (192, 200 - 8 - CAPTION_HEIGHT)));
         assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
         program.seen.clear();
-        ctx: &'a ApiContext,
-        memory: crate::win32::nt6::testing::Sparse,
-        said: Vec<String>,
-        answer: Option<u32>,
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
+        let rows = state().0;
+        assert!(rows > 1);
+        assert_eq!(state(), (rows, top + rows * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)));
         assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
         program.seen.clear();
         assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
@@ -15643,6 +15643,17 @@ mod tests {
         for line in ["  style 80000000, mode 0:\n   made 30000 x 30000: 30000 x 30000\n", "   made 10 x 10: window 16 x 16, client 0 x 0, style 04cf0000 ex 00000100\n", "    HCBT_CREATEWND 10 x 10\n    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788\n"] {
             assert!(TRACK_ORACLE.contains(line), "{line}");
         }
+    }
+
+    /// A program of an owner "A" (0x10), a popup "P" (0x20) and P's
+    /// child (0x30), their procedure DefWindowProc: what #895's
+    /// measurement printed of each message, in its words. P answers
+    /// WM_MOUSEACTIVATE with `answer` when it has one.
+    struct ClickProgram<'a> {
+        ctx: &'a ApiContext,
+        memory: crate::win32::nt6::testing::Sparse,
+        said: Vec<String>,
+        answer: Option<u32>,
     }
 
     fn click_name(hwnd: u32) -> &'static str {
