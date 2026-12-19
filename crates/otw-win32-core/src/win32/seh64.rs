@@ -76,6 +76,33 @@ pub struct State {
     /// The dispatches whose handler runs in guest code (`run_in_guest`),
     /// of every thread, oldest first.
     in_guest: Vec<InGuest>,
+    /// Exceptions a call of the system's raised to the vectored handlers
+    /// alone (`raise_to_vectored`), whose handlers ran in guest code and
+    /// are done: the call, made again, goes on from there (`raised_before`).
+    raised: Vec<Raised>,
+}
+
+/// A raise to the vectored handlers alone that is done (see `State::raised`).
+#[derive(Clone, Debug)]
+struct Raised {
+    thread: u32,
+    /// The stack pointer of the call that raised, at its entry.
+    sp: u64,
+    code: u32,
+    continued: bool,
+    carried: [u64; 2],
+}
+
+/// What `raise_to_vectored` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Raise {
+    /// The handlers ran (as nested calls): whether one of them returned
+    /// EXCEPTION_CONTINUE_EXECUTION, or went on elsewhere itself.
+    Done(bool),
+    /// The call being made returns into the first handler, in guest code;
+    /// the handlers done, the call is made again, and `raised_before`
+    /// tells it then how they ended. The call must do nothing more now.
+    InGuest,
 }
 
 /// An unwind (RtlUnwindEx) calling a frame's language handler. On Windows
@@ -931,13 +958,42 @@ fn settle(
 ///
 /// For a 32-bit process too: its EXCEPTION_RECORD and i386 CONTEXT, its
 /// handlers called as stdcall.
-pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside: &str, code: u32, params: &[u64]) -> bool {
+///
+/// Where handlers run in guest code (the headless x64 runner,
+/// `GuestMemory::handlers_in_guest`) the vectored handlers do too (#489):
+/// the call being made returns into the first, each returns into
+/// `OTW_HandlerReturn64`, and after the last the thread goes on at the
+/// exception's context, which is `inside`'s thunk as the program called
+/// it: the call is made again, asks `raised_before`, and goes on from
+/// its raise (`Raise::InGuest`; `carried` is what it wants back then).
+/// Called nested instead, a handler that waited (CoreCLR's takes locks)
+/// could not come off the CPU, and what it waited for, it waited for
+/// with every thread beneath it on the host stack stopped (#475, #478).
+pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside: &str, code: u32, params: &[u64], carried: [u64; 2]) -> Raise {
     let handlers = super::nt::exception_handlers(ctx);
     if handlers.exception.is_empty() {
-        return false;
+        return Raise::Done(false);
     }
     let wide = memory.ptr_size() == 8;
     let thunk = super::kernel32::import_thunk(ctx, "KERNEL32.dll", inside);
+    if let (Some(inside), Some(back)) = (thunk, handler_return_thunk(ctx, memory)) {
+        let mut regs = memory.full_registers().unwrap_or_default();
+        regs.rip = inside as u64;
+        let sp = regs.gpr[4] as u32;
+        let bytes = context64::record(code, 0, regs.rip, params);
+        let (record, context) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(false)));
+        let _ = memory.write_bytes(record, &bytes);
+        ctx_write(memory, context, &regs, false);
+        if trace() {
+            eprintln!("[eh] {code:#010x} to {} vectored handler(s) in guest code {params:x?}", handlers.exception.len());
+        }
+        let mut dispatch = Dispatch::new(ctx, memory, record, context);
+        dispatch.vectored_only = Some(VectoredOnly { regs, carried, continued: false });
+        forget_left(ctx, memory.current_thread(), sp);
+        let next = dispatch.advance(ctx, memory, None);
+        let _ = run_in_guest(ctx, memory, dispatch, next, sp, back, 0);
+        return Raise::InGuest;
+    }
     let (record, context, pointers) = if wide {
         let arm64 = memory.is_arm64();
         let regs = match thunk {
@@ -1007,11 +1063,38 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
         other => other,
     };
     // (A handler that jumped elsewhere: the blocks stay.)
-    let Some(continued) = continued else { return true };
+    let Some(continued) = continued else { return Raise::Done(true) };
     for block in [record, context, pointers] {
         release(ctx, block);
     }
-    continued
+    Raise::Done(continued)
+}
+
+/// The call being made is one made again after its exception's vectored
+/// handlers ran in guest code (`Raise::InGuest`): the exception's code,
+/// whether a handler returned EXCEPTION_CONTINUE_EXECUTION, and what the
+/// call gave `raise_to_vectored` to carry. None for a call made afresh.
+pub fn raised_before(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<(u32, bool, [u64; 2])> {
+    if ctx.shared.borrow().seh.raised.is_empty() {
+        return None;
+    }
+    let thread = memory.current_thread();
+    let sp = memory.full_registers()?.gpr[4];
+    let mut shared = ctx.shared.borrow_mut();
+    let index = shared.seh.raised.iter().rposition(|r| r.thread == thread && r.sp == sp)?;
+    let raised = shared.seh.raised.remove(index);
+    Some((raised.code, raised.continued, raised.carried))
+}
+
+/// A dispatch to the vectored handlers alone (`raise_to_vectored`).
+#[derive(Clone, Debug)]
+struct VectoredOnly {
+    /// The registers of the call that raised, at its entry: where the
+    /// thread goes on (the call made again) when the handlers are done.
+    regs: FullRegisters,
+    carried: [u64; 2],
+    /// A handler returned EXCEPTION_CONTINUE_EXECUTION.
+    continued: bool,
 }
 
 /// One exception's dispatch (NTDLL's `RtlDispatchException` and what
@@ -1064,6 +1147,9 @@ struct Dispatch {
     /// The top-level filter took the crash (EXCEPTION_EXECUTE_HANDLER):
     /// its own report, no "has stopped working" (#28).
     filter_took: bool,
+    /// Raised inside a call of the system's that catches it itself: no
+    /// frame handler and no filter is asked (`raise_to_vectored`).
+    vectored_only: Option<VectoredOnly>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1128,6 +1214,7 @@ impl Dispatch {
             steps: 0,
             boundary: None,
             filter_took: false,
+            vectored_only: None,
         }
     }
 
@@ -1142,6 +1229,9 @@ impl Dispatch {
                     eprintln!("[eh] vectored handler {:#x}: {returned:x?}", self.handlers.exception[n]);
                 }
                 if continued {
+                    if let Some(only) = &mut self.vectored_only {
+                        only.continued = true;
+                    }
                     self.continuing(0, None)
                 } else {
                     self.vectored(ctx, memory, n + 1)
@@ -1188,6 +1278,8 @@ impl Dispatch {
                 self.stage = Stage::Vectored(n);
                 Next::Call(handler, vec![self.pointers as u64])
             }
+            // The call that raised takes it itself: no frame is asked.
+            None if self.vectored_only.is_some() => Next::Resume,
             None => {
                 let arm64 = memory.is_arm64();
                 self.work = alloc(ctx, ctx_size(arm64));
@@ -1476,6 +1568,25 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
         }
         _ => {
             release(ctx, dispatch.pointers);
+            if let Some(only) = &dispatch.vectored_only {
+                // Back in the call that raised, made again: its thunk, the
+                // registers as the program called it.
+                for block in [dispatch.record, dispatch.context] {
+                    release(ctx, block);
+                }
+                let raised = Raised { thread: memory.current_thread(), sp: only.regs.gpr[4], code: dispatch.code, continued: only.continued, carried: only.carried };
+                {
+                    let mut shared = ctx.shared.borrow_mut();
+                    let done = &mut shared.seh.raised;
+                    // (A thread that ended before it made the call again:
+                    // at most a few kept.)
+                    let excess = (done.len() + 1).saturating_sub(64);
+                    done.drain(..excess);
+                    done.push(raised);
+                }
+                memory.request_resume_full(only.regs.clone());
+                return ApiOutcome::new(0, count);
+            }
             let regs = ctx_read(memory, dispatch.context);
             memory.request_resume_full(regs);
             ApiOutcome::new(0, count)
@@ -3540,6 +3651,121 @@ mod tests {
         assert_eq!(memory.resumed.as_ref().map(|r| r.rip), Some(0x5000), "into the first handler");
         let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, _, _, _| 0);
         assert_eq!(end, Err(0xC000_0005));
+    }
+
+    /// #489: OutputDebugString's exceptions go to the vectored handlers in
+    /// guest code where handlers run so (the x64 runner): the call returns
+    /// into the first handler, each returns into OTW_HandlerReturn64, and
+    /// the thread goes on at the call's own thunk, as the program called
+    /// it; made again, the call goes on from its raise (the ANSI
+    /// exception after the wide one nobody continued, then its return).
+    /// No handler is a nested call (`GuestRun` fails the test on one):
+    /// CoreCLR's, which takes locks, comes off the CPU when it waits.
+    #[test]
+    fn a_debug_strings_exception_goes_to_the_vectored_handlers_in_guest_code() {
+        const TEXT: u32 = 0x3000;
+        const WIDE_C: u32 = 0x4001_000A;
+        const ANSI_C: u32 = 0x4001_0006;
+        let ctx = guest_ctx();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.nt.vectored = vec![(1, 0x5000), (2, 0x5100)];
+            shared.nt.continue_handlers = vec![(3, 0x6000)];
+        }
+        // What the handlers saw: (handler, code, the context's RIP and
+        // RSP, the ANSI string it points at), and how often the call was
+        // made.
+        let said = |name: &str, continuing: &[u64]| {
+            let wide = name == "OutputDebugStringW";
+            let thunk = crate::win32::kernel32::import_thunk(&ctx, "KERNEL32.dll", name).unwrap() as u64;
+            let mut memory = raising();
+            let text: Vec<u8> = if wide { "Hi".encode_utf16().flat_map(u16::to_le_bytes).collect() } else { b"Hi".to_vec() };
+            memory.write_bytes(TEXT, &text).unwrap();
+            memory.regs.gpr[1] = TEXT as u64;
+            ctx.shared.borrow_mut().last_error = 0xDEAD_BEEF;
+            let mut seen = Vec::new();
+            let mut made = 0;
+            loop {
+                made += 1;
+                assert!(made < 5, "the call is made again for ever");
+                let outcome = crate::win32::nt::call(&ctx, &mut memory, name, &[TEXT as u64]).unwrap();
+                if memory.resumed.is_none() {
+                    // The call returned to the program.
+                    assert_eq!(outcome.exit_code, None);
+                    break;
+                }
+                let mut answer = |ctx: &ApiContext, memory: &mut GuestRun, handler: u64, args: [u64; 4]| {
+                    let (record, context) = (rd64(memory, args[0]) as u32, rd64(memory, args[0] + 8) as u32);
+                    let at = ctx_read(memory, context);
+                    let code = rd32(memory, record as u64);
+                    // The ANSI string: the second parameter of the ANSI
+                    // exception, the fourth of the wide one.
+                    let string = rd64(memory, record as u64 + 0x20 + if code == WIDE_C { 24 } else { 8 }) as u32;
+                    seen.push((handler, code, at.rip, at.gpr[4], crate::kernel::memory::read_cstr(memory, string)));
+                    // A handler's own calls leave their last error.
+                    ctx.shared.borrow_mut().last_error = 5;
+                    if continuing.contains(&handler) { 0xFFFF_FFFF } else { 0 }
+                };
+                let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut answer);
+                let end = end.expect("the thread goes on");
+                assert_eq!((end.rip, end.gpr[4], end.gpr[1], end.gpr[3]), (thunk, SP, TEXT as u64, 0xB3), "at the call, as the program made it");
+                memory.regs = end;
+            }
+            let shared = ctx.shared.borrow();
+            assert!(shared.seh.in_guest.is_empty() && shared.seh.raised.is_empty(), "nothing left over");
+            assert_eq!(shared.last_error, 0xDEAD_BEEF, "the last error as it was");
+            (seen, made, thunk)
+        };
+        // A: its one exception to each handler, then the call returns.
+        let (seen, made, thunk) = said("OutputDebugStringA", &[]);
+        assert_eq!(seen, [(0x5000, ANSI_C, thunk, SP, b"Hi".to_vec()), (0x5100, ANSI_C, thunk, SP, b"Hi".to_vec())]);
+        assert_eq!(made, 2);
+        // W: the wide exception, and as nobody continued it the ANSI one.
+        let (seen, made, thunk) = said("OutputDebugStringW", &[]);
+        assert_eq!(seen.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(0x5000, WIDE_C), (0x5100, WIDE_C), (0x5000, ANSI_C), (0x5100, ANSI_C)]);
+        assert!(seen.iter().all(|s| (s.2, s.3, s.4.as_slice()) == (thunk, SP, &b"Hi"[..])), "{seen:x?}");
+        assert_eq!(made, 3);
+        // A handler continues the wide one: the continue handlers see it,
+        // the later handlers and the ANSI exception do not come.
+        let (seen, made, _) = said("OutputDebugStringW", &[0x5000]);
+        assert_eq!(seen.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(0x5000, WIDE_C), (0x6000, WIDE_C)]);
+        assert_eq!(made, 2);
+        // The second continues the ANSI one.
+        let (seen, made, _) = said("OutputDebugStringA", &[0x5100]);
+        assert_eq!(seen.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(0x5000, ANSI_C), (0x5100, ANSI_C), (0x6000, ANSI_C)]);
+        assert_eq!(made, 2);
+    }
+
+    /// #489: a handler of such an exception that does not return (it
+    /// unwinds, or goes on elsewhere) leaves nothing that a later call of
+    /// the same function, at the same stack, would take for its own raise.
+    #[test]
+    fn a_debug_strings_handler_that_goes_on_elsewhere_leaves_the_next_call_a_fresh_one() {
+        const TEXT: u32 = 0x3000;
+        let ctx = guest_ctx();
+        ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+        let mut memory = raising();
+        memory.write_bytes(TEXT, b"Hi").unwrap();
+        memory.regs.gpr[1] = TEXT as u64;
+        let _ = crate::win32::nt::call(&ctx, &mut memory, "OutputDebugStringA", &[TEXT as u64]).unwrap();
+        assert_eq!(memory.resumed.take().map(|r| r.rip), Some(0x5000), "into the handler");
+        assert_eq!(ctx.shared.borrow().seh.in_guest.len(), 1);
+        assert_eq!(raised_before(&ctx, &mut memory), None, "the handler has not returned");
+        // The thread goes on at its caller without the handler returning,
+        // and calls the function again from there: a raise of its own,
+        // the dispatch left behind forgotten.
+        let outcome = crate::win32::nt::call(&ctx, &mut memory, "OutputDebugStringA", &[TEXT as u64]).unwrap();
+        assert_eq!(ctx.shared.borrow().seh.in_guest.len(), 1, "the dispatch the thread left is over");
+        let mut handlers = 0;
+        let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, _, _, _| {
+            handlers += 1;
+            0
+        });
+        assert_eq!(handlers, 1);
+        memory.regs = end.unwrap();
+        let _ = crate::win32::nt::call(&ctx, &mut memory, "OutputDebugStringA", &[TEXT as u64]).unwrap();
+        assert!(memory.resumed.is_none(), "the call returns");
+        assert!(ctx.shared.borrow().seh.in_guest.is_empty() && ctx.shared.borrow().seh.raised.is_empty());
     }
 
     /// A frame with a language handler (`module_with_a_handler`'s function,

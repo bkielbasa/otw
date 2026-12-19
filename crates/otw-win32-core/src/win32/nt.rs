@@ -510,14 +510,14 @@ fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: boo
         debug_monitor(ctx, memory, call, text, &ansi);
         return;
     }
-    if std::env::var_os("OTW_DEBUG_STRINGS").is_some() {
+    // Made again after its exception's vectored handlers ran in guest
+    // code (`seh64::Raise::InGuest`, #489): on from that raise.
+    let raised = crate::win32::seh64::raised_before(ctx, memory);
+    if raised.is_none() && std::env::var_os("OTW_DEBUG_STRINGS").is_some() {
         eprint!("[debug] {}", String::from_utf8_lossy(&ansi));
     }
-    if !ctx.shared.borrow().nt.vectored.is_empty() {
-        raise_debug_string(ctx, memory, units.as_deref(), pointer, &ansi);
-        if memory.resume_pending() || memory.stopping() {
-            return;
-        }
+    if (raised.is_some() || !ctx.shared.borrow().nt.vectored.is_empty()) && !raise_debug_string(ctx, memory, units.as_deref(), pointer, &ansi, raised) {
+        return;
     }
     debug_monitor(ctx, memory, call, text, &ansi);
 }
@@ -561,33 +561,54 @@ fn debug_monitor(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static 
 }
 
 /// OutputDebugString's exceptions, to the process's vectored handlers
-/// (see `output_debug_string`).
-fn raise_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: Option<&[u16]>, pointer: u64, ansi: &[u8]) {
+/// (see `output_debug_string`): false when the call is over for now, a
+/// handler having gone on elsewhere, or the call returning into the
+/// handlers (they run in guest code, and the call is made again when
+/// they are done: `before` is then how the exception raised before
+/// ended, with the ANSI copy and the last error it carried).
+fn raise_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: Option<&[u16]>, pointer: u64, ansi: &[u8], before: Option<(u32, bool, [u64; 2])>) -> bool {
+    use crate::win32::seh64::{raise_to_vectored, Raise};
     let text = pointer as u32;
-    let last_error = ctx.shared.borrow().last_error;
     // The ANSI string the exception points at: the program's own for A,
     // the conversion for W.
-    let copy = (units.is_some() || text == 0).then(|| {
-        let at = alloc(ctx, ansi.len() as u32 + 1);
-        let _ = memory.write_bytes(at, &[ansi, &[0u8][..]].concat());
-        at
-    });
-    let (ansi_at, ansi_length) = (copy.map_or(pointer, u64::from), ansi.len() as u64 + 1);
-    let continued = units.is_some_and(|units| {
+    let (copy, last_error) = match before {
+        Some((_, _, [copy, last_error])) => (copy as u32, last_error as u32),
+        None => {
+            let copy = if units.is_some() || text == 0 {
+                let at = alloc(ctx, ansi.len() as u32 + 1);
+                let _ = memory.write_bytes(at, &[ansi, &[0u8][..]].concat());
+                at
+            } else {
+                0
+            };
+            (copy, ctx.shared.borrow().last_error)
+        }
+    };
+    let carried = [copy as u64, last_error as u64];
+    let (ansi_at, ansi_length) = (if copy != 0 { copy as u64 } else { pointer }, ansi.len() as u64 + 1);
+    let call = if units.is_some() { "OutputDebugStringW" } else { "OutputDebugStringA" };
+    // The wide exception, then, unless a handler continued it, the ANSI
+    // one; each once.
+    let mut done = before.map(|(code, continued, _)| (code, continued));
+    if let (None, Some(units)) = (done, units) {
         let params = [units.len() as u64 + 1, pointer, ansi_length, ansi_at];
-        crate::win32::seh64::raise_to_vectored(ctx, memory, "OutputDebugStringW", DBG_PRINTEXCEPTION_WIDE_C, &params)
-    });
-    if !continued {
-        crate::win32::seh64::raise_to_vectored(ctx, memory, if units.is_some() { "OutputDebugStringW" } else { "OutputDebugStringA" }, DBG_PRINTEXCEPTION_C, &[ansi_length, ansi_at]);
+        match raise_to_vectored(ctx, memory, call, DBG_PRINTEXCEPTION_WIDE_C, &params, carried) {
+            Raise::InGuest => return false,
+            Raise::Done(continued) => done = Some((DBG_PRINTEXCEPTION_WIDE_C, continued)),
+        }
+    }
+    if matches!(done, None | Some((DBG_PRINTEXCEPTION_WIDE_C, false))) && raise_to_vectored(ctx, memory, call, DBG_PRINTEXCEPTION_C, &[ansi_length, ansi_at], carried) == Raise::InGuest {
+        return false;
     }
     if memory.resume_pending() || memory.stopping() {
-        return;
+        return false;
     }
     let mut shared = ctx.shared.borrow_mut();
-    if let Some(at) = copy {
-        shared.heap.free(at);
+    if copy != 0 {
+        shared.heap.free(copy);
     }
     shared.last_error = last_error;
+    true
 }
 
 /// A UNICODE_STRING / ANSI_STRING: Length, MaximumLength, Buffer.
