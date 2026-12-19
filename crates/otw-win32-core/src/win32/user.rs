@@ -5600,7 +5600,6 @@ pub fn set_window_pos(
     const SWP_SHOWWINDOW: u32 = 0x40;
     const SWP_HIDEWINDOW: u32 = 0x80;
     let visible_chain_before = is_visible_chain(&ctx.shared.borrow().gui, hwnd);
-    let insets_before = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
     let info = {
         let shared = ctx.shared.borrow();
         shared.gui.window(hwnd).map(|w| {
@@ -5751,6 +5750,23 @@ pub fn set_window_pos(
     };
     // (A window nobody sees, itself hidden or inside a hidden window, and
     // not shown by this: SWP_NOREDRAW is added, 0x001c for a MoveWindow.
+) -> bool {
+    let frame = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
+    set_window_pos_framed(ctx, memory, hwnd, after, (x, y, cx, cy), flags, frame)
+}
+
+/// SetWindowPos of a window whose frame was `frame_before` (`nc_insets`)
+/// before what the caller just changed of it: SetMenu, which gives the
+/// window its menu and then places it, says a client area that moved
+/// (#924).
+pub fn set_window_pos_framed(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    after: u32,
+    (x, y, cx, cy): (i32, i32, i32, i32),
+    flags: u32,
+    insets_before: Option<(i32, i32, i32, i32)>,
     // #882, run 50393678413.)
     let unseen = !shown && !visible_chain_before && !is_visible_chain(&ctx.shared.borrow().gui, hwnd);
     // (A menu bar that wraps into more or fewer rows moves the client
@@ -15271,6 +15287,15 @@ mod tests {
 
     /// #895 (the same run): what the window's own answer to
     /// WM_MOUSEACTIVATE does, with WS_EX_NOACTIVATE and without alike.
+        // (#924: the client area moved and changed size, which
+        // WM_WINDOWPOSCHANGED says: 0x0037, neither SWP_NOCLIENTSIZE nor
+        // SWP_NOCLIENTMOVE; the menu the window has set again: 0x1837,
+        // as for any SWP_FRAMECHANGED that changes nothing.)
+        for line in ["  (SetMenu(0))\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 161\n", "  (SetMenu of a bar of 9 again)\n   WM_NCCALCSIZE 1\n   WM_NCPAINT\n   WM_WINDOWPOSCHANGED flags 0037\n   WM_SIZE 184 x 103\n"] {
+            assert!(ORACLE.contains(line), "{line}");
+        }
+        assert!(include_str!("testdata/track925-windows.txt").contains("    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n    WM_NCCALCSIZE 1\n    WM_WINDOWPOSCHANGED 10 x 10 flags 1837\n"));
+        program.seen.clear();
     /// MA_ACTIVATE (1): activated, and it gets the button.
     /// MA_ACTIVATEANDEAT (2): activated, the press is not given to it
     /// (the release is). MA_NOACTIVATE (3): not activated, it gets the
@@ -15279,6 +15304,12 @@ mod tests {
     #[test]
     fn a_windows_answer_to_wm_mouseactivate_decides_the_activation_and_the_press() {
         for answer in 1..=4 {
+        assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
+        program.seen.clear();
+        assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
+        assert_eq!(program.seen[..2], [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)]);
+    }
+
             for (title, ex_style) in [("WS_EX_NOACTIVATE", 0x0800_0080), ("without WS_EX_NOACTIVATE", 0x80)] {
                 let windows = oracle_895(&format!(" answer {answer}, {title}:"));
                 let ctx = ApiContext::default();
