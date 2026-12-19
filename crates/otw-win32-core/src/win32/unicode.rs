@@ -22,8 +22,12 @@ use crate::platform::prelude::*;
 
 mod bestfit;
 mod compose;
+mod dbcs;
+mod dbcs_tables;
 mod oem;
 mod oem_bestfit;
+
+pub use dbcs::{dbcs, Dbcs};
 
 use crate::{
     kernel::pe::ImportName,
@@ -337,18 +341,24 @@ pub fn wide_to_multibyte(code_page: u32, flags: u32, units: &[u16], default: Opt
     if flags & WC_ERR_INVALID_CHARS != 0 || (flags & composing != 0 && flags & WC_COMPOSITECHECK == 0) {
         return Err(ERROR_INVALID_FLAGS);
     }
+    let double = dbcs(code_page);
     let code_page = named_code_page(code_page);
     let default = default.unwrap_or(b'?');
     // The unit's byte, if it is a good one: its own, or (without
     // WC_NO_BEST_FIT_CHARS) its best fit other than the default character.
-    let good = |unit: u16| -> Option<u8> {
+    // In a double-byte code page (#934): its one or two bytes
+    // (`Dbcs::bytes_of`).
+    let good = |unit: u16| -> Option<u16> {
+        if let Some(table) = double {
+            return table.bytes_of(unit, flags & WC_NO_BEST_FIT_CHARS != 0);
+        }
         let byte = cp_fit_byte(code_page, unit)?;
-        (cp_unit(code_page, byte) == unit || (flags & WC_NO_BEST_FIT_CHARS == 0 && byte != b'?')).then_some(byte)
+        (cp_unit(code_page, byte) == unit || (flags & WC_NO_BEST_FIT_CHARS == 0 && byte != b'?')).then_some(u16::from(byte))
     };
     let mut bytes = Vec::with_capacity(units.len());
     let mut used = false;
     let convert = |bytes: &mut Vec<u8>, used: &mut bool, unit: u16| match good(unit) {
-        Some(byte) => bytes.push(byte),
+        Some(byte) => dbcs::push(bytes, byte),
         None => {
             bytes.push(default);
             *used = true;
@@ -489,6 +499,7 @@ pub fn charset_of_code_page(code_page: u32) -> u32 {
 /// CP_OEMCP (1) as the OEM code page (437), CP_ACP (0), CP_THREAD_ACP (3)
 /// and code pages OTW lacks as the ANSI one; 1250, 1251, 1252 and the OEM
 /// code pages 437, 850, 852 and 866 as themselves (#787).
+/// (The double-byte ones, `dbcs`, are asked for before this.)
 pub fn named_code_page(code_page: u32) -> u32 {
     match code_page {
         1250 | 1251 | 1252 | 437 | 850 | 852 | 866 => code_page,
@@ -4062,7 +4073,7 @@ mod tests {
         assert_eq!(named_code_page(0), ACP);
         assert_eq!(named_code_page(1250), 1250);
         assert_eq!(named_code_page(3), ACP, "CP_THREAD_ACP");
-        assert_eq!(named_code_page(932), ACP, "a code page OTW lacks");
+        assert_eq!(named_code_page(1361), ACP, "a code page OTW lacks");
     }
 
     /// #787: CP_OEMCP is 437 and the OEM code pages convert with their own
@@ -4277,6 +4288,77 @@ mod tests {
         for (code_page, expected) in [(0u32, &b"\x80\x8Aa?\0"[..]), (1250, b"\x80\x8A\xB9\xA1\0")] {
             assert_eq!(call(&mut memory, "WideCharToMultiByte", &[code_page, 0, 0x3000, u32::MAX, 0x4000, 16, 0, 0]), 5, "{code_page}");
             assert_eq!(memory.read_bytes(0x4000, 5).unwrap(), expected, "{code_page}");
+        }
+    }
+
+    /// #934: the double-byte code pages 932, 936, 949 and 950 in
+    /// MultiByteToWideChar, WideCharToMultiByte, GetCPInfo,
+    /// IsValidCodePage and IsDBCSLeadByteEx, as measured on Windows
+    /// Server 2025 (windows-oracle run 50482772179: oemfit.py's
+    /// cpNNN.txt, of which dbcs_tables.rs is made, and compose.py's "F
+    /// mb-kana-long", "mb-hangul", "mb-han", "mb-big5", "mb-lone-lead"
+    /// lines).
+    #[test]
+    fn multi_byte_conversions_of_the_double_byte_code_pages() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| {
+            let value = crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).expect(name).value;
+            (value, ctx.shared.borrow().last_error)
+        };
+        let to_wide = |memory: &mut crate::win32::nt6::testing::Sparse, cp: u32, flags: u32, bytes: &[u8]| -> Result<Vec<u16>, u32> {
+            memory.write_bytes(0x1000, bytes).unwrap();
+            match call(memory, "MultiByteToWideChar", &[cp, flags, 0x1000, bytes.len() as u32, 0x2000, 32]) {
+                (0, error) => Err(error),
+                (count, _) => Ok(memory.read_bytes(0x2000, count as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()),
+            }
+        };
+        // "F mb-kana-long 932 0 : 0041 3042 304c 0042", "... 2 : 0041 3042
+        // 304b ff9e 0042" (MB_COMPOSITE), "... 3 : !1004".
+        assert_eq!(to_wide(&mut memory, 932, 0, b"A\x82\xa0\x82\xaaB"), Ok(vec![0x41, 0x3042, 0x304C, 0x42]));
+        assert_eq!(to_wide(&mut memory, 932, 2, b"A\x82\xa0\x82\xaaB"), Ok(vec![0x41, 0x3042, 0x304B, 0xFF9E, 0x42]));
+        assert_eq!(to_wide(&mut memory, 932, 3, b"A\x82\xa0"), Err(1004));
+        assert_eq!(to_wide(&mut memory, 949, 0, b"\xb0\xa1\xb0\xa2"), Ok(vec![0xAC00, 0xAC01]));
+        assert_eq!(to_wide(&mut memory, 936, 8, b"\xd6\xd0A"), Ok(vec![0x4E2D, 0x41]));
+        assert_eq!(to_wide(&mut memory, 950, 0, b"\xa4\xa4A"), Ok(vec![0x4E2D, 0x41]));
+        // "F mb-lone-lead 932 0 : 0041 30fb", "... a : !1113"; "P 82 41
+        // 30fb !1113"; "M a0 f8f0 f8f0 !1113"; 936's default is '?'.
+        assert_eq!(to_wide(&mut memory, 932, 0, b"A\x82"), Ok(vec![0x41, 0x30FB]));
+        assert_eq!(to_wide(&mut memory, 932, 8, b"A\x82"), Err(1113));
+        assert_eq!(to_wide(&mut memory, 932, 0, b"\x82AB"), Ok(vec![0x30FB, 0x42]));
+        assert_eq!(to_wide(&mut memory, 932, 8, b"\x82AB"), Err(1113));
+        assert_eq!(to_wide(&mut memory, 932, 0, b"\xa0\xb1"), Ok(vec![0xF8F0, 0xFF71]));
+        assert_eq!(to_wide(&mut memory, 932, 8, b"\xa0"), Err(1113));
+        assert_eq!(to_wide(&mut memory, 936, 0, b"\xd6 A"), Ok(vec![0x3F, 0x41]));
+        // The other way: "W 3042 82a0 0 82a0 0", "W 00e9 65 0 3f 1" (a
+        // best fit, not without WC_NO_BEST_FIT_CHARS), "W ac00 3f 1 3f 1".
+        let mut to_bytes = |cp: u32, flags: u32, units: &[u16]| -> (Vec<u8>, u32) {
+            write_wide(&mut memory, 0x3000, units, false);
+            memory.write_bytes(0x5000, &[9, 9, 9, 9]).unwrap();
+            let (count, _) = call(&mut memory, "WideCharToMultiByte", &[cp, flags, 0x3000, units.len() as u32, 0x4000, 32, 0, 0x5000]);
+            (memory.read_bytes(0x4000, count as usize).unwrap(), memory.read_u32(0x5000).unwrap())
+        };
+        assert_eq!(to_bytes(932, 0, &[0x41, 0x3042, 0xFF71, 0x4E2D]), (b"A\x82\xa0\xb1\x92\x86".to_vec(), 0));
+        assert_eq!(to_bytes(932, 0, &[0xE9, 0x3042]), (b"e\x82\xa0".to_vec(), 0));
+        assert_eq!(to_bytes(932, WC_NO_BEST_FIT_CHARS, &[0xE9, 0x3042]), (b"?\x82\xa0".to_vec(), 1));
+        assert_eq!(to_bytes(932, 0, &[0xAC00]), (b"?".to_vec(), 1));
+        assert_eq!(to_bytes(949, 0, &[0xAC00, 0x41]), (b"\xb0\xa1A".to_vec(), 0));
+        assert_eq!(to_bytes(936, 0, &[0x4E2D, 0xE9]), (b"\xd6\xd0\xa8\xa6".to_vec(), 0));
+        assert_eq!(to_bytes(950, 0, &[0x4E2D]), (b"\xa4\xa4".to_vec(), 0));
+        // WC_COMPOSITECHECK: か and the voiced mark are が ("F wc-ka-voiced
+        // 932 200 : 82aa78 used=0").
+        assert_eq!(to_bytes(932, WC_COMPOSITECHECK, &[0x304B, 0x3099, 0x78]), (b"\x82\xaax".to_vec(), 0));
+        // GetCPInfo: "I 2 3f00 819fe0fc0000... 30fb", "I 2 3f00 81fe0000...".
+        for (cp, info) in [(932u32, &[2u8, 0, 0, 0, b'?', 0, 0x81, 0x9F, 0xE0, 0xFC, 0, 0][..]), (936, &[2, 0, 0, 0, b'?', 0, 0x81, 0xFE, 0, 0, 0, 0]), (1252, &[1, 0, 0, 0, b'?', 0, 0, 0, 0, 0, 0, 0])] {
+            assert_eq!(call(&mut memory, "GetCPInfo", &[cp, 0x6000]).0, 1);
+            assert_eq!(memory.read_bytes(0x6000, 12).unwrap(), info, "{cp}");
+        }
+        for cp in [932, 936, 949, 950, 1250, 866] {
+            assert_eq!(call(&mut memory, "IsValidCodePage", &[cp]).0, 1, "{cp}");
+        }
+        assert_eq!(call(&mut memory, "IsValidCodePage", &[933]).0, 0);
+        for (cp, byte, lead) in [(932, 0x82, 1), (932, 0xA0, 0), (932, 0xE0, 1), (932, 0xFD, 0), (936, 0xFE, 1), (936, 0x80, 0), (1252, 0x82, 0), (0, 0x82, 0)] {
+            assert_eq!(call(&mut memory, "IsDBCSLeadByteEx", &[cp, byte]).0, lead, "{cp} {byte:02x}");
         }
     }
 
@@ -5755,7 +5837,7 @@ mod wctomb_guest {
                 }
                 Some("F") if fields[1].starts_with("wc-") => {
                     let code_page: u32 = fields[2].parse().unwrap();
-                    if !MEASURED_PAGES.contains(&code_page) {
+                    if !MEASURED_PAGES.contains(&code_page) && crate::win32::unicode::dbcs(code_page).is_none() {
                         continue;
                     }
                     let name = fields[1].trim_start_matches("wc-");
@@ -5806,7 +5888,7 @@ mod wctomb_guest {
                 }
                 Some("F") if fields[1].starts_with("mb-") => {
                     let code_page: u32 = fields[2].parse().unwrap();
-                    if !MEASURED_PAGES.contains(&code_page) && code_page != CP_UTF8 {
+                    if !MEASURED_PAGES.contains(&code_page) && code_page != CP_UTF8 && crate::win32::unicode::dbcs(code_page).is_none() {
                         continue;
                     }
                     let name = fields[1].trim_start_matches("mb-");

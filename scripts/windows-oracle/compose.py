@@ -36,7 +36,16 @@ It writes OUT_DIR/compose.txt:
     F mb-name cp flags : units   MultiByteToWideChar of M's bytes; -size
                            with no buffer, -roomN with room for N units
                            (what it returned, the error, the buffer),
-                           -nul through a terminator (length -1)
+                           -nul through a terminator (length -1),
+                           -plainroomN with room for N units, too few,
+                           and no MB_COMPOSITE (flags 0 and 8; the buffer
+                           CCCC before the call; #935)
+    G bbbb mmmm : units    FoldStringW(MAP_PRECOMPOSED) of each C pair,
+                           and "G text units : units | composite units"
+                           (MAP_COMPOSITE) of a few texts (#935: it
+                           composes by another table than
+                           WC_COMPOSITECHECK, so it does not tell what the
+                           "----" pairs become)
 
 and OUT_DIR/compose-meta.txt (which Windows, which run).
 """
@@ -208,6 +217,24 @@ def main():
             text = "----"
         lines.append(f"C {base:04x} {mark:04x} {text}")
 
+    # G: FoldStringW(MAP_PRECOMPOSED) of each pair (#935): the character
+    # of a pair no code page has, if it composes from the same table.
+    kernel32.FoldStringW.argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    kernel32.FoldStringW.restype = ctypes.c_int
+
+    def fold(units, flags=0x20):
+        source = (ctypes.c_uint16 * len(units))(*units)
+        out = (ctypes.c_uint16 * (4 * len(units) + 16))()
+        count = kernel32.FoldStringW(flags, source, len(units), out, len(out))
+        return list(out[:count]) if count else ctypes.get_last_error()
+
+    for base, mark in pairs:
+        lines.append(f"G {base:04x} {mark:04x} : {hexes(fold([base, mark]))}")
+    # A second mark, and three characters that compose in turn.
+    for units in ([0x61, 0x302, 0x301], [0x61, 0x301, 0x302], [0x65, 0x331, 0x301], [0x41, 0x30A], [0x212B], [0x6F, 0x338], [0x3B1, 0x301],
+                  [0x304B, 0x3099], [0xFF76, 0xFF9E], [0x301, 0x65], [0x47, 0x335], [0x1100, 0x1161], [0x1100, 0x1161, 0x11A8]):
+        lines.append(f"G text {hexes(units)} : {hexes(fold(units))} | composite {hexes(fold(units, 0x40))}")
+
     # B: each pair in the code pages OTW has, with best fits and without.
     for base, mark in pairs:
         got = []
@@ -319,7 +346,9 @@ def main():
                            ("viet", 1258, b"\xe2\xf2\xd5"), ("kana", 932, b"\x82\xaa\x83\x70"), ("utf8", CP_UTF8, b"\xc3\xa9"),
                            ("utf8-viet", CP_UTF8, "ấ".encode("utf-8")), ("nul", 1252, b"\xe9\x00"), ("angstrom", 1252, b"\xc5"),
                            ("then-plain", 1252, b"\xe9!"), ("twice", 1252, b"\xe9\xe9"), ("thrice", 1252, b"\xe9\xe9\xe9!"),
-                           ("viet-plain", 1258, b"\xe2\xf2!")):
+                           ("viet-plain", 1258, b"\xe2\xf2!"), ("kana-long", 932, b"A\x82\xa0\x82\xaaB"),
+                           ("hangul", 949, b"\xb0\xa1\xb0\xa2"), ("han", 936, b"\xd6\xd0A"), ("big5", 950, b"\xa4\xa4A"),
+                           ("lone-lead", 932, b"A\x82"), ("utf8-long", CP_UTF8, "aé中😀b".encode("utf-8"))):
         lines.append(f"M {name} {cp} : {data.hex()}")
         for flags in (0, MB_PRECOMPOSED, MB_COMPOSITE, MB_COMPOSITE | MB_USEGLYPHCHARS, MB_COMPOSITE | MB_ERR_INVALID_CHARS,
                       MB_COMPOSITE | MB_PRECOMPOSED):
@@ -338,6 +367,15 @@ def main():
             count = kernel32.MultiByteToWideChar(cp, MB_COMPOSITE, data, len(data), out, room)
             error = ctypes.get_last_error()
             lines.append(f"F mb-{name}-room{room} {cp} 2 : ret {count} error {error} : {hexes(list(out[:size]))}")
+        # A buffer too small without MB_COMPOSITE (#935): what is written.
+        plain = to_wide(cp, 0, data)
+        for flags in (0, MB_ERR_INVALID_CHARS):
+            for room in range(1, len(plain) if isinstance(plain, list) else 0):
+                out = (ctypes.c_uint16 * 16)(*([0xCCCC] * 16))
+                ctypes.set_last_error(0)
+                count = kernel32.MultiByteToWideChar(cp, flags, data, len(data), out, room)
+                error = ctypes.get_last_error()
+                lines.append(f"F mb-{name}-plainroom{room} {cp} {flags:x} : ret {count} error {error} : {hexes(list(out[:len(plain) + 1]))}")
         # Through the terminator (-1).
         out = (ctypes.c_uint16 * 32)()
         count = kernel32.MultiByteToWideChar(cp, MB_COMPOSITE, data + b"\x00", -1, out, 32)

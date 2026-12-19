@@ -184,6 +184,12 @@ impl Console {
         codepage::decode(self.output_cp, bytes, &mut self.utf8)
     }
 
+    /// The same, with what WriteConsoleA says it wrote
+    /// (`codepage::decode_written`).
+    pub fn decode_written(&mut self, bytes: &[u8]) -> (Vec<u16>, usize) {
+        codepage::decode_written(self.output_cp, bytes, &mut self.utf8)
+    }
+
     /// A key typed into the console: Ctrl+C and Ctrl+Break (in processed
     /// mode) go to the attached processes instead.
     pub fn type_key(&mut self, key: Key) -> Option<u32> {
@@ -1222,16 +1228,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WriteConsoleA" | "WriteConsoleW" => {
             // (handle, buffer, characters, &written, reserved)
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let units: Vec<u16> = if wide {
+            let (units, written): (Vec<u16>, u32) = if wide {
                 let bytes = memory.read_bytes(p(1), p(2) as usize * 2).unwrap_or_default();
-                bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+                (bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(), p(2))
             } else {
+                // (In a double-byte code page the count is not always
+                // the bytes given: `codepage::decode_written`, #934.)
                 let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
-                with(|s| s.consoles.get_mut(&console).map(|c| c.decode_output(&bytes))).unwrap_or_default()
+                let (units, written) = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_written(&bytes))).unwrap_or_default();
+                (units, written as u32)
             };
             write_units(ctx, console, screen, &units);
             if p(3) != 0 {
-                let _ = memory.write_u32(p(3), p(2));
+                let _ = memory.write_u32(p(3), written);
             }
             ok(1)
         }
@@ -1522,14 +1531,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, length, COORD, &read)
             let Some((console, screen)) = screen_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             let (x, y) = coord(arg(3));
-            let (units, cp) = with(|s| {
-                let Some(c) = s.consoles.get(&console) else { return (Vec::new(), codepage::OEM) };
-                let Some(sc) = c.screens.get(&screen) else { return (Vec::new(), c.output_cp) };
-                let units = if name == "ReadConsoleOutputAttribute" { sc.read_attrs(x, y, p(2) as usize) } else { sc.read_chars(x, y, p(2) as usize) };
-                (units, c.output_cp)
+            let (units, cp, cells) = with(|s| {
+                let Some(c) = s.consoles.get(&console) else { return (Vec::new(), codepage::OEM, 0) };
+                let Some(sc) = c.screens.get(&screen) else { return (Vec::new(), c.output_cp, 0) };
+                let attrs = sc.read_attrs(x, y, p(2) as usize);
+                let cells = attrs.len();
+                let units = if name == "ReadConsoleOutputAttribute" { attrs } else { sc.read_chars(x, y, p(2) as usize) };
+                (units, c.output_cp, cells)
             });
             let (bytes, read): (Vec<u8>, usize) = if name.ends_with('A') {
-                let bytes = codepage::encode_cells(cp, &units);
+                let bytes = codepage::encode_cells(cp, &units, cells);
                 let read = bytes.len();
                 (bytes, read)
             } else {
@@ -1556,13 +1567,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let written = with(|s| {
                     let c = s.consoles.get_mut(&console)?;
                     let cp = c.output_cp;
-                    let cells: Vec<Cell> = bytes
-                        .chunks_exact(4)
-                        .map(|b| {
-                            let ch = u16::from_le_bytes([b[0], b[1]]);
-                            Cell::new(if narrow { codepage::decode_rect_cell(cp, ch as u8) } else { ch }, u16::from_le_bytes([b[2], b[3]]))
-                        })
-                        .collect();
+                    let given: Vec<(u16, u16)> = bytes.chunks_exact(4).map(|b| (u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]]))).collect();
+                    // (The A function's bytes row by row: in a
+                    // double-byte code page two cells can be one
+                    // character, #934.)
+                    let cells: Vec<Cell> = match narrow {
+                        true => given.chunks(w as usize).flat_map(|row| codepage::decode_rect_row(cp, &row.iter().map(|&(ch, attr)| (ch as u8, attr)).collect::<Vec<_>>())).collect(),
+                        false => given.iter().map(|&(ch, attr)| Cell::new(ch, attr)).collect(),
+                    };
                     c.screens.get_mut(&screen)?.write_rect(&cells, (w, h), (fx, fy), region)
                 });
                 write_rect(memory, p(4), written.unwrap_or((region.0, region.1, region.0 - 1, region.1 - 1)));
@@ -1580,19 +1592,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let rh = rh.min(h - fy);
                     for row in 0..rh {
                         let mut bytes = Vec::with_capacity(rw as usize * 4);
-                        for col in 0..rw {
-                            let cell = cells[(row * (rect.2 - rect.0 + 1) + col) as usize];
-                            // (The A function has no byte for the second
-                            // cell of a double-width character, #827, nor,
-                            // in code page 65001, for any character outside
-                            // ASCII, #836: `encode_cell`.)
-                            let ch = match narrow {
-                                true if cell.trailing() => 0,
-                                true => codepage::encode_cell(cp, cell.unit()) as u16,
-                                false => cell.unit(),
-                            };
+                        let start = (row * (rect.2 - rect.0 + 1)) as usize;
+                        let row_cells = &cells[start..start + rw as usize];
+                        // (The A function's bytes, a row at a time: none
+                        // for the second cell of a double-width
+                        // character, #827, nor, in code page 65001, for
+                        // any character outside ASCII, #836; two for one
+                        // in a double-byte code page, #934:
+                        // `encode_rect_row`.)
+                        let given: Vec<(u16, u16)> = match narrow {
+                            true => codepage::encode_rect_row(cp, row_cells).into_iter().map(|(byte, attr)| (u16::from(byte), attr)).collect(),
+                            false => row_cells.iter().map(|cell| (cell.unit(), cell.attr)).collect(),
+                        };
+                        for (ch, attr) in given {
                             bytes.extend_from_slice(&ch.to_le_bytes());
-                            bytes.extend_from_slice(&cell.attr.to_le_bytes());
+                            bytes.extend_from_slice(&attr.to_le_bytes());
                         }
                         let _ = memory.write_bytes(p(1) + (((fy + row) * w + fx) * 4) as u32, &bytes);
                     }
@@ -1612,7 +1626,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let attr = u16::from_le_bytes([fill[2], fill[3]]);
             let done = with(|s| {
                 let c = s.consoles.get_mut(&console)?;
-                let ch = if name.ends_with('A') { codepage::decode_byte(c.output_cp, ch as u8) } else { ch };
+                let ch = if name.ends_with('A') { codepage::decode_fill(c.output_cp, ch as u8) } else { ch };
                 Some(c.screens.get_mut(&screen)?.scroll_rect(source, clip, dest, Cell::new(ch, attr)))
             });
             if done == Some(true) {

@@ -172,12 +172,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ok(0)
             }
         }
-        "IsValidCodePage" => ok(u32::from(matches!(args[0], 437 | 850 | 1252 | 20127 | 28591 | 65001))),
+        "IsValidCodePage" => ok(u32::from(matches!(args[0], 437 | 850 | 852 | 866 | 932 | 936 | 949 | 950 | 1250 | 1251 | 1252 | 20127 | 28591 | 65001))),
         "GetCPInfo" => {
-            // CPINFO: MaxCharSize 1, DefaultChar '?', no lead bytes.
+            // CPINFO: MaxCharSize 1, DefaultChar '?', no lead bytes; a
+            // double-byte code page's 2 and its lead bytes' ranges, as
+            // GetCPInfoExW gave them on Windows (oemfit.py's "I 2 3f00
+            // 819fe0fc0000..." for 932, #934).
             let mut info = vec![0u8; 20];
             info[0] = 1;
             info[4] = b'?';
+            if let Some(table) = crate::win32::unicode::dbcs(args[0]) {
+                info[0] = 2;
+                for (index, &(first, last)) in table.leads.iter().enumerate() {
+                    info[6 + 2 * index] = first;
+                    info[7 + 2 * index] = last;
+                }
+            }
             let _ = memory.write_bytes(args[1], &info);
             ok(1)
         }

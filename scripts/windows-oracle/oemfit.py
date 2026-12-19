@@ -25,6 +25,13 @@ a double-width character takes of a console screen buffer (#827,
 console_wide_file). The files are measurements to
 generate OTW's tables from (scripts/gen-oem-bestfit.py); they are not kept
 in the repository.
+
+Each cpNNN.txt ends with GetCPInfoExW's "I" line and, for a double-byte
+code page (932, 936, 949, 950; #934), the "P" and "Z" lines of every lead
+byte with every second byte (double_byte_lines);
+scripts/gen-dbcs.py generates unicode/dbcs_tables.rs from them.
+OEMFIT_ONLY=planes writes OUT_DIR/console-planes.txt instead: how many
+cells each character of planes 2 and 3 takes (planes, #935).
 """
 
 import ctypes
@@ -94,8 +101,55 @@ def code_page_file(out_dir, code_page):
     for byte in range(0x100):
         lines.append(f"M {byte:02x} {to_wide(code_page, 0, byte)} {to_wide(code_page, MB_USEGLYPHCHARS, byte)} "
                      f"{to_wide(code_page, MB_ERR_INVALID_CHARS, byte)}")
+    lines += double_byte_lines(code_page)
     with open(os.path.join(out_dir, f"cp{code_page}.txt"), "w", encoding="ascii", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
+
+
+class CPINFOEXW(ctypes.Structure):
+    _fields_ = [("MaxCharSize", wintypes.UINT), ("DefaultChar", ctypes.c_ubyte * 2), ("LeadByte", ctypes.c_ubyte * 12),
+                ("UnicodeDefaultChar", ctypes.c_uint16), ("CodePage", wintypes.UINT), ("CodePageName", ctypes.c_uint16 * 260)]
+
+
+def double_byte_lines(code_page):
+    """For any code page, GetCPInfoExW:
+
+        I max default-char lead-byte-ranges unicode-default
+
+    and for a double-byte one (#934), each lead byte ll with each second
+    byte tt, as MultiByteToWideChar gives the two with no flags, with
+    MB_ERR_INVALID_CHARS and with MB_COMPOSITE (the units, or "!" and the
+    error):
+
+        P ll tt units units units
+        Z ll units e          the lead byte and a NUL (2 bytes); the lead byte as the last of "A ll"
+    """
+    info = CPINFOEXW()
+    kernel32.GetCPInfoExW.argtypes = [wintypes.UINT, wintypes.DWORD, ctypes.c_void_p]
+    if not kernel32.GetCPInfoExW(code_page, 0, ctypes.byref(info)):
+        return [f"I !{ctypes.get_last_error()}"]
+    leads = bytes(info.LeadByte)
+    lines = [f"I {info.MaxCharSize} {bytes(info.DefaultChar).hex()} {leads.hex()} {info.UnicodeDefaultChar:04x}"]
+    if info.MaxCharSize != 2:
+        return lines
+
+    def pair(flags, data):
+        out = WIDE()
+        count = kernel32.MultiByteToWideChar(code_page, flags, data, len(data), out, len(out))
+        if count == 0:
+            return f"!{ctypes.get_last_error()}"
+        return ",".join(f"{u:04x}" for u in out[:count])
+
+    for index in range(0, 12, 2):
+        first, last = leads[index], leads[index + 1]
+        if first == 0:
+            break
+        for lead in range(first, last + 1):
+            for trail in range(0x100):
+                data = bytes([lead, trail])
+                lines.append(f"P {lead:02x} {trail:02x} {pair(0, data)} {pair(MB_ERR_INVALID_CHARS, data)} {pair(2, data)}")
+            lines.append(f"Z {lead:02x} {pair(0, bytes([lead, 0]))} {pair(0, bytes([0x41, lead]))} {pair(MB_ERR_INVALID_CHARS, bytes([0x41, lead]))}")
+    return lines
 
 
 def char_to_oem_file(out_dir):
@@ -213,6 +267,17 @@ def console_wide_file(out_dir, code_pages):
                                writes and reads of a character's two bytes
         W mode name ...        without ENABLE_WRAP_AT_EOL_OUTPUT (mode 1; with the terminal's processing,
                                mode 5): characters written at the end of a row
+        K cp name ...          more of the double-byte code pages (#934): a character's two bytes in two
+                               calls of WriteConsoleA, a lead byte with no second byte, WriteFile, the end
+                               of a row, reads that end inside a character, characters the code page
+                               lacks, FillConsoleOutputCharacterA's and ScrollConsoleScreenBufferA's byte,
+                               WriteConsoleOutputA's lone bytes
+        L name ...             what #837 left (#935): ICH, DCH and ECH at a character in the row's last
+                               two columns (mode 7), ScrollConsoleScreenBufferW to the buffer's last column
+                               and with clip rectangles between the halves, ScrollConsoleScreenBufferA's
+                               fill byte by code page, a surrogate pair in two calls of WriteConsoleW
+        N cp name ...          WriteConsoleInputA's bytes by input code page (SetConsoleCP), peeked at as
+                               W and as A; WriteConsoleInputW's units peeked at as A
 
     Not asked: WriteConsoleW of a double-width character in the last
     column in mode 1. That call did not return: not in the 90 and 60
@@ -263,7 +328,7 @@ def console_wide_file(out_dir, code_pages):
         k.FillConsoleOutputAttribute(buffer, 7, 8, at(0, y), ctypes.byref(done))
 
     def read_w(x, y, count):
-        out = (ctypes.c_uint16 * 16)()
+        out = (ctypes.c_uint16 * max(16, count))()
         done.value = 0
         ok = k.ReadConsoleOutputCharacterW(buffer, out, count, at(x, y), ctypes.byref(done))
         return f"{done.value} : " + " ".join(f"{u:04x}" for u in out[:done.value]) if ok else f"!{ctypes.get_last_error()}"
@@ -275,7 +340,7 @@ def console_wide_file(out_dir, code_pages):
         return f"{done.value} : " + " ".join(f"{b:02x}" for b in out[:done.value]) if ok else f"!{ctypes.get_last_error()}"
 
     def read_attrs(x, y, count):
-        out = (ctypes.c_uint16 * 16)()
+        out = (ctypes.c_uint16 * max(16, count))()
         done.value = 0
         ok = k.ReadConsoleOutputAttribute(buffer, out, count, at(x, y), ctypes.byref(done))
         return f"{done.value} : " + " ".join(f"{u:04x}" for u in out[:done.value]) if ok else f"!{ctypes.get_last_error()}"
@@ -748,8 +813,337 @@ def console_wide_file(out_dir, code_pages):
         for first, last in wide:
             lines.append(f"V {first:x} {last:x}")
 
+    def read_rect_at(wide, x, y, count):
+        cells = (ctypes.c_uint16 * (2 * count))()
+        region = SMALL_RECT(x, y, x + count - 1, y)
+        ok = (k.ReadConsoleOutputW if wide else k.ReadConsoleOutputA)(buffer, cells, at(count, 1), 0, ctypes.byref(region))
+        if not ok:
+            return f"!{ctypes.get_last_error()}"
+        mask = 0xFFFF if wide else 0xFF
+        text = " ".join(f"{cells[2 * i] & mask:0{4 if wide else 2}x}:{cells[2 * i + 1]:04x}" for i in range(count))
+        return f"{region.Left},{region.Top},{region.Right},{region.Bottom} : {text}"
+
+    def said(ok):
+        return done.value if ok else "!" + str(ctypes.get_last_error())
+
+    def double_byte_more():
+        # K: more of the double-byte code pages (#934): a character's two
+        # bytes in two calls, a lead byte with nothing after it, the end
+        # of a row, reads that end inside a character.
+        k.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        k.ScrollConsoleScreenBufferA.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        for code_page, unit, other in ((932, 0x3042, 0x4E2D), (936, 0x4E2D, 0x3042), (949, 0xAC00, 0x4E2D), (950, 0x4E2D, 0x3042)):
+            if not k.SetConsoleOutputCP(code_page):
+                lines.append(f"K {code_page} set 0")
+                continue
+            out = (ctypes.c_uint8 * 8)()
+            count = kernel32.WideCharToMultiByte(code_page, 0, (ctypes.c_uint16 * 1)(unit), 1, out, 8, None, None)
+            data = bytes(out[:count])
+            lead, trail = data[:1], data[1:]
+            tag = f"K {code_page}"
+            lines.append(f"{tag} bytes {data.hex()}")
+            # The two bytes in two calls of WriteConsoleA.
+            y = fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, lead, 1, ctypes.byref(done), None)
+            first = f"{said(ok)} cursor {cursor()}"
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, trail + b"A", 2, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-split {first} then {said(ok)} cursor {cursor()} | {rows(y, 6)}")
+            # A lead byte, then a write that is no second byte: a new line, a letter.
+            y = fresh()
+            fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, b"A" + lead, 2, ctypes.byref(done), None)
+            first = f"{said(ok)} cursor {cursor()}"
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, b"\r\nB", 3, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-lead-newline {first} then {said(ok)} cursor {cursor()} | {rows(y, 6)} | next {rows(y + 1, 4)}")
+            y = fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, lead, 1, ctypes.byref(done), None)
+            first = f"{said(ok)}"
+            done.value = 0
+            ok = k.WriteConsoleW(buffer, (ctypes.c_uint16 * 1)(0x42), 1, ctypes.byref(done), None)
+            second = f"{said(ok)} cursor {cursor()}"
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, trail + b"A", 2, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-lead-w {first} then {second} then {said(ok)} cursor {cursor()} | {rows(y, 6)}")
+            # A lead byte and a letter in one call; a lead byte at the end of the call, then nothing.
+            y = fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, lead + b"AB", 3, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-lone-lead {said(ok)} cursor {cursor()} | {rows(y, 6)}")
+            # WriteFile on the screen buffer.
+            y = fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteFile(buffer, data + b"A", 3, ctypes.byref(done), None)
+            lines.append(f"{tag} writefile {said(ok)} cursor {cursor()} | {rows(y, 6)}")
+            # WriteConsoleA at the end of a row.
+            y = fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(width - 1, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, data + b"B", 3, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-edge {said(ok)} cursor {cursor()} | end {rows(y, 4, width - 4)} | next {rows(y + 1, 4)}")
+            # WriteConsoleOutputCharacterA: a lead byte last; at the end of a row.
+            y = fresh()
+            done.value = 0
+            ok = k.WriteConsoleOutputCharacterA(buffer, b"AB" + lead, 3, at(0, y), ctypes.byref(done))
+            lines.append(f"{tag} woca-lead-last {said(ok)} | {rows(y, 6)}")
+            y = fresh()
+            fresh()
+            done.value = 0
+            ok = k.WriteConsoleOutputCharacterA(buffer, data + b"B", 3, at(width - 1, y), ctypes.byref(done))
+            lines.append(f"{tag} woca-edge {said(ok)} | end {rows(y, 4, width - 4)} | next {rows(y + 1, 4)}")
+            y = fresh()
+            done.value = 0
+            ok = k.WriteConsoleOutputCharacterA(buffer, data + data + lead + b"\x20" + b"A", 7, at(0, y), ctypes.byref(done))
+            lines.append(f"{tag} woca-lead-space {said(ok)} | {rows(y, 8)}")
+            # Reads of two double-width characters and a letter: counts that end inside one.
+            y = fresh()
+            write_w([unit, other, 0x41], 0, y)
+            lines.append(f"{tag} read 0+3 {read_a(0, y, 3)} | 0+4 {read_a(0, y, 4)} | 1+3 {read_a(1, y, 3)} | 1+2 {read_a(1, y, 2)} | 0+5 {read_a(0, y, 5)}"
+                         f" | 2+1 {read_a(2, y, 1)} | 3+2 {read_a(3, y, 2)} | roa@1 {read_rect_at(False, 1, y, 4)} | roa@0 {read_rect_at(False, 0, y, 3)}")
+            # A double-width character the code page has not, and a narrow one it has not.
+            y = fresh()
+            write_w([0x1F00 if code_page != 932 else 0x0E01, 0xD83D, 0xDE00, 0x41], 0, y)
+            lines.append(f"{tag} read-lacking 0+6 {read_a(0, y, 6)} | roa {read_rect_at(False, 0, y, 5)}")
+            # FillConsoleOutputCharacterA: a second byte, a byte that is a character alone.
+            for byte in (trail[0], 0xB1, 0x80, 0xFF, 0x41):
+                y = fresh()
+                done.value = 0
+                ok = k.FillConsoleOutputCharacterA(buffer, byte, 3, at(0, y), ctypes.byref(done))
+                lines.append(f"{tag} filla-{byte:02x} {said(ok)} | {rows(y, 6)}")
+            # WriteConsoleOutputA: a lead byte in the rectangle's last cell, a second byte first, a lead byte and a letter.
+            for name, cells in (("lead-last", [(0x41, 7), (lead[0], 7)]), ("trail-first", [(trail[0], 7), (0x41, 7), (0x42, 7)]),
+                                ("lead-letter", [(lead[0], 7), (0x41, 7), (0x42, 7)]), ("two", [(b, 7) for b in data + data]),
+                                ("lead-lead-trail", [(lead[0], 7), (lead[0], 7), (trail[0], 7), (0x41, 7)])):
+                y = fresh()
+                lines.append(f"{tag} wouta-{name} {rect_w(cells, y, False)} | {rows(y, 6)} | roa {read_rect(False, y, 6)}")
+            # Two rows of a rectangle: a lead byte last in the first row, its second byte first in the next.
+            y = fresh()
+            fresh()
+            cells = [(0x41, 7), (lead[0], 7), (trail[0], 7), (0x42, 7)]
+            buf = (ctypes.c_uint16 * 8)(*[v for cell in cells for v in cell])
+            region = SMALL_RECT(0, y, 1, y + 1)
+            ok = k.WriteConsoleOutputA(buffer, buf, at(2, 2), 0, ctypes.byref(region))
+            lines.append(f"{tag} wouta-rows {int(bool(ok))} | {rows(y, 4)} | next {rows(y + 1, 4)}")
+            # A lead byte in one call, then: two letters, a space, itself and the second byte.
+            for name, second in (("letters", b"AB"), ("space", b" X"), ("lead", lead + trail + b"A"), ("tab", b"\tX")):
+                y = fresh()
+                fresh()
+                k.SetConsoleCursorPosition(buffer, at(0, y))
+                done.value = 0
+                ok = k.WriteConsoleA(buffer, lead, 1, ctypes.byref(done), None)
+                first = f"{said(ok)}"
+                done.value = 0
+                ok = k.WriteConsoleA(buffer, second, len(second), ctypes.byref(done), None)
+                lines.append(f"{tag} wca-split-{name} {first} then {said(ok)} cursor {cursor()} | {rows(y, 12)}")
+            # A lead byte and a new line in one call.
+            y = fresh()
+            fresh()
+            fresh()
+            k.SetConsoleCursorPosition(buffer, at(0, y))
+            done.value = 0
+            ok = k.WriteConsoleA(buffer, b"A" + lead + b"\r\nB", 5, ctypes.byref(done), None)
+            lines.append(f"{tag} wca-newline {said(ok)} cursor {cursor()} | {rows(y, 6)} | next {rows(y + 1, 4)}")
+            # A character of two bytes that takes one cell (Cyrillic De, the section sign).
+            for name, narrow in (("de", 0x0414), ("section", 0xA7)):
+                count = kernel32.WideCharToMultiByte(code_page, 0, (ctypes.c_uint16 * 1)(narrow), 1, out, 8, None, None)
+                two = bytes(out[:count])
+                y = fresh()
+                lines.append(f"{tag} narrow-{name} bytes {two.hex()} woc {write_w([narrow, narrow, 0x41], 0, y)} | {rows(y, 6)}")
+                lines.append(f"{tag} narrow-{name} read 0+1 {read_a(0, y, 1)} | 0+2 {read_a(0, y, 2)} | 0+3 {read_a(0, y, 3)} | 0+4 {read_a(0, y, 4)} | 0+5 {read_a(0, y, 5)}"
+                             f" | 0+6 {read_a(0, y, 6)} | 1+2 {read_a(1, y, 2)} | 2+3 {read_a(2, y, 3)} | roa {read_rect(False, y, 4)}")
+                y = fresh()
+                done.value = 0
+                ok = k.WriteConsoleOutputCharacterA(buffer, two + two + b"A", len(two) * 2 + 1, at(0, y), ctypes.byref(done))
+                lines.append(f"{tag} narrow-{name} woca {said(ok)} | {rows(y, 6)}")
+                y = fresh()
+                fresh()
+                k.SetConsoleCursorPosition(buffer, at(0, y))
+                done.value = 0
+                ok = k.WriteConsoleA(buffer, two + b"A", len(two) + 1, ctypes.byref(done), None)
+                lines.append(f"{tag} narrow-{name} wca {said(ok)} cursor {cursor()} | {rows(y, 6)}")
+                y = fresh()
+                lines.append(f"{tag} narrow-{name} wouta {rect_w([(b, 7) for b in two + two] + [(0x41, 7)], y, False)} | {rows(y, 6)} | roa {read_rect(False, y, 6)}")
+            # A character of two bytes in one cell beside one of one byte in two cells: as many bytes as cells.
+            y = fresh()
+            write_w([0x0414, 0xD83D, 0xDE00, 0x41], 0, y)
+            lines.append(f"{tag} narrow-fits read 0+3 {read_a(0, y, 3)} | 0+4 {read_a(0, y, 4)} | 0+1 {read_a(0, y, 1)} | 1+2 {read_a(1, y, 2)} | roa {read_rect(False, y, 4)}")
+            # ScrollConsoleScreenBufferA's fill: a lead byte, a byte that is a character.
+            for byte in (lead[0], 0xB1):
+                y = fresh()
+                write_w([0x41, 0x42, 0x43, 0x44], 0, y)
+                rect = SMALL_RECT(0, y, 3, y)
+                ok = k.ScrollConsoleScreenBufferA(buffer, ctypes.byref(rect), None, at(6, y), (ctypes.c_uint16 * 2)(byte, 7))
+                lines.append(f"{tag} scrolla-{byte:02x} {int(bool(ok))} | {rows(y, 12)}")
+        k.SetConsoleOutputCP(437)
+
+    def leftover():
+        # L: what #837's measurements left open (#935).
+        k.ScrollConsoleScreenBufferA.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        k.SetConsoleOutputCP(437)
+        w = 0x4E2D
+        esc = 0x1B
+        lines.append(f"L setmode {k.SetConsoleMode(buffer, 7)}")
+        # An insertion or deletion that leaves half a character at the row's end.
+        for name, back, x, text in (("ich-end", 2, 0, "[1@"), ("ich2-end3", 3, 0, "[2@"), ("ich3-end4", 4, 0, "[3@"), ("ich2-end2", 2, 0, "[2@"),
+                                    ("ich-near", 2, -4, "[1@"), ("ich-at-lead", 2, -2, "[1@"), ("ich-at-trail", 2, -1, "[1@"),
+                                    ("dch-at-lead", 2, -2, "[1P"), ("dch-at-trail", 2, -1, "[1P"), ("ech-at-trail", 2, -1, "[1X"),
+                                    ("ech-at-lead", 2, -2, "[1X"), ("ich-two", 4, 0, "[1@"), ("ich-two3", 4, 0, "[3@")):
+            y = fresh()
+            fresh()
+            write_w([w, w] if name.startswith("ich-two") else [w], width - back, y)
+            units = [esc] + [ord(c) for c in text]
+            lines.append(f"L {name} {console_w(units, x if x >= 0 else width + x, y)} | end {rows(y, 6, width - 6)} | next {rows(y + 1, 4)}")
+        lines.append(f"L setmode-back {k.SetConsoleMode(buffer, mode.value)}")
+        # ScrollConsoleScreenBufferW: a first half landing in the buffer's last column.
+        row = [w, 0x41, w, 0x42, w, 0x43]
+        for name, source, dest in (("last-lead", (0, 1), 9), ("last-pair", (0, 1), 8), ("last-run", (0, 8), 2), ("last-run3", (0, 8), 3),
+                                   ("last-run1", (0, 8), 1), ("last-mid", (3, 4), 9), ("last-trail", (1, 1), 9)):
+            y = fresh()
+            fresh()
+            x0 = width - 10
+            write_w(row, x0, y)
+            rect = SMALL_RECT(x0 + source[0], y, x0 + source[1], y)
+            ok = k.ScrollConsoleScreenBufferW(buffer, ctypes.byref(rect), None, at(x0 + dest, y), (ctypes.c_uint16 * 2)(0x23, 7))
+            lines.append(f"L scroll-{name} {int(bool(ok))} | end {rows(y, 12, width - 12)} | next {rows(y + 1, 4)}")
+        # Clip rectangles that end or begin between the halves.
+        for name, source, dest, clip in (("clip-12", (0, 8), 6, (0, 12)), ("clip-9", (0, 8), 6, (0, 9)), ("clip-6", (0, 8), 6, (0, 6)),
+                                         ("clip-from7", (0, 8), 6, (7, 20)), ("clip-from10", (0, 8), 6, (10, 20)),
+                                         ("clip-left1", (2, 8), 0, (1, 20)), ("clip-left2", (2, 8), 0, (2, 20)), ("clip-left4", (2, 8), 0, (0, 4)),
+                                         ("clip-fill1", (0, 8), 12, (1, 20)), ("clip-fill3", (0, 8), 12, (0, 3)),
+                                         ("clip-inside", (0, 8), 6, (7, 12)), ("clip-one", (0, 8), 6, (10, 10)),
+                                         ("clip-wide-all", (0, 8), 12, (0, 40)), ("clip-wide-even", (0, 8), 12, (2, 20)),
+                                         ("clip-wide-odd", (0, 8), 12, (1, 20))):
+            y = fresh()
+            write_w(row, 0, y)
+            rect = SMALL_RECT(source[0], y, source[1], y)
+            clip_rect = SMALL_RECT(clip[0], y, clip[1], y)
+            fill = 0x3042 if name.startswith("clip-wide") else 0x23
+            ok = k.ScrollConsoleScreenBufferW(buffer, ctypes.byref(rect), ctypes.byref(clip_rect), at(dest, y), (ctypes.c_uint16 * 2)(fill, 7))
+            lines.append(f"L scroll-{name} {int(bool(ok))} | {rows(y, 22)}")
+        # The same with letters alone: a clip rectangle apart from the source, one that holds part of it.
+        for name, source, dest, clip in (("plain-apart", (0, 3), 10, (8, 20)), ("plain-touch", (0, 3), 10, (3, 20)), ("plain-dest-out", (0, 3), 10, (0, 5)),
+                                         ("plain-all", (0, 3), 10, (0, 20)), ("plain-apart-left", (10, 13), 2, (0, 8))):
+            y = fresh()
+            write_w([0x41, 0x42, 0x43, 0x44], source[0], y)
+            rect = SMALL_RECT(source[0], y, source[1], y)
+            clip_rect = SMALL_RECT(clip[0], y, clip[1], y)
+            ok = k.ScrollConsoleScreenBufferW(buffer, ctypes.byref(rect), ctypes.byref(clip_rect), at(dest, y), (ctypes.c_uint16 * 2)(0x23, 7))
+            lines.append(f"L scroll-{name} {int(bool(ok))} error {0 if ok else ctypes.get_last_error()} | {rows(y, 22)}")
+        # ReadConsoleOutputA and W of rectangles that cut a character, code page 437.
+        y = fresh()
+        write_w([w, 0x3042, 0x41], 0, y)
+        lines.append(f"L read-cut roa@0 {read_rect_at(False, 0, y, 3)} | roa@1 {read_rect_at(False, 1, y, 4)} | row@0 {read_rect_at(True, 0, y, 3)} | row@1 {read_rect_at(True, 1, y, 4)}")
+        # ScrollConsoleScreenBufferA's fill byte.
+        for code_page, byte in ((65001, 0xE9), (65001, 0x41), (65001, 0x01), (437, 0x82), (437, 0x01), (1252, 0xE9), (437, 0x7F), (1252, 0x01),
+                                (65001, 0x7F), (932, 0x01), (932, 0x7F)):
+            k.SetConsoleOutputCP(code_page)
+            y = fresh()
+            write_w([0x41, 0x42, 0x43, 0x44], 0, y)
+            rect = SMALL_RECT(0, y, 3, y)
+            ok = k.ScrollConsoleScreenBufferA(buffer, ctypes.byref(rect), None, at(6, y), (ctypes.c_uint16 * 2)(byte, 7))
+            lines.append(f"L scrolla {code_page} {byte:02x} {int(bool(ok))} error {0 if ok else ctypes.get_last_error()} | {rows(y, 12)}")
+        k.SetConsoleOutputCP(437)
+        # A surrogate pair in two calls of WriteConsoleW.
+        for name, x, first, second in (("split", 0, [0x41, 0xD83D], [0xDE00, 0x42]), ("split-alone", 0, [0xD83D], [0xDE00]),
+                                       ("high-then-letter", 0, [0x41, 0xD83D], [0x42]), ("low-first", 0, [0x41], [0xDE00, 0x42]),
+                                       ("split-edge", -2, [0x41, 0xD83D], [0xDE00, 0x42]), ("split-han", 0, [0xD840], [0xDC00, 0x42]),
+                                       ("high-high-low", 0, [0xD83D], [0xD83D, 0xDE00])):
+            y = fresh()
+            fresh()
+            one = console_w(first, x if x >= 0 else width + x, y)
+            done.value = 0
+            ok = k.WriteConsoleW(buffer, (ctypes.c_uint16 * len(second))(*second), len(second), ctypes.byref(done), None)
+            two = f"{said(ok)} cursor {cursor()}"
+            if x >= 0:
+                lines.append(f"L pair-{name} {one} then {two} | {rows(y, 6)}")
+            else:
+                lines.append(f"L pair-{name} {one} then {two} | end {rows(y, 4, width - 4)} | next {rows(y + 1, 4)}")
+        # WriteConsoleOutputCharacterW in two calls (no state between them).
+        y = fresh()
+        one = write_w([0x41, 0xD83D], 0, y)
+        lines.append(f"L pair-woc {one} then {write_w([0xDE00, 0x42], 2, y)} | {rows(y, 6)}")
+
+    def input_bytes():
+        # N: WriteConsoleInputA's bytes outside ASCII, by input code page (#935).
+        import struct
+        k.CreateFileW.argtypes = [ctypes.c_wchar_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.CreateFileW.restype = wintypes.HANDLE
+        conin = k.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None)
+        if not conin or conin == wintypes.HANDLE(-1).value:
+            lines.append(f"N no CONIN$ ({ctypes.get_last_error()})")
+            return
+        for name in ("WriteConsoleInputA", "WriteConsoleInputW", "ReadConsoleInputA", "ReadConsoleInputW", "PeekConsoleInputW", "PeekConsoleInputA"):
+            getattr(k, name).argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        k.GetNumberOfConsoleInputEvents.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        k.FlushConsoleInputBuffer.argtypes = [wintypes.HANDLE]
+        input_cp = k.GetConsoleCP()
+
+        def records(chars):
+            return b"".join(struct.pack("<HHiHHHHI", 1, 0, 1, 1, 0, 0, c, 0) for c in chars)
+
+        def read(wide, peek=False):
+            count = wintypes.DWORD()
+            k.GetNumberOfConsoleInputEvents(conin, ctypes.byref(count))
+            if count.value == 0:
+                return "0 :"
+            buf = (ctypes.c_uint8 * (20 * 16))()
+            got = wintypes.DWORD()
+            name = ("Peek" if peek else "Read") + "ConsoleInput" + ("W" if wide else "A")
+            if not getattr(k, name)(conin, buf, 16, ctypes.byref(got)):
+                return f"!{ctypes.get_last_error()}"
+            raw = bytes(buf)
+            out = []
+            for i in range(got.value):
+                kind, _, down, repeat, vk, scan, ch, state = struct.unpack_from("<HHiHHHHI", raw, 20 * i)
+                out.append(f"{ch:04x}" if kind == 1 else f"type{kind}")
+            return f"{got.value} : " + " ".join(out)
+
+        for code_page, cases in ((65001, (("e9", [0xE9]), ("utf8", [0xC3, 0xA9]), ("ascii", [0x41]), ("high-word", [0x1141]))),
+                                 (437, (("82", [0x82]), ("01", [0x01]))), (1252, (("e9", [0xE9]),)),
+                                 (932, (("pair", [0x82, 0xA0]), ("kana", [0xB1]), ("lead", [0x82]), ("lead-letter", [0x82, 0x41]), ("pair-word", [0x82A0]))),
+                                 (936, (("pair", [0xD6, 0xD0]),))):
+            ok = k.SetConsoleCP(code_page)
+            lines.append(f"N {code_page} set {int(bool(ok))} now {k.GetConsoleCP()}")
+            if not ok:
+                continue
+            for name, chars in cases:
+                data = records(chars)
+                for wide in (True, False):
+                    k.FlushConsoleInputBuffer(conin)
+                    done.value = 0
+                    ok = k.WriteConsoleInputA(conin, data, len(chars), ctypes.byref(done))
+                    # (Bytes are only peeked at: a read of half a character might wait.)
+                    wrote = said(ok)
+                    lines.append(f"N {code_page} {name} wcia {wrote} | peek{'w' if wide else 'a'} {read(wide, True)}")
+            # Written wide, read as bytes.
+            for name, units in (("w-e9", [0xE9]), ("w-kana", [0x3042]), ("w-han", [0x4E2D]), ("w-pair", [0xD83D, 0xDE00]), ("w-half", [0xFF71])):
+                k.FlushConsoleInputBuffer(conin)
+                done.value = 0
+                ok = k.WriteConsoleInputW(conin, records(units), len(units), ctypes.byref(done))
+                wrote = said(ok)
+                lines.append(f"N {code_page} {name} wciw {wrote} | peeka {read(False, True)} | peekw {read(True, True)}")
+        k.FlushConsoleInputBuffer(conin)
+        k.SetConsoleCP(input_cp)
+        k.CloseHandle(conin)
+
     for name, body in (("more", more), ("surrogates", surrogates), ("cuts", cuts), ("scrolls", scrolls), ("halves", halves), ("ansi", ansi),
-                       ("double_byte", double_byte), ("no_wrap", no_wrap)):
+                       ("double_byte", double_byte), ("no_wrap", no_wrap), ("double_byte_more", double_byte_more), ("leftover", leftover),
+                       ("input_bytes", input_bytes)):
         group(name, body)
     watchdog.cancel()
     k.SetConsoleOutputCP(original)
@@ -769,6 +1163,8 @@ def registry(name):
 
 def main():
     out_dir = sys.argv[1]
+    if os.environ.get("OEMFIT_ONLY") == "planes":
+        return planes(out_dir)
     code_pages = [int(c) for c in sys.argv[2:]] or [437, 850, 852, 866]
     os.makedirs(out_dir, exist_ok=True)
     # OEMFIT_ONLY=console-wide: the double-width probe alone (the sweeps
@@ -814,6 +1210,62 @@ def main():
     with open(os.path.join(out_dir, "meta.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.writelines(f"{key}: {value}\n" for key, value in meta.items())
     print(open(os.path.join(out_dir, "meta.txt"), encoding="utf-8").read())
+
+
+def own_console():
+    """A console of the program's own and a screen buffer of it."""
+    k = kernel32
+    k.FreeConsole()
+    if not k.AllocConsole():
+        return None
+    buffer = k.CreateConsoleScreenBuffer(0xC0000000, 3, None, 1, None)
+    return None if not buffer or buffer == wintypes.HANDLE(-1).value else buffer
+
+
+def console_prototypes():
+    k = kernel32
+    k.ReadConsoleOutputCharacterW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    k.ReadConsoleOutputAttribute.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    k.ScrollConsoleScreenBufferW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+
+
+def planes(out_dir):
+    """Every character of planes 2 and 3 (#935; OEMFIT_ONLY=planes), in a
+    process of its own: console-planes.txt has "Q first count [codes]"
+    for each 0x100 of them: how many took two cells, and those that did
+    not when 16 or fewer."""
+    k = kernel32
+    console_prototypes()
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "console-planes.txt"), "w", encoding="ascii", newline="\n") as f:
+        def say(text):
+            f.write(text + "\n")
+            f.flush()
+        faulthandler.enable(file=f)
+        buffer = own_console()
+        say(f"# buffer {int(bool(buffer))}")
+        done = wintypes.DWORD()
+        attrs = (ctypes.c_uint16 * 2)()
+        dots3 = (ctypes.c_uint16 * 3)(0x2E, 0x2E, 0x2E)
+        pair = (ctypes.c_uint16 * 2)()
+        first = int(os.environ.get("OEMFIT_PLANES_FIRST", "20000"), 16)
+        for block in range(first, 0x40000, 0x100):
+            narrow = []
+            failed = 0
+            for code in range(block, block + 0x100):
+                k.WriteConsoleOutputCharacterW(buffer, dots3, 3, 0, ctypes.byref(done))
+                v = code - 0x10000
+                pair[0] = 0xD800 + (v >> 10)
+                pair[1] = 0xDC00 + (v & 0x3FF)
+                if not k.WriteConsoleOutputCharacterW(buffer, pair, 2, 0, ctypes.byref(done)):
+                    failed += 1
+                if not k.ReadConsoleOutputAttribute(buffer, attrs, 2, 0, ctypes.byref(done)):
+                    failed += 1
+                if attrs[0] & 0x100 == 0:
+                    narrow.append(code)
+            text = " ".join(f"{c:x}" for c in narrow) if 0 < len(narrow) <= 16 else ""
+            say(f"Q {block:x} {0x100 - len(narrow)} {text}".rstrip() + (f" failed {failed}" if failed else ""))
+        say("# done")
 
 
 if __name__ == "__main__":

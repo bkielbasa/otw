@@ -4603,6 +4603,10 @@ mod kernel32_base {
                     // UTF-8 (CP_UTF8) or the ANSI code page.
                     let (units, valid) = if utf8 {
                         crate::win32::unicode::utf8_to_wide(&source)
+                    } else if let Some(table) = crate::win32::unicode::dbcs(args[0]) {
+                        // A double-byte code page (#934): a lead byte
+                        // and the byte after it are one character.
+                        table.to_wide(&source)
                     } else {
                         // (The code page asked for: Windows-1252's 0x80 is
                         // the euro, #695; 1250 and 1251 as themselves.)

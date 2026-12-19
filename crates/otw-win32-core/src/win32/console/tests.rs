@@ -353,7 +353,103 @@ fn utf8_output_code_page() {
     write_file(&ctx, &mut memory, STD_OUTPUT, &text[..2]);
     write_file(&ctx, &mut memory, STD_OUTPUT, &text[2..]);
     assert_eq!(line(console, 0), "żółw ✓");
-    assert_eq!(call(&ctx, &mut memory, "SetConsoleOutputCP", &[932]), 0, "not a code page consoles have");
+    assert_eq!(call(&ctx, &mut memory, "SetConsoleOutputCP", &[12345]), 0, "no code page");
+}
+
+/// #934: a screen buffer's A functions in the double-byte code page 932,
+/// as Windows Server 2025's console answered (console-cells-windows.txt's
+/// "D 932 3042" and "K 932" lines, windows-oracle run 50482772179; all of
+/// them, in the four code pages, are replayed by screen.rs's
+/// `windows_console_measurements`): two bytes are one character, in two
+/// cells when it is a double-width one.
+#[test]
+fn the_a_functions_of_a_screen_buffer_in_a_double_byte_code_page() {
+    let (ctx, mut memory, console) = process();
+    let units = |text: &[u16]| text.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>();
+    let read = BUFFER + 0x100;
+    // "D 932 set 1 ... now 932".
+    assert_eq!(call(&ctx, &mut memory, "SetConsoleOutputCP", &[932]), 1);
+    assert_eq!(call(&ctx, &mut memory, "GetConsoleOutputCP", &[]), 932);
+    let row = |ctx: &ApiContext, memory: &mut Sparse, y: i32, count: u32| {
+        assert_eq!(call(ctx, memory, "ReadConsoleOutputCharacterW", &[STD_OUTPUT, read, count, pack_coord(0, y), OUT]), 1);
+        let n = memory.read_u32(OUT).unwrap() as usize;
+        memory.read_bytes(read, 2 * n).unwrap().chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<u16>>()
+    };
+    let write = |ctx: &ApiContext, memory: &mut Sparse, name: &str, bytes: &[u8]| {
+        let _ = memory.write_bytes(BUFFER, bytes);
+        let _ = memory.write_u32(OUT, 99);
+        assert_eq!(call(ctx, memory, name, &[STD_OUTPUT, BUFFER, bytes.len() as u32, OUT, 0]), 1);
+        memory.read_u32(OUT).unwrap()
+    };
+    // "D 932 3042 wca 3 cursor 3": あ A, three bytes, three cells.
+    assert_eq!(write(&ctx, &mut memory, "WriteConsoleA", b"\x82\xa0A"), 3);
+    assert_eq!(row(&ctx, &mut memory, 0, 4), [0x3042, 0x41, 0x20]);
+    assert_eq!(with(|s| s.consoles[&console].screen().cursor), (3, 0));
+    // "K 932 wca-split 1 cursor 0 then 2 cursor 3": the lead byte waits
+    // for the next call; "K 932 writefile 3": WriteFile the same.
+    write(&ctx, &mut memory, "WriteConsoleA", b"\r\n");
+    assert_eq!(write(&ctx, &mut memory, "WriteConsoleA", b"\x82"), 1);
+    assert_eq!(with(|s| s.consoles[&console].screen().cursor), (0, 1));
+    assert_eq!(write(&ctx, &mut memory, "WriteFile", b"\xa0A"), 2);
+    assert_eq!(row(&ctx, &mut memory, 1, 4), [0x3042, 0x41, 0x20]);
+    // "K 932 wca-lone-lead 3 ... 30fb 0042": a lead byte takes the byte
+    // after it, and the two that are no character are the default one.
+    write(&ctx, &mut memory, "WriteConsoleA", b"\r\n");
+    assert_eq!(write(&ctx, &mut memory, "WriteConsoleA", b"\x82AB"), 3);
+    assert_eq!(row(&ctx, &mut memory, 2, 4), [0x30FB, 0x42, 0x20]);
+    // "D 932 3042 woca 4", "K 932 woca-lead-last 4": what
+    // WriteConsoleOutputCharacterA says is the bytes of what it put.
+    let put = |ctx: &ApiContext, memory: &mut Sparse, y: i32, bytes: &[u8]| {
+        let _ = memory.write_bytes(BUFFER, bytes);
+        assert_eq!(call(ctx, memory, "WriteConsoleOutputCharacterA", &[STD_OUTPUT, BUFFER, bytes.len() as u32, pack_coord(0, y), OUT]), 1);
+        memory.read_u32(OUT).unwrap()
+    };
+    assert_eq!(put(&ctx, &mut memory, 3, b"\x82\xa0AB"), 4);
+    assert_eq!(row(&ctx, &mut memory, 3, 5), [0x3042, 0x41, 0x42, 0x20]);
+    assert_eq!(put(&ctx, &mut memory, 4, b"AB\x82"), 4);
+    assert_eq!(row(&ctx, &mut memory, 4, 4), [0x41, 0x42, 0x30FB]);
+    // "rca 6 : 82 a0 41 42 2e 2e" (of six cells), "rca1 1 : 20", "rca2 2
+    // : 82 a0", "rca@1 2 : 20 41".
+    let read_a = |ctx: &ApiContext, memory: &mut Sparse, x: i32, y: i32, count: u32| {
+        assert_eq!(call(ctx, memory, "ReadConsoleOutputCharacterA", &[STD_OUTPUT, read, count, pack_coord(x, y), OUT]), 1);
+        let n = memory.read_u32(OUT).unwrap() as usize;
+        memory.read_bytes(read, n).unwrap()
+    };
+    assert_eq!(read_a(&ctx, &mut memory, 0, 3, 6), b"\x82\xa0AB  ");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 3, 1), b" ");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 3, 2), b"\x82\xa0");
+    assert_eq!(read_a(&ctx, &mut memory, 1, 3, 2), b" A");
+    // "K 932 narrow-de read 0+1 0 :": Д, two bytes in one cell, has no
+    // room in a read of that cell.
+    let _ = memory.write_bytes(BUFFER, &units(&[0x414, 0x41]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 2, pack_coord(0, 5), OUT]);
+    assert_eq!(read_a(&ctx, &mut memory, 0, 5, 1), b"");
+    assert_eq!(read_a(&ctx, &mut memory, 0, 5, 3), b"", "four bytes of three cells");
+    // "K 932 narrow-fits read 0+3 3 : 84 44 3f": Д and two cells of a
+    // character the code page lacks.
+    let _ = memory.write_bytes(BUFFER, &units(&[0x414, 0xD83D, 0xDE00, 0x41]));
+    call(&ctx, &mut memory, "WriteConsoleOutputCharacterW", &[STD_OUTPUT, BUFFER, 4, pack_coord(0, 5), OUT]);
+    assert_eq!(read_a(&ctx, &mut memory, 0, 5, 3), b"\x84\x44?");
+    // "D 932 3042 wouta-plain ... row 3042:0107 3042:0207 0041:0007 | roa
+    // ... 82:0107 a0:0207 41:0007": WriteConsoleOutputA's two cells are
+    // one character, and ReadConsoleOutputA gives its two bytes.
+    let _ = memory.write_bytes(BUFFER, &units(&[0x82, 7, 0xA0, 7, 0x41, 7]));
+    let _ = memory.write_bytes(INFO, &[0, 0, 6, 0, 2, 0, 6, 0]);
+    assert_eq!(call(&ctx, &mut memory, "WriteConsoleOutputA", &[STD_OUTPUT, BUFFER, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(row(&ctx, &mut memory, 6, 3), [0x3042, 0x41]);
+    let _ = memory.write_bytes(INFO, &[0, 0, 6, 0, 2, 0, 6, 0]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputA", &[STD_OUTPUT, read, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(memory.read_bytes(read, 12).unwrap(), units(&[0x82, 0x107, 0xA0, 0x207, 0x41, 7]));
+    let _ = memory.write_bytes(INFO, &[0, 0, 6, 0, 2, 0, 6, 0]);
+    assert_eq!(call(&ctx, &mut memory, "ReadConsoleOutputW", &[STD_OUTPUT, read, pack_coord(3, 1), 0, INFO]), 1);
+    assert_eq!(memory.read_bytes(read, 12).unwrap(), units(&[0x3042, 0x107, 0x3042, 0x207, 0x41, 7]));
+    // "D 932 3042 filla 3 | rcw 3 : 30fb 30fb 30fb" (a lead byte: the
+    // default character), "K 932 filla-b1 3 ... ff71 ff71 ff71".
+    assert_eq!(call(&ctx, &mut memory, "FillConsoleOutputCharacterA", &[STD_OUTPUT, 0xB1, 3, pack_coord(0, 7), OUT]), 1);
+    assert_eq!((memory.read_u32(OUT), row(&ctx, &mut memory, 7, 3)), (Some(3), vec![0xFF71; 3]));
+    assert_eq!(call(&ctx, &mut memory, "FillConsoleOutputCharacterA", &[STD_OUTPUT, 0x82, 3, pack_coord(0, 8), OUT]), 1);
+    assert_eq!(memory.read_u32(OUT), Some(3));
+    assert_eq!(row(&ctx, &mut memory, 8, 6), [0x30FB, 0x30FB, 0x30FB]);
 }
 
 #[test]

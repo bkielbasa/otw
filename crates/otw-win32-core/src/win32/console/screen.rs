@@ -1779,9 +1779,9 @@ mod tests {
         assert_eq!(ansi_to_windows(3), FOREGROUND_RED | FOREGROUND_GREEN);
     }
 
-    /// #836, #837: what Windows' console did with each of the probe's
+    /// #836, #837, #934: what Windows' console did with each of the probe's
     /// calls (testdata/console-cells-windows.txt, windows-oracle run
-    /// 50471533257, Windows Server 2025): the same calls made here, in a
+    /// 50482772179, Windows Server 2025): the same calls made here, in a
     /// buffer of the same size, give the same lines. `Probe` is the
     /// probe's helpers (scripts/windows-oracle/oemfit.py,
     /// console_wide_file), the A functions as console/mod.rs makes them
@@ -1815,22 +1815,51 @@ mod tests {
         }
 
         fn read_a(&self, x: i32, y: i32, count: usize) -> String {
-            let bytes = super::super::codepage::encode_cells(self.cp, &self.s.read_chars(x, y, count));
+            let cells = self.s.read_attrs(x, y, count).len();
+            let bytes = super::super::codepage::encode_cells(self.cp, &self.s.read_chars(x, y, count), cells);
             format!("{} : {}", bytes.len(), bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "))
         }
 
         fn rect(&self, wide: bool, x: i32, y: i32, count: i32) -> String {
             let (_, cells) = self.s.read_rect((x, y, x + count - 1, y)).unwrap();
-            let cell = |c: &Cell| match wide {
-                true => format!("{:04x}:{:04x}", c.unit(), c.attr),
-                false if c.trailing() => format!("00:{:04x}", c.attr),
-                false => format!("{:02x}:{:04x}", super::super::codepage::encode_cell(self.cp, c.unit()), c.attr),
-            };
-            cells.iter().map(cell).collect::<Vec<_>>().join(" ")
+            match wide {
+                true => cells.iter().map(|c| format!("{:04x}:{:04x}", c.unit(), c.attr)).collect::<Vec<_>>().join(" "),
+                false => super::super::codepage::encode_rect_row(self.cp, &cells).iter().map(|(byte, attr)| format!("{byte:02x}:{attr:04x}")).collect::<Vec<_>>().join(" "),
+            }
         }
 
         fn read_rect_a(&self, y: i32, count: i32) -> String {
-            format!("0,{y},{},{y} : {}", count - 1, self.rect(false, 0, y, count))
+            self.read_rect_at(false, 0, y, count)
+        }
+
+        /// ReadConsoleOutputW (or A) of `count` cells from (x, y).
+        fn read_rect_at(&self, wide: bool, x: i32, y: i32, count: i32) -> String {
+            format!("{x},{y},{},{y} : {}", x + count - 1, self.rect(wide, x, y, count))
+        }
+
+        fn cursor(&self) -> String {
+            format!("{},{}", self.s.cursor.0, self.s.cursor.1)
+        }
+
+        /// WriteConsoleA at the cursor: what it says it wrote.
+        fn write_a(&mut self, bytes: &[u8]) -> usize {
+            let (units, written) = super::super::codepage::decode_written(self.cp, bytes, &mut self.pending);
+            self.s.write(&units);
+            written
+        }
+
+        /// WriteConsoleOutputCharacterA at (x, y).
+        fn woca(&mut self, bytes: &[u8], x: i32, y: i32) -> usize {
+            self.s.write_codes_at(x, y, &super::super::codepage::decode_counted(self.cp, bytes))
+        }
+
+        /// The bytes WideCharToMultiByte gives `unit` in the code page.
+        fn bytes_of(&self, unit: u16) -> Vec<u8> {
+            crate::win32::unicode::wide_to_multibyte(self.cp, 0, &[unit], None).unwrap().0
+        }
+
+        fn hex_bytes(bytes: &[u8]) -> String {
+            bytes.iter().map(|b| format!("{b:02x}")).collect()
         }
 
         fn rows(&self, y: i32, count: i32, x: i32) -> String {
@@ -1846,8 +1875,11 @@ mod tests {
         /// WriteConsoleOutputW (or A) of one row of cells at (x, y).
         fn rect_w(&mut self, cells: &[(u16, u16)], x: i32, y: i32, wide: bool) -> String {
             let cp = self.cp;
-            let cells: Vec<Cell> = cells.iter().map(|&(ch, attr)| Cell::new(if wide { ch } else { super::super::codepage::decode_rect_cell(cp, ch as u8) }, attr)).collect();
             let n = cells.len() as i32;
+            let cells: Vec<Cell> = match wide {
+                true => cells.iter().map(|&(ch, attr)| Cell::new(ch, attr)).collect(),
+                false => super::super::codepage::decode_rect_row(cp, &cells.iter().map(|&(ch, attr)| (ch as u8, attr)).collect::<Vec<_>>()),
+            };
             match self.s.write_rect(&cells, (n, 1), (0, 0), (x, y, x + n - 1, y)) {
                 Some((l, t, r, b)) => format!("1 {l},{t},{r},{b}"),
                 None => "0".into(),
@@ -2060,6 +2092,200 @@ mod tests {
             self.cp = 437;
         }
 
+        /// D: the double-byte code pages as the console's (#934).
+        fn double_byte(&mut self) {
+            for cp in [932, 936, 949, 950] {
+                self.cp = cp;
+                self.lines.push(format!("D {cp} set {} error 187 now {cp} valid 1", super::super::codepage::supported(cp) as u8));
+                for unit in [0x3042u16, 0x4E2D, 0xAC00, 0xFF71, 0xE9] {
+                    let data = self.bytes_of(unit);
+                    let tag = format!("D {cp} {unit:04x}");
+                    let y = self.fresh();
+                    let done = self.s.write_chars_at(0, y, &[unit, 0x41, 0x42]);
+                    self.lines.push(format!("{tag} bytes {} woc {done} | {}", Self::hex_bytes(&data), self.rows(y, 6, 0)));
+                    let line = format!(
+                        "{tag} rca {} | rca1 {} | rca@1 {} | rca2 {} | roa {}",
+                        self.read_a(0, y, 6), self.read_a(0, y, 1), self.read_a(1, y, 2), self.read_a(0, y, 2), self.read_rect_a(y, 6)
+                    );
+                    self.lines.push(line);
+                    let y = self.fresh();
+                    let done = self.woca(&[&data[..], b"AB"].concat(), 0, y);
+                    self.lines.push(format!("{tag} woca {done} | {}", self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    let done = self.woca(&[&data[..1], b"AB"].concat(), 0, y);
+                    self.lines.push(format!("{tag} woca-lead {done} | {}", self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    self.s.set_cursor(0, y);
+                    let done = self.write_a(&[&data[..], b"A"].concat());
+                    self.lines.push(format!("{tag} wca {done} cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    let done = self.s.fill_chars(0, y, super::super::codepage::decode_cell(cp, data[0]), 3);
+                    self.lines.push(format!("{tag} filla {done} | {}", self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    let halves = |index: usize| if data.len() != 2 { 7 } else if index == 0 { 0x107 } else { 0x207 };
+                    let cells: Vec<(u16, u16)> = data.iter().enumerate().map(|(index, &b)| (u16::from(b), halves(index))).chain([(0x41, 7)]).collect();
+                    let done = self.rect_w(&cells, 0, y, false);
+                    self.lines.push(format!("{tag} wouta {done} | {} | roa {}", self.rows(y, 6, 0), self.read_rect_a(y, 6)));
+                    let y = self.fresh();
+                    let cells: Vec<(u16, u16)> = data.iter().map(|&b| (u16::from(b), 7)).chain([(0x41, 7)]).collect();
+                    let done = self.rect_w(&cells, 0, y, false);
+                    self.lines.push(format!("{tag} wouta-plain {done} | {} | roa {}", self.rows(y, 6, 0), self.read_rect_a(y, 6)));
+                }
+            }
+            self.cp = 437;
+        }
+
+        /// K: more of the double-byte code pages (#934).
+        fn double_byte_more(&mut self) {
+            let width = Self::WIDTH;
+            for (cp, unit, other) in [(932, 0x3042u16, 0x4E2Du16), (936, 0x4E2D, 0x3042), (949, 0xAC00, 0x4E2D), (950, 0x4E2D, 0x3042)] {
+                self.cp = cp;
+                let data = self.bytes_of(unit);
+                let (lead, trail) = (data[0], data[1]);
+                let tag = format!("K {cp}");
+                self.lines.push(format!("{tag} bytes {}", Self::hex_bytes(&data)));
+                // The two bytes in two calls of WriteConsoleA.
+                let y = self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                let first = format!("{} cursor {}", self.write_a(&[lead]), self.cursor());
+                let done = self.write_a(&[trail, b'A']);
+                self.lines.push(format!("{tag} wca-split {first} then {done} cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                // A lead byte, then a new line.
+                let y = self.fresh();
+                self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                let first = format!("{} cursor {}", self.write_a(&[b'A', lead]), self.cursor());
+                let done = self.write_a(b"\r\nB");
+                self.lines.push(format!("{tag} wca-lead-newline {first} then {done} cursor {} | {} | next {}", self.cursor(), self.rows(y, 6, 0), self.rows(y + 1, 4, 0)));
+                // A lead byte, a WriteConsoleW, the second byte.
+                let y = self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                let first = self.write_a(&[lead]);
+                self.s.write(&[0x42]);
+                let second = format!("1 cursor {}", self.cursor());
+                let done = self.write_a(&[trail, b'A']);
+                self.lines.push(format!("{tag} wca-lead-w {first} then {second} then {done} cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                let y = self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                let done = self.write_a(&[lead, b'A', b'B']);
+                self.lines.push(format!("{tag} wca-lone-lead {done} cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                // WriteFile (console::write_bytes: the same text, and the bytes given).
+                let y = self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                self.write_a(&[lead, trail, b'A']);
+                self.lines.push(format!("{tag} writefile 3 cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                let y = self.fresh();
+                self.fresh();
+                self.s.set_cursor(width - 1, y);
+                let done = self.write_a(&[lead, trail, b'B']);
+                self.lines.push(format!("{tag} wca-edge {done} cursor {} | end {} | next {}", self.cursor(), self.rows(y, 4, width - 4), self.rows(y + 1, 4, 0)));
+                let y = self.fresh();
+                let done = self.woca(&[b'A', b'B', lead], 0, y);
+                self.lines.push(format!("{tag} woca-lead-last {done} | {}", self.rows(y, 6, 0)));
+                let y = self.fresh();
+                self.fresh();
+                let done = self.woca(&[lead, trail, b'B'], width - 1, y);
+                self.lines.push(format!("{tag} woca-edge {done} | end {} | next {}", self.rows(y, 4, width - 4), self.rows(y + 1, 4, 0)));
+                let y = self.fresh();
+                let done = self.woca(&[lead, trail, lead, trail, lead, b' ', b'A'], 0, y);
+                self.lines.push(format!("{tag} woca-lead-space {done} | {}", self.rows(y, 8, 0)));
+                // Reads that end inside a character.
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &[unit, other, 0x41]);
+                let line = format!(
+                    "{tag} read 0+3 {} | 0+4 {} | 1+3 {} | 1+2 {} | 0+5 {} | 2+1 {} | 3+2 {} | roa@1 {} | roa@0 {}",
+                    self.read_a(0, y, 3), self.read_a(0, y, 4), self.read_a(1, y, 3), self.read_a(1, y, 2), self.read_a(0, y, 5), self.read_a(2, y, 1), self.read_a(3, y, 2),
+                    self.read_rect_at(false, 1, y, 4), self.read_rect_at(false, 0, y, 3)
+                );
+                self.lines.push(line);
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &[if cp == 932 { 0x0E01 } else { 0x1F00 }, 0xD83D, 0xDE00, 0x41]);
+                self.lines.push(format!("{tag} read-lacking 0+6 {} | roa {}", self.read_a(0, y, 6), self.read_rect_at(false, 0, y, 5)));
+                for byte in [trail, 0xB1, 0x80, 0xFF, 0x41] {
+                    let y = self.fresh();
+                    let done = self.s.fill_chars(0, y, super::super::codepage::decode_cell(cp, byte), 3);
+                    self.lines.push(format!("{tag} filla-{byte:02x} {done} | {}", self.rows(y, 6, 0)));
+                }
+                let (l, t) = (u16::from(lead), u16::from(trail));
+                let cases: [(&str, &[(u16, u16)]); 5] = [
+                    ("lead-last", &[(0x41, 7), (l, 7)]), ("trail-first", &[(t, 7), (0x41, 7), (0x42, 7)]), ("lead-letter", &[(l, 7), (0x41, 7), (0x42, 7)]),
+                    ("two", &[(l, 7), (t, 7), (l, 7), (t, 7)]), ("lead-lead-trail", &[(l, 7), (l, 7), (t, 7), (0x41, 7)]),
+                ];
+                for (name, cells) in cases {
+                    let y = self.fresh();
+                    let done = self.rect_w(cells, 0, y, false);
+                    self.lines.push(format!("{tag} wouta-{name} {done} | {} | roa {}", self.rows(y, 6, 0), self.read_rect_a(y, 6)));
+                }
+                // Two rows of two cells: the lead byte ends the first.
+                let y = self.fresh();
+                self.fresh();
+                let cells: Vec<Cell> = [[(b'A', 7), (lead, 7)], [(trail, 7), (b'B', 7)]].iter().flat_map(|row| super::super::codepage::decode_rect_row(cp, row)).collect();
+                let done = self.s.write_rect(&cells, (2, 2), (0, 0), (0, y, 1, y + 1)).is_some();
+                self.lines.push(format!("{tag} wouta-rows {} | {} | next {}", done as u8, self.rows(y, 4, 0), self.rows(y + 1, 4, 0)));
+                // A lead byte in one call, then other bytes.
+                let seconds: [(&str, &[u8]); 4] = [("letters", b"AB"), ("space", b" X"), ("lead", &[lead, trail, b'A']), ("tab", b"\tX")];
+                for (name, second) in seconds {
+                    let y = self.fresh();
+                    self.fresh();
+                    self.s.set_cursor(0, y);
+                    let first = self.write_a(&[lead]);
+                    let done = self.write_a(second);
+                    self.lines.push(format!("{tag} wca-split-{name} {first} then {done} cursor {} | {}", self.cursor(), self.rows(y, 12, 0)));
+                }
+                let y = self.fresh();
+                self.fresh();
+                self.fresh();
+                self.s.set_cursor(0, y);
+                let done = self.write_a(&[b'A', lead, b'\r', b'\n', b'B']);
+                self.lines.push(format!("{tag} wca-newline {done} cursor {} | {} | next {}", self.cursor(), self.rows(y, 6, 0), self.rows(y + 1, 4, 0)));
+                // A character of two bytes that takes one cell.
+                for (name, narrow) in [("de", 0x0414u16), ("section", 0xA7)] {
+                    let two = self.bytes_of(narrow);
+                    let y = self.fresh();
+                    let done = self.s.write_chars_at(0, y, &[narrow, narrow, 0x41]);
+                    self.lines.push(format!("{tag} narrow-{name} bytes {} woc {done} | {}", Self::hex_bytes(&two), self.rows(y, 6, 0)));
+                    let line = format!(
+                        "{tag} narrow-{name} read 0+1 {} | 0+2 {} | 0+3 {} | 0+4 {} | 0+5 {} | 0+6 {} | 1+2 {} | 2+3 {} | roa {}",
+                        self.read_a(0, y, 1), self.read_a(0, y, 2), self.read_a(0, y, 3), self.read_a(0, y, 4), self.read_a(0, y, 5), self.read_a(0, y, 6),
+                        self.read_a(1, y, 2), self.read_a(2, y, 3), self.read_rect_a(y, 4)
+                    );
+                    self.lines.push(line);
+                    let y = self.fresh();
+                    let done = self.woca(&[&two[..], &two[..], b"A"].concat(), 0, y);
+                    self.lines.push(format!("{tag} narrow-{name} woca {done} | {}", self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    self.fresh();
+                    self.s.set_cursor(0, y);
+                    let done = self.write_a(&[&two[..], b"A"].concat());
+                    self.lines.push(format!("{tag} narrow-{name} wca {done} cursor {} | {}", self.cursor(), self.rows(y, 6, 0)));
+                    let y = self.fresh();
+                    let cells: Vec<(u16, u16)> = two.iter().chain(&two).map(|&b| (u16::from(b), 7)).chain([(0x41, 7)]).collect();
+                    let done = self.rect_w(&cells, 0, y, false);
+                    self.lines.push(format!("{tag} narrow-{name} wouta {done} | {} | roa {}", self.rows(y, 6, 0), self.read_rect_a(y, 6)));
+                }
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &[0x0414, 0xD83D, 0xDE00, 0x41]);
+                let line = format!(
+                    "{tag} narrow-fits read 0+3 {} | 0+4 {} | 0+1 {} | 1+2 {} | roa {}",
+                    self.read_a(0, y, 3), self.read_a(0, y, 4), self.read_a(0, y, 1), self.read_a(1, y, 2), self.read_rect_a(y, 4)
+                );
+                self.lines.push(line);
+                // ScrollConsoleScreenBufferA's fill byte.
+                for byte in [lead, 0xB1] {
+                    let y = self.fresh();
+                    self.s.write_chars_at(0, y, &[0x41, 0x42, 0x43, 0x44]);
+                    let ok = self.s.scroll_rect((0, y, 3, y), None, (6, y), Cell::new(super::super::codepage::decode_fill(cp, byte), 7));
+                    self.lines.push(format!("{tag} scrolla-{byte:02x} {} | {}", ok as u8, self.rows(y, 12, 0)));
+                }
+            }
+            self.cp = 437;
+        }
+
         fn no_wrap(&mut self) {
             const W: u16 = 0x4E2D;
             const O: u16 = 0x3042;
@@ -2120,12 +2346,9 @@ mod tests {
         probe.scrolls();
         probe.halves();
         probe.ansi();
-        // (The double-byte code pages, which OTW's console has not: the
-        // probe's rows for them, round and round its seven, end four on.)
-        for _ in 0..4 {
-            probe.fresh();
-        }
+        probe.double_byte();
         probe.no_wrap();
+        probe.double_byte_more();
         let measured: Vec<&str> = include_str!("testdata/console-cells-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
         let mut wrong = Vec::new();
         for (index, line) in measured.iter().enumerate() {
