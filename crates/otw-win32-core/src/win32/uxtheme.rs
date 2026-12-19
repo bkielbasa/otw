@@ -59,6 +59,11 @@ pub struct State {
     pub window_themes: BTreeMap<u32, u32>,
     /// Windows themed off with `SetWindowTheme(hwnd, L"", L"")`.
     pub unthemed_windows: BTreeSet<u32>,
+    /// `SetPreferredAppMode`'s mode (ordinal 135): 0 default, 1 allow
+    /// dark, 2 force dark, 3 force light; any other value is kept as given.
+    pub app_mode: u32,
+    /// Windows `AllowDarkModeForWindow` (ordinal 133) allowed dark mode.
+    pub dark_windows: BTreeSet<u32>,
 }
 
 impl State {
@@ -179,6 +184,122 @@ pub fn create_activation_context(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     }
     ctx.shared.borrow_mut().uxtheme.themed = true;
     Some(ACTIVATION_CONTEXT)
+}
+
+/// The dark mode functions uxtheme.dll exports by ordinal only (#1029):
+/// what Notepad++, Chromium and other Win32 programs load to follow the
+/// system's dark mode. Windows has no names for them (GetProcAddress by
+/// name fails), so neither has OTW: these are only the dispatcher's.
+pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
+    if !dll.eq_ignore_ascii_case("uxtheme.dll") {
+        return None;
+    }
+    Some(match ordinal {
+        104 => "#104 RefreshImmersiveColorPolicyState",
+        132 => "#132 ShouldAppsUseDarkMode",
+        133 => "#133 AllowDarkModeForWindow",
+        135 => "#135 SetPreferredAppMode",
+        136 => "#136 FlushMenuThemes",
+        137 => "#137 IsDarkModeAllowedForWindow",
+        138 => "#138 ShouldSystemUseDarkMode",
+        139 => "#139 IsDarkModeAllowedForApp",
+        _ => return None,
+    })
+}
+
+/// The argument count of an [`ordinal_name`] function.
+pub fn ordinal_arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "#104 RefreshImmersiveColorPolicyState" | "#132 ShouldAppsUseDarkMode" | "#136 FlushMenuThemes"
+        | "#138 ShouldSystemUseDarkMode" | "#139 IsDarkModeAllowedForApp" => 0,
+        "#135 SetPreferredAppMode" | "#137 IsDarkModeAllowedForWindow" => 1,
+        "#133 AllowDarkModeForWindow" => 2,
+        _ => return None,
+    })
+}
+
+/// `SetPreferredAppMode`'s modes.
+pub const APP_MODE_ALLOW_DARK: u32 = 1;
+pub const APP_MODE_FORCE_DARK: u32 = 2;
+pub const APP_MODE_FORCE_LIGHT: u32 = 3;
+
+/// Whether the user's `value` (`AppsUseLightTheme` or
+/// `SystemUsesLightTheme`) asks for dark: it is 0. Not there, OTW's look
+/// in use decides.
+fn user_wants_dark(ctx: &ApiContext, value: &str) -> bool {
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let key = alloc::format!("{hkcu}\\{}", crate::win32::theme::PERSONALIZE);
+    match crate::win32::registry::query(&key, value) {
+        Some((_, data)) if data.len() >= 4 => data[..4] == [0, 0, 0, 0],
+        _ => crate::win32::theme::mode() == crate::win32::theme::Mode::Dark,
+    }
+}
+
+/// ShouldAppsUseDarkMode as Windows answers it (scripts/windows-oracle/
+/// theme488.c): the user's `AppsUseLightTheme` (0: dark), unless the
+/// program forced a mode with SetPreferredAppMode (force dark: yes, force
+/// light: no). Windows Server 2022 reads the value on every call (as
+/// here); Server 2025 keeps what it read until
+/// RefreshImmersiveColorPolicyState, which programs call on the
+/// "ImmersiveColorSet" broadcast before they ask, so both answer them the
+/// same.
+pub fn should_apps_use_dark_mode(app_mode: u32, apps_dark: bool) -> bool {
+    match app_mode {
+        APP_MODE_FORCE_DARK => true,
+        APP_MODE_FORCE_LIGHT => false,
+        _ => apps_dark,
+    }
+}
+
+/// IsDarkModeAllowedForApp: the program allowed or forced dark mode.
+pub fn dark_mode_allowed_for_app(app_mode: u32) -> bool {
+    matches!(app_mode, APP_MODE_ALLOW_DARK | APP_MODE_FORCE_DARK)
+}
+
+/// Call an [`ordinal_name`] function.
+pub fn dispatch_ordinal(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = ordinal_arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let window = |hwnd: u32| hwnd != 0 && (crate::win32::user::is_window(ctx, hwnd) || crate::win32::xmsg::other_process(ctx, hwnd).is_some());
+    let value = match name {
+        // (No result: the registry is read on every call.)
+        "#104 RefreshImmersiveColorPolicyState" | "#136 FlushMenuThemes" => 0,
+        "#132 ShouldAppsUseDarkMode" => {
+            let mode = ctx.shared.borrow().uxtheme.app_mode;
+            u32::from(should_apps_use_dark_mode(mode, user_wants_dark(ctx, "AppsUseLightTheme")))
+        }
+        // The taskbar's and the shell's: whatever the program's mode.
+        "#138 ShouldSystemUseDarkMode" => u32::from(user_wants_dark(ctx, "SystemUsesLightTheme")),
+        "#139 IsDarkModeAllowedForApp" => u32::from(dark_mode_allowed_for_app(ctx.shared.borrow().uxtheme.app_mode)),
+        // The mode before (any value is kept, as given).
+        "#135 SetPreferredAppMode" => core::mem::replace(&mut ctx.shared.borrow_mut().uxtheme.app_mode, args[0]),
+        // (window, allow): whether it was allowed before (any value but
+        // 0 allows); no window: FALSE, ERROR_INVALID_WINDOW_HANDLE.
+        "#133 AllowDarkModeForWindow" => {
+            if !window(args[0]) {
+                ctx.shared.borrow_mut().last_error = 1400;
+                return Some(ApiOutcome::new(0, count));
+            }
+            let windows = &mut ctx.shared.borrow_mut().uxtheme.dark_windows;
+            let before = windows.contains(&args[0]);
+            if args[1] != 0 {
+                windows.insert(args[0]);
+            } else {
+                windows.remove(&args[0]);
+            }
+            u32::from(before)
+        }
+        // Only while the program allows dark mode; then a window
+        // AllowDarkModeForWindow allowed, or none (NULL).
+        "#137 IsDarkModeAllowedForWindow" => {
+            let state = &ctx.shared.borrow().uxtheme;
+            u32::from(dark_mode_allowed_for_app(state.app_mode) && (args[0] == 0 || state.dark_windows.contains(&args[0])))
+        }
+        _ => return None,
+    };
+    Some(ApiOutcome::new(value, count))
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

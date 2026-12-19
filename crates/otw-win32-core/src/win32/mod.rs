@@ -3261,6 +3261,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::arg_count(named);
         }
+        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
+            return uxtheme::ordinal_arg_count(named);
+        }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
         }
@@ -3627,6 +3630,10 @@ pub fn dispatch_forwarded(
         }
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::dispatch(ctx, memory, named, args);
+        }
+        // UxTheme's dark mode functions (#1029).
+        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
+            return uxtheme::dispatch_ordinal(ctx, named, args);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);

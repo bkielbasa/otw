@@ -363,3 +363,169 @@ fn theme_text_goes_through_gdi_in_the_parts_colour() {
     let extent = gdi::read_rect(&mut memory, 0x600).unwrap();
     assert!(extent.width() > 5 && extent.height() > 5, "{extent:?}");
 }
+
+// ── Dark mode by ordinal (#1029) ────────────────────────────────────────
+
+/// What Windows measured (scripts/windows-oracle/theme488.c): Server 2022
+/// kept whole, Server 2025's ShouldAppsUseDarkMode lines as notes.
+const WINDOWS_2022: &str = include_str!("../testdata/theme488-windows.txt");
+const WINDOWS_2025: &str = include_str!("../testdata/theme488-windows2025.txt");
+
+/// A `name=value` field of a line, as a number (`0x..` or decimal).
+fn field(line: &str, name: &str) -> u64 {
+    let text = line.split_whitespace().find_map(|w| w.strip_prefix(name).and_then(|w| w.strip_prefix('='))).unwrap_or_else(|| panic!("{name} in {line}"));
+    match text.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).unwrap(),
+        None => text.parse().unwrap(),
+    }
+}
+
+/// A BOOL the functions return in AL only (the rest of RAX is whatever
+/// was there).
+fn al(value: u64) -> u32 {
+    u32::from(value & 0xFF != 0)
+}
+
+fn ordinal(ctx: &ApiContext, memory: &mut dyn GuestMemory, n: u16, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "UxTheme.dll", &ImportName::Ordinal(n), args, 0)
+        .unwrap_or_else(|| panic!("ordinal {n} not handled"))
+        .value
+}
+
+#[test]
+fn the_dark_mode_functions_are_exported_by_ordinal_only() {
+    // Windows has them by ordinal and not by name.
+    let line = WINDOWS_2022.lines().find(|l| l.starts_with("ordinals:")).unwrap();
+    let ordinals: Vec<u16> = line.split_whitespace().skip(1).map(|n| n.parse().unwrap()).collect();
+    for (n, args) in [(104, 0), (132, 0), (133, 2), (135, 1), (136, 0), (137, 1), (138, 0), (139, 0)] {
+        assert!(ordinals.contains(&n), "{n}");
+        assert_eq!(crate::win32::arg_count("UxTheme.dll", &ImportName::Ordinal(n)), Some(args), "{n}");
+        assert_eq!(crate::win32::arg_count("uxtheme.dll", &ImportName::Ordinal(n)), Some(args), "{n}");
+    }
+    for name in ["ShouldAppsUseDarkMode", "AllowDarkModeForWindow", "SetPreferredAppMode", "RefreshImmersiveColorPolicyState", "FlushMenuThemes", "IsDarkModeAllowedForWindow", "ShouldSystemUseDarkMode", "IsDarkModeAllowedForApp"] {
+        assert!(WINDOWS_2022.contains(&alloc::format!("by name {name} 0")), "{name}");
+        assert_eq!(crate::win32::arg_count("UxTheme.dll", &ImportName::ByName(name.into())), None, "{name}");
+    }
+    // Another DLL's ordinal 132 is not uxtheme's.
+    assert_eq!(ordinal_name("COMCTL32.dll", 132), None);
+}
+
+/// SetPreferredAppMode returns the mode before, and keeps any value.
+#[test]
+fn set_preferred_app_mode_answers_the_mode_before() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(1);
+    let mut calls = 0;
+    for line in WINDOWS_2022.lines().filter(|l| l.starts_with("SetPreferredAppMode(")) {
+        let mode: u32 = line["SetPreferredAppMode(".len()..line.find(')').unwrap()].parse().unwrap();
+        let before = u64::from_str_radix(line.rsplit(' ').next().unwrap().trim_start_matches("0x"), 16).unwrap();
+        assert_eq!(u64::from(ordinal(&ctx, &mut memory, 135, &[mode])), before, "{line}");
+        calls += 1;
+    }
+    assert_eq!(calls, 10);
+}
+
+/// ShouldAppsUseDarkMode follows AppsUseLightTheme unless the program
+/// forced a mode; ShouldSystemUseDarkMode follows SystemUsesLightTheme
+/// whatever the mode; IsDarkModeAllowedForApp is the mode's.
+#[test]
+fn should_use_dark_mode_answers_as_windows() {
+    let mut rows = 0;
+    for line in WINDOWS_2022.lines().filter(|l| l.starts_with("mode ") || l.starts_with("start:") || l.starts_with("restored:")) {
+        let mode = if line.starts_with("mode ") { line[5..6].parse().unwrap() } else { 0 };
+        let (apps, system) = (field(line, "apps"), field(line, "system"));
+        assert_eq!(u32::from(should_apps_use_dark_mode(mode, apps == 0)), al(field(line, "132")), "{line}");
+        assert_eq!(u32::from(system == 0), al(field(line, "138")), "{line}");
+        assert_eq!(u32::from(dark_mode_allowed_for_app(mode)), al(field(line, "139")), "{line}");
+        rows += 1;
+    }
+    assert_eq!(rows, 18);
+    // Server 2025 answers the same once RefreshImmersiveColorPolicyState
+    // has read the values again (before it, what it read last).
+    for line in WINDOWS_2025.lines().filter(|l| l.starts_with("mode ") && l.contains("refreshed")) {
+        let mode = line[5..6].parse().unwrap();
+        assert_eq!(u32::from(should_apps_use_dark_mode(mode, field(line, "apps") == 0)), al(field(line, "132")), "{line}");
+    }
+}
+
+/// Through the ordinals: the forced modes, and OTW's look in use where
+/// the user's key has no AppsUseLightTheme.
+#[test]
+fn should_apps_use_dark_mode_through_the_ordinals() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(1);
+    for mode in [theme::Mode::Dark, theme::Mode::Light] {
+        theme::set_mode(mode);
+        let dark = u32::from(mode == theme::Mode::Dark);
+        assert_eq!(ordinal(&ctx, &mut memory, 132, &[]), dark);
+        assert_eq!(ordinal(&ctx, &mut memory, 138, &[]), dark);
+        assert_eq!(ordinal(&ctx, &mut memory, 139, &[]), 0);
+        ordinal(&ctx, &mut memory, 135, &[APP_MODE_FORCE_DARK]);
+        assert_eq!((ordinal(&ctx, &mut memory, 132, &[]), ordinal(&ctx, &mut memory, 139, &[])), (1, 1));
+        ordinal(&ctx, &mut memory, 135, &[APP_MODE_FORCE_LIGHT]);
+        assert_eq!((ordinal(&ctx, &mut memory, 132, &[]), ordinal(&ctx, &mut memory, 139, &[])), (0, 0));
+        assert_eq!(ordinal(&ctx, &mut memory, 138, &[]), dark, "the system's: not the program's mode");
+        ordinal(&ctx, &mut memory, 135, &[0]);
+        // Nothing to answer.
+        assert_eq!(ordinal(&ctx, &mut memory, 104, &[]), 0);
+        assert_eq!(ordinal(&ctx, &mut memory, 136, &[]), 0);
+    }
+}
+
+/// AllowDarkModeForWindow answers whether the window was allowed before
+/// (any value but 0 allows; no window: FALSE and
+/// ERROR_INVALID_WINDOW_HANDLE); IsDarkModeAllowedForWindow is true only
+/// while the program allows or forces dark mode, for an allowed window
+/// or NULL. Replayed call by call in every app mode.
+#[test]
+fn allow_dark_mode_for_window_answers_as_windows() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(1);
+    let (top, child) = (0x1_0040, 0x1_0042);
+    {
+        let gui = &mut ctx.shared.borrow_mut().gui;
+        gui.windows.push(crate::win32::GuestWindow { hwnd: top, ..Default::default() });
+        gui.windows.push(crate::win32::GuestWindow { hwnd: child, parent: top, ..Default::default() });
+    }
+    let hwnd_of = |what: &str| match what {
+        "top" => top,
+        "child" => child,
+        "null" => 0,
+        "desktop" => crate::win32::user::DESKTOP_HWND,
+        _ => 0x7_7770,
+    };
+    let mut rows = 0;
+    for block in WINDOWS_2022.split("app mode ").skip(1) {
+        let mode: u32 = block[..1].parse().unwrap();
+        ordinal(&ctx, &mut memory, 135, &[mode]);
+        for line in block.lines().skip(1).take_while(|l| !l.starts_with("set ") && !l.starts_with("app mode")) {
+            if line.starts_with(' ') {
+                continue;
+            }
+            let (what, rest) = line.split_once(": ").unwrap();
+            let hwnd = hwnd_of(what);
+            let want: Vec<u32> = rest.split_whitespace().filter(|f| !f.starts_with("err=")).map(|f| al(field(f, f.split('=').next().unwrap()))).collect();
+            let errors: Vec<u32> = rest.split_whitespace().filter(|f| f.starts_with("err=")).map(|f| field(f, "err") as u32).collect();
+            let mut got = Vec::new();
+            let mut got_errors = Vec::new();
+            got.push(ordinal(&ctx, &mut memory, 137, &[hwnd]));
+            ctx.shared.borrow_mut().last_error = 0;
+            got.push(ordinal(&ctx, &mut memory, 133, &[hwnd, 1]));
+            got_errors.push(ctx.shared.borrow().last_error);
+            got.push(ordinal(&ctx, &mut memory, 137, &[hwnd]));
+            got.push(ordinal(&ctx, &mut memory, 133, &[hwnd, 1]));
+            ctx.shared.borrow_mut().last_error = 0;
+            got.push(ordinal(&ctx, &mut memory, 133, &[hwnd, 0]));
+            got_errors.push(ctx.shared.borrow().last_error);
+            got.push(ordinal(&ctx, &mut memory, 137, &[hwnd]));
+            got.push(ordinal(&ctx, &mut memory, 133, &[hwnd, 2]));
+            got.push(ordinal(&ctx, &mut memory, 137, &[hwnd]));
+            got.push(ordinal(&ctx, &mut memory, 133, &[hwnd, 0]));
+            got.push(ordinal(&ctx, &mut memory, 137, &[hwnd]));
+            assert_eq!(got, want, "mode {mode}: {line}");
+            assert_eq!(got_errors, errors, "mode {mode}: {line}");
+            rows += 1;
+        }
+    }
+    assert_eq!(rows, 20);
+}
