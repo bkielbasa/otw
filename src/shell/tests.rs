@@ -2388,6 +2388,38 @@ fn personalisation_chooses_the_look_and_a_program_writing_it_switches_it() {
     assert!(!f.shell.poll_look(later + Duration::from_secs(5)), "nothing more");
 }
 
+/// #555: tiles edited in the panel are kept in the user's profile
+/// (`Tiles`) and shown so the next time it opens.
+#[test]
+fn edited_tiles_are_kept_and_shown_next_time() {
+    let mut f = fixture("quick-edit");
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    let edit = center(quick_item(&f.shell, quick::Id::Edit));
+    click(&mut f.shell, edit);
+    let first = f.shell.quick.as_ref().unwrap().shown_tiles()[0];
+    let unpin = center(quick_item(&f.shell, quick::Id::Unpin(first)));
+    click(&mut f.shell, unpin);
+    // The second tile dragged onto the first's place.
+    let tiles = f.shell.quick.as_ref().unwrap().shown_tiles();
+    let (from, to) = (center(quick_item(&f.shell, quick::Id::Tile(tiles[1]))), center(quick_item(&f.shell, quick::Id::Tile(tiles[0]))));
+    f.shell.pointer_move(from.0, from.1);
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(to.0, to.1);
+    f.shell.pointer_up(to.0, to.1, Button::Left, false);
+    assert_eq!(f.shell.quick.as_ref().unwrap().shown_tiles()[0], tiles[1], "dragged");
+    let done = center(quick_item(&f.shell, quick::Id::Done));
+    click(&mut f.shell, done);
+    let key = "HKEY_USERS\\.DEFAULT\\Software\\OTW\\QuickSettings";
+    let saved = String::from_utf8_lossy(&crate::win32::registry::query(key, "Tiles").expect("kept").1).trim_end_matches('\0').to_string();
+    assert!(!saved.split(',').any(|k| k == first.key()), "{saved}");
+    // Closed and opened again: without it.
+    press(&mut f.shell, Key::Escape);
+    click(&mut f.shell, center(speaker));
+    assert!(!f.shell.quick.as_ref().unwrap().shown_tiles().contains(&first));
+    assert_eq!(f.shell.quick.as_ref().unwrap().shown_tiles()[0], tiles[1]);
+}
+
 #[test]
 fn browse_chooses_a_picture_from_the_users_folders() {
     let mut f = fixture("personalise-browse");

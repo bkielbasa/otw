@@ -53,6 +53,8 @@ const HEADER_H: i32 = 40;
 const LINE_H: i32 = 18;
 /// A keyboard layout's row.
 const LAYOUT_H: i32 = 40;
+/// A tile's unpin mark, while editing.
+const UNPIN: i32 = 18;
 
 // ── What it shows ───────────────────────────────────────────────────────
 
@@ -121,6 +123,12 @@ impl Tile {
         }
     }
 
+    /// Whether the user may take it off the panel (an accessibility tile
+    /// would not be, #494; every tile there is now may).
+    pub fn removable(self) -> bool {
+        true
+    }
+
     /// The page its arrow opens, if it has one.
     fn page(self) -> Option<View> {
         match self {
@@ -149,6 +157,78 @@ pub fn tile_order(saved: Option<&str>) -> Vec<Tile> {
         }
     }
     tiles
+}
+
+/// The tiles as the user's profile keeps them ([`tile_order`] reads it
+/// back): their keys, in order, between commas.
+pub fn tiles_text(tiles: &[Tile]) -> String {
+    tiles.iter().map(|t| t.key()).collect::<Vec<_>>().join(",")
+}
+
+/// The quick settings being edited (#555): the tiles in their new order
+/// (those this computer lacks among them, kept where they were), and
+/// whether the list of tiles to add is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Editing {
+    pub tiles: Vec<Tile>,
+    pub adding: bool,
+    /// The tile held by the pointer, being dragged.
+    pub held: Option<Tile>,
+}
+
+impl Editing {
+    /// The tiles that are not on the panel, of those this computer has.
+    pub fn addable(&self, snap: &Snapshot) -> Vec<Tile> {
+        let missing: Vec<Tile> = DEFAULT_TILES.iter().copied().filter(|t| !self.tiles.contains(t)).collect();
+        snap.tiles(&missing)
+    }
+
+    /// Take `tile` off the panel (not one that may not be).
+    pub fn unpin(&mut self, tile: Tile) -> bool {
+        if !tile.removable() {
+            return false;
+        }
+        let before = self.tiles.len();
+        self.tiles.retain(|&t| t != tile);
+        self.tiles.len() != before
+    }
+
+    /// Put `tile` on the panel, last.
+    pub fn add(&mut self, tile: Tile) -> bool {
+        if self.tiles.contains(&tile) {
+            return false;
+        }
+        self.tiles.push(tile);
+        true
+    }
+
+    /// Move `tile` to place `to` of the tiles `shown` (the ones on the
+    /// panel, in order): the others keep their places among them.
+    pub fn move_to(&mut self, shown: &[Tile], tile: Tile, to: usize) -> bool {
+        let Some(from) = shown.iter().position(|&t| t == tile) else { return false };
+        let to = to.min(shown.len().saturating_sub(1));
+        if from == to {
+            return false;
+        }
+        let mut order = shown.to_vec();
+        order.remove(from);
+        order.insert(to, tile);
+        // The slots the shown tiles hold in the whole list, filled in the
+        // new order.
+        let slots: Vec<usize> = self.tiles.iter().enumerate().filter(|(_, t)| shown.contains(t)).map(|(i, _)| i).collect();
+        for (slot, tile) in slots.into_iter().zip(order) {
+            self.tiles[slot] = tile;
+        }
+        true
+    }
+
+    /// Move `tile` by `steps` places among `shown` (Ctrl+arrows: one
+    /// left or right, a row up or down).
+    pub fn shift(&mut self, shown: &[Tile], tile: Tile, steps: isize) -> bool {
+        let Some(from) = shown.iter().position(|&t| t == tile) else { return false };
+        let to = (from as isize + steps).clamp(0, shown.len() as isize - 1) as usize;
+        self.move_to(shown, tile, to)
+    }
 }
 
 /// The system as the panel shows it, read by the shell.
@@ -230,6 +310,8 @@ pub enum Outcome {
     Layout(u32),
     /// The system's look: dark (true) or light (#552).
     DarkMode(bool),
+    /// Keep these tiles, in this order, as the user's (#555).
+    SaveTiles(Vec<Tile>),
 }
 
 /// The ids of the panel's items.
@@ -256,6 +338,14 @@ pub enum Id {
     Net(net_panel::Part),
     /// A keyboard layout (its HKL).
     Layout(u32),
+    /// Edit the quick settings (#555): the footer's pencil.
+    Edit,
+    /// While editing: a tile's unpin mark, the footer's Add and Done,
+    /// and a tile in the list to add.
+    Unpin(Tile),
+    Add,
+    Done,
+    AddTile(Tile),
 }
 
 /// Which way the volume row is laid out.
@@ -296,6 +386,8 @@ pub struct Quick {
     pub bt: bt_panel::State,
     /// The Network page's own state.
     pub net: NetUi,
+    /// The tiles being edited (#555).
+    pub editing: Option<Editing>,
 }
 
 impl Quick {
@@ -321,6 +413,7 @@ impl Quick {
             calendar: Calendar::new(snap_today),
             bt: bt_panel::State::default(),
             net: NetUi { password: super::Edit::secret(), ..NetUi::default() },
+            editing: None,
         };
         quick.net_follow(crate::shell::now());
         quick.place();
@@ -460,23 +553,50 @@ impl Quick {
         let line = s.px(LINE_H);
         match self.view {
             View::Main => {
-                let tiles = self.snap.tiles(&self.chosen);
+                let tiles = self.shown_tiles();
                 let columns = 3;
-                let tile_w = (right - left - (columns - 1) * s.px(GAP)) / columns;
                 for (index, tile) in tiles.iter().enumerate() {
-                    let (row, column) = ((index as i32) / columns, (index as i32) % columns);
-                    let r = Rect::sized(left + column * (tile_w + s.px(GAP)), y + row * (s.px(TILE_H) + s.px(GAP)), tile_w, s.px(TILE_H));
+                    let r = self.slot_rect(left, right, y, index);
                     items.extend(self.tile_items(*tile, r));
                 }
                 if !tiles.is_empty() {
                     let rows = (tiles.len() as i32 + columns - 1) / columns;
                     y += rows * (s.px(TILE_H) + s.px(GAP)) - s.px(GAP) + s.px(16);
                 }
-                y = self.volume_row(&mut items, left, right, y, VolumeRow::WithMore) + s.px(16);
-                // The footer: the way to every setting.
+                match &self.editing {
+                    // The tiles to add, a row each.
+                    Some(editing) if editing.adding => {
+                        let addable = editing.addable(&self.snap);
+                        let heading = if addable.is_empty() { "Every tile is on the panel." } else { "Add a tile:" };
+                        text(&mut items, Rect::sized(left, y, right - left, line), heading.into(), String::new());
+                        y += line + s.px(4);
+                        for tile in addable {
+                            items.push(Item::new(Id::AddTile(tile), Rect::sized(left, y, right - left, s.px(ROW_H)), Role::Button, format!("Add {}", tile.name()), ""));
+                            y += s.px(ROW_H) + s.px(2);
+                        }
+                        y += s.px(14);
+                    }
+                    Some(_) => {}
+                    None => y = self.volume_row(&mut items, left, right, y, VolumeRow::WithMore) + s.px(16),
+                }
+                // The footer: editing the tiles, the way to every setting
+                // (while editing: Add and Done).
                 let gear = s.px(ROW_H);
                 y += s.px(1);
-                items.push(Item::new(Id::AllSettings, Rect::sized(right - gear, y + (s.px(FOOTER_H) - gear) / 2, gear, gear), Role::Button, "All settings", ""));
+                let middle = y + (s.px(FOOTER_H) - gear) / 2;
+                match &self.editing {
+                    None => {
+                        items.push(Item::new(Id::Edit, Rect::sized(right - 2 * gear - s.px(4), middle, gear, gear), Role::Button, "Edit quick settings", ""));
+                        items.push(Item::new(Id::AllSettings, Rect::sized(right - gear, middle, gear, gear), Role::Button, "All settings", ""));
+                    }
+                    Some(editing) => {
+                        let w = s.px(72);
+                        let none = editing.addable(&self.snap).is_empty();
+                        let state = if editing.adding { "open" } else { "" };
+                        items.push(Item::new(Id::Add, Rect::sized(left, middle, w, gear), Role::Button, "Add", state).disabled(none && !editing.adding));
+                        items.push(Item::new(Id::Done, Rect::sized(right - w, middle, w, gear), Role::Button, "Done", ""));
+                    }
+                }
                 y += s.px(FOOTER_H);
                 (items, y - rect.top)
             }
@@ -529,9 +649,18 @@ impl Quick {
         }
     }
 
-    /// A tile's items: the tile, and its arrow when it has a list.
+    /// A tile's items: the tile, and its arrow when it has a list. While
+    /// editing: the tile whole, and its unpin mark at its top right.
     fn tile_items(&self, tile: Tile, r: Rect) -> Vec<Item<Id>> {
         let s = self.scale;
+        if self.editing.is_some() {
+            let mut items = vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), "Ctrl+arrow keys move it")];
+            if tile.removable() {
+                let mark = s.px(UNPIN);
+                items.push(Item::new(Id::Unpin(tile), Rect::sized(r.right - mark - s.px(2), r.top + s.px(2), mark, mark), Role::Button, format!("Unpin {}", tile.name()), ""));
+            }
+            return items;
+        }
         match tile {
             Tile::Network => vec![Item::new(Id::Tile(tile), r, Role::Button, "Network", network_state(&self.snap.cards))],
             Tile::Wifi => {
@@ -556,6 +685,25 @@ impl Quick {
                 ]
             }
         }
+    }
+
+    /// The tiles on the panel, in order: the user's (or those being
+    /// edited) that this computer has.
+    pub fn shown_tiles(&self) -> Vec<Tile> {
+        match &self.editing {
+            Some(editing) => self.snap.tiles(&editing.tiles),
+            None => self.snap.tiles(&self.chosen),
+        }
+    }
+
+    /// Where the `index`th tile goes, the tiles starting at `top` between
+    /// `left` and `right`: three to a row.
+    fn slot_rect(&self, left: i32, right: i32, top: i32, index: usize) -> Rect {
+        let s = self.scale;
+        let columns = 3;
+        let tile_w = (right - left - (columns - 1) * s.px(GAP)) / columns;
+        let (row, column) = ((index as i32) / columns, (index as i32) % columns);
+        Rect::sized(left + column * (tile_w + s.px(GAP)), top + row * (s.px(TILE_H) + s.px(GAP)), tile_w, s.px(TILE_H))
     }
 
     /// The volume: mute, the slider, (the way to the Sound page). Returns
@@ -587,6 +735,9 @@ impl Quick {
 
     /// What using `id` does (a click, Space or Enter).
     pub fn activate(&mut self, id: Id, now: std::time::Instant) -> Outcome {
+        if let Some(outcome) = self.edit_activate(id) {
+            return outcome;
+        }
         match id {
             Id::Tile(Tile::Bluetooth) | Id::BluetoothSwitch => {
                 if self.bluetooth_change.is_some() || !self.snap.bluetooth.present {
@@ -624,7 +775,158 @@ impl Quick {
             Id::AllSettings => Outcome::AllSettings,
             Id::Clock(part) => self.clock_activate(part, Mods::default()),
             Id::Layout(hkl) => Outcome::Layout(hkl),
+            Id::Edit | Id::Unpin(_) | Id::Add | Id::Done | Id::AddTile(_) => Outcome::Nothing,
         }
+    }
+
+    // ── Editing the tiles (#555) ─────────────────────────────────────────
+
+    /// Start editing the tiles: each gets its unpin mark, the footer Add
+    /// and Done.
+    pub fn edit(&mut self) {
+        self.editing = Some(Editing { tiles: self.chosen.clone(), adding: false, held: None });
+        self.relaid();
+    }
+
+    /// Stop editing, keeping nothing (Escape).
+    pub fn cancel_edit(&mut self) {
+        self.editing = None;
+        self.relaid();
+    }
+
+    /// Laid out again after a change: the focus stays where it can.
+    fn relaid(&mut self) {
+        self.hot = None;
+        self.place();
+        let items = self.items();
+        self.focus.settle(&items);
+    }
+
+    /// What using an item does while editing (None: not an editing item,
+    /// or not editing).
+    fn edit_activate(&mut self, id: Id) -> Option<Outcome> {
+        if id == Id::Edit {
+            self.edit();
+            if self.focus.ring {
+                self.focus.id = Some(Id::Done);
+            }
+            return Some(Outcome::Redraw);
+        }
+        let editing = self.editing.as_mut()?;
+        Some(match id {
+            Id::Unpin(tile) => {
+                let shown = self.snap.tiles(&editing.tiles);
+                let at = shown.iter().position(|&t| t == tile).unwrap_or(0);
+                if !editing.unpin(tile) {
+                    return Some(Outcome::Nothing);
+                }
+                // The keyboard goes on to the tile that took its place.
+                let next = self.snap.tiles(&editing.tiles);
+                self.relaid();
+                if self.focus.ring {
+                    self.focus.id = Some(next.get(at).or(next.last()).map_or(Id::Done, |&t| Id::Tile(t)));
+                }
+                Outcome::Redraw
+            }
+            Id::Add => {
+                editing.adding = !editing.adding;
+                let first = editing.addable(&self.snap).first().copied();
+                self.relaid();
+                if self.focus.ring && self.editing.as_ref().is_some_and(|e| e.adding) {
+                    self.focus.id = Some(first.map_or(Id::Add, Id::AddTile));
+                }
+                Outcome::Redraw
+            }
+            Id::AddTile(tile) => {
+                editing.add(tile);
+                editing.adding = false;
+                self.relaid();
+                if self.focus.ring {
+                    self.focus.id = Some(Id::Tile(tile));
+                }
+                Outcome::Redraw
+            }
+            Id::Done => {
+                let tiles = editing.tiles.clone();
+                self.editing = None;
+                self.chosen = tiles.clone();
+                self.relaid();
+                if self.focus.ring {
+                    self.focus.id = Some(Id::Edit);
+                }
+                Outcome::SaveTiles(tiles)
+            }
+            // A tile is not used while editing: it is moved.
+            Id::Tile(_) => Outcome::Nothing,
+            _ => return None,
+        })
+    }
+
+    /// A key while editing: Ctrl+arrows move the focused tile, Delete
+    /// unpins it, Escape stops editing (keeping nothing).
+    fn edit_key(&mut self, key: Key, mods: Mods) -> Option<Outcome> {
+        let editing = self.editing.as_mut()?;
+        if key == Key::Escape {
+            if editing.adding {
+                editing.adding = false;
+                self.relaid();
+                if self.focus.ring {
+                    self.focus.id = Some(Id::Add);
+                }
+            } else {
+                self.cancel_edit();
+                if self.focus.ring {
+                    self.focus.id = Some(Id::Edit);
+                }
+            }
+            return Some(Outcome::Redraw);
+        }
+        let Some(Id::Tile(tile)) = self.focus.id else { return None };
+        let shown = self.snap.tiles(&editing.tiles);
+        let steps = match key {
+            Key::Left if mods.ctrl => -1,
+            Key::Right if mods.ctrl => 1,
+            Key::Up if mods.ctrl => -3,
+            Key::Down if mods.ctrl => 3,
+            Key::Delete => return Some(self.activate(Id::Unpin(tile), crate::shell::now())),
+            _ => return None,
+        };
+        self.focus.ring = true;
+        Some(if editing.shift(&shown, tile, steps) { Outcome::Redraw } else { Outcome::Nothing })
+    }
+
+    /// A press on a tile while editing: it is held, to be dragged.
+    fn edit_press(&mut self, id: Id) -> bool {
+        match (&mut self.editing, id) {
+            (Some(editing), Id::Tile(tile)) => {
+                editing.held = Some(tile);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The pointer moved to (x, y) with a tile held: the tile goes to the
+    /// place under the pointer (the others make room). Returns whether
+    /// the order changed.
+    pub fn drag_tile(&mut self, x: i32, y: i32) -> bool {
+        let Some(tile) = self.editing.as_ref().and_then(|e| e.held) else { return false };
+        let shown = self.shown_tiles();
+        let s = self.scale;
+        let (left, right) = (self.rect.left + s.px(PAD), self.rect.right - s.px(PAD));
+        let top = self.rect.top + s.px(PAD);
+        let Some(to) = (0..shown.len()).find(|&i| self.slot_rect(left, right, top, i).contains(x, y)) else { return false };
+        let editing = self.editing.as_mut().expect("editing");
+        let moved = editing.move_to(&shown, tile, to);
+        if moved {
+            self.relaid();
+        }
+        moved
+    }
+
+    /// The button let go: the held tile stays where it is now.
+    pub fn drop_tile(&mut self) -> bool {
+        self.editing.as_mut().is_some_and(|e| e.held.take().is_some())
     }
 
     /// A press of the left button at (x, y), in the panel.
@@ -636,7 +938,7 @@ impl Quick {
     /// on a day chooses a range).
     pub fn press_with(&mut self, x: i32, y: i32, mods: Mods, now: std::time::Instant) -> Outcome {
         let items = self.items();
-        let Some(id) = panel::hit(&items, x, y) else {
+        let Some(id) = hit(&items, x, y) else {
             return Outcome::Nothing;
         };
         self.focus = Focus { id: Some(id), ring: false };
@@ -651,6 +953,9 @@ impl Quick {
         }
         if let Id::Clock(part) = id {
             return self.clock_activate(part, mods);
+        }
+        if self.edit_press(id) {
+            return Outcome::Redraw;
         }
         self.activate(id, now)
     }
@@ -667,7 +972,7 @@ impl Quick {
     /// The pointer is at (x, y): what is under it. Returns whether that
     /// changed.
     pub fn hover(&mut self, x: i32, y: i32) -> bool {
-        let hot = if self.rect.contains(x, y) { panel::hit(&self.items(), x, y) } else { None };
+        let hot = if self.rect.contains(x, y) { hit(&self.items(), x, y) } else { None };
         core::mem::replace(&mut self.hot, hot) != hot
     }
 
@@ -678,6 +983,11 @@ impl Quick {
 
     /// A key.
     pub fn key(&mut self, key: Key, mods: Mods, now: std::time::Instant) -> Outcome {
+        if self.view == View::Main {
+            if let Some(outcome) = self.edit_key(key, mods) {
+                return outcome;
+            }
+        }
         if let Some(outcome) = self.bt_key(key, mods) {
             return outcome;
         }
@@ -747,7 +1057,7 @@ impl Quick {
         }
         if self.view == View::Main {
             // The line over the footer.
-            if let Some(gear) = items.iter().find(|i| i.id == Id::AllSettings) {
+            if let Some(gear) = items.iter().find(|i| matches!(i.id, Id::AllSettings | Id::Done)) {
                 let y = gear.rect.top - (s.px(FOOTER_H) - gear.rect.height()) / 2 - s.px(1);
                 p.hline(self.rect.left + 1, self.rect.right - 1, y, theme::border());
             }
@@ -773,12 +1083,20 @@ impl Quick {
                     Tile::DarkMode => self.snap.dark,
                     Tile::Network | Tile::Screenshot => false,
                 };
-                // A tile with an arrow is drawn whole, the arrow a part of it.
+                // A tile with an arrow is drawn whole, the arrow a part of it
+                // (while editing the item is the whole tile).
+                let editing = self.editing.as_ref();
                 let whole_rect = match tile {
-                    Tile::Bluetooth | Tile::Wifi => Rect::new(r.left, r.top, r.right + s.px(MORE_W), r.bottom),
+                    Tile::Bluetooth | Tile::Wifi if editing.is_none() => Rect::new(r.left, r.top, r.right + s.px(MORE_W), r.bottom),
                     _ => r,
                 };
                 panel::face(p, whole_rect, on, hot, s);
+                if editing.is_some_and(|e| e.held == Some(tile)) {
+                    // Held by the pointer: outlined in the accent.
+                    for n in 0..s.px(2).max(2) {
+                        p.outline(whole_rect.inflate(-n, -n), theme::accent());
+                    }
+                }
                 if (self.bluetooth_change.is_some() && tile == Tile::Bluetooth) || (self.net.switch.is_some() && tile == Tile::Wifi) {
                     // Changing: outlined in the accent, not filled.
                     p.outline(whole_rect, theme::accent());
@@ -851,6 +1169,38 @@ impl Quick {
             Id::Text(_) => self.paint_text(p, item),
             Id::Clock(part) => self.paint_clock_part(p, item, part),
             Id::Net(part) => self.paint_net(p, item, part),
+            Id::Unpin(_) => {
+                // A round mark with a bar: take it off.
+                theme::rounded_box(p, r, r.width() / 2, if hot { theme::menu_hot() } else { theme::surface() }, theme::text_secondary());
+                let (cx, cy) = (r.left + r.width() / 2, r.top + r.height() / 2);
+                let half = r.width() / 4;
+                let thick = s.px(2).max(1);
+                p.fill(Rect::new(cx - half, cy - thick / 2, cx + half + 1, cy - thick / 2 + thick), theme::text());
+            }
+            Id::Edit => {
+                if hot {
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
+                }
+                pencil(p, r, theme::text(), s);
+            }
+            Id::Add | Id::Done => {
+                let default = item.id == Id::Done;
+                if default {
+                    theme::rounded(p, r, s.px(6), theme::accent_strong());
+                } else {
+                    theme::rounded_box(p, r, s.px(6), if hot { theme::menu_hot() } else { theme::raised() }, theme::border());
+                }
+                let label = if item.id == Id::Add { "+ Add" } else { "Done" };
+                let colour = if !item.enabled { theme::text_disabled() } else if default { theme::on_accent() } else { theme::text() };
+                let w = panel::width(label, default, TEXT, s);
+                panel::text_in(p, r, r.left + (r.width() - w) / 2, label, colour, default, s);
+            }
+            Id::AddTile(tile) => {
+                theme::rounded_box(p, r, s.px(6), if hot { theme::menu_hot() } else { theme::raised() }, theme::border());
+                panel::text_in(p, r, r.left + s.px(10), tile.name(), theme::text(), false, s);
+                let w = panel::width("+", true, TEXT, s);
+                panel::text_in(p, r, r.right - s.px(10) - w, "+", theme::text(), true, s);
+            }
             Id::Layout(hkl) => {
                 let on = hkl == self.snap.layout;
                 if hot && !on {
@@ -889,6 +1239,25 @@ impl Quick {
             }
         }
     }
+}
+
+/// The item at (x, y): a tile's unpin mark (#555) over the tile under it.
+fn hit(items: &[Item<Id>], x: i32, y: i32) -> Option<Id> {
+    items.iter().find(|i| matches!(i.id, Id::Unpin(_)) && i.rect.contains(x, y)).map(|i| i.id).or_else(|| panel::hit(items, x, y))
+}
+
+/// A pencil (edit), drawn in lines, in the middle of `r`.
+fn pencil(p: &mut Painter<'_>, r: Rect, colour: crate::win32::gfx::Rgb, s: Scale) {
+    let size = s.px(12);
+    let (x0, y0) = (r.left + (r.width() - size) / 2, r.top + (r.height() + size) / 2 - s.px(2));
+    for i in 0..size {
+        // The body, two pixels thick, up and to the right.
+        p.pixel(x0 + i, y0 - i, colour);
+        p.pixel(x0 + i + 1, y0 - i, colour);
+        p.pixel(x0 + i, y0 - i - 1, colour);
+    }
+    // The line under it.
+    p.hline(x0, x0 + size, y0 + s.px(2), colour);
 }
 
 /// What the Wi-Fi tile's icon shows: the network icon's state.
@@ -1014,21 +1383,172 @@ mod tests {
         let quick = open(View::Main, snap(), false);
         assert_eq!(
             ids(&quick),
-            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]
+            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]
         );
         // No adapter: no Bluetooth tile, and no airplane mode (no radio).
         // A screenshot can always be taken.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
         // Nothing at all: dark mode, a screenshot, the volume and settings.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), cards: Vec::new(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::Edit, Id::AllSettings]);
         // The user's own order, and a tile left out.
         let quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tile_order(Some("airplane, Bluetooth,bogus")), false);
         assert_eq!(ids(&quick)[..3], [Id::Tile(Tile::Airplane), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth)]);
         assert_eq!(tile_order(None), DEFAULT_TILES);
         assert_eq!(tile_order(Some(" ")), DEFAULT_TILES);
         assert_eq!(tile_order(Some("network,network")), [Tile::Network]);
+    }
+
+    /// #555: the tiles' order and which are shown, as kept.
+    #[test]
+    fn the_tiles_are_kept_as_text_and_read_back() {
+        let tiles = [Tile::Airplane, Tile::Wifi, Tile::DarkMode];
+        assert_eq!(tiles_text(&tiles), "airplane,wifi,darkmode");
+        assert_eq!(tile_order(Some(&tiles_text(&tiles))), tiles);
+        assert_eq!(tiles_text(&[]), "");
+    }
+
+    fn editing(tiles: &[Tile]) -> Editing {
+        Editing { tiles: tiles.to_vec(), adding: false, held: None }
+    }
+
+    /// Moving among the tiles shown keeps the ones this computer lacks
+    /// where they were.
+    #[test]
+    fn a_tile_moves_among_those_shown_and_the_hidden_ones_stay() {
+        // Wi-Fi is not shown (no card): it keeps slot 0.
+        let mut e = editing(&[Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::Screenshot]);
+        let shown = [Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::Screenshot];
+        assert!(e.move_to(&shown, Tile::Screenshot, 0));
+        assert_eq!(e.tiles, [Tile::Wifi, Tile::Screenshot, Tile::Network, Tile::Bluetooth, Tile::Airplane]);
+        let shown = [Tile::Screenshot, Tile::Network, Tile::Bluetooth, Tile::Airplane];
+        assert!(e.shift(&shown, Tile::Screenshot, 1));
+        assert_eq!(e.tiles, [Tile::Wifi, Tile::Network, Tile::Screenshot, Tile::Bluetooth, Tile::Airplane]);
+        let shown = [Tile::Network, Tile::Screenshot, Tile::Bluetooth, Tile::Airplane];
+        assert!(e.shift(&shown, Tile::Network, 3), "a row down");
+        assert_eq!(e.tiles, [Tile::Wifi, Tile::Screenshot, Tile::Bluetooth, Tile::Airplane, Tile::Network]);
+        // Not past the ends.
+        let shown = [Tile::Screenshot, Tile::Bluetooth, Tile::Airplane, Tile::Network];
+        assert!(!e.shift(&shown, Tile::Screenshot, -1));
+        assert!(!e.shift(&shown, Tile::Network, 3));
+        assert!(e.unpin(Tile::Bluetooth) && !e.unpin(Tile::Bluetooth));
+        assert!(e.add(Tile::Bluetooth) && !e.add(Tile::Bluetooth));
+        assert_eq!(e.tiles.last(), Some(&Tile::Bluetooth), "added last");
+        // What can be added: what the computer has and is not shown.
+        let e = editing(&[Tile::Network, Tile::Screenshot]);
+        assert_eq!(e.addable(&snap()), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode]);
+        assert!(DEFAULT_TILES.iter().all(|t| t.removable()), "no tile is kept on the panel yet");
+    }
+
+    /// #555 by the keyboard alone: Edit, Ctrl+arrows, Delete, Add, Done.
+    #[test]
+    fn the_tiles_are_edited_by_the_keyboard_alone() {
+        let mut quick = open(View::Main, snap(), true);
+        let mods = Mods::default();
+        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        // Shift+Tab from the first tile: round to the gear, then the pencil.
+        quick.key(Key::Tab, Mods { shift: true, ..mods }, crate::shell::now());
+        quick.key(Key::Tab, Mods { shift: true, ..mods }, crate::shell::now());
+        assert_eq!(quick.spoken().as_deref(), Some("Edit quick settings, button"));
+        assert_eq!(key(&mut quick, Key::Enter), Outcome::Redraw);
+        assert!(quick.editing.is_some());
+        assert_eq!(quick.focus.id, Some(Id::Done));
+        let shown = |q: &Quick| q.shown_tiles();
+        assert_eq!(shown(&quick), [Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Screenshot]);
+        // Each tile has its unpin mark; the volume is not there.
+        let ids = ids(&quick);
+        assert!(ids.contains(&Id::Unpin(Tile::Network)) && ids.contains(&Id::Unpin(Tile::Screenshot)));
+        assert!(!ids.contains(&Id::Volume) && !ids.contains(&Id::More(Tile::Bluetooth)));
+        // To the first tile: Ctrl+Right moves it, the focus with it.
+        quick.focus.id = Some(Id::Tile(Tile::Network));
+        assert_eq!(quick.key(Key::Right, ctrl, crate::shell::now()), Outcome::Redraw);
+        assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Network, Tile::Airplane, Tile::DarkMode, Tile::Screenshot]);
+        assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Network)));
+        // Ctrl+Down: a row on.
+        quick.key(Key::Down, ctrl, crate::shell::now());
+        assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Screenshot, Tile::Network]);
+        // A plain arrow only moves the focus.
+        quick.key(Key::Left, mods, crate::shell::now());
+        assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Screenshot)));
+        // Delete unpins it; the focus goes to the tile in its place.
+        assert_eq!(key(&mut quick, Key::Delete), Outcome::Redraw);
+        assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network]);
+        assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Network)));
+        // Add lists it; Enter puts it back, last.
+        quick.focus.id = Some(Id::Add);
+        assert_eq!(quick.spoken().as_deref(), Some("Add, button"));
+        key(&mut quick, Key::Enter);
+        assert_eq!(quick.focus.id, Some(Id::AddTile(Tile::Screenshot)));
+        assert_eq!(quick.spoken().as_deref(), Some("Add Screenshot, button"));
+        key(&mut quick, Key::Enter);
+        assert_eq!(shown(&quick), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]);
+        assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Screenshot)));
+        // Nothing more to add: Add is unavailable.
+        let add = quick.items().into_iter().find(|i| i.id == Id::Add).unwrap();
+        assert!(!add.enabled);
+        // Done keeps it (Wi-Fi, not shown here, where it was).
+        quick.focus.id = Some(Id::Done);
+        let saved = key(&mut quick, Key::Enter);
+        assert_eq!(saved, Outcome::SaveTiles(vec![Tile::Wifi, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]));
+        assert!(quick.editing.is_none());
+        assert_eq!(quick.focus.id, Some(Id::Edit));
+        assert_eq!(quick.shown_tiles(), [Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Network, Tile::Screenshot]);
+        // Escape while editing: nothing kept.
+        key(&mut quick, Key::Enter);
+        quick.focus.id = Some(Id::Tile(Tile::Bluetooth));
+        quick.key(Key::Right, ctrl, crate::shell::now());
+        assert_eq!(key(&mut quick, Key::Escape), Outcome::Redraw);
+        assert!(quick.editing.is_none());
+        assert_eq!(quick.shown_tiles()[0], Tile::Bluetooth);
+    }
+
+    /// #555 with the mouse: the pencil, an unpin mark, a tile dragged to
+    /// another place, Done.
+    #[test]
+    fn the_tiles_are_edited_with_the_mouse() {
+        let mut quick = open(View::Main, snap(), false);
+        let now = crate::shell::now();
+        let (x, y) = center(rect_of(&quick, Id::Edit));
+        assert_eq!(quick.press(x, y, now), Outcome::Redraw);
+        assert!(quick.editing.is_some());
+        let (x, y) = center(rect_of(&quick, Id::Unpin(Tile::Airplane)));
+        quick.press(x, y, now);
+        assert_eq!(quick.shown_tiles(), [Tile::Network, Tile::Bluetooth, Tile::DarkMode, Tile::Screenshot]);
+        // Screenshot (the fourth) dragged onto the first place.
+        let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Screenshot)));
+        assert_eq!(quick.press(x, y, now), Outcome::Redraw);
+        assert_eq!(quick.editing.as_ref().unwrap().held, Some(Tile::Screenshot));
+        let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Bluetooth)));
+        assert!(quick.drag_tile(x, y));
+        assert_eq!(quick.shown_tiles(), [Tile::Network, Tile::Screenshot, Tile::Bluetooth, Tile::DarkMode]);
+        let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Network)));
+        assert!(quick.drag_tile(x, y));
+        assert!(!quick.drag_tile(x, y), "already there");
+        assert!(quick.drop_tile());
+        assert!(!quick.drag_tile(x + 200, y), "let go: nothing held");
+        assert_eq!(quick.shown_tiles(), [Tile::Screenshot, Tile::Network, Tile::Bluetooth, Tile::DarkMode]);
+        // A press on a tile while editing uses nothing.
+        let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Bluetooth)));
+        assert_eq!(quick.press(x, y, now), Outcome::Redraw);
+        quick.drop_tile();
+        assert_eq!(quick.snap.bluetooth.powered, true);
+        // Add, then the tile from its list, then Done.
+        let (x, y) = center(rect_of(&quick, Id::Add));
+        quick.press(x, y, now);
+        let (x, y) = center(rect_of(&quick, Id::AddTile(Tile::Airplane)));
+        quick.press(x, y, now);
+        let (x, y) = center(rect_of(&quick, Id::Done));
+        assert_eq!(quick.press(x, y, now), Outcome::SaveTiles(vec![Tile::Wifi, Tile::Screenshot, Tile::Network, Tile::Bluetooth, Tile::DarkMode, Tile::Airplane]));
+        // Drawn while editing too, held or not (no panic, marks shown).
+        let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 32);
+        quick.edit();
+        let (x, y) = center(rect_of(&quick, Id::Tile(Tile::Network)));
+        quick.press(x, y, now);
+        let clip = crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1));
+        quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
+        let mark = rect_of(&quick, Id::Unpin(Tile::Network));
+        assert_eq!(surface.get(mark.left + mark.width() / 2, mark.top + mark.height() / 2), Some(theme::text()), "the unpin mark's bar");
     }
 
     #[test]
@@ -1047,6 +1567,7 @@ mod tests {
                 "Mute, toggle button, Off",
                 "Volume, slider, 50 %",
                 "Sound output and settings, button",
+                "Edit quick settings, button",
                 "All settings, button",
             ]
         );
@@ -1212,6 +1733,8 @@ mod tests {
         key(&mut quick, Key::Right);
         assert_eq!(quick.focus.id, Some(Id::Volume));
         key(&mut quick, Key::Down);
+        assert_eq!(quick.focus.id, Some(Id::Edit), "the footer: the pencil, then the gear");
+        key(&mut quick, Key::Right);
         assert_eq!(quick.focus.id, Some(Id::AllSettings));
     }
 

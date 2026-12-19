@@ -390,6 +390,12 @@ impl Shell {
                 self.layouts.switch_to(hkl, false);
                 self.close_panel(true);
             }
+            // The tiles as edited (#555): kept as the user's.
+            Outcome::SaveTiles(tiles) => {
+                registry::set_string(&self.quick_key(), "Tiles", quick::tiles_text(&tiles).as_bytes());
+                registry::flush();
+                self.refresh_panel();
+            }
             Outcome::DarkMode(dark) => {
                 self.set_look(if dark { crate::win32::theme::Mode::Dark } else { crate::win32::theme::Mode::Light });
                 self.refresh_panel();
@@ -425,12 +431,17 @@ impl Shell {
             self.panel_outcome(outcome);
             return true;
         }
+        // A tile held while editing them (#555) goes where the pointer is.
+        if quick.editing.as_ref().is_some_and(|e| e.held.is_some()) {
+            quick.drag_tile(x, y);
+            return true;
+        }
         quick.hover(x, y)
     }
 
     /// The button let go: the knob too.
     pub(super) fn panel_up(&mut self) -> bool {
-        self.quick.as_mut().is_some_and(|q| std::mem::take(&mut q.dragging))
+        self.quick.as_mut().is_some_and(|q| std::mem::take(&mut q.dragging) | q.drop_tile())
     }
 
     /// A key with the panel open (it has the keyboard).
