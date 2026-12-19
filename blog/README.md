@@ -20,6 +20,7 @@ the templates in `_layouts/` and `_includes/`.
 ## Posts
 
 - [Calling ftell changes what fgetc reads next: Ctrl+Z, a 4096-byte buffer and Windows' C run-time](2026-12-19-ftell-changes-what-fgetc-reads.md) (#999)
+- [A 64th off on one glyph in ten: measuring the arithmetic of Windows' TrueType interpreter, one instruction at a time](2026-12-19-windows-truetype-interpreter-arithmetic.md) (#966)
 - [GDI's character widths are computed by the font's own bytecode, and Windows reads DELTA instructions differently from FreeType](2026-12-18-gdi-advances-come-from-the-fonts-bytecode.md) (#888)
 - [A WriteConsoleW call that never returns: one double-width character in the last column, and what else the Windows console does at the end of a row](2026-12-19-a-writeconsole-call-that-never-returns.md) (#836, #837)
 - [A timed-out SendMessageTimeout takes its message back: what Windows does with messages between threads, measured](2026-12-18-what-sendmessagetimeout-does-when-time-runs-out.md) (#846, #847, #857, #871)
