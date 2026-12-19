@@ -667,13 +667,24 @@ What it settled:
   3 does not activate (the keys stay with the active window), 4 neither.
   A press on the active top-level window itself sends no
   WM_MOUSEACTIVATE; one on a child of it does.
-Runs 50480684908 and 50481261240 (2026-12-19, Windows Server 2025
+Runs 50480684908, 50481261240 and 50482663237 (2026-12-19, Windows Server 2025
 10.0.26100.34034, a workflow of its own on branch `ci-906`: `cl /nologo /W3
 taskdlg.c comctl32.lib user32.lib gdi32.lib uxtheme.lib oleacc.lib ole32.lib
 oleaut32.lib`, run as `taskdlg.exe ..\..\fonts`): #906, #907, #908. The
 second run added the "ideal more" lines and the dialogs numbered 100 and
-up, and printed the first run's lines again unchanged; its output is kept.
+up, and printed the first run's lines again unchanged; the third added
+the dialogs from 115 (no main instruction, the parts together, buttons 12
+apart in width) and printed the rest again unchanged: the second's `ideal`
+lines and the third's dialogs are kept (of the accessible objects, the
+ones shown and not deeper than the dialog's parts).
 A BS_MULTILINE button given a width breaks its label as DrawText does with
 DT_WORDBREAK | DT_EDITCONTROL and answers the widest line and the lines,
 not the width given; a command link's ideal size is not explained yet (its
 title is not measured in the font the button was given).
+A task dialog's client area is 350 wide at 96 dpi, or 2 pixels for each
+unit of cxWidth, or what its row of buttons needs; a button is its label
+and 36 wide, 68 at least, and as wide as the widest button that needs no
+more than 12 above it; the dialog is in the middle of the work area less
+its frame's left and top, whether it has an owner or not. What is not
+explained: the width with TDF_SIZE_TO_CONTENT (556 for the probe's long
+content), with command links (540, 531, 410) and of dialog 118 (383).

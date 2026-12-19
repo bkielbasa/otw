@@ -1,0 +1,1388 @@
+taskdlg: pointer size 8, fonts added 1, themed 1
+themes: TEXTSTYLE open, TASKDIALOG open, TASKDIALOGSTYLE open; dpi 96
+theme TEXTSTYLE part 1: font 00000000 "Segoe UI" height -16 weight 400; colour 00000000 993300
+theme TEXTSTYLE part 2: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 993300
+theme TEXTSTYLE part 3: font 00000000 "Segoe UI" height -12 weight 700; colour 00000000 000000
+theme TEXTSTYLE part 4: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 000000
+theme TEXTSTYLE part 5: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 000000
+theme TEXTSTYLE part 6: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 cc6600
+theme TEXTSTYLE part 7: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 000000
+theme TEXTSTYLE part 8: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 000000
+theme TEXTSTYLE part 9: font 00000000 "Segoe UI" height -12 weight 400; colour 00000000 cc6600
+theme TASKDIALOG part 1: content margins 00000000 10 10 10 10; sizing margins 80070490 0 0 0 0; size 00000000 1 x 1; font 80070490 "" 0
+theme TASKDIALOG part 2: content margins 00000000 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -16
+theme TASKDIALOG part 3: content margins 00000000 0 10 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 4: content margins 00000000 0 0 10 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 5: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 6: content margins 00000000 0 0 10 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 7: content margins 00000000 0 0 10 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 8: content margins 00000000 0 0 9 9; sizing margins 00000000 0 0 1 0; size 00000000 1 x 2; font 80070490 "" 0
+theme TASKDIALOG part 9: content margins 00000000 10 10 0 0; sizing margins 80070490 0 0 0 0; size 00000000 1 x 1; font 80070490 "" 0
+theme TASKDIALOG part 10: content margins 00000000 22 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 11: content margins 00000000 6 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 12: content margins 00000000 0 0 2 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 13: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 14: content margins 00000000 10 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 15: content margins 00000000 10 10 0 0; sizing margins 80070490 0 0 0 0; size 00000000 1 x 1; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 16: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 17: content margins 00000000 0 0 9 9; sizing margins 00000000 0 0 0 0; size 00000000 1 x 2; font 80070490 "" 0
+theme TASKDIALOG part 18: content margins 00000000 10 10 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 19: content margins 00000000 0 0 10 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 20: content margins 00000000 0 5 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 21: content margins 00000000 10 10 10 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOG part 22: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 23: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOG part 24: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 1: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 2: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -16
+theme TASKDIALOGSTYLE part 3: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 4: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 5: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 6: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 7: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 8: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 9: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 10: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 11: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 12: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 13: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 14: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 15: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 16: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 17: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 18: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 19: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 20: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 21: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 00000000 "Segoe UI" -12
+theme TASKDIALOGSTYLE part 22: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 23: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+theme TASKDIALOGSTYLE part 24: content margins 80070490 0 0 0 0; sizing margins 80070490 0 0 0 0; size 00000000 3 x 3; font 80070490 "" 0
+the message font: "Segoe UI" height -12 weight 400; dialog base units 8 x 16; caption 23, frame 4 x 4, dialog frame 3 x 3, padded border 4
+dialog 0, a main instruction alone (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 1, a main instruction and content (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 156 at (321,251), client 350 x 117, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 2, long content (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 222 at (321,218), client 350 x 183, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,183) 350 x 183, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,151)-(340,174) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,151)-(340,174) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,183) 350 x 183
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,183) 350 x 183
+  acc     role 41, state 0, "A main instruction that is long enough to be put on two lines of the dialog, or so one hopes", (10,10)-(330,52) 320 x 42
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (10,67)-(340,127) 330 x 60
+  acc     role 9, state 100004, "OK", (272,151)-(340,174) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-142:ffffff 142-143:dfdfdf 143-183:f0f0f0
+  ink rows 15-31, columns 10-314
+  ink rows 36-52, columns 11-330
+  ink rows 70-82, columns 10-334
+  ink rows 85-97, columns 11-319
+  ink rows 100-112, columns 10-324
+  ink rows 115-124, columns 10-99
+  ink rows 152-173, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 3, a warning icon (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 156 at (321,251), client 350 x 117, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (52,46)-(340,61) 288 x 15
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0
+  ink rows 12-40, columns 12-193
+  ink rows 49-61, columns 52-189
+  ink rows 86-107, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 4, an information icon and long content (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 201 at (321,228), client 350 x 162, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,162) 350 x 162, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,130)-(340,153) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,130)-(340,153) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,162) 350 x 162
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,162) 350 x 162
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (52,46)-(340,106) 288 x 60
+  acc     role 9, state 100004, "OK", (272,130)-(340,153) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-121:ffffff 121-122:dfdfdf 122-162:f0f0f0
+  ink rows 10-42, columns 10-193
+  ink rows 49-61, columns 52-327
+  ink rows 64-76, columns 52-325
+  ink rows 79-91, columns 52-326
+  ink rows 94-105, columns 52-265
+  ink rows 131-152, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 5, four buttons of its own (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 536 x 141 at (236,258), client 520 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The second"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(520,102) 520 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (32,70)-(111,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (32,70)-(111,93) 79 x 23, style 50000000, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (117,70)-(196,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (117,70)-(196,93) 79 x 23, style 50000000, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (202,70)-(299,93) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (202,70)-(299,93) 97 x 23, style 50000001, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (305,70)-(510,93) 205 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A much longer label of a button", (305,70)-(510,93) 205 x 23, style 50000000, ex style 00000000; label 169 wide in "Segoe UI" -12, ideal 177x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(520,102) 520 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(520,102) 520 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(510,46) 500 x 0
+  acc     role 9, state 100000, "A", (32,70)-(111,93) 79 x 23, action "Push"
+  acc     role 9, state 100000, "The first", (117,70)-(196,93) 79 x 23, action "Push"
+  acc     role 9, state 100004, "The second", (202,70)-(299,93) 97 x 23, action "Push"
+  acc     role 9, state 100000, "A much longer label of a button", (305,70)-(510,93) 205 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 36-506
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 6, the six common buttons (flags 00000000, common buttons 3f):
+ opened: class "#32770", title "TaskProbe", window 520 x 156 at (244,251), client 504 x 117, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(504,117) 504 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (32,85)-(104,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (32,85)-(104,108) 72 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (110,85)-(182,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "&Yes", (110,85)-(182,108) 72 x 23, style 50000000, ex style 00000000; label 17 wide in "Segoe UI" -12, ideal 25x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (188,85)-(260,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "&No", (188,85)-(260,108) 72 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (266,85)-(338,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "&Retry", (266,85)-(338,108) 72 x 23, style 50000000, ex style 00000000; label 27 wide in "Segoe UI" -12, ideal 35x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (344,85)-(416,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (344,85)-(416,108) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (422,85)-(494,108) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "&Close", (422,85)-(494,108) 72 x 23, style 50000000, ex style 00000000; label 29 wide in "Segoe UI" -12, ideal 37x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(504,117) 504 x 117
+  acc   role 16, state 0, "TaskProbe", (0,0)-(504,117) 504 x 117
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(494,61) 484 x 15
+  acc     role 9, state 100004, "OK", (32,85)-(104,108) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Yes", (110,85)-(182,108) 72 x 23, action "Push"
+  acc     role 9, state 100000, "No", (188,85)-(260,108) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Retry", (266,85)-(338,108) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (344,85)-(416,108) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Close", (422,85)-(494,108) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 33-490
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 7, two radio buttons and a verification box (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 210 at (321,224), client 350 x 171, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The second"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,171) 350 x 171, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,76)-(330,93) 268 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (62,76)-(330,93) 268 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,98)-(330,115) 268 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (62,98)-(330,115) 268 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (158,139)-(237,162) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (158,139)-(237,162) 79 x 23, style 50000000, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (243,139)-(340,162) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (243,139)-(340,162) 97 x 23, style 50000001, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,171) 350 x 171
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,171) 350 x 171
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (52,46)-(340,61) 288 x 15
+  acc     role 9, state 100000, "One", (62,76)-(330,93) 268 x 17
+  acc     role 9, state 100000, "Two", (62,98)-(330,115) 268 x 17
+  acc     role 44, state 100000, "Do not ask again", (10,140)-(127,160) 117 x 20, action "Check"
+  acc     role 9, state 100000, "The first", (158,139)-(237,162) 79 x 23, action "Push"
+  acc     role 9, state 100004, "The second", (243,139)-(340,162) 97 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-130:ffffff 130-131:dfdfdf 131-171:f0f0f0
+  ink rows 10-42, columns 10-193
+  ink rows 49-61, columns 52-189
+  ink rows 78-91, columns 62-100
+  ink rows 100-113, columns 62-100
+  ink rows 140-161, columns 13-339
+ returned 00000000, button 1, radio 201, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(201) 2(1) 5(0)
+dialog 8, the same with OK (flags 00000000, common buttons 01):
+ opened: class "#32770", title "TaskProbe", window 442 x 210 at (283,224), client 426 x 171, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The second"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(426,171) 426 x 171, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,76)-(406,93) 344 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (62,76)-(406,93) 344 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,98)-(406,115) 344 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (62,98)-(406,115) 344 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (149,139)-(228,162) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (149,139)-(228,162) 79 x 23, style 50000000, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (234,139)-(331,162) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (234,139)-(331,162) 97 x 23, style 50000001, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (337,139)-(416,162) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (337,139)-(416,162) 79 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(426,171) 426 x 171
+  acc   role 16, state 0, "TaskProbe", (0,0)-(426,171) 426 x 171
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (52,46)-(416,61) 364 x 15
+  acc     role 9, state 100000, "One", (62,76)-(406,93) 344 x 17
+  acc     role 9, state 100000, "Two", (62,98)-(406,115) 344 x 17
+  acc     role 44, state 100000, "Do not ask again", (10,140)-(127,160) 117 x 20, action "Check"
+  acc     role 9, state 100000, "The first", (149,139)-(228,162) 79 x 23, action "Push"
+  acc     role 9, state 100004, "The second", (234,139)-(331,162) 97 x 23, action "Push"
+  acc     role 9, state 100000, "OK", (337,139)-(416,162) 79 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-130:ffffff 130-131:dfdfdf 131-171:f0f0f0
+  ink rows 10-42, columns 10-193
+  ink rows 49-61, columns 52-189
+  ink rows 78-91, columns 62-100
+  ink rows 100-113, columns 62-100
+  ink rows 140-161, columns 13-412
+ returned 00000000, button 1, radio 201, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(201) 2(1) 5(0)
+dialog 9, a verification box alone (flags 00000100, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 44, state 100000, "Do not ask again", (10,71)-(127,91) 117 x 20, action "Check"
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 13-339
+ returned 00000000, button 1, radio -1, verified 1 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 10, a footer (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 191 at (321,233), client 350 x 152, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,152) 350 x 152, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "The footer of the dialog.", (10,128)-(340,143) 330 x 15
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-152:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 273-339
+  ink rows 131-143, columns 10-138
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 11, a footer with an icon (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 236 at (321,211), client 350 x 197, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,197) 350 x 197, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,197) 350 x 197
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,197) 350 x 197
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 40, state 0, "FooterIcon", (12,128)-(28,144) 16 x 16
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (35,128)-(340,188) 305 x 60
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-197:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 273-339
+  ink rows 128-144, columns 12-325
+  ink rows 146-158, columns 35-319
+  ink rows 161-173, columns 35-323
+  ink rows 176-187, columns 35-208
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 12, cxWidth 250 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 516 x 186 at (246,236), client 500 x 147, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(500,147) 500 x 147, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (422,115)-(490,138) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (422,115)-(490,138) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(500,147) 500 x 147
+  acc   role 16, state 0, "TaskProbe", (0,0)-(500,147) 500 x 147
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (10,46)-(490,91) 480 x 45
+  acc     role 9, state 100004, "OK", (422,115)-(490,138) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-106:ffffff 106-107:dfdfdf 107-147:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-489
+  ink rows 64-76, columns 10-482
+  ink rows 79-88, columns 10-99
+  ink rows 116-137, columns 423-489
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 13, TDF_SIZE_TO_CONTENT (flags 01000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 572 x 171 at (218,243), client 556 x 132, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(556,132) 556 x 132, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (478,100)-(546,123) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (478,100)-(546,123) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(556,132) 556 x 132
+  acc   role 16, state 0, "TaskProbe", (0,0)-(556,132) 556 x 132
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (10,46)-(546,76) 536 x 30
+  acc     role 9, state 100004, "OK", (478,100)-(546,123) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-91:ffffff 91-92:dfdfdf 92-132:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-523
+  ink rows 64-76, columns 10-540
+  ink rows 101-122, columns 479-545
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 14, expanded information (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,96)-(101,117) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-339
+  pressed "See details" (role 43) through its accessible object: 00000000
+ after the expander was pressed: class "#32770", title "TaskProbe", window 366 x 211 at (321,246), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 43, state 200, "Hide details", (10,141)-(101,162) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,140)-(340,163) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-131:ffffff 131-132:dfdfdf 132-172:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 141-162, columns 15-339
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ after the expander was pressed again: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,96)-(101,117) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-339
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 10(1) 10(0) 2(1) 5(0)
+dialog 15, TDF_EXPAND_FOOTER_AREA (flags 00000040, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 191 at (321,233), client 350 x 152, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,152) 350 x 152, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,86)-(101,107) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "The footer of the dialog.", (10,128)-(340,143) 330 x 15
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-152:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 15-339
+  ink rows 131-143, columns 10-138
+  pressed "See details" (role 43) through its accessible object: 00000000
+ after the expander was pressed: class "#32770", title "TaskProbe", window 366 x 256 at (321,233), client 350 x 217, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,217) 350 x 217, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,217) 350 x 217
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,217) 350 x 217
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 200, "Hide details", (10,86)-(101,107) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "The footer of the dialog.", (10,128)-(340,143) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,163)-(340,208) 330 x 45
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-152:f0f0f0 152-153:dfdfdf 153-154:ffffff 154-217:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 15-339
+  ink rows 131-143, columns 10-138
+  ink rows 166-178, columns 10-339
+  ink rows 181-193, columns 11-340
+  ink rows 196-208, columns 11-45
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ after the expander was pressed again: class "#32770", title "TaskProbe", window 366 x 191 at (321,233), client 350 x 152, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,152) 350 x 152, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,86)-(101,107) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "The footer of the dialog.", (10,128)-(340,143) 330 x 15
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-152:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 15-339
+  ink rows 131-143, columns 10-138
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 10(1) 10(0) 2(1) 5(0)
+dialog 16, TDF_EXPANDED_BY_DEFAULT (flags 00000080, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 211 at (321,223), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 43, state 200, "Hide details", (10,141)-(101,162) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,140)-(340,163) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-131:ffffff 131-132:dfdfdf 132-172:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 141-162, columns 15-339
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ after the expander was pressed: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,96)-(101,117) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-339
+  pressed "See details" (role 43) through its accessible object: 00000000
+ after the expander was pressed again: class "#32770", title "TaskProbe", window 366 x 211 at (321,246), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 43, state 200, "Hide details", (10,141)-(101,162) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,140)-(340,163) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-131:ffffff 131-132:dfdfdf 132-172:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 141-162, columns 15-339
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 10(0) 10(1) 2(1) 5(0)
+dialog 17, the expander's own texts (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "Open it", (10,96)-(78,117) 68 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-339
+  pressed "Open it" (role 43) through its accessible object: 00000000
+ after the expander was pressed: class "#32770", title "TaskProbe", window 366 x 211 at (321,246), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,172) 350 x 172
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 43, state 200, "Shut it", (10,141)-(78,162) 68 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,140)-(340,163) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-131:ffffff 131-132:dfdfdf 132-172:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 141-162, columns 15-339
+  pressed "Shut it" (role 43) through its accessible object: 00000000
+ after the expander was pressed again: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "Open it", (10,96)-(78,117) 68 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-339
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 10(1) 10(0) 2(1) 5(0)
+dialog 18, an expander and a verification box (flags 00000000, common buttons 09):
+ opened: class "#32770", title "TaskProbe", window 366 x 184 at (321,237), client 350 x 145, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,145) 350 x 145, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (190,95)-(262,118) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (190,95)-(262,118) 72 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (268,95)-(340,118) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (268,95)-(340,118) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,145) 350 x 145
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,145) 350 x 145
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,95)-(101,116) 91 x 21, action "Push"
+  acc     role 44, state 100000, "Do not ask again", (10,116)-(127,136) 117 x 20, action "Check"
+  acc     role 9, state 100004, "OK", (190,95)-(262,118) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (268,95)-(340,118) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-145:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-336
+  ink rows 121-136, columns 13-125
+  pressed "See details" (role 43) through its accessible object: 00000000
+ after the expander was pressed: class "#32770", title "TaskProbe", window 366 x 229 at (321,237), client 350 x 190, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,190) 350 x 190, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (190,140)-(262,163) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (190,140)-(262,163) 72 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (268,140)-(340,163) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (268,140)-(340,163) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,190) 350 x 190
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,190) 350 x 190
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 43, state 200, "Hide details", (10,140)-(101,161) 91 x 21, action "Push"
+  acc     role 44, state 100000, "Do not ask again", (10,161)-(127,181) 117 x 20, action "Check"
+  acc     role 9, state 100004, "OK", (190,140)-(262,163) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (268,140)-(340,163) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-131:ffffff 131-132:dfdfdf 132-190:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 141-162, columns 15-336
+  ink rows 166-181, columns 13-125
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ after the expander was pressed again: class "#32770", title "TaskProbe", window 366 x 184 at (321,237), client 350 x 145, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,145) 350 x 145, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (190,95)-(262,118) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (190,95)-(262,118) 72 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (268,95)-(340,118) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (268,95)-(340,118) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,145) 350 x 145
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,145) 350 x 145
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 400, "See details", (10,95)-(101,116) 91 x 21, action "Push"
+  acc     role 44, state 100000, "Do not ask again", (10,116)-(127,136) 117 x 20, action "Check"
+  acc     role 9, state 100004, "OK", (190,95)-(262,118) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (268,95)-(340,118) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-145:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 96-117, columns 15-336
+  ink rows 121-136, columns 13-125
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 10(1) 10(0) 2(1) 5(0)
+dialog 19, a progress bar (flags 00000200, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 181 at (321,238), client 350 x 142, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,142) 350 x 142
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,142) 350 x 142
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100000, "", (10,76)-(340,91) 330 x 15
+  acc     role 9, state 100004, "OK", (272,110)-(340,133) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-101:ffffff 101-102:dfdfdf 102-142:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 76-91, columns 10-340
+  ink rows 111-132, columns 273-339
+ TDM_SET_PROGRESS_BAR_RANGE 10..60 answered 00640000, TDM_SET_PROGRESS_BAR_POS 35 10, then 20 35
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000000, ex style 00000000; range 10..60, position 20, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_PROGRESS_BAR_STATE error answered 1, paused 2
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000000, ex style 00000000; range 10..60, position 20, state 3
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_MARQUEE_PROGRESS_BAR on answered 0, TDM_SET_PROGRESS_BAR_MARQUEE 1
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000008, ex style 00000000; range 10..60, position 10, state 3
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_MARQUEE_PROGRESS_BAR off answered 0, TDM_SET_PROGRESS_BAR_POS 50 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000000, ex style 00000000; range 10..60, position 50, state 3
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_PROGRESS_BAR_RANGE 0..200 answered 003c000a
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,142) 350 x 142, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(340,91) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,76)-(340,91) 330 x 15, style 50000000, ex style 00000000; range 0..200, position 50, state 3
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,110)-(340,133) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,110)-(340,133) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio -1, verified 0 after 5 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 20, a marquee progress bar (flags 00000400, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000008, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,127) 350 x 127
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100000, "", (10,61)-(340,76) 330 x 15
+  acc     role 9, state 100004, "OK", (272,95)-(340,118) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-86:ffffff 86-87:dfdfdf 87-127:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 61-76, columns 10-340
+  ink rows 96-117, columns 273-339
+ a marquee bar: TDM_SET_PROGRESS_BAR_POS 35 answered 0, TDM_SET_PROGRESS_BAR_MARQUEE on 1
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000008, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_MARQUEE_PROGRESS_BAR off answered 0, TDM_SET_PROGRESS_BAR_POS 35 0
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000000, ex style 00000000; range 0..100, position 35, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio -1, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 21, hyperlinks (flags 00000001, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 206 at (321,226), client 350 x 167, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,167) 350 x 167, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(340,76) 330 x 30, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "Content with <a href="one">the first link</a> and <A HREF="two">another</A>, an", (10,46)-(340,76) 330 x 30, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,100)-(340,123) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,100)-(340,123) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,143)-(340,158) 330 x 15, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "With <a href="foot">a footer link</a>.", (10,143)-(340,158) 330 x 15, style 50000001, ex style 00000000
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,167) 350 x 167
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,167) 350 x 167
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Content with the first link and another, and one without a target.", (10,46)-(340,76) 330 x 30
+  acc     role 9, state 100004, "OK", (272,100)-(340,123) 68 x 23, action "Push"
+  acc     role 9, state 100000, "With a footer link.", (10,143)-(340,158) 330 x 15
+  ink (PrintWindow 1): panels 0-91:ffffff 91-92:dfdfdf 92-132:f0f0f0 132-133:dfdfdf 133-134:ffffff 134-167:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-60, columns 10-313
+  ink rows 65-76, columns 10-44
+  ink rows 101-122, columns 273-339
+  ink rows 146-155, columns 10-104
+  ink rows 156-157, columns 38-101
+  pressed "the first link" (role 30) through its accessible object: 00000000
+  pressed "a footer link" (role 30) through its accessible object: 00000000
+ a SysLink window: yes
+ after TDM_SET_ELEMENT_TEXT of the content: class "#32770", title "TaskProbe", window 366 x 191 at (321,226), client 350 x 152, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "SysLink" "With <a href="foot">a footer link</a>."
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,152) 350 x 152, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(340,61) 330 x 15, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "Changed, with <a href="new">a new link</a>.", (10,46)-(340,61) 330 x 15, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,128)-(340,143) 330 x 15, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "With <a href="foot">a footer link</a>.", (10,128)-(340,143) 330 x 15, style 50000001, ex style 00000000
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,152) 350 x 152
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Changed, with a new link.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100000, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 9, state 100004, "With a footer link.", (10,128)-(340,143) 330 x 15
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-152:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-146
+  ink rows 92-101, columns 298-314
+  ink rows 106-107, columns 276-336
+  ink rows 128-130, columns 38-101
+  ink rows 131-140, columns 10-104
+  ink rows 141-143, columns 38-101
+  pressed "a new link" (role 30) through its accessible object: 00000000
+ returned 00000000, button 1, radio -1, verified 0 after 6 ticks; the callback saw 7(0) 0(0) 3("one") 3("foot") 3("foot") 3("new") 2(1) 5(0)
+dialog 22, TDF_CALLBACK_TIMER (flags 00000800, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 14 ticks; the callback saw 7(0) 0(0) T(250) T(407) T(610) T(813) T(1016) T(203) T(406) T(609) T(812) T(1016) T(1219) T(1422) T(1625) 2(1) 5(0)
+dialog 23, command links (flags 00000010, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 556 x 279 at (226,189), client 540 x 240, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(540,240) 540 x 240, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(530,148) 520 x 72, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (10,76)-(530,148) 520 x 72, style 5000200f, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,148)-(530,189) 520 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (10,148)-(530,189) 520 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,189)-(530,230) 520 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A third without a note", (10,189)-(530,230) 520 x 41, style 5000200e, ex style 00000000; label 116 wide in "Segoe UI" -12, ideal 0x41, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(540,240) 540 x 240
+  acc   role 16, state 0, "TaskProbe", (0,0)-(540,240) 540 x 240
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(530,61) 520 x 15
+  acc     role 9, state 100004, "The first", (10,76)-(530,148) 520 x 72
+  acc     role 9, state 100000, "The second", (10,148)-(530,189) 520 x 41
+  acc     role 9, state 100000, "A third without a note", (10,189)-(530,230) 520 x 41
+  ink (PrintWindow 1): panels 0-240:ffffff
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 91-105, columns 18-99
+  ink rows 111-123, columns 43-508
+  ink rows 127-138, columns 44-92
+  ink rows 163-177, columns 18-120
+  ink rows 204-218, columns 18-194
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 24, command links without icons (flags 00000020, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 547 x 279 at (230,189), client 531 x 240, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(531,240) 531 x 240, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,76)-(521,148) 511 x 72, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (10,76)-(521,148) 511 x 72, style 5000200f, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,148)-(521,189) 511 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (10,148)-(521,189) 511 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,189)-(521,230) 511 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A third without a note", (10,189)-(521,230) 511 x 41, style 5000200e, ex style 00000000; label 116 wide in "Segoe UI" -12, ideal 0x41, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(531,240) 531 x 240
+  acc   role 16, state 0, "TaskProbe", (0,0)-(531,240) 531 x 240
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(521,61) 511 x 15
+  acc     role 9, state 100004, "The first", (10,76)-(521,148) 511 x 72
+  acc     role 9, state 100000, "The second", (10,148)-(521,189) 511 x 41
+  acc     role 9, state 100000, "A third without a note", (10,189)-(521,230) 511 x 41
+  ink (PrintWindow 1): panels 0-240:ffffff
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 91-103, columns 17-73
+  ink rows 111-123, columns 17-514
+  ink rows 129-138, columns 18-34
+  ink rows 163-175, columns 17-94
+  ink rows 204-216, columns 17-168
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 25, command links and common buttons (flags 00000010, common buttons 08):
+ opened: class "#32770", title "TaskProbe", window 556 x 320 at (226,169), client 540 x 281, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The second"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(540,281) 540 x 281, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,76)-(530,148) 478 x 72, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (52,76)-(530,148) 478 x 72, style 5000200e, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,148)-(530,189) 478 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (52,148)-(530,189) 478 x 41, style 5000200f, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,189)-(530,230) 478 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A third without a note", (52,189)-(530,230) 478 x 41, style 5000200e, ex style 00000000; label 116 wide in "Segoe UI" -12, ideal 0x41, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (458,249)-(530,272) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (458,249)-(530,272) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(540,281) 540 x 281
+  acc   role 16, state 0, "TaskProbe", (0,0)-(540,281) 540 x 281
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (52,46)-(530,61) 478 x 15
+  acc     role 9, state 100000, "The first", (52,76)-(530,148) 478 x 72
+  acc     role 9, state 100004, "The second", (52,148)-(530,189) 478 x 41
+  acc     role 9, state 100000, "A third without a note", (52,189)-(530,230) 478 x 41
+  acc     role 9, state 100000, "Cancel", (458,249)-(530,272) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-240:ffffff 240-241:dfdfdf 241-281:f0f0f0
+  ink rows 12-40, columns 12-193
+  ink rows 49-61, columns 52-189
+  ink rows 91-105, columns 60-141
+  ink rows 111-123, columns 85-497
+  ink rows 126-138, columns 86-187
+  ink rows 163-177, columns 60-162
+  ink rows 204-218, columns 60-236
+  ink rows 256-265, columns 476-512
+  ink rows 270-271, columns 462-526
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 26, TDM_NAVIGATE_PAGE (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 210 at (321,224), client 350 x 171, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,171) 350 x 171, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,76)-(330,93) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,76)-(330,93) 310 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,98)-(330,115) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,98)-(330,115) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,139)-(340,162) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,139)-(340,162) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,171) 350 x 171
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,171) 350 x 171
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The first page.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100000, "One", (20,76)-(330,93) 310 x 17
+  acc     role 9, state 100000, "Two", (20,98)-(330,115) 310 x 17
+  acc     role 9, state 100004, "OK", (272,139)-(340,162) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-130:ffffff 130-131:dfdfdf 131-171:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-85
+  ink rows 78-91, columns 20-58
+  ink rows 100-113, columns 20-58
+  ink rows 140-161, columns 273-339
+ TDM_NAVIGATE_PAGE answered 00000000; the callback so far: 7(0) 0(0) 6(200) 7(0)
+ after TDM_NAVIGATE_PAGE: class "#32770", title "TaskProbe two", window 366 x 201 at (321,224), client 350 x 162, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "&Close"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,162) 350 x 162, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,130)-(340,153) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "&Close", (272,130)-(340,153) 68 x 23, style 50000001, ex style 00000000; label 29 wide in "Segoe UI" -12, ideal 37x23, check 0
+  acc role 9, state 100000, "TaskProbe two", (0,0)-(350,162) 350 x 162
+  acc   role 16, state 0, "TaskProbe two", (0,0)-(350,162) 350 x 162
+  acc     role 41, state 0, "The second page", (10,10)-(126,31) 116 x 21
+  acc     role 41, state 0, "The content of the dialog, which goes on for a while so that it has to be put on several lines of the dialog: one, two,", (10,46)-(340,106) 330 x 60
+  acc     role 44, state 100000, "Do not ask again", (10,131)-(127,151) 117 x 20, action "Check"
+  acc     role 9, state 100004, "Close", (272,130)-(340,153) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-121:ffffff 121-122:dfdfdf 122-162:f0f0f0
+  ink rows 15-31, columns 10-126
+  ink rows 49-61, columns 10-334
+  ink rows 64-76, columns 11-319
+  ink rows 79-91, columns 10-324
+  ink rows 94-103, columns 10-99
+  ink rows 131-152, columns 13-339
+ returned 00000000, button 8, radio -1, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 6(200) 7(0) 1(0) 2(8) 5(0)
+dialog 27, TDF_RTL_LAYOUT (flags 00002000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 156 at (321,251), client 350 x 117, style 96c00284, ex style 00410101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (-350,0)-(0,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (-237,85)-(-158,108) 79 x 23, style 56000000, ex style 00400000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (-237,85)-(-158,108) 79 x 23, style 50000001, ex style 00400000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (-340,85)-(-243,108) 97 x 23, style 56000000, ex style 00400000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (-340,85)-(-243,108) 97 x 23, style 50000000, ex style 00400000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  acc role 9, state 100000, "TaskProbe", (-350,0)-(0,117) 350 x 117
+  acc   role 16, state 0, "TaskProbe", (-350,0)-(0,117) 350 x 117
+  acc     role 40, state 0, "MainInstructionIcon", (-42,10)-(-10,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (-194,10)-(-52,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (-340,46)-(-52,61) 288 x 15
+  acc     role 44, state 100000, "Do not ask again", (-127,86)-(-10,106) 117 x 20, action "Check"
+  acc     role 9, state 100004, "The first", (-237,85)-(-158,108) 79 x 23, action "Push"
+  acc     role 9, state 100000, "The second", (-340,85)-(-243,108) 97 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0
+  ink rows 12-40, columns 12-194
+  ink rows 49-61, columns 52-188
+  ink rows 86-107, columns 13-336
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 28, TDF_CAN_BE_MINIMIZED (flags 00008000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96ca0284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 273-339
+ minimized: 1
+ returned 00000000, button 1, radio -1, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 29, an owner (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (40,30)-(340,230); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 30, TDF_POSITION_RELATIVE_TO_WINDOW (flags 00001000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (0,28), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (40,30)-(340,230); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,70)-(340,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,70)-(340,93) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (272,70)-(340,93) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 273-339
+ returned 00000000, button 1, radio -1, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 31, shields and TDM_UPDATE_ICON (flags 00000000, common buttons 01):
+ opened: class "#32770", title "TaskProbe", window 366 x 177 at (321,240), client 350 x 138, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,138) 350 x 138, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (73,70)-(152,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (73,70)-(152,93) 79 x 23, style 50000001, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (158,70)-(255,93) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (158,70)-(255,93) 97 x 23, style 50000000, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (261,70)-(340,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (261,70)-(340,93) 79 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,138) 350 x 138
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,138) 350 x 138
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 10000, "", (52,46)-(340,46) 288 x 0
+  acc     role 9, state 100004, "The first", (73,70)-(152,93) 79 x 23, action "Push"
+  acc     role 9, state 100000, "The second", (158,70)-(255,93) 97 x 23, action "Push"
+  acc     role 9, state 100000, "OK", (261,70)-(340,93) 79 x 23, action "Push"
+  acc     role 40, state 0, "FooterIcon", (12,113)-(28,129) 16 x 16
+  acc     role 41, state 0, "The footer of the dialog.", (35,113)-(340,128) 305 x 15
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0 102-103:dfdfdf 103-104:ffffff 104-138:f0f0f0
+  ink rows 12-40, columns 12-193
+  ink rows 71-92, columns 74-336
+  ink rows 114-128, columns 13-163
+ TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE of a button of its own answered 0, of OK 0, of no button 0; TDM_UPDATE_ICON main 0, footer 0
+ after the shields and the icons: class "#32770", title "TaskProbe", window 366 x 177 at (321,240), client 350 x 138, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,138) 350 x 138, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (73,70)-(152,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (73,70)-(152,93) 79 x 23, style 50000001, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 67x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (158,70)-(255,93) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (158,70)-(255,93) 97 x 23, style 50000000, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (261,70)-(340,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (261,70)-(340,93) 79 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 40x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,138) 350 x 138
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,138) 350 x 138
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 10000, "", (52,46)-(340,46) 288 x 0
+  acc     role 9, state 100004, "The first", (73,70)-(152,93) 79 x 23, action "Push"
+  acc     role 9, state 100000, "The second", (158,70)-(255,93) 97 x 23, action "Push"
+  acc     role 9, state 100000, "OK", (261,70)-(340,93) 79 x 23, action "Push"
+  acc     role 40, state 0, "FooterIcon", (12,113)-(28,129) 16 x 16
+  acc     role 41, state 0, "The footer of the dialog.", (35,113)-(340,128) 305 x 15
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0 102-103:dfdfdf 103-104:ffffff 104-138:f0f0f0
+  ink rows 10-42, columns 10-193
+  ink rows 71-92, columns 74-336
+  ink rows 114-128, columns 13-163
+ returned 00000000, button 1, radio -1, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 32, F1 (flags 00000000, common buttons 09):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (190,70)-(262,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (190,70)-(262,93) 72 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (268,70)-(340,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (268,70)-(340,93) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,102) 350 x 102
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100004, "OK", (190,70)-(262,93) 72 x 23, action "Push"
+  acc     role 9, state 100000, "Cancel", (268,70)-(340,93) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-61:ffffff 61-62:dfdfdf 62-102:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 71-92, columns 191-336
+ the callback after F1: 7(0) 0(0)
+ WM_HELP answered 0; the callback: 7(0) 0(0) 9(0)
+ TDM_ENABLE_BUTTON off answered 0, TDM_CLICK_BUTTON of it 0; the callback: 7(0) 0(0) 9(0) 2(1)
+ returned 00000000, button 1, radio -1, verified 0 after 4 ticks; the callback saw 7(0) 0(0) 9(0) 2(1) 5(0)
+the message font: font "Segoe UI" height -12 weight 400; line 15, ascent 12, average width 6
+the message font: "Do not ask again" is 88 wide
+the message font: "See details" is 55 wide
+the message font: "Hide details" is 62 wide
+the message font: "Open it" is 39 wide
+the message font: "Shut it" is 34 wide
+the message font: "One" is 22 wide
+the message font: "OK" is 16 wide
+the message font: "Cancel" is 36 wide
+the message font: "0" is 6 wide
+dialog 100 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (176,70)-(255,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (176,70)-(255,93) 79 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (261,70)-(340,93) 79 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (261,70)-(340,93) 79 x 23, style 50000000, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 101 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (184,70)-(252,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (184,70)-(252,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (258,70)-(340,93) 82 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firsti", (258,70)-(340,93) 82 x 23, style 50000000, ex style 00000000; label 46 wide in "Segoe UI" -12, ideal 54x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 102 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (181,70)-(249,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (181,70)-(249,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (255,70)-(340,93) 85 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstii", (255,70)-(340,93) 85 x 23, style 50000000, ex style 00000000; label 49 wide in "Segoe UI" -12, ideal 57x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 103 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (178,70)-(246,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (178,70)-(246,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (252,70)-(340,93) 88 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiii", (252,70)-(340,93) 88 x 23, style 50000000, ex style 00000000; label 52 wide in "Segoe UI" -12, ideal 60x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 104 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (175,70)-(243,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (175,70)-(243,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (249,70)-(340,93) 91 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiii", (249,70)-(340,93) 91 x 23, style 50000000, ex style 00000000; label 55 wide in "Segoe UI" -12, ideal 63x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 105 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (172,70)-(240,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (172,70)-(240,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (246,70)-(340,93) 94 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiiii", (246,70)-(340,93) 94 x 23, style 50000000, ex style 00000000; label 58 wide in "Segoe UI" -12, ideal 66x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 106 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (169,70)-(237,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (169,70)-(237,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (243,70)-(340,93) 97 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiiiii", (243,70)-(340,93) 97 x 23, style 50000000, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 69x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 107 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (166,70)-(234,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (166,70)-(234,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (240,70)-(340,93) 100 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiiiiii", (240,70)-(340,93) 100 x 23, style 50000000, ex style 00000000; label 64 wide in "Segoe UI" -12, ideal 72x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 108 (flags 00000000, common buttons 08):
+ opened: class "#32770", title "TaskProbe", window 408 x 141 at (300,258), client 392 x 102, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(392,102) 392 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (32,70)-(104,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (32,70)-(104,93) 72 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (110,70)-(204,93) 94 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstii", (110,70)-(204,93) 94 x 23, style 50000000, ex style 00000000; label 49 wide in "Segoe UI" -12, ideal 57x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (210,70)-(304,93) 94 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiiii", (210,70)-(304,93) 94 x 23, style 50000000, ex style 00000000; label 58 wide in "Segoe UI" -12, ideal 66x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (310,70)-(382,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (310,70)-(382,93) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 109 (flags 00000000, common buttons 08):
+ opened: class "#32770", title "TaskProbe", window 423 x 141 at (292,258), client 407 x 102, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(407,102) 407 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (32,70)-(104,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (32,70)-(104,93) 72 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (110,70)-(198,93) 88 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiii", (110,70)-(198,93) 88 x 23, style 50000000, ex style 00000000; label 52 wide in "Segoe UI" -12, ideal 60x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (204,70)-(319,93) 115 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiiiiiiiiiii", (204,70)-(319,93) 115 x 23, style 50000000, ex style 00000000; label 79 wide in "Segoe UI" -12, ideal 87x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (325,70)-(397,93) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (325,70)-(397,93) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 110 (flags 00000080, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 211 at (321,223), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ moved to (100,100), then the expander pressed: class "#32770", title "TaskProbe", window 366 x 166 at (100,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  pressed "See details" (role 43) through its accessible object: 00000000
+ the expander pressed again: class "#32770", title "TaskProbe", window 366 x 211 at (100,246), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 7 ticks; the callback saw 7(0) 0(0) 10(0) 10(1) 2(1) 5(0)
+dialog 114 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 166 at (321,246), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  pressed "See details" (role 43) through its accessible object: 00000000
+ moved to (100,100), then the expander pressed: class "#32770", title "TaskProbe", window 366 x 211 at (100,100), client 350 x 172, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,172) 350 x 172, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,140)-(340,163) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,140)-(340,163) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  pressed "Hide details" (role 43) through its accessible object: 00000000
+ the expander pressed again: class "#32770", title "TaskProbe", window 366 x 166 at (100,100), client 350 x 127, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,127) 350 x 127, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,95)-(340,118) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,95)-(340,118) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 7 ticks; the callback saw 7(0) 0(0) 10(1) 10(0) 2(1) 5(0)
+dialog 111 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 156 at (321,251), client 350 x 117, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_SET_ELEMENT_TEXT answered 0
+ moved to (100,100), then TDM_SET_ELEMENT_TEXT of long content: class "#32770", title "TaskProbe", window 366 x 201 at (100,100), client 350 x 162, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,162) 350 x 162, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,130)-(340,153) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,130)-(340,153) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ TDM_UPDATE_ELEMENT_TEXT answered 0, TDM_SET_ELEMENT_TEXT of the main instruction 0, of element 7 0
+ after TDM_UPDATE_ELEMENT_TEXT of short content: class "#32770", title "TaskProbe", window 366 x 156 at (100,100), client 350 x 117, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,117) 350 x 117
+  acc     role 41, state 0, "Another main instruction", (10,10)-(183,31) 173 x 21
+  acc     role 41, state 0, "Short again.", (10,46)-(340,61) 330 x 15
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0
+  ink rows 15-27, columns 10-182
+  ink rows 49-61, columns 10-73
+  ink rows 86-107, columns 273-339
+ returned 00000000, button 1, radio 77, verified 0 after 5 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 112 (flags 00004000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 195 at (321,231), client 350 x 156, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,156) 350 x 156, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,61)-(330,78) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,61)-(330,78) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,83)-(330,100) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,83)-(330,100) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,124)-(340,147) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,124)-(340,147) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 113 (flags 00000001, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 156 at (321,251), client 350 x 117, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,117) 350 x 117, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(340,61) 330 x 15, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "Content with <a>one without a target</a>.", (10,46)-(340,61) 330 x 15, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  pressed "one without a target" (role 30) through its accessible object: 00000000
+ returned 00000000, button 1, radio 77, verified 0 after 3 ticks; the callback saw 7(0) 0(0) 3("") 2(1) 5(0)
+dialog 115 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 125 at (321,266), client 350 x 86, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,86) 350 x 86, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,54)-(340,77) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,54)-(340,77) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,86) 350 x 86
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,86) 350 x 86
+  acc     role 41, state 0, "The content of the dialog.", (10,15)-(340,30) 330 x 15
+  acc     role 9, state 100004, "OK", (272,54)-(340,77) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-45:ffffff 45-46:dfdfdf 46-86:f0f0f0
+  ink rows 18-30, columns 10-147
+  ink rows 55-76, columns 273-339
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 116 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 110 at (321,274), client 350 x 71, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,71) 350 x 71, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,39)-(340,62) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,39)-(340,62) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,71) 350 x 71
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,71) 350 x 71
+  acc     role 41, state 10000, "", (10,15)-(340,15) 330 x 0
+  acc     role 9, state 100004, "OK", (272,39)-(340,62) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-30:ffffff 30-31:dfdfdf 31-71:f0f0f0
+  ink rows 40-61, columns 273-339
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 117 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 132 at (321,263), client 350 x 93, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,93) 350 x 93, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,61)-(340,84) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,61)-(340,84) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,93) 350 x 93
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,93) 350 x 93
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The content of the dialog.", (52,15)-(340,30) 288 x 15
+  acc     role 9, state 100004, "OK", (272,61)-(340,84) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-52:ffffff 52-53:dfdfdf 53-93:f0f0f0
+  ink rows 12-40, columns 12-189
+  ink rows 62-83, columns 273-339
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 118 (flags 00000280, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 399 x 308 at (304,175), client 383 x 269, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(383,269) 383 x 269, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,131)-(373,146) 321 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (52,131)-(373,146) 321 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,156)-(363,173) 301 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (62,156)-(363,173) 301 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,178)-(363,195) 301 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (62,178)-(363,195) 301 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (305,219)-(373,242) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (305,219)-(373,242) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(383,269) 383 x 269
+  acc   role 16, state 0, "TaskProbe", (0,0)-(383,269) 383 x 269
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (52,46)-(373,61) 321 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (52,71)-(373,116) 321 x 45
+  acc     role 9, state 100000, "", (52,131)-(373,146) 321 x 15
+  acc     role 9, state 100000, "One", (62,156)-(363,173) 301 x 17
+  acc     role 9, state 100000, "Two", (62,178)-(363,195) 301 x 17
+  acc     role 43, state 200, "Hide details", (10,219)-(101,240) 91 x 21, action "Push"
+  acc     role 44, state 100000, "Do not ask again", (10,240)-(127,260) 117 x 20, action "Check"
+  acc     role 9, state 100004, "OK", (305,219)-(373,242) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-210:ffffff 210-211:dfdfdf 211-269:f0f0f0
+  ink rows 12-40, columns 12-193
+  ink rows 49-61, columns 52-189
+  ink rows 74-86, columns 52-370
+  ink rows 89-101, columns 52-369
+  ink rows 104-116, columns 52-110
+  ink rows 131-146, columns 52-373
+  ink rows 158-171, columns 62-100
+  ink rows 180-193, columns 62-100
+  ink rows 220-241, columns 15-372
+  ink rows 245-260, columns 13-125
+ returned 00000000, button 1, radio 200, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(200) 2(1) 5(0)
+dialog 119 (flags 00000200, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 220 at (321,219), client 350 x 181, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,181) 350 x 181, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(340,76) 330 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (10,61)-(340,76) 330 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,86)-(330,103) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,86)-(330,103) 310 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,108)-(330,125) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,108)-(330,125) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,149)-(340,172) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,149)-(340,172) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,181) 350 x 181
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,181) 350 x 181
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 10000, "", (10,46)-(340,46) 330 x 0
+  acc     role 9, state 100000, "", (10,61)-(340,76) 330 x 15
+  acc     role 9, state 100000, "One", (20,86)-(330,103) 310 x 17
+  acc     role 9, state 100000, "Two", (20,108)-(330,125) 310 x 17
+  acc     role 9, state 100004, "OK", (272,149)-(340,172) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-140:ffffff 140-141:dfdfdf 141-181:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 61-76, columns 10-340
+  ink rows 88-101, columns 20-58
+  ink rows 110-123, columns 20-58
+  ink rows 150-171, columns 273-339
+ returned 00000000, button 1, radio 200, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(200) 2(1) 5(0)
+dialog 120 (flags 00000210, common buttons 08):
+ opened: class "#32770", title "TaskProbe", window 426 x 328 at (291,165), client 410 x 289, style 96c80284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(410,289) 410 x 289, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,61)-(400,76) 348 x 15, style 56000000, ex style 00000000
+  child "msctls_progress32" in "CtrlNotifySink", id 0, text "", (52,61)-(400,76) 348 x 15, style 50000000, ex style 00000000; range 0..100, position 0, state 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,140)-(400,197) 348 x 57, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (52,140)-(400,197) 348 x 57, style 5000200f, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 0x57, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (52,197)-(400,238) 348 x 41, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The second", (52,197)-(400,238) 348 x 41, style 5000200e, ex style 00000000; label 61 wide in "Segoe UI" -12, ideal 0x41, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,86)-(390,103) 328 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (62,86)-(390,103) 328 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (62,108)-(390,125) 328 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (62,108)-(390,125) 328 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (328,257)-(400,280) 72 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Cancel", (328,257)-(400,280) 72 x 23, style 50000000, ex style 00000000; label 36 wide in "Segoe UI" -12, ideal 44x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(410,289) 410 x 289
+  acc   role 16, state 0, "TaskProbe", (0,0)-(410,289) 410 x 289
+  acc     role 40, state 0, "MainInstructionIcon", (10,10)-(42,42) 32 x 32
+  acc     role 41, state 0, "The main instruction", (52,10)-(194,31) 142 x 21
+  acc     role 41, state 10000, "", (52,46)-(400,46) 348 x 0
+  acc     role 9, state 100000, "", (52,61)-(400,76) 348 x 15
+  acc     role 9, state 100000, "One", (62,86)-(390,103) 328 x 17
+  acc     role 9, state 100000, "Two", (62,108)-(390,125) 328 x 17
+  acc     role 9, state 100004, "The first", (52,140)-(400,197) 348 x 57
+  acc     role 9, state 100000, "The second", (52,197)-(400,238) 348 x 41
+  acc     role 9, state 100000, "Cancel", (328,257)-(400,280) 72 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-248:ffffff 248-249:dfdfdf 249-289:f0f0f0
+  ink rows 12-40, columns 12-193
+  ink rows 61-76, columns 52-400
+  ink rows 88-101, columns 62-100
+  ink rows 110-123, columns 62-100
+  ink rows 155-169, columns 60-141
+  ink rows 175-184, columns 85-200
+  ink rows 212-226, columns 60-162
+  ink rows 264-273, columns 346-382
+  ink rows 278-279, columns 332-396
+ returned 00000000, button 1, radio 200, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(200) 2(1) 5(0)
+dialog 121 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "The first"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (152,70)-(243,93) 91 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (152,70)-(243,93) 91 x 23, style 50000001, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (249,70)-(340,93) 91 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiii", (249,70)-(340,93) 91 x 23, style 50000000, ex style 00000000; label 55 wide in "Segoe UI" -12, ideal 63x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 122 (flags 00000000, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 141 at (321,258), client 350 x 102, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "A"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,102) 350 x 102, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (78,70)-(146,93) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "A", (78,70)-(146,93) 68 x 23, style 50000001, ex style 00000000; label 8 wide in "Segoe UI" -12, ideal 16x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (152,70)-(243,93) 91 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The first", (152,70)-(243,93) 91 x 23, style 50000000, ex style 00000000; label 43 wide in "Segoe UI" -12, ideal 51x23, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (249,70)-(340,93) 91 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "The firstiiii", (249,70)-(340,93) 91 x 23, style 50000000, ex style 00000000; label 55 wide in "Segoe UI" -12, ideal 63x23, check 0
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+dialog 123 (flags 00000080, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 265 at (321,196), client 350 x 226, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,226) 350 x 226, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,131)-(330,148) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "One", (20,131)-(330,148) 310 x 17, style 50012409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,153)-(330,170) 310 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "Two", (20,153)-(330,170) 310 x 17, style 50002409, ex style 00000000; label 22 wide in "Segoe UI" -12, ideal 40x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,194)-(340,217) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,194)-(340,217) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,226) 350 x 226
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,226) 350 x 226
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,71)-(340,116) 330 x 45
+  acc     role 9, state 100000, "One", (20,131)-(330,148) 310 x 17
+  acc     role 9, state 100000, "Two", (20,153)-(330,170) 310 x 17
+  acc     role 43, state 200, "Hide details", (10,195)-(101,216) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,194)-(340,217) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-185:ffffff 185-186:dfdfdf 186-226:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 74-86, columns 10-339
+  ink rows 89-101, columns 11-340
+  ink rows 104-116, columns 11-45
+  ink rows 133-146, columns 20-58
+  ink rows 155-168, columns 20-58
+  ink rows 195-216, columns 15-339
+ returned 00000000, button 1, radio 200, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 6(200) 2(1) 5(0)
+dialog 124 (flags 000000c0, common buttons 00):
+ opened: class "#32770", title "TaskProbe", window 366 x 221 at (321,218), client 350 x 182, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(350,182) 350 x 182, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (272,85)-(340,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (272,85)-(340,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(350,182) 350 x 182
+  acc   role 16, state 0, "TaskProbe", (0,0)-(350,182) 350 x 182
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "The content of the dialog.", (10,46)-(340,61) 330 x 15
+  acc     role 43, state 200, "Hide details", (10,86)-(101,107) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (272,85)-(340,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "The expanded information, which is shown when the button is pressed and goes on for a line or two of the dialog at leas", (10,128)-(340,173) 330 x 45
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-182:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-61, columns 10-147
+  ink rows 86-107, columns 15-339
+  ink rows 131-143, columns 10-339
+  ink rows 146-158, columns 11-340
+  ink rows 161-173, columns 11-45
+ returned 00000000, button 1, radio 77, verified 0 after 2 ticks; the callback saw 7(0) 0(0) 2(1) 5(0)
+done

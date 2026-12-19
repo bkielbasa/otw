@@ -933,16 +933,19 @@ static void dialogs(void) {
 
 static void dialogs_more(void) {
     static const TASKDIALOG_BUTTON radios[] = {{200, L"One"}, {201, L"Two"}};
-    static const int list[] = {100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 114, 111, 112, 113};
+    static const int list[] = {100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 114, 111, 112, 113, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124};
+    static const TASKDIALOG_BUTTON links[] = {{100, L"The first\nA note about the first."}, {101, L"The second"}};
     UINT_PTR timer = SetTimer(0, 0, 200, tick);
     brief = 1;
     for (unsigned i = 0; i < sizeof list / sizeof list[0]; i++) {
         TASKDIALOGCONFIG c;
         TASKDIALOG_BUTTON buttons[3];
         WCHAR label[40] = L"The first", second[40] = L"The first";
-        int button = -1, radio = -1;
+        /* (77: whether the radio button is written at all.) */
+        int button = -1, radio = 77;
         BOOL verified = -1;
         scenario = list[i];
+        brief = scenario < 115 || scenario == 121 || scenario == 122;
         memset(&c, 0, sizeof c);
         c.cbSize = sizeof c;
         c.pszWindowTitle = L"TaskProbe";
@@ -975,6 +978,59 @@ static void dialogs_more(void) {
         } else if (scenario == 113) {
             c.dwFlags = TDF_ENABLE_HYPERLINKS;
             c.pszContent = L"Content with <a>one without a target</a>.";
+        }
+        switch (scenario) {
+        case 115:
+            c.pszMainInstruction = 0;
+            c.pszContent = L"The content of the dialog.";
+            break;
+        case 116:
+            c.pszMainInstruction = 0;
+            break;
+        case 117:
+            c.pszMainInstruction = 0;
+            c.pszMainIcon = TD_WARNING_ICON;
+            c.pszContent = L"The content of the dialog.";
+            break;
+        case 118:
+            c.pszMainIcon = TD_WARNING_ICON;
+            c.pszContent = L"The content of the dialog.";
+            c.pszExpandedInformation = EXPANDED_TEXT;
+            c.dwFlags = TDF_EXPANDED_BY_DEFAULT | TDF_SHOW_PROGRESS_BAR;
+            c.pRadioButtons = radios, c.cRadioButtons = 2;
+            c.pszVerificationText = L"Do not ask again";
+            break;
+        case 119:
+            c.dwFlags = TDF_SHOW_PROGRESS_BAR;
+            c.pRadioButtons = radios, c.cRadioButtons = 2;
+            break;
+        case 120:
+            c.pszMainIcon = TD_WARNING_ICON;
+            c.dwFlags = TDF_SHOW_PROGRESS_BAR | TDF_USE_COMMAND_LINKS;
+            c.pRadioButtons = radios, c.cRadioButtons = 2;
+            c.pButtons = links, c.cButtons = 2;
+            c.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+            break;
+        case 121:
+        case 122:
+            /* Buttons that need 79 and 91, and 68, 79 and 91. */
+            wcscat(label, L"iiii");
+            buttons[0].nButtonID = 100, buttons[0].pszButtonText = L"A";
+            buttons[1].nButtonID = 101, buttons[1].pszButtonText = L"The first";
+            buttons[2].nButtonID = 102, buttons[2].pszButtonText = label;
+            c.pButtons = scenario == 121 ? buttons + 1 : buttons, c.cButtons = scenario == 121 ? 2 : 3;
+            break;
+        case 123:
+            c.pszContent = L"The content of the dialog.";
+            c.pszExpandedInformation = EXPANDED_TEXT;
+            c.dwFlags = TDF_EXPANDED_BY_DEFAULT;
+            c.pRadioButtons = radios, c.cRadioButtons = 2;
+            break;
+        case 124:
+            c.pszContent = L"The content of the dialog.";
+            c.pszExpandedInformation = EXPANDED_TEXT;
+            c.dwFlags = TDF_EXPANDED_BY_DEFAULT | TDF_EXPAND_FOOTER_AREA;
+            break;
         }
         printf("dialog %d (flags %08x, common buttons %02x):\n", scenario, (unsigned)c.dwFlags, (unsigned)c.dwCommonButtons);
         seen[0] = 0, ticks = 0, box = 0;

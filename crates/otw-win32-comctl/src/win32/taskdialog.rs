@@ -101,6 +101,9 @@ pub struct Config {
     pub footer: Vec<u16>,
     pub callback: u64,
     pub data: u64,
+    /// cxWidth: the client area's width in dialog units (0: Windows'
+    /// own).
+    pub width: u32,
 }
 
 impl Config {
@@ -270,6 +273,7 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
     let footer = next(memory, true);
     let callback = next(memory, true);
     let data = next(memory, true);
+    let width = next(memory, false) as u32;
     // TASKDIALOG_BUTTON: an id and its text, packed.
     let list = |memory: &mut dyn GuestMemory, count: u32, array: u32| -> Vec<(u32, Vec<u16>)> {
         (0..count.min(64))
@@ -300,6 +304,7 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
         footer: text(ctx, memory, instance, footer),
         callback,
         data,
+        width,
     };
     if flags & TDF_ENABLE_HYPERLINKS != 0 {
         for element in [&mut config.content, &mut config.expanded, &mut config.footer] {
@@ -350,71 +355,154 @@ pub struct Layout {
     pub main: Option<Rect>,
     pub content: Option<Rect>,
     pub expanded: Option<Rect>,
-    pub radios: Vec<Rect>,
     pub verification: Option<Rect>,
+    pub radios: Vec<Rect>,
     pub buttons: Vec<Rect>,
     pub footer: Option<Rect>,
 }
 
+/// The margin round the dialog's parts, and between its icon and its
+/// texts.
 const MARGIN: i32 = 10;
+const ICON: i32 = 32;
+/// Between the main instruction and the content, and above and below
+/// the radio buttons.
+const GAP: i32 = 15;
 const BUTTON_HEIGHT: i32 = 23;
-const BUTTON_GAP: i32 = 8;
-/// A button is no narrower (Windows' OK alone is 68 wide), and its label
-/// has this much round it.
+const BUTTON_GAP: i32 = 6;
+/// A button is no narrower, and its label has this much round it.
 const BUTTON_WIDTH: i32 = 68;
-const BUTTON_PADDING: i32 = 26;
+const BUTTON_PADDING: i32 = 36;
+/// Buttons that need widths this close to one another are as wide as
+/// the widest of them.
+const BUTTON_ALIKE: i32 = 12;
+/// Above and below the row of buttons, in its panel (the first pixel is
+/// the line between the panels).
+const ROW_MARGIN: i32 = 9;
 const RADIO_HEIGHT: i32 = 17;
-/// The client area is this wide (Windows' is 350 at 96 dpi) unless the
-/// buttons need more.
+const RADIO_PITCH: i32 = 22;
+/// The verification box: this much wider than its label, this high.
+const CHECK_PADDING: i32 = 29;
+const CHECK_HEIGHT: i32 = 20;
+/// Between what is at the left of the buttons' row and the buttons.
+const ROW_GAP: i32 = 22;
+/// The client area is this wide at 96 dpi unless the buttons need more
+/// or the program asks for a width.
 const CLIENT_WIDTH: i32 = 350;
 
-/// Lay a dialog out: `measure(text, main instruction's font, room)` is a
-/// text's size wrapped into `room` pixels.
+/// The buttons' widths from their labels' (#907, `taskdlg.c`, run
+/// 50482663237): a label and 36, 68 at least; then, from the widest
+/// down, every button that needs no less than 12 below a width gets
+/// that width ("OK" 68 beside "The first" 79: both 79; beside "The
+/// firsti" 82: 68 and 82; buttons needing 68, 79 and 91: 68, 91, 91).
+pub fn button_widths(labels: &[i32]) -> Vec<i32> {
+    let mut widths: Vec<i32> = labels.iter().map(|w| (w + BUTTON_PADDING).max(BUTTON_WIDTH)).collect();
+    let mut order: Vec<usize> = (0..widths.len()).collect();
+    order.sort_by_key(|&i| core::cmp::Reverse(widths[i]));
+    let mut at = 0;
+    while at < order.len() {
+        let widest = widths[order[at]];
+        while at < order.len() && widths[order[at]] >= widest - BUTTON_ALIKE {
+            widths[order[at]] = widest;
+            at += 1;
+        }
+    }
+    widths
+}
+
+/// Lay a dialog out as Windows does at 96 dpi (#907; `taskdlg.c`, runs
+/// 50480684908 to 50482663237, testdata/taskdialog-windows.txt):
+/// `measure(text, main instruction's font, room)` is a text's size
+/// wrapped into `room` pixels.
+///
+/// - the icon, 32 square, 10 from the left and the top; the texts 10
+///   right of it (10 from the left without one) and 10 from the right;
+/// - the main instruction 10 from the top, the content 15 below it (15
+///   from the top without a main instruction), the radio buttons 15
+///   below that, 10 further in and 10 further from the right, 17 high
+///   and 22 apart; the panel ends 15 below the last of them, and no
+///   less than 10 below the icon;
+/// - the row of buttons 9 below that and 9 above the end of its panel,
+///   23 high, at the right, 6 apart (`button_widths`); the verification
+///   box at the left of the row, its label and 29 wide, 20 high;
+/// - the footer 11 below the row's panel and 9 above the end;
+/// - the client area 350 wide, cxWidth dialog units of 2 pixels if the
+///   program gives one, or what the row needs: 10, the verification box,
+///   22, the buttons, 10.
 pub fn layout(config: &Config, has_icon: bool, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32)) -> Layout {
     let single = |text: &[u16]| measure(text, false, i32::MAX).0;
-    let widths: Vec<i32> = config.all_buttons().iter().map(|(_, label)| (single(label) + BUTTON_PADDING).max(BUTTON_WIDTH)).collect();
+    let labels: Vec<i32> = config.all_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
+    let widths = button_widths(&labels);
     let row: i32 = widths.iter().sum::<i32>() + BUTTON_GAP * (widths.len() as i32 - 1);
-    let check = if config.verification.is_empty() { 0 } else { single(&config.verification) + 20 };
-    let client_w = CLIENT_WIDTH.max(2 * MARGIN + row + if check > 0 { check + BUTTON_GAP } else { 0 });
-    let left = if has_icon { MARGIN + 32 + MARGIN } else { MARGIN };
+    let check = if config.verification.is_empty() { 0 } else { single(&label_shown(&config.verification)) + CHECK_PADDING };
+    let wanted = if config.width != 0 { config.width as i32 * 2 } else { CLIENT_WIDTH };
+    let client_w = wanted.max(MARGIN + check + ROW_GAP + row + MARGIN);
+    let left = if has_icon { MARGIN + ICON + MARGIN } else { MARGIN };
     let room = client_w - left - MARGIN;
-    let mut out = Layout { icon: has_icon.then(|| Rect::sized(MARGIN, MARGIN, 32, 32)), ..Layout::default() };
+    let mut out = Layout { icon: has_icon.then(|| Rect::sized(MARGIN, MARGIN, ICON, ICON)), ..Layout::default() };
+    let block = |text: &[u16], big: bool, y: i32| -> Rect { Rect::sized(left, y, room, if text.is_empty() { 0 } else { measure(text, big, room).1 }) };
     let mut y = MARGIN;
-    let block = |text: &[u16], big: bool, y: &mut i32, after: i32| -> Option<Rect> {
-        if text.is_empty() {
-            return None;
+    if !config.main.is_empty() {
+        let rect = block(&config.main, true, y);
+        y = rect.bottom + GAP;
+        out.main = Some(rect);
+    } else {
+        y += 5;
+    }
+    // (Without content its place is still there, nothing high.)
+    let content = block(&config.content, false, y);
+    y = content.bottom;
+    out.content = (!config.content.is_empty()).then_some(content);
+    // The expanded information 10 below the content.
+    if !config.expanded.is_empty() {
+        let rect = block(&config.expanded, false, y + MARGIN);
+        y = rect.bottom;
+        out.expanded = Some(rect);
+    }
+    if !config.radios.is_empty() {
+        y += GAP;
+        for _ in &config.radios {
+            out.radios.push(Rect::sized(left + MARGIN, y, room - 2 * MARGIN, RADIO_HEIGHT));
+            y += RADIO_PITCH;
         }
-        let (_, height) = measure(text, big, room);
-        let rect = Rect::sized(left, *y, room, height);
-        *y += height + after;
-        Some(rect)
-    };
-    out.main = block(&config.main, true, &mut y, 8);
-    out.content = block(&config.content, false, &mut y, 8);
-    out.expanded = block(&config.expanded, false, &mut y, 8);
-    for _ in &config.radios {
-        out.radios.push(Rect::sized(left, y, room, RADIO_HEIGHT));
-        y += RADIO_HEIGHT + 4;
+        y -= RADIO_PITCH - RADIO_HEIGHT;
     }
+    y += GAP;
     if has_icon {
-        y = y.max(MARGIN + 32 + 8);
+        y = y.max(MARGIN + ICON + MARGIN);
     }
-    y += 6;
+    // The row's panel.
+    y += ROW_MARGIN;
     if check > 0 {
-        out.verification = Some(Rect::sized(MARGIN, y + (BUTTON_HEIGHT - RADIO_HEIGHT) / 2, check, RADIO_HEIGHT));
+        out.verification = Some(Rect::sized(MARGIN, y + (BUTTON_HEIGHT - CHECK_HEIGHT) / 2, check, CHECK_HEIGHT));
     }
     let mut x = client_w - MARGIN - row;
     for width in widths {
         out.buttons.push(Rect::sized(x, y, width, BUTTON_HEIGHT));
         x += width + BUTTON_GAP;
     }
-    y += BUTTON_HEIGHT + MARGIN;
+    y += BUTTON_HEIGHT + ROW_MARGIN;
     if !config.footer.is_empty() {
         let (_, height) = measure(&config.footer, false, client_w - 2 * MARGIN);
-        out.footer = Some(Rect::sized(MARGIN, y, client_w - 2 * MARGIN, height));
-        y += height + MARGIN;
+        out.footer = Some(Rect::sized(MARGIN, y + ROW_MARGIN + 2, client_w - 2 * MARGIN, height));
+        y += ROW_MARGIN + 2 + height + ROW_MARGIN;
     }
     out.client = (client_w, y);
+    out
+}
+
+/// A button's label as it is measured: without its mnemonic's mark.
+fn label_shown(label: &[u16]) -> Vec<u16> {
+    let amp = u16::from(b'&');
+    let mut out = Vec::with_capacity(label.len());
+    let mut units = label.iter();
+    while let Some(&unit) = units.next() {
+        if unit == amp {
+            out.extend(units.next());
+        } else {
+            out.push(unit);
+        }
+    }
     out
 }
 
@@ -427,6 +515,20 @@ fn stock_icon(icon: u32) -> Option<u32> {
         0xFFFC => Some(32518), // TD_SHIELD_ICON: IDI_SHIELD
         _ => None,
     }
+}
+
+/// Where a dialog `size` big goes (#907; `taskdlg.c`, run 50480684908):
+/// in the middle of the work area, or of `over` (the owner's window,
+/// TDF_POSITION_RELATIVE_TO_WINDOW), then up and left by its frame's
+/// left and top (`frame`: Windows centres the window's size and takes
+/// the place it finds for the client area's: a 366 x 141 dialog on a
+/// 1024 x 720 work area is at 321, 258, its frame 8 and 31), and not
+/// left of or above the work area.
+pub fn place(work: Rect, over: Option<Rect>, size: (i32, i32), frame: (i32, i32)) -> (i32, i32) {
+    let area = over.unwrap_or(work);
+    let x = area.left + (area.width() - size.0) / 2 - frame.0;
+    let y = area.top + (area.height() - size.1) / 2 - frame.1;
+    (x.max(work.left), y.max(work.top))
 }
 
 /// Make the dialog's windows (not shown yet) and tell its callback it is
@@ -477,18 +579,20 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
     let texts = [wrap(&config.content, false, plan.content), wrap(&config.expanded, false, plan.expanded), wrap(&config.footer, false, plan.footer), wrap(&config.main, true, plan.main)];
     ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
 
-    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_DLGFRAME | if config.cancellable() { user::WS_SYSMENU } else { 0 };
-    let ex_style = user::WS_EX_DLGMODALFRAME | 0x0001_0000;
+    // Windows' styles (96C00284 and 00010101 shown; `taskdlg.c`):
+    // DS_SETFOREGROUND | DS_MODALFRAME | DS_3DLOOK, WS_EX_CONTROLPARENT |
+    // WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME; a close box only where
+    // closing cancels.
+    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_CLIPSIBLINGS | user::WS_CLIPCHILDREN | 0x284 | if config.cancellable() { user::WS_SYSMENU } else { 0 };
+    let ex_style = user::WS_EX_DLGMODALFRAME | 0x0001_0100;
     let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
     let (w, h) = (plan.client.0 + l + r, plan.client.1 + t + b);
-    let (owner_top, area) = {
+    let owner_top = {
         let shared = ctx.shared.borrow();
-        let (sw, sh) = shared.gui.screen;
-        let top = if config.owner != 0 { shared.gui.top_level_for(config.owner).unwrap_or(config.owner) } else { 0 };
-        let on = if top != 0 { top } else { shared.gui.active_hwnd };
-        (top, if on != 0 { user::window_screen_rect(&shared.gui, on) } else { Rect::new(0, 0, sw, sh) })
+        if config.owner != 0 { shared.gui.top_level_for(config.owner).unwrap_or(config.owner) } else { 0 }
     };
     let (sw, sh) = ctx.shared.borrow().gui.screen;
+    let (x, y) = place(Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT), None, (w, h), (l, t));
     let title = if config.title.is_empty() {
         let path = ctx.shared.borrow().program_path.clone();
         let name = path.rsplit(|&c| c == b'\\').next().unwrap_or(&path).to_vec();
@@ -507,8 +611,8 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
             title_wide: named(&title).1,
             wide: true,
             style,
-            x: (area.left + (area.width() - w) / 2).clamp(0, (sw - w).max(0)),
-            y: (area.top + (area.height() - h) / 2).clamp(0, (sh - h).max(0)),
+            x,
+            y,
             width: w,
             height: h,
             parent: owner_top,
@@ -575,8 +679,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
     let first_radio = config.first_radio();
     let mut radios = Vec::new();
     for (index, ((id, label), rect)) in config.radios.iter().zip(&plan.radios).enumerate() {
-        // BS_AUTORADIOBUTTON, the first of its group.
-        let control = child(memory, "Button", label, 0x9 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
+        // BS_AUTORADIOBUTTON | BS_MULTILINE | BS_TOP (Windows' 2409),
+        // the first of its group.
+        let control = child(memory, "Button", label, 0x2409 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
         radios.push((*id, control));
     }
     let default = config.default_button();
@@ -941,57 +1046,142 @@ mod tests {
         assert_eq!(without_links(&units("x <a href")), units("x <a href"), "a mark never closed stays");
     }
 
-    /// #887: the dialog's parts: the main instruction above the content,
-    /// both right of the icon; the radio buttons under them; the buttons
-    /// in a row at the right, each as wide as its label needs and no
-    /// narrower than 68, the verification box at the row's left; the
-    /// footer below; the client area 350 wide unless the buttons need
-    /// more.
-    #[test]
-    fn a_task_dialog_lays_its_parts_out() {
-        // Every character 6 wide, a line 13 high (16 in the main
-        // instruction's font), wrapped at `room`.
-        let measure = |text: &[u16], main: bool, room: i32| -> (i32, i32) {
-            let width = text.len() as i32 * 6;
-            let lines = if room == i32::MAX { 1 } else { (width + room - 1) / room.max(1) };
-            (width.min(room), lines.max(1) * if main { 16 } else { 13 })
+    /// A text's size as Windows measured it in the task dialog's fonts
+    /// (`taskdlg.c`, run 50482663237: Segoe UI, the main instruction's
+    /// lines 21 high, the others' 15; the labels' widths as the run
+    /// printed them), wrapped into `room`.
+    fn windows_measure(text: &[u16], main: bool, room: i32) -> (i32, i32) {
+        let text = String::from_utf16_lossy(text);
+        let width = match text.as_str() {
+            "The main instruction" => 142,
+            "The content of the dialog." | "The footer of the dialog." => 137,
+            "OK" | "No" => 16,
+            "Yes" => 17,
+            "Retry" => 27,
+            "Cancel" => 36,
+            "Close" => 29,
+            "A" => 8,
+            "The first" => 43,
+            "The firsti" => 46,
+            "The firstii" => 49,
+            "The firstiii" => 52,
+            "The firstiiii" => 55,
+            "The firstiiiii" => 58,
+            "The second" => 61,
+            "The firstiiiiiiiiiiii" => 79,
+            "A much longer label of a button" => 169,
+            "Do not ask again" => 88,
+            "See details" => 55,
+            "Hide details" => 62,
+            "Open it" => 39,
+            "Shut it" => 34,
+            "One" | "Two" => 22,
+            // The probe's long texts: the content four lines in 330 and
+            // in 288 pixels and three in 480, the main instruction two
+            // in 330, the expanded information three in 330.
+            long if long.starts_with("The content of the dialog, which") => 1100,
+            long if long.starts_with("A main instruction that is long") => 600,
+            long if long.starts_with("The expanded information") => 900,
+            other => other.len() as i32 * 6,
         };
-        let plan = layout(&guests(), true, &measure);
-        assert_eq!(plan.client.0, CLIENT_WIDTH);
-        assert_eq!(plan.icon, Some(Rect::sized(10, 10, 32, 32)));
-        let (main, content) = (plan.main.unwrap(), plan.content.unwrap());
-        assert_eq!((main.left, main.top, main.right, main.height()), (52, 10, 340, 16));
-        assert_eq!((content.left, content.top, content.height()), (52, main.bottom + 8, 13));
-        assert_eq!(plan.radios.len(), 2);
-        assert_eq!((plan.radios[0].top, plan.radios[1].top), (content.bottom + 8, content.bottom + 8 + RADIO_HEIGHT + 4));
-        // "The first" 54 and 26: 80; "The second" 60 and 26: 86.
-        let widths: Vec<i32> = plan.buttons.iter().map(|b| b.width()).collect();
-        assert_eq!(widths, [80, 86]);
-        assert_eq!(plan.buttons[1].right, plan.client.0 - MARGIN);
-        assert_eq!(plan.buttons[1].left - plan.buttons[0].right, BUTTON_GAP);
-        assert!(plan.buttons[0].top >= plan.radios[1].bottom && plan.buttons[0].height() == BUTTON_HEIGHT);
-        let check = plan.verification.unwrap();
-        assert_eq!((check.left, check.width()), (MARGIN, "Do not ask again".len() as i32 * 6 + 20));
-        assert!(check.right < plan.buttons[0].left);
-        assert_eq!(plan.client.1, plan.buttons[0].bottom + MARGIN);
+        let lines = if room == i32::MAX { 1 } else { (width + room - 1) / room.max(1) };
+        (width.min(room), lines.max(1) * if main { 21 } else { 15 })
+    }
+
+    const LONG: &str = "The content of the dialog, which goes on for a while";
+
+    /// #907: the dialog's parts where Windows puts them (`taskdlg.c`,
+    /// run 50482663237, testdata/taskdialog-windows.txt; the texts as
+    /// wide as Windows measured them): the guest's dialog (dialog 7 of
+    /// the run: 350 x 171), with OK added (dialog 8: 426 wide, as the
+    /// row needs), and the plain ones.
+    #[test]
+    fn a_task_dialog_lays_its_parts_out_as_windows_does() {
+        let at = |r: Rect| (r.left, r.top, r.width(), r.height());
+        let plan = layout(&guests(), true, &windows_measure);
+        assert_eq!(plan.client, (350, 171));
+        assert_eq!(plan.icon.map(at), Some((10, 10, 32, 32)));
+        assert_eq!(plan.main.map(at), Some((52, 10, 288, 21)));
+        assert_eq!(plan.content.map(at), Some((52, 46, 288, 15)));
+        assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(62, 76, 268, 17), (62, 98, 268, 17)]);
+        assert_eq!(plan.verification.map(at), Some((10, 140, 117, 20)));
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(158, 139, 79, 23), (243, 139, 97, 23)]);
         assert_eq!(plan.footer, None);
-        // A short label: 68; a footer under the buttons; no icon: the
-        // texts at the margin, long content on more lines.
-        let plain = Config { content: units(&"word ".repeat(40)), footer: units("Footer"), ..Config::default() };
-        let plan = layout(&plain, false, &measure);
-        assert_eq!(plan.buttons.iter().map(|b| b.width()).collect::<Vec<_>>(), [BUTTON_WIDTH]);
-        let content = plan.content.unwrap();
-        assert_eq!((content.left, content.width()), (MARGIN, CLIENT_WIDTH - 2 * MARGIN));
-        assert_eq!(content.height(), 13 * ((200 * 6 + 329) / 330));
-        let footer = plan.footer.unwrap();
-        assert_eq!(footer.top, plan.buttons[0].bottom + MARGIN);
-        assert_eq!(plan.client.1, footer.bottom + MARGIN);
-        // Many buttons widen the dialog.
-        let many = Config { common: 0x3F, buttons: vec![(100, units("A long label of its own"))], ..Config::default() };
-        let plan = layout(&many, false, &measure);
-        assert!(plan.client.0 > CLIENT_WIDTH);
-        assert_eq!(plan.buttons[0].left, MARGIN);
-        assert_eq!(plan.buttons.last().unwrap().right, plan.client.0 - MARGIN);
+        let plan = layout(&Config { common: 0x1, ..guests() }, true, &windows_measure);
+        assert_eq!(plan.client, (426, 171), "10, the verification box 117, 22, the buttons 267, 10");
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(149, 139, 79, 23), (234, 139, 97, 23), (337, 139, 79, 23)]);
+        assert_eq!(plan.radios[0].width(), 344);
+        // A main instruction alone (dialog 0), with content (1), with a
+        // long one over long content (2), and a footer (10).
+        let plain = Config { main: units("The main instruction"), ..Config::default() };
+        let plan = layout(&plain, false, &windows_measure);
+        assert_eq!((plan.client, plan.main.map(at), plan.content), ((350, 102), Some((10, 10, 330, 21)), None));
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(272, 70, 68, 23)]);
+        let content = Config { content: units("The content of the dialog."), ..plain.clone() };
+        let plan = layout(&content, false, &windows_measure);
+        assert_eq!((plan.client, plan.content.map(at)), ((350, 117), Some((10, 46, 330, 15))));
+        let long = Config { main: units("A main instruction that is long enough"), content: units(LONG), ..Config::default() };
+        let plan = layout(&long, false, &windows_measure);
+        assert_eq!((plan.client, plan.main.map(at), plan.content.map(at)), ((350, 183), Some((10, 10, 330, 42)), Some((10, 67, 330, 60))));
+        assert_eq!(plan.buttons[0].top, 151);
+        let plan = layout(&Config { footer: units("The footer of the dialog."), ..content.clone() }, false, &windows_measure);
+        assert_eq!((plan.client, plan.footer.map(at), plan.buttons[0].top), ((350, 152), Some((10, 128, 330, 15)), 85));
+        // An icon beside long content (dialog 4), and beside content
+        // that ends above its end (117: the panel ends 10 below it).
+        let plan = layout(&Config { content: units(LONG), ..plain.clone() }, true, &windows_measure);
+        assert_eq!((plan.client, plan.content.map(at), plan.buttons[0].top), ((350, 162), Some((52, 46, 288, 60)), 130));
+        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, true, &windows_measure);
+        assert_eq!((plan.client, plan.content.map(at), plan.buttons[0].top), ((350, 93), Some((52, 15, 288, 15)), 61));
+        // No main instruction (115), nothing at all (116).
+        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, false, &windows_measure);
+        assert_eq!((plan.client, plan.content.map(at)), ((350, 86), Some((10, 15, 330, 15))));
+        assert_eq!(layout(&Config::default(), false, &windows_measure).client, (350, 71));
+        // Radio buttons without content (112), cxWidth 250 (12), the six
+        // common buttons (6) and four of the program's own (5).
+        let plan = layout(&Config { radios: vec![(200, units("One")), (201, units("Two"))], ..plain.clone() }, false, &windows_measure);
+        assert_eq!((plan.client, plan.buttons[0].top), ((350, 156), 124));
+        assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(20, 61, 310, 17), (20, 83, 310, 17)]);
+        let plan = layout(&Config { width: 250, content: units(LONG), ..plain.clone() }, false, &windows_measure);
+        assert_eq!((plan.client, plan.content.map(at), at(plan.buttons[0])), ((500, 147), Some((10, 46, 480, 45)), (422, 115, 68, 23)));
+        let plan = layout(&Config { common: 0x3F, content: units("The content of the dialog."), ..plain.clone() }, false, &windows_measure);
+        assert_eq!(plan.client, (504, 117));
+        assert_eq!(plan.buttons.iter().map(|r| (r.left, r.width())).collect::<Vec<_>>(), [(32, 72), (110, 72), (188, 72), (266, 72), (344, 72), (422, 72)]);
+        let own = vec![(100, units("A")), (101, units("The first")), (102, units("The second")), (103, units("A much longer label of a button"))];
+        let plan = layout(&Config { buttons: own, ..plain }, false, &windows_measure);
+        assert_eq!(plan.client, (520, 102));
+        assert_eq!(plan.buttons.iter().map(|r| (r.left, r.width())).collect::<Vec<_>>(), [(32, 79), (117, 79), (202, 97), (305, 205)]);
+    }
+
+    /// #907: the buttons' widths Windows gave labels of these widths
+    /// (`taskdlg.c`, runs 50481261240 and 50482663237: dialogs 0, 5, 6,
+    /// 8, 100 to 109, 121 and 122).
+    #[test]
+    fn buttons_nearly_as_wide_as_one_another_are_equally_wide() {
+        assert_eq!(button_widths(&[16]), [68], "OK alone");
+        assert_eq!(button_widths(&[8, 43, 61, 169]), [79, 79, 97, 205]);
+        assert_eq!(button_widths(&[16, 17, 16, 27, 36, 29]), [72; 6]);
+        assert_eq!(button_widths(&[43, 61, 16]), [79, 97, 79]);
+        assert_eq!(button_widths(&[8, 43]), [79, 79]);
+        assert_eq!(button_widths(&[8, 46]), [68, 82]);
+        assert_eq!(button_widths(&[8, 64]), [68, 100]);
+        assert_eq!(button_widths(&[8, 49, 58, 36]), [72, 94, 94, 72]);
+        assert_eq!(button_widths(&[8, 52, 79, 36]), [72, 88, 115, 72]);
+        assert_eq!(button_widths(&[43, 55]), [91, 91], "12 apart: alike");
+        assert_eq!(button_widths(&[8, 43, 55]), [68, 91, 91], "from the widest down: the first is 23 from it");
+    }
+
+    /// #907: where Windows put dialogs on a 1024 x 720 work area, their
+    /// frames 8 wide and 31 high at the top (`taskdlg.c`, run
+    /// 50480684908): in the middle, up and left by the frame; over its
+    /// owner's window (40, 30, 300 x 200) the same, and not left of the
+    /// work area.
+    #[test]
+    fn a_task_dialog_is_placed_as_windows_places_it() {
+        let work = Rect::new(0, 0, 1024, 720);
+        assert_eq!(place(work, None, (366, 141), (8, 31)), (321, 258));
+        assert_eq!(place(work, None, (366, 222), (8, 31)), (321, 218));
+        assert_eq!(place(work, None, (536, 141), (8, 31)), (236, 258));
+        assert_eq!(place(work, Some(Rect::new(40, 30, 340, 230)), (366, 141), (8, 31)), (0, 28));
     }
 
     /// #887, the LABELS6 guest's dialog as Windows runs it (run
@@ -1014,6 +1204,14 @@ mod tests {
                 let window = shared.gui.window(dialog).unwrap();
                 assert_eq!(window.class, "#32770");
                 assert_eq!(window.style & user::WS_SYSMENU, 0, "no Cancel button: no close box");
+                // Windows' 96C00284 (shown) and 00010101.
+                assert_eq!(window.style & 0xFFFF, 0x284, "DS_SETFOREGROUND | DS_MODALFRAME | DS_3DLOOK");
+                let wanted = user::WS_POPUP | user::WS_CAPTION | user::WS_CLIPSIBLINGS | user::WS_CLIPCHILDREN;
+                assert_eq!(window.style & wanted, wanted);
+                assert_eq!(window.ex_style & 0x0001_0101, 0x0001_0101, "WS_EX_CONTROLPARENT | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME");
+                let (l, t, r, b) = user::nc_insets_for(window.style, window.ex_style, false);
+                assert_eq!((window.x, window.y), place(Rect::new(0, 0, 1024, 768 - user::TASKBAR_HEIGHT), None, (window.width, window.height), (l, t)));
+                let _ = (r, b);
                 assert_eq!(window.title, "LabelsTask");
                 let task = &shared.gui.ext.get::<TaskDialogs>().0[&dialog];
                 let style = |hwnd: u32| shared.gui.window(hwnd).unwrap().style;
