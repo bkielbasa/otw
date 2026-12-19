@@ -731,6 +731,10 @@ pub struct ControlState {
     /// whether it was made with a vertical scroll bar, which it shows only
     /// while its items do not fit.
     pub item_height: i32,
+    /// LISTBOX with LBS_OWNERDRAWVARIABLE: each item's height, as its
+    /// parent answered WM_MEASUREITEM or LB_SETITEMHEIGHT set it, by the
+    /// items' order (0, or none: `item_height`), #997.
+    pub row_heights: Vec<i32>,
     pub wants_vscroll: bool,
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).

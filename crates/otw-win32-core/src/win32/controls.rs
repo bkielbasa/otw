@@ -3675,6 +3675,152 @@ fn lb_item_height(window: &crate::win32::GuestWindow) -> i32 {
     }
 }
 
+/// Whether a list box's items each have their own height
+/// (LBS_OWNERDRAWVARIABLE, #997).
+fn lb_variable(window: &crate::win32::GuestWindow) -> bool {
+    window.style & LBS_OWNERDRAWVARIABLE != 0
+}
+
+/// The height of a list box's item `index`: its own in a variable
+/// owner-drawn list (#997), else the list's.
+fn lb_row_height(window: &crate::win32::GuestWindow, index: i32) -> i32 {
+    let own = if lb_variable(window) && index >= 0 { window.control.row_heights.get(index as usize).copied().unwrap_or(0) } else { 0 };
+    if own > 0 { own } else { lb_item_height(window) }
+}
+
+/// Where item `index`'s row starts in a list box's client area: under
+/// the rows from its top item (above them for an item above it,
+/// negative). Windows (#997, user940.c `994`, run 50504955567): a
+/// variable list's rows 10, 16, 16, 22 and 28 high are at 0, 10, 26, 42
+/// and 64; scrolled to item 3, item 1 is at -32.
+fn lb_row_top(window: &crate::win32::GuestWindow, index: i32) -> i32 {
+    let top = window.control.top;
+    if !lb_variable(window) {
+        return (index - top) * lb_item_height(window);
+    }
+    if index >= top {
+        (top..index).map(|i| lb_row_height(window, i)).sum()
+    } else {
+        -(index..top).map(|i| lb_row_height(window, i)).sum::<i32>()
+    }
+}
+
+/// How many rows a list box shows whole from its top item (at least
+/// one).
+fn lb_rows_shown(window: &crate::win32::GuestWindow) -> i32 {
+    let (_, ch) = client_size(window);
+    if !lb_variable(window) {
+        return (ch / lb_item_height(window).max(1)).max(1);
+    }
+    let mut bottom = 0;
+    let mut rows = 0;
+    for index in window.control.top.max(0)..window.control.items.len() as i32 {
+        bottom += lb_row_height(window, index);
+        if bottom > ch {
+            break;
+        }
+        rows += 1;
+    }
+    rows.max(1)
+}
+
+/// The top item a list box may scroll to and still be full: the count
+/// less the rows that fit, a variable list's first item from which the
+/// rest fit (#997: items 3 and 4, 22 and 28 high, fill a list 50 high).
+fn lb_last_top(window: &crate::win32::GuestWindow) -> i32 {
+    let count = window.control.items.len() as i32;
+    let (_, ch) = client_size(window);
+    if !lb_variable(window) {
+        return (count - (ch / lb_item_height(window)).max(1)).max(0);
+    }
+    let mut room = ch;
+    let mut first = count;
+    while first > 0 && room - lb_row_height(window, first - 1) >= 0 {
+        room -= lb_row_height(window, first - 1);
+        first -= 1;
+    }
+    first.min(count - 1).max(0)
+}
+
+/// A variable list's item `index` added `height` high (none: the
+/// list's), its later rows moved down a place.
+fn lb_insert_row(window: &mut crate::win32::GuestWindow, index: usize, height: i32) {
+    if !lb_variable(window) {
+        return;
+    }
+    let heights = &mut window.control.row_heights;
+    if heights.len() < index {
+        heights.resize(index, 0);
+    }
+    heights.insert(index, height);
+}
+
+/// LB_ITEMFROMPOINT's item under `y` of the client area (-1: under the
+/// last item, 0 above the first): Windows' walk down the rows from the
+/// top item, a variable list's by each row's height.
+fn lb_item_from_point(window: &crate::win32::GuestWindow, y: i32) -> i32 {
+    let count = window.control.items.len() as i32;
+    if count == 0 {
+        return -1;
+    }
+    let mut index = window.control.top;
+    if lb_variable(window) {
+        let mut pos = 0;
+        if y >= 0 {
+            while index < count {
+                pos += lb_row_height(window, index);
+                if pos > y {
+                    break;
+                }
+                index += 1;
+            }
+        } else {
+            while index > 0 {
+                index -= 1;
+                pos -= lb_row_height(window, index);
+                if pos <= y {
+                    break;
+                }
+            }
+        }
+    } else {
+        index += y.div_euclid(lb_item_height(window).max(1));
+    }
+    if index < 0 {
+        0
+    } else if index >= count {
+        -1
+    } else {
+        index
+    }
+}
+
+/// WM_MEASUREITEM for a variable owner-drawn list's new item `index`:
+/// the list's parent is asked (ODT_LISTBOX, the list's id), a combo
+/// box's list's the combo's parent (ODT_COMBOBOX, the combo's id, its
+/// width), with the height of the font's row whatever the others were
+/// given (#997, run 50504955567); the height it leaves.
+fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, data: u32) -> i32 {
+    let Some((combo, parent, id, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.control.combo_of, w.parent, w.id, client_size(w).0, lb_item_height(w))) else { return 0 };
+    if combo != 0 {
+        let font_row = combo_font_row_height(ctx, combo);
+        return combo_measure(ctx, memory, combo, index, font_row, data);
+    }
+    let at = user::scratch(ctx, 32);
+    if at == 0 || parent == 0 {
+        user::free_scratch(ctx, at);
+        return height;
+    }
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
+    for (field, value) in [ODT_LISTBOX, id, index as u32, width as u32, height as u32, data].into_iter().enumerate() {
+        view.set(memory, field, value);
+    }
+    send(ctx, memory, parent, WM_MEASUREITEM, id, at);
+    let answered = view.get32(memory, 4) as i32;
+    user::free_scratch(ctx, at);
+    answered
+}
+
 /// A list box made with WS_VSCROLL shows its scroll bar only while its
 /// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
 /// bar's range is the items, its page the rows that show.
@@ -3691,7 +3837,7 @@ fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // (A combo's list of no row has no scroll bar, whatever it
         // holds: #938, run 50496517569.)
         let rowless = w.control.combo_of != 0 && ch < height;
-        let visible = (ch / height).max(1);
+        let visible = lb_rows_shown(w);
         (!rowless && (count > visible || w.style & LBS_DISABLENOSCROLL != 0), (0, (count - 1).max(0), w.control.top, visible as u32))
     };
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
@@ -3705,7 +3851,6 @@ fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
 /// background. WinForms' `DrawMode.OwnerDrawFixed` list (#171).
 fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32) {
     let (cw, ch) = client_size(window);
-    let height = lb_item_height(window);
     let focused = ctx.shared.borrow().gui.focus_hwnd == window.hwnd;
     // (A combo box's list: the combo's parent draws the combo's items,
     // ODT_COMBOBOX, #861.)
@@ -3714,7 +3859,8 @@ fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, win
         _ => (window.parent, ODT_LISTBOX, window.id, window.hwnd),
     };
     for (index, (_, data, _)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
-        let y = (index as i32 - window.control.top) * height;
+        let y = lb_row_top(window, index as i32);
+        let height = lb_row_height(window, index as i32);
         if y >= ch {
             break;
         }
@@ -3897,10 +4043,22 @@ fn list_message(
                 w.control.items.len()
             };
             w.control.items.insert(index, (text, data, wide));
+            lb_insert_row(w, index, 0);
             for marked in w.control.marked.iter_mut().filter(|m| **m >= index) {
                 *marked += 1;
             }
+            let variable = lb_variable(w);
             drop(shared);
+            // A variable owner-drawn list asks how high the item is
+            // (#997: as it is added, by its place in the list).
+            if variable {
+                let height = lb_measure(ctx, memory, hwnd, index as i32, lparam);
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    if let Some(row) = w.control.row_heights.get_mut(index) {
+                        *row = height;
+                    }
+                }
+            }
             redraw(ctx, hwnd);
             index as u32
         }
@@ -3909,6 +4067,9 @@ fn list_message(
             let w = shared.gui.window_mut(hwnd)?;
             if (wparam as usize) < w.control.items.len() {
                 w.control.items.remove(wparam as usize);
+                if (wparam as usize) < w.control.row_heights.len() {
+                    w.control.row_heights.remove(wparam as usize);
+                }
                 if w.control.selected >= w.control.items.len() as i32 {
                     w.control.selected = -1;
                 }
@@ -3928,6 +4089,7 @@ fn list_message(
         0x0184 => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.items.clear();
+                w.control.row_heights.clear();
                 w.control.selected = -1;
                 w.control.caret_item = 0;
                 w.control.marked.clear();
@@ -4102,8 +4264,7 @@ fn list_message(
                 if w.control.combo_of != 0 {
                     // (A combo box sends it with each selection: its
                     // list scrolls no further than its last rows, #861.)
-                    let rows = (client_size(w).1 / lb_item_height(w)).max(1);
-                    w.control.top = w.control.top.min(w.control.items.len() as i32 - rows).max(0);
+                    w.control.top = w.control.top.min(lb_last_top(w)).max(0);
                 }
             }
             redraw(ctx, hwnd);
@@ -4133,7 +4294,9 @@ fn list_message(
                 None => err,
             }
         }
-        0x01A1 => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_item_height(w) as u32)?,
+        // LB_GETITEMHEIGHT: a variable list's item's own (LB_ERR past
+        // its items), #997.
+        0x01A1 => ctx.shared.borrow().gui.window(hwnd).map(|w| if lb_variable(w) && wparam as usize >= w.control.items.len() { err } else { lb_row_height(w, wparam as i32) as u32 })?,
         // LB_GETITEMRECT: the item's row across the client area (#859:
         // 0 0 129 16 for the first of a list 129 wide inside its bar;
         // run 50364178613).
@@ -4144,9 +4307,8 @@ fn list_message(
                 if wparam as usize >= w.control.items.len() {
                     return Some(err);
                 }
-                let height = lb_item_height(w);
-                let top = (wparam as i32 - w.control.top) * height;
-                Rect::new(0, top, client_size(w).0, top + height)
+                let top = lb_row_top(w, wparam as i32);
+                Rect::new(0, top, client_size(w).0, top + lb_row_height(w, wparam as i32))
             };
             if lparam != 0 {
                 let _ = gdi::write_rect(memory, lparam, rect);
@@ -4161,10 +4323,36 @@ fn list_message(
                 return Some(err);
             }
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.item_height = height;
+                // (A variable list's item alone, #997.)
+                if lb_variable(w) {
+                    let Some(row) = w.control.row_heights.get_mut(wparam as usize).filter(|_| (wparam as usize) < w.control.items.len()) else {
+                        return Some(err);
+                    };
+                    *row = height;
+                } else {
+                    w.control.item_height = height;
+                }
             }
             redraw(ctx, hwnd);
             0
+        }
+        // LB_ITEMFROMPOINT: the item under the point of the client area,
+        // HIWORD 1 for a point outside it (taken as the nearest point
+        // inside) or under the last item (#997, run 50504955567).
+        0x01A9 => {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(hwnd)?;
+            let (cw, ch) = client_size(w);
+            let (x, y) = (lo(lparam), hi(lparam));
+            let outside = x < 0 || y < 0 || x >= cw || y >= ch;
+            let index = lb_item_from_point(w, y.clamp(0, (ch - 1).max(0)));
+            if outside {
+                (index as u32 & 0xFFFF) | 0x1_0000
+            } else if index < 0 {
+                ((w.control.items.len() as u32).wrapping_sub(1) & 0xFFFF) | 0x1_0000
+            } else {
+                index as u32
+            }
         }
         0x018D => 0,
         _ => return None,
@@ -4285,6 +4473,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 let Some(w) = shared.gui.window_mut(list) else { return u32::MAX };
                 let at = if index < 0 { w.control.items.len() } else { (index as usize).min(w.control.items.len()) };
                 w.control.items.insert(at, (text, data, wide_text));
+                lb_insert_row(w, at, 0);
                 at
             };
             redraw(ctx, hwnd);
@@ -4377,8 +4566,7 @@ fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
         if lb_multi(w) {
             w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
         }
-        let (_, ch) = client_size(w);
-        let visible = (ch / lb_item_height(w)).max(1);
+        let visible = lb_rows_shown(w);
         if index >= 0 && index < w.control.top {
             w.control.top = index;
         } else if index >= w.control.top + visible {
@@ -4527,8 +4715,7 @@ fn listbox_proc(
             let index = {
                 let shared = ctx.shared.borrow();
                 let w = shared.gui.window(hwnd);
-                w.map(|w| w.control.top + hi(lparam) / lb_item_height(w))
-                    .unwrap_or(-1)
+                w.map(|w| lb_item_from_point(w, hi(lparam))).unwrap_or(-1)
             };
             let count = ctx
                 .shared
@@ -5344,6 +5531,12 @@ fn combo_list_item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     if let Some(set) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.control.row_height).filter(|&h| h > 0) {
         return set;
     }
+    combo_font_row_height(ctx, hwnd)
+}
+
+/// A combo box's rows' height by its font alone (what WM_MEASUREITEM
+/// offers a variable one's items, #997).
+fn combo_font_row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     combo_list_font(ctx, hwnd).map_or_else(|| LB_ITEM_HEIGHT.max(control_face(ctx, hwnd).height), |(_, font)| font.text_metrics().height.max(1))
 }
 
@@ -5416,7 +5609,12 @@ fn combo_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pressed
         let selected = part_send(ctx, memory, list, 0x0188, 0, 0) as i32;
         part_send(ctx, memory, list, 0x0197, selected.max(0) as u32, 0);
     }
-    let item_height = (part_send(ctx, memory, list, 0x01A1, 0, 0) as i32).max(1);
+    // (A variable one's: its first item's, #997: five items, the first
+    // 10 high, drop 52 high whatever the others.)
+    let item_height = match part_send(ctx, memory, list, 0x01A1, 0, 0) as i32 {
+        h if h > 0 => h,
+        _ => combo_list_item_height(ctx, hwnd),
+    };
     let count = part_send(ctx, memory, list, 0x018B, 0, 0) as i32;
     let height = combo_drop_height(room, count, item_height, style & CBS_NOINTEGRALHEIGHT == 0, combo_min_visible(ctx, hwnd));
     let closed = combo_closed_height(ctx, hwnd);
@@ -5522,8 +5720,7 @@ fn combo_close(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, accept
 
 /// The item of a list box under `y` of its client area (-1: none).
 fn lb_row_at(window: &crate::win32::GuestWindow, y: i32) -> i32 {
-    let index = window.control.top + y.max(0) / lb_item_height(window).max(1);
-    if y >= 0 && (index as usize) < window.control.items.len() { index } else { -1 }
+    if y < 0 { -1 } else { lb_item_from_point(window, y) }
 }
 
 /// The pointer in a combo box's dropped list (#861, scripts/
@@ -5631,13 +5828,8 @@ fn combo_proc(
             return combo_select(ctx, memory, hwnd, wparam);
         }
         let result = part_send(ctx, memory, list, lb, wparam, lparam);
-        // An item added to a variable owner-drawn combo: its parent is
-        // asked how high it is (#941). (OTW's rows are one height: the
-        // last answer's.)
-        if matches!(lb, 0x0180 | 0x0181) && result != u32::MAX && window_style(ctx, hwnd) & CBS_OWNERDRAWVARIABLE != 0 {
-            let rows = combo_measure(ctx, memory, hwnd, result as i32, combo_list_item_height(ctx, hwnd), lparam);
-            set_combo_rows(ctx, memory, hwnd, rows);
-        }
+        // (An item added to a variable owner-drawn combo: its list asks
+        // the combo's parent how high it is, #941, #997.)
         match lb {
             // CB_RESETCONTENT: the field is empty too.
             0x0184 => combo_show_selected(ctx, memory, hwnd),
@@ -5946,6 +6138,8 @@ fn combo_proc(
             }
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
+        // CB_SETITEMHEIGHT of a variable one's item (#997: returns 0).
+        0x0153 if window_style(ctx, hwnd) & CBS_OWNERDRAWVARIABLE != 0 && list != hwnd => part_send(ctx, memory, list, 0x01A0, wparam, lparam),
         // CB_SETITEMHEIGHT of the rows (#941).
         0x0153 => {
             set_combo_rows(ctx, memory, hwnd, lparam as i32);
@@ -5972,7 +6166,10 @@ fn combo_proc(
             0
         }
         // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's (#569).
-        0x0154 => if wparam as i32 == -1 { combo_field_height(ctx, hwnd) as u32 } else { combo_list_item_height(ctx, hwnd) as u32 },
+        // A variable one's, each item's (#997: LB_ERR past its items).
+        0x0154 if wparam as i32 == -1 => combo_field_height(ctx, hwnd) as u32,
+        0x0154 if window_style(ctx, hwnd) & CBS_OWNERDRAWVARIABLE != 0 && list != hwnd => part_send(ctx, memory, list, 0x01A1, wparam, 0),
+        0x0154 => combo_list_item_height(ctx, hwnd) as u32,
         // CB_SHOWDROPDOWN, CB_GETDROPPEDSTATE.
         0x014F => {
             if wparam != 0 {

@@ -103,6 +103,9 @@ pub(super) struct Program<'a> {
     /// What the window answers WM_MEASUREITEM (None: DefWindowProc's,
     /// the height it was given).
     pub measure: Option<u32>,
+    /// user940.c's `vary` (#997): the window answers WM_MEASUREITEM 20
+    /// for a field, 10 + 6 x the item's number for an item, and says so.
+    pub vary: bool,
 }
 
 impl GuestMemory for Program<'_> {
@@ -129,6 +132,15 @@ impl GuestMemory for Program<'_> {
                     let field = |memory: &mut Sparse, at: u32| memory.read_u32(lparam + at).unwrap_or(0);
                     let fields = [0, 4, 8, 16].map(|at| field(&mut self.memory, at));
                     self.log.push(format!("the window: WM_MEASUREITEM type {} id {} item {}, height {}", fields[0], fields[1], fields[2] as i32, fields[3]));
+                    if self.vary {
+                        let item = fields[2] as i32;
+                        let height = if item < 0 { 20 } else { 10 + 6 * item as u32 };
+                        if let Some(line) = self.log.last_mut() {
+                            line.push_str(&format!(", answered {height}"));
+                        }
+                        self.memory.write_u32(lparam + 16, height);
+                        return Some(1);
+                    }
                     if let Some(height) = self.measure {
                         self.memory.write_u32(lparam + 16, height);
                         return Some(1);
@@ -196,7 +208,7 @@ pub(super) fn context() -> ApiContext {
 }
 
 pub(super) fn program(ctx: &ApiContext) -> Program<'_> {
-    Program { ctx, memory: Sparse::new(4), log: Vec::new(), combo_log: false, measure: None }
+    Program { ctx, memory: Sparse::new(4), log: Vec::new(), combo_log: false, measure: None, vary: false }
 }
 
 /// The probe's combo box of `style`, its list and edit subclassed:
@@ -1487,4 +1499,103 @@ fn a_combo_boxs_list_is_a_child_of_the_desktop() {
             }
         }
     }
+}
+
+/// #997: a variable owner-drawn combo box and list box keep each item's
+/// height, as user940.c's "997" lines say: each item added is measured
+/// (by its place: an item inserted at 1 is item 1), CB_GETITEMHEIGHT and
+/// LB_GETITEMHEIGHT give each item's (LB_ERR past them), the rows stack
+/// from the top item (above it, negative), LB_ITEMFROMPOINT walks them,
+/// CB_SETITEMHEIGHT sets one item's; the dropped list is as high as the
+/// items would be at the first one's height.
+#[test]
+fn a_variable_owner_drawn_list_keeps_each_items_height() {
+    let lines: Vec<&str> = USER994.lines().skip_while(|line| !line.starts_with("997 ")).skip(1).take_while(|line| line.starts_with("  ")).collect();
+    let ctx = context();
+    let mut program = program(&ctx);
+    program.vary = true;
+    let mut here = Vec::new();
+    let params = CreateParams { class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3 | 0x20 | 0x200, x: 10, y: 150, width: 150, height: 120, parent: TOP, menu: 40, wide: true, ..Default::default() };
+    let combo = user::create_window(&ctx, &mut program, params);
+    let list = ctx.shared.borrow().gui.window(combo).map(|w| w.control.combo_list).unwrap();
+    for i in 0..4 {
+        send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+    }
+    here.extend(program.log.drain(..).filter(|line| line.contains("WM_MEASUREITEM")).map(|line| format!("  {line}")));
+    here.push("  CB_INSERTSTRING 1:".into());
+    send_text(&mut program, combo, 0x014A, 1, "inserted");
+    here.extend(program.log.drain(..).filter(|line| line.contains("WM_MEASUREITEM")).map(|line| format!("  {line}")));
+    program.vary = false;
+    let mut line = format!("   CB_GETITEMHEIGHT -1 {}", send(&ctx, &mut program, combo, 0x0154, u32::MAX, 0) as i32);
+    for i in 0..6 {
+        line += &format!(", {i} {}", send(&ctx, &mut program, combo, 0x0154, i, 0) as i32);
+    }
+    here.push(line);
+    let mut line = "   LB_GETITEMHEIGHT of the list".to_string();
+    for i in 0..6 {
+        line += &format!(", {i} {}", send(&ctx, &mut program, list, 0x01A1, i, 0) as i32);
+    }
+    here.push(line);
+    let rect = |program: &mut Program<'_>, i: u32| {
+        let got = send(&ctx, program, list, 0x0198, i, BUFFER) as i32;
+        if got == -1 {
+            return (true, "0 0 0 0".to_string());
+        }
+        let r: Vec<i32> = (0..4).map(|k| program.memory.read_u32(BUFFER + 4 * k).unwrap() as i32).collect();
+        (false, format!("{} {} {} {}", r[0], r[1], r[2], r[3]))
+    };
+    for pass in 0..2 {
+        if pass == 1 {
+            let returned = send(&ctx, &mut program, combo, 0x0153, 2, 30) as i32;
+            // (The probe's printf asked CB_GETITEMHEIGHT before
+            // CB_SETITEMHEIGHT: its arguments right to left.)
+            here.push(format!("  CB_SETITEMHEIGHT 2 to 30 returned {returned}, then CB_GETITEMHEIGHT 2 16, 3 22"));
+            assert_eq!(send(&ctx, &mut program, combo, 0x0154, 2, 0), 30);
+        }
+        send(&ctx, &mut program, combo, 0x014F, 1, 0);
+        let (lr, cr, (cw, ch)) = {
+            let gui = &ctx.shared.borrow().gui;
+            (user::window_screen_rect(gui, list), user::window_screen_rect(gui, combo), gui.window(list).map(user::client_size).unwrap())
+        };
+        let top = send(&ctx, &mut program, list, 0x018E, 0, 0) as i32;
+        let mut line = format!("   dropped: the list at {} {} {} {} of the combo box, client {cw} x {ch}, LB_GETTOPINDEX {top}; LB_GETITEMRECT", lr.left - cr.left, lr.top - cr.top, lr.right - cr.left, lr.bottom - cr.top);
+        for i in 0..6 {
+            let (err, r) = rect(&mut program, i);
+            line += &format!(" {i}:{}{r}", if err { " (LB_ERR) " } else { " " });
+        }
+        here.push(line);
+        let mut line = "   LB_ITEMFROMPOINT".to_string();
+        for y in [5, 15, 25, 40, 60, 75, 90] {
+            line += &format!(" y {y}: {:08x}", send(&ctx, &mut program, list, 0x01A9, 0, (y << 16) | 10));
+        }
+        here.push(line);
+        send(&ctx, &mut program, list, 0x0197, 3, 0);
+        let top = send(&ctx, &mut program, list, 0x018E, 0, 0) as i32;
+        let (_, three) = rect(&mut program, 3);
+        let (_, one) = rect(&mut program, 1);
+        here.push(format!("   LB_SETTOPINDEX 3: LB_GETTOPINDEX {top}, LB_GETITEMRECT 3 {three}, 1 {one}"));
+        send(&ctx, &mut program, combo, 0x014F, 0, 0);
+    }
+    // A list box of its own.
+    here.push("  a LISTBOX, LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT, 150 x 100, four items:".into());
+    program.vary = true;
+    program.log.clear();
+    let params = CreateParams { class: "ListBox".into(), style: WS_CHILD | WS_VISIBLE | 0x20 | 0x40 | 0x100, x: 200, y: 10, width: 150, height: 100, parent: TOP, menu: 41, wide: true, ..Default::default() };
+    let lb = user::create_window(&ctx, &mut program, params);
+    for _ in 0..4 {
+        send_text(&mut program, lb, 0x0180, 0, "x");
+    }
+    here.extend(program.log.drain(..).filter(|line| line.contains("WM_MEASUREITEM")).map(|line| format!("  {line}")));
+    let mut line = "   LB_GETITEMHEIGHT".to_string();
+    for i in 0..4 {
+        line += &format!(" {i} {}", send(&ctx, &mut program, lb, 0x01A1, i, 0) as i32);
+    }
+    line += "; LB_GETITEMRECT";
+    for i in 0..4 {
+        send(&ctx, &mut program, lb, 0x0198, i, BUFFER);
+        let r: Vec<i32> = (0..4).map(|k| program.memory.read_u32(BUFFER + 4 * k).unwrap() as i32).collect();
+        line += &format!(" {i}: {} {} {} {}", r[0], r[1], r[2], r[3]);
+    }
+    here.push(line);
+    assert_eq!(here, lines);
 }
