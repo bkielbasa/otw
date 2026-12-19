@@ -289,7 +289,13 @@ fn an_instance_allocates_only_its_six_corners() {
     // of them the test drew 140 for each shader and took 7 s, #937; with
     // 4 and 24 the two or three times a growing list is moved in between
     // were more than the tenth of an allocation allowed.)
+    // The test threads are reused, and what an earlier test on this thread
+    // left (a band's scratch, #394) decides how much the first draws must
+    // grow: a draw of the larger count first leaves the steady state that
+    // the two counted draws compare (without it brush_image once counted
+    // 6.95 an instance on a loaded h13, 2026-12-19).
     for case in cases() {
+        allocations(&case, 50);
         let few = allocations(&case, 10);
         let many = allocations(&case, 50);
         let per_instance = (many - few) as f64 / 40.0;
