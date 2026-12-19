@@ -351,7 +351,14 @@ pub fn injected_events(gui: &GuiState, input: Injected) -> Vec<RawInput> {
     match input {
         Injected::Key { vk, scan, flags } => vec![injected_key(gui, vk, scan, flags).0],
         Injected::Mouse { dx, dy, data, flags } => {
-            let (x, y) = if flags & 0x8000 != 0 {
+            // (dx and dy are a move's alone: a button or the wheel
+            // without MOUSEEVENTF_MOVE is where the cursor is, whatever
+            // they hold. The MIRROR guest's drag presses with the
+            // absolute point left in them and Windows presses under the
+            // cursor: run 50468588074, #845.)
+            let (x, y) = if flags & 1 == 0 {
+                gui.cursor
+            } else if flags & 0x8000 != 0 {
                 let (w, h) = gui.screen;
                 ((dx as i64 * i64::from(w.max(1)) / 65536) as i32, (dy as i64 * i64::from(h.max(1)) / 65536) as i32)
             } else {
@@ -859,6 +866,13 @@ mod tests {
         assert_eq!(absolute, vec![RawInput::Move { x: 400, y: 300 }, RawInput::Wheel { x: 400, y: 300, delta: -120, horizontal: false }]);
         let unicode = injected_events(&gui, Injected::Key { vk: 0, scan: 0x17C, flags: 4 });
         assert_eq!(unicode, vec![RawInput::Key { vk: 0xE7, down: true, ch: Some(0x17C), origin: None, given: Some((0, false)) }]);
+        // A button alone is under the cursor, whatever dx and dy hold
+        // (the MIRROR guest's drag leaves the absolute point in them;
+        // Windows pressed on the header's divider, run 50468588074).
+        let press = injected_events(&gui, Injected::Mouse { dx: 30000, dy: 20000, data: 0, flags: 0x2 });
+        assert_eq!(press, vec![RawInput::Button { x: 10, y: 20, button: 0, down: true }]);
+        let wheel = injected_events(&gui, Injected::Mouse { dx: 30000, dy: 20000, data: 120, flags: 0x8800 });
+        assert_eq!(wheel, vec![RawInput::Wheel { x: 10, y: 20, delta: 120, horizontal: false }]);
         // #831: what the hooks and a desktop are told: injected, the time
         // and dwExtraInfo, and how far a relative move goes (the move
         // alone, not the click with it; not a move to a point).
