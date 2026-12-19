@@ -3912,38 +3912,18 @@ fn list_message(
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.items.clear();
                 w.control.selected = -1;
+                w.control.caret_item = 0;
                 w.control.marked.clear();
                 w.control.top = 0;
             }
             redraw(ctx, hwnd);
             0
         }
-        0x0186 => {
-            let mut shared = ctx.shared.borrow_mut();
-            let w = shared.gui.window_mut(hwnd)?;
-            let index = wparam as i32;
-            if index >= w.control.items.len() as i32 {
-                return Some(err);
-            }
-            w.control.selected = index;
-            if lb_multi(w) {
-                w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
-            }
-            let (_, ch) = client_size(w);
-            let visible = (ch / lb_item_height(w)).max(1);
-            if index >= 0 && index < w.control.top {
-                w.control.top = index;
-            } else if index >= w.control.top + visible {
-                w.control.top = index - visible + 1;
-            }
-            drop(shared);
-            redraw(ctx, hwnd);
-            if index < 0 {
-                err
-            } else {
-                index as u32
-            }
-        }
+        // LB_SETCURSEL: a list of several selected answers LB_ERR and
+        // changes nothing (#939, scripts/windows-oracle/user940.c, run
+        // 50496517569).
+        0x0186 if ctx.shared.borrow().gui.window(hwnd).is_some_and(lb_multi) => err,
+        0x0186 => lb_select(ctx, hwnd, wparam as i32)?,
         // LB_SETSEL (select?, index; -1: every item): a list of several
         // selected items marks or unmarks it.
         0x0185 => {
@@ -3958,8 +3938,10 @@ fn list_message(
                     if lparam as i32 != -1 {
                         w.control.selected = lparam as i32;
                     }
-                } else if wparam != 0 {
-                    w.control.selected = lparam as i32;
+                } else {
+                    // (A single-selection list: LB_ERR, nothing changes,
+                    // #939, run 50496517569.)
+                    return Some(err);
                 }
             }
             redraw(ctx, hwnd);
@@ -4005,26 +3987,33 @@ fn list_message(
             redraw(ctx, hwnd);
             0
         }
-        // LB_GETCARETINDEX, LB_SETCARETINDEX.
-        0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| w.control.selected as u32)?,
+        // LB_GETCARETINDEX, LB_SETCARETINDEX (#939: Windows Server 2022
+        // and 2025, scripts/windows-oracle/combo861.c, run 50479193008,
+        // and user940.c, run 50496517569). A list of several selected
+        // moves its caret (LB_GETCURSEL says it too). A single-selection
+        // one, a combo box's list too, moves it only while nothing is
+        // selected (the combo sends it after LB_SETCURSEL -1 as its edit
+        // is typed in, #861); with an item selected, which is the caret,
+        // it answers LB_ERR and changes nothing.
+        0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_caret(w) as u32)?,
         0x019E => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                // (A combo box's list keeps its selection: the combo
-                // sends this after LB_SETCURSEL -1 as its edit is typed
-                // in, and CB_GETCURSEL stays -1, #861.)
-                if (wparam as usize) < w.control.items.len() && w.control.combo_of == 0 {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let w = shared.gui.window_mut(hwnd)?;
+                if wparam as usize >= w.control.items.len() || (!lb_multi(w) && w.control.selected >= 0) {
+                    return Some(err);
+                }
+                if lb_multi(w) {
                     w.control.selected = wparam as i32;
+                } else {
+                    w.control.caret_item = wparam as i32;
                 }
             }
             redraw(ctx, hwnd);
             0
         }
-        0x0188 => ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .map(|w| w.control.selected as u32)?,
+        // LB_GETCURSEL: a list of several selected says its caret.
+        0x0188 => ctx.shared.borrow().gui.window(hwnd).map(|w| if lb_multi(w) { lb_caret(w) as u32 } else { w.control.selected as u32 })?,
         0x0189 => {
             let text = ctx
                 .shared
@@ -4341,6 +4330,48 @@ const LBS_EXTENDEDSEL: u32 = 0x800;
 
 /// A list box whose items are selected several at once
 /// (LBS_MULTIPLESEL, LBS_EXTENDEDSEL): `control.marked` holds them.
+/// A list box's caret item (LB_GETCARETINDEX): its selected item (a list
+/// of several selected: the one it last moved to), else where the caret
+/// was left (#939: LB_SETCURSEL -1 leaves it on the item that was
+/// selected; LB_SETCARETINDEX moves it while nothing is selected).
+fn lb_caret(w: &crate::win32::GuestWindow) -> i32 {
+    if w.control.selected >= 0 {
+        w.control.selected
+    } else {
+        w.control.caret_item.min(w.control.items.len() as i32 - 1).max(0)
+    }
+}
+
+/// LB_SETCURSEL's work, also a list of several selected moving to an
+/// item with the keys: `index` selected (-1: none; the caret stays where
+/// the selection was) and scrolled to. LB_ERR for none or an item that
+/// is not there.
+fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let w = shared.gui.window_mut(hwnd)?;
+        if index >= w.control.items.len() as i32 {
+            return Some(u32::MAX);
+        }
+        if index < 0 && w.control.selected >= 0 {
+            w.control.caret_item = w.control.selected;
+        }
+        w.control.selected = index;
+        if lb_multi(w) {
+            w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
+        }
+        let (_, ch) = client_size(w);
+        let visible = (ch / lb_item_height(w)).max(1);
+        if index >= 0 && index < w.control.top {
+            w.control.top = index;
+        } else if index >= w.control.top + visible {
+            w.control.top = index - visible + 1;
+        }
+    }
+    redraw(ctx, hwnd);
+    Some(if index < 0 { u32::MAX } else { index as u32 })
+}
+
 pub fn lb_multi(w: &crate::win32::GuestWindow) -> bool {
     !is_combo_window(w) && w.class.eq_ignore_ascii_case("ListBox") && w.style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0
 }
@@ -4528,7 +4559,7 @@ fn listbox_proc(
                 _ => return 0,
             };
             if next != selected && next >= 0 {
-                list_message(ctx, memory, hwnd, 0x0186, next as u32, 0, true);
+                lb_select(ctx, hwnd, next);
                 if window_style(ctx, hwnd) & 0x1 != 0 {
                     notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
                 }

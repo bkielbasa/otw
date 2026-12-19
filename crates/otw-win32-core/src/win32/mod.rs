@@ -720,6 +720,9 @@ pub struct ControlState {
     /// LISTBOX with LBS_MULTIPLESEL or LBS_EXTENDEDSEL: the items
     /// selected, in order (`selected` is then the caret item).
     pub marked: Vec<usize>,
+    /// LISTBOX of single selection: its caret item while none is
+    /// selected (LB_GETCARETINDEX; the selected item is the caret), #939.
+    pub caret_item: i32,
     pub top: i32,
     pub limit: u32,
     pub modified: bool,

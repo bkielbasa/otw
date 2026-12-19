@@ -1159,3 +1159,62 @@ fn an_owner_drawn_combo_boxs_list_is_owner_drawn_too() {
         assert!(section_of(DROP, kind).iter().any(|l| *l == line), "{kind}: {line}");
     }
 }
+
+/// scripts/windows-oracle/user940.c's output (Windows Server 2025, run
+/// 50496517569): #938, #939, #941 and the rest of #940's probe.
+pub(super) const USER940: &str = include_str!("../testdata/user940-windows.txt");
+
+/// #939: a list box's caret, as user940.c's "the caret" lines say. A
+/// single-selection list moves its caret with LB_SETCARETINDEX only
+/// while nothing is selected, and LB_SETCURSEL -1 leaves it where the
+/// selection was; LB_SETSEL answers LB_ERR there. A list of several
+/// selected moves its caret (LB_GETCURSEL says it), and answers
+/// LB_SETCURSEL with LB_ERR. A combo box's list is a single-selection
+/// list: its LB_SETCARETINDEX moves the caret once its edit was typed
+/// in (LB_SETCURSEL -1).
+#[test]
+fn a_list_boxs_caret_is_as_on_windows() {
+    let lines: Vec<&str> = USER940.lines().skip_while(|line| *line != " the caret (#939):").skip(1).take_while(|line| line.starts_with("  ")).collect();
+    let ctx = context();
+    let mut program = program(&ctx);
+    for (name, style) in [("LBS_NOTIFY", 1), ("LBS_NOTIFY | LBS_EXTENDEDSEL", 1 | 0x800), ("LBS_NOTIFY | LBS_MULTIPLESEL", 1 | 0x8)] {
+        let params = CreateParams { class: "ListBox".into(), style: WS_CHILD | WS_VISIBLE | style, x: 200, y: 10, width: 150, height: 100, parent: TOP, menu: 41, wide: true, ..Default::default() };
+        let list = user::create_window(&ctx, &mut program, params);
+        for _ in 0..5 {
+            send_text(&mut program, list, 0x0180, 0, "x");
+        }
+        let mut lb = |msg: u32, wparam: u32, lparam: u32| send(&ctx, &mut program, list, msg, wparam, lparam) as i32;
+        let mut here = vec![format!("  a list box ({name}), 5 items:")];
+        let (cur, caret) = (lb(0x0188, 0, 0), lb(0x019F, 0, 0));
+        here.push(format!("   at first: LB_GETCURSEL {cur}, LB_GETCARETINDEX {caret}"));
+        let r = lb(0x019E, 2, 0);
+        let (cur, caret, sel) = (lb(0x0188, 0, 0), lb(0x019F, 0, 0), lb(0x0187, 2, 0));
+        here.push(format!("   LB_SETCARETINDEX 2 returns {r}: LB_GETCURSEL {cur}, LB_GETCARETINDEX {caret}, LB_GETSEL 2 {sel}"));
+        for (what, msg, wparam, lparam) in [("LB_SETCURSEL 1", 0x0186, 1, 0), ("LB_SETSEL TRUE 3", 0x0185, 1, 3), ("LB_SETCARETINDEX 4", 0x019E, 4, 0)] {
+            let r = lb(msg, wparam, lparam);
+            let (cur, caret) = (lb(0x0188, 0, 0), lb(0x019F, 0, 0));
+            here.push(format!("   {what} returns {r}: LB_GETCURSEL {cur}, LB_GETCARETINDEX {caret}"));
+        }
+        let r = lb(0x019E, 9, 0);
+        let caret = lb(0x019F, 0, 0);
+        here.push(format!("   LB_SETCARETINDEX 9 returns {r}: LB_GETCARETINDEX {caret}"));
+        let r = lb(0x0186, u32::MAX, 0);
+        let (cur, caret) = (lb(0x0188, 0, 0), lb(0x019F, 0, 0));
+        here.push(format!("   LB_SETCURSEL -1 returns {r}: LB_GETCURSEL {cur}, LB_GETCARETINDEX {caret}"));
+        let at = lines.iter().position(|line| *line == here[0]).unwrap();
+        assert_eq!(here, lines[at..at + here.len()], "{name}");
+    }
+    // The combo box's list, its edit typed in.
+    let (combo, edit, list) = combo(&mut program, 2);
+    for item in ["first", "second", "third"] {
+        send_text(&mut program, combo, 0x0143, 0, item);
+    }
+    send(&ctx, &mut program, combo, 0x014E, 1, 0);
+    send(&ctx, &mut program, edit, WM_CHAR, u32::from(b'z'), 1);
+    let state = |program: &mut Program<'_>| (send(&ctx, program, combo, 0x0147, 0, 0) as i32, send(&ctx, program, list, 0x019F, 0, 0) as i32);
+    assert_eq!(state(&mut program), (-1, 0));
+    assert!(lines.contains(&"   so: dropped 0, CB_GETCURSEL -1, LB_GETCARETINDEX 0, LB_GETTOPINDEX 0, the list visible 0 at -110 -226 40 -144 of the combo box, client 148 x 80, GetCapture none, focus none"));
+    assert_eq!(send(&ctx, &mut program, list, 0x019E, 2, 0), 0);
+    assert!(lines.contains(&"   LB_GETCURSEL -1; LB_SETCARETINDEX 2 to the list returns 0:"));
+    assert_eq!(state(&mut program), (-1, 2), "CB_GETCURSEL -1, LB_GETCARETINDEX 2");
+}
