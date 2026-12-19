@@ -80,8 +80,29 @@ std::thread_local! {
     static OFFSET_US: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
+std::thread_local! {
+    /// The moment a unit test stopped its own thread's clock at ([`stop`]).
+    static STOPPED_US: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// A unit test stops the clock ([`now_us`], and the local time made from
+/// it) for its own thread: it stays at this moment, or where the test
+/// sets it. For a test that compares two things made from the time, the
+/// shell's two paints with the taskbar's clock: painted either side of
+/// the minute's change, 44 pixels of the clock differed (#909).
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
+pub fn stop() {
+    let now = now_us();
+    STOPPED_US.with(|s| s.set(Some(now)));
+}
+
 /// Now, in Unix microseconds (UTC).
 pub fn now_us() -> i64 {
+    #[cfg(all(feature = "std", any(test, feature = "testing")))]
+    if let Some(at) = STOPPED_US.with(|s| s.get()) {
+        return at;
+    }
     let host = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as i64).unwrap_or(0);
     #[cfg(feature = "std")]
     return host + OFFSET_US.with(|o| o.get());
@@ -99,6 +120,12 @@ pub fn now_secs() -> i64 {
 pub fn set_now_us(unix_us: i64) -> bool {
     #[cfg(feature = "std")]
     {
+        // (A test's stopped clock is set where it stands.)
+        #[cfg(any(test, feature = "testing"))]
+        if STOPPED_US.with(|s| s.get()).is_some() {
+            STOPPED_US.with(|s| s.set(Some(unix_us)));
+            return true;
+        }
         let host = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros() as i64).unwrap_or(0);
         OFFSET_US.with(|o| o.set(unix_us - host));
         true
@@ -246,6 +273,30 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #909: a test's stopped clock stays where it is, however long the
+    /// test takes, on its own thread only, and is set where it stands.
+    #[test]
+    fn a_tests_stopped_clock_stands_still_on_its_own_thread() {
+        let before = now_us();
+        stop();
+        let at = now_us();
+        assert!(at >= before);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(now_us(), at);
+        assert_eq!(local_now(), local_now());
+        // Another thread's clock goes on.
+        let other = std::thread::spawn(|| {
+            let first = now_us();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            now_us() - first
+        });
+        assert!(other.join().unwrap() >= 3_000);
+        // Set (SetSystemTime): there it stays.
+        assert!(set_now_us(at + 60_000_000));
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(now_us(), at + 60_000_000);
+    }
 
     #[test]
     fn the_calendar_goes_both_ways() {

@@ -21,6 +21,9 @@ impl Drop for Fixture {
 }
 
 fn fixture(tag: &str) -> Fixture {
+    // The taskbar has a clock: the test's own stands still, so that two
+    // paints of the shell show the same minute (#909).
+    crate::win32::clock::stop();
     let root = crate::win32::crt::TestDir::new(&format!("shell-{tag}")).kept();
     let source = root.join("source");
     std::fs::create_dir_all(&source).unwrap();
@@ -5318,8 +5321,59 @@ fn expected(frozen: &capture::Frozen, rect: Rect) -> Vec<u32> {
     out
 }
 
+/// Two paints are the same picture; where they are not, says where: the
+/// box of the pixels that differ and the first of them (#909), which a
+/// dump of two million pixels does not.
+fn assert_same_picture(got: &Surface, want: &Surface) {
+    assert_eq!((got.width, got.height), (want.width, want.height));
+    let w = got.width as usize;
+    let differing: Vec<usize> = (0..got.pixels.len()).filter(|&i| got.pixels[i] != want.pixels[i]).collect();
+    let Some(&first) = differing.first() else { return };
+    let (xs, ys) = (differing.iter().map(|i| i % w), differing.iter().map(|i| i / w));
+    panic!(
+        "{} pixels differ, in x {}..={} y {}..={}; the first at ({}, {}): {:#010x} against {:#010x}",
+        differing.len(),
+        xs.clone().min().unwrap(),
+        xs.max().unwrap(),
+        ys.clone().min().unwrap(),
+        ys.max().unwrap(),
+        first % w,
+        first / w,
+        got.pixels[first],
+        want.pixels[first]
+    );
+}
+
+/// #909: the taskbar's clock is painted from the time, so two paints of
+/// the shell either side of a minute's change are not the same picture.
+/// A test's own clock stands still (`fixture`), and the two are.
+#[test]
+fn the_tests_clock_stands_still_between_two_paints_of_the_shell() {
+    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let f = fixture("still-clock");
+    let now = crate::win32::clock::now_us();
+    let first = paint_top(&f.shell);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    assert_eq!(crate::win32::clock::now_us(), now);
+    assert_same_picture(&paint_top(&f.shell), &first);
+    // A minute on, the clock reads otherwise, and nothing else does.
+    crate::win32::clock::set_now_us(now + 60_000_000);
+    let later = paint_top(&f.shell);
+    let clock = f.shell.clock_rect();
+    let differ: Vec<(i32, i32)> = (0..later.height).flat_map(|y| (0..later.width).map(move |x| (x, y))).filter(|&(x, y)| later.get(x, y) != first.get(x, y)).collect();
+    assert!(!differ.is_empty(), "the minute shows");
+    assert!(differ.iter().all(|&(x, y)| clock.contains(x, y)), "only the clock changed: {clock:?}, {:?}", differ.first());
+    crate::win32::clock::set_now_us(now);
+    assert_same_picture(&paint_top(&f.shell), &first);
+}
+
 #[test]
 fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_and_noticed() {
+    // Its two paints have the tray's speaker, drawn from the system's
+    // mixer, which the tests of one process share: a sound test muting
+    // it between the two changed 22 or 34 pixels of the speaker (its
+    // waves, x 856..=862 y 680..=691) and nothing else (#909).
+    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut f = fixture("shot-region");
     // A program is in use.
     f.shell.focus_program();
@@ -5333,7 +5387,7 @@ fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_
     // keyboard and the pointer.
     let mut taken = Surface::new(1024, 700, 32);
     f.shell.paint(&mut taken, Layer::Top, &[]);
-    assert_eq!(taken.pixels, plain.pixels);
+    assert_same_picture(&taken, &plain);
     let frozen = screen_shot();
     f.shell.screen_taken(frozen.clone());
     assert!(f.shell.capturing() && f.shell.wants_keyboard());
