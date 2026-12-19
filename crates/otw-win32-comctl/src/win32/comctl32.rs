@@ -12363,6 +12363,9 @@ mod tests {
         let mut memory = Sparse::default();
         sheet_with_tabs(&ctx, &mut memory);
         assert_eq!(crate::win32::tabs::tab_images(&ctx, 0x510), (0, vec![-1, -1, -1]), "no icons: no image list");
+        // (No least width, 54 here (#968), for the one-letter titles to
+        // show the image's.)
+        tab_proc(&ctx, &mut memory, 0x510, 0x1331, 0, 0);
         let plain = crate::win32::tabs::tab_rects(&ctx, 0x510);
 
         let ctx = ApiContext::default();
@@ -12376,6 +12379,7 @@ mod tests {
         assert_eq!(tab_proc(&ctx, &mut memory, 0x510, 0x1302, 0, 0), list, "TCM_GETIMAGELIST");
         let kept = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| (l.width, l.height, l.images.len()));
         assert_eq!(kept, Some((16, 16, 2)));
+        tab_proc(&ctx, &mut memory, 0x510, 0x1331, 0, 0);
         let rects = crate::win32::tabs::tab_rects(&ctx, 0x510);
         assert_eq!(rects[0].width(), plain[0].width(), "A has no image");
         assert_eq!(rects[1].width(), plain[1].width() + 16 + 6, "B: its image and a padding");

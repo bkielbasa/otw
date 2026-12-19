@@ -36,9 +36,11 @@ const TCIF_IMAGE: u32 = 0x2;
 const TCIF_PARAM: u32 = 0x8;
 const TCIF_STATE: u32 = 0x10;
 
+const TCS_FLATBUTTONS: u32 = 0x0008;
 const TCS_BUTTONS: u32 = 0x0100;
 const TCS_MULTILINE: u32 = 0x0200;
 const TCS_FIXEDWIDTH: u32 = 0x0400;
+const TCS_FORCELABELLEFT: u32 = 0x0020;
 const TCS_OWNERDRAWFIXED: u32 = 0x2000;
 
 const TCN_SELCHANGE: u32 = -551i32 as u32;
@@ -57,9 +59,26 @@ const SCROLL_HEIGHT: i32 = 20;
 const SCROLL_STYLE: u32 = 0x5000_0000 | crate::win32::updown::UDS_HORZ;
 const SCROLL_ID: u32 = 1;
 
-/// Space either side of a label, and the default tab height.
+/// Space either side of a label.
 const PADDING: i32 = 6;
-const TAB_HEIGHT: i32 = 20;
+/// A tab's height over its font's, and over its images' (#968: Windows,
+/// `scripts/windows-oracle/tabs968.c`, run 50496630221, kept as
+/// `testdata/tabs968-windows.txt`: 21 in the default font, 16 high; 18
+/// in DEFAULT_GUI_FONT, 13; 35 with images 32 high).
+const TAB_OVER_FONT: i32 = 5;
+const TAB_OVER_IMAGE: i32 = 3;
+/// A TCS_FIXEDWIDTH tab's width without TCM_SETITEMSIZE (96 in the
+/// default font, DEFAULT_GUI_FONT and Tahoma 8 and 18).
+const FIXED_WIDTH: i32 = 96;
+/// The least width of a tab: this many of its font's average character
+/// widths and the padding either side (54 in the default font, 7 wide;
+/// 42 in DEFAULT_GUI_FONT, 5; 36, 78 and 120 for 4, 11 and 18).
+const MIN_WIDTH_CHARS: i32 = 6;
+/// The space between TCS_BUTTONS buttons, and with TCS_FLATBUTTONS; a
+/// button is this much higher than a tab.
+const BUTTON_GAP: i32 = 3;
+const FLAT_BUTTON_GAP: i32 = 10;
+const BUTTON_OVER_TAB: i32 = 3;
 
 #[derive(Clone, Debug, Default)]
 struct Tab {
@@ -78,7 +97,10 @@ pub struct Tabs {
     image_list: u32,
     /// TCM_SETITEMSIZE: width (fixed-width tabs) and height.
     item_size: (i32, i32),
-    min_width: i32,
+    /// TCM_SETMINTABWIDTH's minimum (None: the font's, as at first), and
+    /// whether the font's is in use (-1 was set).
+    min_width: Option<i32>,
+    min_default: bool,
     extended: u32,
     /// TCM_SETPADDING: space either side of a label (and above it).
     padding: (i32, i32),
@@ -92,7 +114,7 @@ pub struct Tabs {
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: 0, extended: 0, padding: (PADDING, 3), first: 0, updown: 0, scrolling: false }
+        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: None, min_default: true, extended: 0, padding: (PADDING, 3), first: 0, updown: 0, scrolling: false }
     }
 }
 
@@ -105,8 +127,43 @@ fn style(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
-fn tab_height(tabs: &Tabs) -> i32 {
-    if tabs.item_size.1 > 0 { tabs.item_size.1 } else { TAB_HEIGHT }
+/// The control's font's height and average character width, as
+/// GetTextMetrics has them; the System font's (16, 7) for a control
+/// given none, as Windows' (tabs917: "the font 16 high").
+fn font_metrics(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let shared = ctx.shared.borrow();
+    let font = shared.gui.window(hwnd).map_or(0, |w| w.font);
+    if let Some(truetype) = crate::win32::ttfont::handle_font(&shared, font) {
+        let tm = truetype.text_metrics();
+        return (tm.height, tm.average_width);
+    }
+    let face = if font == 0 {
+        gdi::LogFont { height: 16, width: 0, escapement: 0, weight: 700, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"System".to_vec() }.face()
+    } else {
+        shared.gdi.font(font).face()
+    };
+    (face.height, face.average_width())
+}
+
+/// The least width of a tab in the control's font (TCM_SETMINTABWIDTH's
+/// first answer).
+fn default_min_width(ctx: &ApiContext, hwnd: u32) -> i32 {
+    MIN_WIDTH_CHARS * font_metrics(ctx, hwnd).1 + 2 * PADDING
+}
+
+/// A tab's height: TCM_SETITEMSIZE's, else the font's and 5, or the
+/// images' and 3 when that is more.
+fn tab_height(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> i32 {
+    if tabs.item_size.1 > 0 {
+        return tabs.item_size.1;
+    }
+    let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(0, |list| list.height);
+    (font_metrics(ctx, hwnd).0 + TAB_OVER_FONT).max(if tabs.image_list != 0 { image + TAB_OVER_IMAGE } else { 0 })
+}
+
+/// A TCS_FIXEDWIDTH tab's width: TCM_SETITEMSIZE's, else 96.
+fn fixed_width(style: u32, tabs: &Tabs) -> Option<i32> {
+    (style & TCS_FIXEDWIDTH != 0).then(|| if tabs.item_size.0 > 0 { tabs.item_size.0 } else { FIXED_WIDTH })
 }
 
 /// Each label's width in the control's font.
@@ -132,27 +189,37 @@ fn label_widths(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<i32> {
 
 /// Each tab's rectangle were the tabs not scrolled, left to right along
 /// the top: the label in the control's font, the padding either side,
-/// and the image.
+/// and the image; no narrower than the least width. TCS_BUTTONS buttons
+/// start at the top, 3 higher than tabs and 3 apart (TCS_FLATBUTTONS:
+/// 10). Windows (#968, tabs968: labels 8, 44 and 128 wide in the
+/// default font make tabs 54, 56 and 140 wide and 21 high).
 fn places(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let style = style(ctx, hwnd);
     let widths = label_widths(ctx, hwnd, tabs);
-    let height = tab_height(tabs);
+    let height = tab_height(ctx, hwnd, tabs);
     let icon_width = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
+    let least = match tabs.min_width {
+        Some(least) if !tabs.min_default => least.max(0),
+        _ => default_min_width(ctx, hwnd),
+    };
+    let (top, height, gap) = if style & TCS_BUTTONS != 0 {
+        (0, height + BUTTON_OVER_TAB, if style & TCS_FLATBUTTONS != 0 { FLAT_BUTTON_GAP } else { BUTTON_GAP })
+    } else {
+        (2, height, 0)
+    };
     let mut x = 2;
     tabs.tabs
         .iter()
         .zip(widths)
         .map(|(tab, label)| {
-            let width = if style & TCS_FIXEDWIDTH != 0 && tabs.item_size.0 > 0 {
-                tabs.item_size.0
-            } else {
+            let width = fixed_width(style, tabs).unwrap_or_else(|| {
                 // An image takes its width and one more padding (the
                 // label's padding either side, and between image and label).
                 let image = if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
-                (label + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
-            };
-            let rect = Rect::new(x, 2, x + width, 2 + height);
-            x += width;
+                (label + 2 * tabs.padding.0 + image).max(least)
+            });
+            let rect = Rect::new(x, top, x + width, top + height);
+            x += width + gap;
             rect
         })
         .collect()
@@ -229,7 +296,7 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         });
         return;
     };
-    let (x, y) = (width - SCROLL_WIDTH, tab_height(&tabs) - SCROLL_HEIGHT);
+    let (x, y) = (width - SCROLL_WIDTH, tab_height(ctx, hwnd, &tabs) - SCROLL_HEIGHT);
     if updown == 0 {
         let params = user::CreateParams { class: "msctls_updown32".into(), style: SCROLL_STYLE, parent: hwnd, x, y, width: SCROLL_WIDTH, height: SCROLL_HEIGHT, menu: SCROLL_ID, ..Default::default() };
         updown = user::create_window(ctx, memory, params);
@@ -287,7 +354,7 @@ fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// for a text 36 wide, of one 54 wide 10 in).
 fn label_start(tabs: &Tabs, style: u32, tab: &Tab, rect: &Rect, label: i32, icon_width: i32) -> i32 {
     let image = tabs.image_list != 0 && tab.image >= 0;
-    if style & TCS_FIXEDWIDTH != 0 && tabs.item_size.0 > 0 && !image {
+    if fixed_width(style, tabs).is_some() && style & TCS_FORCELABELLEFT == 0 && !image {
         return rect.left + ((rect.width() - label) / 2).max(0);
     }
     rect.left + tabs.padding.0 + if image { icon_width + tabs.padding.0 } else { 0 }
@@ -394,7 +461,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         })
         .unwrap_or_default();
     let rects = rects(ctx, hwnd, &tabs);
-    let strip = tab_height(&tabs) + 2;
+    let strip = tab_height(ctx, hwnd, &tabs) + 2;
     let (font, truetype) = {
         let shared = ctx.shared.borrow();
         let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
@@ -643,7 +710,8 @@ pub fn current_tab(ctx: &ApiContext, hwnd: u32) -> i32 {
 /// How much taller and wider than its display area the control is, as
 /// TCM_ADJUSTRECT(TRUE) grows a rectangle: (left, top, right, bottom).
 pub fn frame_insets(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
-    let strip = with_tabs(ctx, hwnd, |t| tab_height(t)) + 2;
+    let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+    let strip = tab_height(ctx, hwnd, &tabs) + 2;
     (2, strip + 2, 2, 2)
 }
 
@@ -771,7 +839,8 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         0x130E => 1,
         // TCM_ADJUSTRECT (larger, RECT*): window rect <-> display area.
         0x1328 => {
-            let strip = with_tabs(ctx, hwnd, |t| tab_height(t)) + 2;
+            let tabs = with_tabs(ctx, hwnd, |t| t.clone());
+            let strip = tab_height(ctx, hwnd, &tabs) + 2;
             if let Some(r) = gdi::read_rect(memory, lparam) {
                 let adjusted = if wparam != 0 {
                     Rect::new(r.left - 2, r.top - strip - 2, r.right + 2, r.bottom + 2)
@@ -817,11 +886,28 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             }
             0
         }
-        // TCM_SETMINTABWIDTH: the old minimum.
+        // TCM_SETMINTABWIDTH: the old minimum, the font's until one is
+        // set; -1 the font's again, version 5 still answering the one
+        // set before, version 6 the font's (#968, tabs968: "0->54 -1->0
+        // 20->0 ..." and "0->54 -1->0 20->54 ...").
         0x1331 => {
-            let old = with_tabs(ctx, hwnd, |t| std::mem::replace(&mut t.min_width, lparam as i32) as u32);
+            let font = default_min_width(ctx, hwnd);
+            let themed = crate::win32::uxtheme::themed(ctx);
+            let old = with_tabs(ctx, hwnd, |t| {
+                let old = t.min_width.unwrap_or(font);
+                if lparam as i32 == -1 {
+                    t.min_default = true;
+                    if themed {
+                        t.min_width = None;
+                    }
+                } else {
+                    (t.min_width, t.min_default) = (Some(lparam as i32), false);
+                }
+                old
+            });
             sync_scroll(ctx, memory, hwnd);
-            old
+            invalidate(ctx, hwnd);
+            old as u32
         }
         // TCM_SETEXTENDEDSTYLE, TCM_GETEXTENDEDSTYLE
         0x1334 => with_tabs(ctx, hwnd, |t| {
@@ -931,8 +1017,9 @@ mod tests {
         tabs.tabs.push(Tab { text: text.clone(), image: 0, ..Tab::default() });
         tabs.tabs.push(Tab { text, image: -1, ..Tab::default() });
         let rects = rects(&ctx, hwnd, &tabs);
-        assert_eq!(rects[0].width(), label + 16 + 3 * 16);
-        assert_eq!(rects[1].width(), label + 2 * 16);
+        let least = default_min_width(&ctx, hwnd);
+        assert_eq!(rects[0].width(), (label + 16 + 3 * 16).max(least));
+        assert_eq!(rects[1].width(), (label + 2 * 16).max(least));
         assert_eq!(rects[1].left, rects[0].right);
     }
 
@@ -958,16 +1045,21 @@ mod tests {
             eprintln!("skipping: DejaVu Sans is not in the fonts folder");
             return;
         };
+        // (Each no narrower than six of the font's average widths and
+        // the padding, #968.)
+        let least = 6 * truetype.text_metrics().average_width + 2 * PADDING;
+        assert_eq!(default_min_width(&ctx, hwnd), least);
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
-        let expected: Vec<i32> = tabs.tabs.iter().map(|t| truetype.ansi_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).collect();
+        let expected: Vec<i32> = tabs.tabs.iter().map(|t| (truetype.ansi_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).max(least)).collect();
         assert_eq!(widths, expected);
         // DejaVu Sans at 16, as Windows hints it (#888): M 13, m 15, i 3,
         // l 3.
-        assert_eq!(widths[1..], [13 + 30 + 2 * PADDING, 6 + 2 * PADDING]);
+        assert_eq!(widths[1..], [(13 + 30 + 2 * PADDING).max(least), least]);
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
         let face = ctx.shared.borrow().gdi.font(raster).face();
+        let least = 6 * face.average_width() + 2 * PADDING;
         let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
-        assert_eq!(widths, tabs.tabs.iter().map(|t| face.text_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).collect::<Vec<_>>());
+        assert_eq!(widths, tabs.tabs.iter().map(|t| (face.text_width(&unicode::wide_to_ansi(&t.text)) + 2 * PADDING).max(least)).collect::<Vec<_>>());
     }
 
     /// #708: Notepad++ names its tabs with TCM_SETITEMW and reads them back
@@ -996,7 +1088,7 @@ mod tests {
         assert_eq!(crate::win32::read_cstr(&mut memory, 0x900), unicode::wide_to_ansi(&units));
         let tabs = with_tabs(&ctx, hwnd, |t| t.clone());
         let width = rects(&ctx, hwnd, &tabs)[0].width();
-        assert_eq!(width, crate::win32::ttfont::font_text_width(&ctx, 0, &units) + 2 * PADDING);
+        assert_eq!(width, (crate::win32::ttfont::font_text_width(&ctx, 0, &units) + 2 * PADDING).max(default_min_width(&ctx, hwnd)));
     }
     /// #845: the arrow keys, Home and End select tabs; a mirrored tab
     /// control's Left and Right are turned round. The answers are
@@ -1161,12 +1253,17 @@ mod tests {
     /// Windows' (the labels' places in TCS_FIXEDWIDTH tabs follow from
     /// it).
     fn label(ctx: &ApiContext) -> Vec<u16> {
+        label_of(ctx, 36)
+    }
+
+    /// A label `wide` pixels wide in the control's font (font 0).
+    fn label_of(ctx: &ApiContext, wide: usize) -> Vec<u16> {
         let width = |text: &[u16]| crate::win32::ttfont::font_text_width(ctx, 0, text);
-        let letters: Vec<(u16, i32)> = ('a'..='z').map(|c| (c as u16, width(&[c as u16]))).collect();
-        // The letters' widths add up: any that make 36.
-        let mut made: Vec<Option<Vec<u16>>> = vec![None; 37];
+        let letters: Vec<(u16, i32)> = ('a'..='z').chain('A'..='Z').chain(" .,:;!|".chars()).map(|c| (c as u16, width(&[c as u16]))).collect();
+        // The letters' widths add up: any that make it.
+        let mut made: Vec<Option<Vec<u16>>> = vec![None; wide + 1];
         made[0] = Some(Vec::new());
-        for total in 1..=36usize {
+        for total in 1..=wide {
             made[total] = letters.iter().filter(|l| l.1 > 0 && l.1 as usize <= total).find_map(|&(c, w)| {
                 made[total - w as usize].clone().map(|mut text| {
                     text.push(c);
@@ -1174,8 +1271,8 @@ mod tests {
                 })
             });
         }
-        let text = made[36].clone().expect("a label 36 wide");
-        assert_eq!(width(&text), 36);
+        let text = made[wide].clone().unwrap_or_else(|| panic!("a label {wide} wide"));
+        assert_eq!(width(&text), wide as i32);
         text
     }
 
@@ -1223,6 +1320,23 @@ mod tests {
             let now = (item, host.read_u32(BLOCK + 8).unwrap());
             if now != last {
                 line += &format!(" {x}:{},{:x}", now.0, now.1);
+                last = now;
+            }
+        }
+        line.trim_start().to_string()
+    }
+
+    /// TCM_HITTEST along y at `x`, from -1, as tabs917 prints it.
+    fn hits_down(ctx: &ApiContext, host: &mut Host, tabs: u32, x: i32, to: i32) -> String {
+        let mut line = String::new();
+        let mut last = (-9, u32::MAX);
+        for y in -1..to {
+            let _ = host.write_u32(BLOCK, x as u32);
+            let _ = host.write_u32(BLOCK + 4, y as u32);
+            let item = user::send(ctx, host, tabs, 0x130D, 0, BLOCK) as i32;
+            let now = (item, host.read_u32(BLOCK + 8).unwrap());
+            if now != last {
+                line += &format!(" {y}:{},{:x}", now.0, now.1);
                 last = now;
             }
         }
@@ -1312,8 +1426,8 @@ mod tests {
     /// the tabs a tab further); which tab TCM_SETCURSEL, the keys, a
     /// click on a tab cut off by the up-down and TCM_SETCURFOCUS scroll
     /// to; WM_HSCROLL from the program; tabs deleted while scrolled;
-    /// TCM_HITTEST's label. Left out: the lines with the default tab
-    /// height (21 on Windows, 20 here), TCS_BOTTOM, and what Windows
+    /// TCM_HITTEST's label; the default tab size (#968). Left out:
+    /// TCS_MULTILINE's rows, TCS_BOTTOM, and what Windows
     /// shows after the tabs scrolled past the new range are deleted or
     /// the control is made wider (its rectangles and its up-down
     /// disagree there until the next change).
@@ -1373,16 +1487,29 @@ mod tests {
                 r.expect(&format!("{width} wide, Left twice"), &ctx, &mut host, tabs, false);
             }
 
-            // The up-down's place by the tabs' height.
-            for (width, height, item) in [(120, 28, 16), (120, 28, 21), (120, 28, 30), (120, 60, 30), (120, 60, 40), (200, 100, 12), (200, 100, 60)] {
+            // The up-down's place by the tabs' height (item height 0:
+            // the font's, 21, #968).
+            for (width, height, item) in [(120, 28, 0), (120, 28, 16), (120, 28, 21), (120, 28, 30), (120, 60, 30), (120, 60, 40), (120, 60, 0), (200, 28, 0), (200, 100, 12), (200, 100, 60)] {
                 let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (width, height), 6, (54, item));
                 r.expect(&format!("control {width} x {height}, item height {item}"), &ctx, &mut host, tabs, false);
             }
-            for (name, style) in [("TCS_MULTILINE, 120 x 60", TCS_MULTILINE), ("TCS_BUTTONS, 120 x 28", TCS_BUTTONS)] {
-                let (ctx, _, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | style, (120, 60), 6, (54, 20));
-                assert!(r.next(name).0.ends_with("; no up-down"));
-                assert!(updown_of(&ctx, tabs).is_none(), "{name}");
+            // Labels 36 wide in tabs of the least width, 54 (#968).
+            for width in [120, 380] {
+                let (ctx, mut host, tabs) = control(ptr_size, mirrored, 0, (width, 28), 6, (0, 0));
+                r.expect(&format!("labels \"Tab N\" in the default font, {width} x 28"), &ctx, &mut host, tabs, false);
+                if width == 380 {
+                    assert_eq!(font_metrics(&ctx, tabs).0, 16, "the font 16 high");
+                    assert_eq!(hits(&ctx, &mut host, tabs, 12, 380), r.next("TCM_HITTEST along x at y 12 (item, flags)").0);
+                    for x in [20, 70] {
+                        assert_eq!(hits_down(&ctx, &mut host, tabs, x, 28), r.next(&format!("TCM_HITTEST along y at x {x} (item, flags)")).0);
+                    }
+                }
             }
+            let (ctx, _, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | TCS_MULTILINE, (120, 60), 6, (54, 0));
+            assert!(r.next("TCS_MULTILINE, 120 x 60").0.ends_with("; no up-down"));
+            assert!(updown_of(&ctx, tabs).is_none(), "TCS_MULTILINE");
+            let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH | TCS_BUTTONS, (120, 28), 6, (54, 0));
+            r.expect("TCS_BUTTONS, 120 x 28", &ctx, &mut host, tabs, false);
 
             // The up-down's buttons.
             let (ctx, mut host, tabs) = control(ptr_size, mirrored, TCS_FIXEDWIDTH, (120, 28), 6, (54, 20));
@@ -1480,6 +1607,142 @@ mod tests {
         }
     }
 
+    // ── The tabs' default size (#968) ──
+
+    const ORACLE968: &str = include_str!("testdata/tabs968-windows.txt");
+    const ORACLE968_V6: &str = include_str!("testdata/tabs968v6-windows.txt");
+
+    /// The text widths tabs968's labels have on Windows ("text 8" ...).
+    const WIDTHS968: [usize; 7] = [8, 16, 36, 44, 52, 73, 128];
+
+    /// A control 1000 x 60 with tabs968's seven labels, as wide as
+    /// Windows' in OTW's font; `themed`: comctl32 version 6.
+    fn control968(style: u32, themed: bool) -> (ApiContext, Host, u32) {
+        let (ctx, mut host, tabs) = control(4, false, style, (1000, 60), 0, (0, 0));
+        ctx.shared.borrow_mut().uxtheme.themed = themed;
+        for (at, &wide) in WIDTHS968.iter().enumerate() {
+            let text = label_of(&ctx, wide);
+            unicode::write_wide(&mut host, TEXT, &text, true);
+            let view = View::new(&mut host, &TCITEM, BLOCK);
+            view.set(&mut host, 0, TCIF_TEXT);
+            view.set(&mut host, 3, TEXT);
+            user::send(&ctx, &mut host, tabs, 0x133E, at as u32, BLOCK);
+        }
+        (ctx, host, tabs)
+    }
+
+    /// The tabs as tabs968 prints them: " [2 2..56,23 text 8] ...".
+    fn tabs968(ctx: &ApiContext, host: &mut Host, tabs: u32) -> String {
+        let texts = tab_texts(ctx, tabs);
+        let mut line = String::new();
+        for (index, text) in texts.iter().enumerate() {
+            assert_eq!(user::send(ctx, host, tabs, 0x130A, index as u32, BLOCK), 1);
+            let r = gdi::read_rect(host, BLOCK).unwrap();
+            line += &format!(" [{} {}..{},{} text {}]", r.left, r.top, r.right, r.bottom, crate::win32::ttfont::font_text_width(ctx, 0, text));
+        }
+        line
+    }
+
+    /// The next line of `oracle` that starts with `label` (trimmed), and
+    /// its tabs: what follows "rows 1;".
+    fn line968(oracle: &'static str, from: &mut usize, label: &str) -> &'static str {
+        let lines: Vec<&str> = oracle.lines().collect();
+        while *from < lines.len() {
+            let line = lines[*from].trim_start();
+            *from += 1;
+            if let Some(rest) = line.strip_prefix(label).and_then(|r| r.strip_prefix(": ")) {
+                return rest.split_once("rows 1;").map_or(rest, |(_, tabs)| tabs);
+            }
+        }
+        panic!("no line {label:?}");
+    }
+
+    /// #968: a tab is its label and the padding either side (6), but no
+    /// narrower than six of its font's average widths and the padding
+    /// (54 in the default font); as high as the font and 5 (21). The
+    /// least width follows TCM_SETMINTABWIDTH, and -1 brings the font's
+    /// back; its answers differ in version 5 and 6. A TCS_FIXEDWIDTH tab
+    /// without TCM_SETITEMSIZE is 96 wide, its label in the middle
+    /// (TCS_FORCELABELLEFT: at the padding); TCS_BUTTONS buttons are 3
+    /// higher and 3 apart, 10 with TCS_FLATBUTTONS. Windows: tabs968
+    /// (Server 2025, comctl32 5 and 6, run 50496630221).
+    #[test]
+    fn a_tabs_default_size_is_windows() {
+        let at = &mut 0;
+        let (ctx, mut host, tabs) = control968(0, false);
+        assert_eq!(font_metrics(&ctx, tabs), (16, 7), "the default font: 16 high, 7 average");
+        assert_eq!(tabs968(&ctx, &mut host, tabs), line968(ORACLE968, at, "the default font"));
+        assert_eq!(hits(&ctx, &mut host, tabs, 12, 400), line968(ORACLE968, at, "TCM_HITTEST along x at y 12 (item, flags)"));
+        // TCM_SETMINTABWIDTH's answers, then the tabs with each.
+        let sequence = [0, -1, 20, 80, 100, -1, 0];
+        for (oracle, themed) in [(ORACLE968, false), (ORACLE968_V6, true)] {
+            let (ctx, mut host, tabs) = control968(0, themed);
+            let answers: Vec<String> = sequence.iter().map(|&m| format!("{m}->{}", user::send(&ctx, &mut host, tabs, 0x1331, 0, m as u32) as i32)).collect();
+            let mut from = 0;
+            assert_eq!(answers.join(" "), line968(oracle, &mut from, "TCM_SETMINTABWIDTH answers (the old one)"), "themed {themed}");
+            for &m in &sequence[..sequence.len() - 1] {
+                user::send(&ctx, &mut host, tabs, 0x1331, 0, m as u32);
+                assert_eq!(tabs968(&ctx, &mut host, tabs), line968(oracle, &mut from, &format!("TCM_SETMINTABWIDTH {m}")), "themed {themed}, {m}");
+                if m == 0 {
+                    assert_eq!(hits(&ctx, &mut host, tabs, 12, 200), line968(oracle, &mut from, "TCM_HITTEST along x at y 12 (item, flags)"));
+                }
+            }
+        }
+        // The styles.
+        let at = &mut ORACLE968.lines().position(|l| l.starts_with("  styles, the default font")).unwrap();
+        for (name, style, along) in [
+            ("TCS_BUTTONS", TCS_BUTTONS, 0),
+            ("TCS_FLATBUTTONS | TCS_BUTTONS", TCS_FLATBUTTONS | TCS_BUTTONS, 0),
+            ("TCS_FIXEDWIDTH", TCS_FIXEDWIDTH, 500),
+            ("TCS_FORCELABELLEFT | TCS_FIXEDWIDTH", TCS_FORCELABELLEFT | TCS_FIXEDWIDTH, 500),
+        ] {
+            let (ctx, mut host, tabs) = control968(style, false);
+            assert_eq!(tabs968(&ctx, &mut host, tabs), line968(ORACLE968, at, name), "{name}");
+            if along != 0 {
+                assert_eq!(hits(&ctx, &mut host, tabs, 12, along), line968(ORACLE968, at, "TCM_HITTEST along x at y 12 (item, flags)"), "{name}");
+            }
+        }
+    }
+
+    /// #968: in every font tabs968 set on Windows (Tahoma 8 to 24,
+    /// Segoe UI, Arial, DEFAULT_GUI_FONT) a tab is no narrower than six
+    /// of the font's average widths and the padding, and as high as the
+    /// font and 5; and so in OTW for a TrueType font of its own.
+    #[test]
+    fn a_tabs_least_width_and_height_follow_its_font() {
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let mut fonts = 0;
+        for line in ORACLE968.lines().skip_while(|l| !l.starts_with("  TCM_SETMINTABWIDTH's first answer")).skip(1).take_while(|l| l.starts_with("    ")) {
+            // "Tahoma -24: answered 54 before WM_SETFONT, 78 after: font 29 high, 11 average ...; [2 2..80,36 text 13] ..."
+            let (head, tabs) = line.split_once("rows 1;").unwrap();
+            let after = numbers(head.split_once("before WM_SETFONT, ").unwrap().1);
+            let (least, height, average) = (after[0], after[1], after[2]);
+            assert_eq!(least, 6 * average + 2 * PADDING, "{line}");
+            for tab in tabs.split('[').skip(1) {
+                let n = numbers(tab);
+                let (width, tab_height, text) = (n[2] - n[0], n[3] - n[1], n[4]);
+                assert_eq!((width, tab_height), ((text + 2 * PADDING).max(least), height + TAB_OVER_FONT), "{line}");
+            }
+            fonts += 1;
+        }
+        assert_eq!(fonts, 8);
+        // OTW, in DejaVu Sans 16 (when the fonts folder has it).
+        let ctx = ApiContext::default();
+        let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"DejaVu Sans".to_vec() };
+        let font = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf));
+        let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font).filter(|f| f.face.win_family == "DejaVu Sans") else {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        };
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), font, ..Default::default() });
+        let tm = truetype.text_metrics();
+        let mut tabs = Tabs::default();
+        tabs.tabs.push(Tab { text: "i".encode_utf16().collect(), image: -1, ..Tab::default() });
+        let r = rects(&ctx, hwnd, &tabs)[0];
+        assert_eq!((r.width(), r.height()), (6 * tm.average_width + 2 * PADDING, tm.height + TAB_OVER_FONT));
+    }
+
     /// #917: the parent's answer to the up-down's UDN_DELTAPOS is the
     /// tab control's: refused, the tabs stay.
     #[test]
@@ -1503,7 +1766,8 @@ mod tests {
     fn tcm_hittest_tells_a_tabs_label_from_the_rest_of_it() {
         let (ctx, mut host, tabs) = control(4, false, 0, (380, 28), 2, (0, 0));
         let first = tab_rects(&ctx, tabs)[0];
-        assert_eq!((first.left, first.right), (2, 2 + 36 + 2 * PADDING));
+        // (No narrower than six average widths and the padding, #968.)
+        assert_eq!((first.left, first.right), (2, 2 + 54));
         let windows = ORACLE.lines().find(|l| l.contains("0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6")).expect("the labelled tabs' line");
         assert!(windows.contains("(item, flags): 0:-1,1 2:0,6 9:0,4 44:0,6 56:1,6"));
         assert_eq!(hits(&ctx, &mut host, tabs, 12, first.right), "0:-1,1 2:0,6 9:0,4 44:0,6");
