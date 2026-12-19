@@ -399,7 +399,17 @@ impl Bridge {
                     launch: toast.launch.clone(),
                     choices,
                 });
-                shell.show_toast(toast_notice(name, token, &toast), replaces, toast.suppress_popup);
+                // Its pictures (#1015): the app logo as its icon, the hero
+                // or inline picture under its text.
+                let (logo, picture) = shell.toast_pictures(&toast);
+                let mut notice = toast_notice(name, token, &toast);
+                if logo.is_some() {
+                    notice = notice.icon(logo);
+                }
+                if let Some(picture) = picture {
+                    notice = notice.picture(picture);
+                }
+                shell.show_toast(notice, replaces, toast.suppress_popup);
             }
             Request::Hide(key) => {
                 let gone: Vec<u64> = self.toasts.iter().filter(|t| t.program == program && t.key == key).map(|t| t.token).collect();

@@ -35,9 +35,13 @@
 //! `CreateTextNode`, `AppendChild`, `SetAttribute` and a node's
 //! `NodeValue`.
 //!
-//! Not here (yet): pictures (#1015), activating a
-//! program that has quit (its `ToastActivatorCLSID`), ids from Start-menu
-//! shortcuts, inputs and scheduled toasts (#1016).
+//! Its pictures' sources (the app logo, cropped to a circle or not, the
+//! hero and an inline picture) go to the desktop, which reads them from
+//! their files (#1015).
+//!
+//! Not here (yet): activating a program that has quit (its
+//! `ToastActivatorCLSID`), ids from Start-menu shortcuts, inputs and
+//! scheduled toasts (#1016).
 //!
 //! As the other WinRT objects (`winrt`): for 64-bit and 32-bit programs
 //! (32-bit callers' methods are `stdcall`, each popping its own
@@ -704,7 +708,10 @@ pub fn toast_of(doc: &Document, key: u32, app_id: &str) -> Option<Toast> {
         for image in children(doc, binding, "image") {
             let src = attr(image, "src");
             match attr(image, "placement").as_str() {
-                "appLogoOverride" => toast.logo = src,
+                "appLogoOverride" => {
+                    toast.logo = src;
+                    toast.logo_circle = attr(image, "hint-crop") == "circle";
+                }
                 "hero" => toast.hero = src,
                 _ if legacy.is_some() => toast.logo = src,
                 _ => toast.inline = src,

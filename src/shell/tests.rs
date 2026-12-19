@@ -4573,6 +4573,45 @@ fn the_bridge_shows_a_programs_toasts_and_hands_what_the_user_does_back() {
 }
 
 #[test]
+fn a_programs_toast_shows_its_pictures_from_its_files() {
+    // #1015: the app logo is the card's icon (a circle when asked), the
+    // hero (else the inline picture) is under the text; a picture that
+    // is not there leaves the toast as it is, without it (Windows shows
+    // such a toast too: pic1015.cpp).
+    use crate::win32::notifyicon;
+    use crate::win32::toasts::{Request, Toast};
+    use tray_bridge::Bridge;
+    let _placed = TRAY_PLACED.lock().unwrap_or_else(::std::sync::PoisonError::into_inner);
+    let mut f = fixture("tray-toast-pictures");
+    picture_file(&f, "Pics/logo.png", 64, 64, 0x2040C0);
+    picture_file(&f, "Pics/hero.bmp", 400, 200, 0x80FF00);
+    picture_file(&f, "Pics/inline.png", 30, 20, 0x0000FF);
+    let mut chat = crate::win32::GuiState::default();
+    let mut bridge = Bridge::default();
+    let mut show = |shell: &mut Shell, toast: Toast| {
+        chat.toast_request(Request::Show(toast));
+        bridge.begin(vec![(20, chat.tray_generation())]);
+        bridge.add(20, "CHAT.EXE", &mut chat, 0x2000, "");
+        bridge.finish(shell);
+        shell.notices().list.first().cloned().unwrap()
+    };
+    let toast = Toast { key: 1, app_id: "Chat.App".into(), title: "Hi".into(), logo: "file:///C:/Pics/logo.png".into(), hero: "C:\\Pics\\hero.bmp".into(), inline: "file:///C:/Pics/inline.png".into(), ..Toast::default() };
+    let n = show(&mut f.shell, toast.clone());
+    let icon = n.icon.expect("the logo");
+    assert_eq!((icon.width, icon.height, icon.pixels[0]), (48, 48, Some(0x2040C0)));
+    let picture = n.picture.expect("the hero");
+    assert_eq!((picture.width, picture.height, picture.pixels[0]), (300, 150, Some(0x80FF00)), "the hero, twice as wide as tall");
+    // Round; no hero there: the inline picture.
+    let n = show(&mut f.shell, Toast { key: 2, logo_circle: true, hero: "file:///C:/Pics/gone.png".into(), ..toast.clone() });
+    assert_eq!(n.icon.unwrap().pixels[0], None, "a circle's corner");
+    assert_eq!(n.picture.map(|p| (p.width, p.height, p.pixels[0])), Some((30, 20, Some(0x0000FF))));
+    // Nothing a program without a package can use: none, the toast shown.
+    let n = show(&mut f.shell, Toast { key: 3, logo: "ms-appx:///logo.png".into(), hero: "https://example.com/a.png".into(), inline: "Pics/inline.png".into(), ..toast });
+    assert_eq!((n.title.as_str(), n.icon.is_none(), n.picture.is_none()), ("Hi", true, true));
+    notifyicon::publish(Vec::new(), None, 0, &[]);
+}
+
+#[test]
 fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_its_lock_up() {
     use crate::win32::notifyicon::{self, TrayIcon, TrayInput};
     use tray_bridge::{Bridge, Delivery, Owner};

@@ -160,6 +160,135 @@ pub fn toast_notice(program: &str, token: u64, toast: &toasts::Toast) -> Notice 
     notice
 }
 
+// ── A toast's pictures (#1015) ───────────────────────────────────────────
+
+/// The largest an app logo is kept: the card draws it at 24 pixels, at
+/// twice the scale 48.
+pub const TOAST_LOGO: i32 = 48;
+/// The largest a hero or inline picture is kept (as a screenshot's
+/// thumbnail: the card fits it to its text's width).
+pub const TOAST_PICTURE: (i32, i32) = (300, 150);
+
+/// The file a toast's `<image src>` names, as a program's path
+/// (`C:\Pics\a.png`): a `file:///` URI (its `%XX` escapes decoded) or a
+/// full path. None for what a program without a package cannot use:
+/// `ms-appx:`, `ms-appdata:` (no package, no package folders), `http(s):`
+/// (Windows downloads pictures for packaged programs only), a relative
+/// path or nothing. Measured (pic1015.cpp, Windows Server 2022, a program
+/// with a Start-menu shortcut of its id): `file:///C:/...` and `C:\...`
+/// both show; a relative path, `ms-appx:`, `ms-appdata:`, `https:`, an
+/// empty source, a file not there or not a picture show none, and the
+/// toast shows without it (no `Failed`).
+pub fn toast_picture_path(src: &str) -> Option<String> {
+    let src = src.trim();
+    let lower = src.to_ascii_lowercase();
+    let path = if lower.starts_with("file:///") {
+        let rest = &src[8..];
+        let bytes = rest.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            let hex = |b: u8| (b as char).to_digit(16);
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                if let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).replace('/', "\\")
+    } else {
+        src.replace('/', "\\")
+    };
+    let b = path.as_bytes();
+    let full = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    full.then_some(path)
+}
+
+/// A picture file's pixels and, for a PNG, which are opaque enough to
+/// show (an app logo's corners stay see-through).
+fn toast_decode(bytes: &[u8]) -> Option<(crate::win32::gfx::Surface, Option<Vec<bool>>)> {
+    let picture = super::viewer::decode(bytes)?;
+    let opaque = crate::win32::png::is_png(bytes).then(|| crate::win32::png::decode(bytes)).flatten().map(|rgba| rgba.pixels.iter().map(|p| p[3] >= 128).collect());
+    Some((picture, opaque))
+}
+
+/// A toast's app logo from its file's bytes: the middle square of the
+/// picture (the card's icon is square), at most [`TOAST_LOGO`] across,
+/// its see-through pixels left out, and cut to a circle when the toast
+/// asks (`hint-crop="circle"`).
+pub fn toast_logo(bytes: &[u8], circle: bool) -> Option<icons::Bitmap> {
+    let (picture, opaque) = toast_decode(bytes)?;
+    let side = picture.width.min(picture.height);
+    if side <= 0 {
+        return None;
+    }
+    let (left, top) = ((picture.width - side) / 2, (picture.height - side) / 2);
+    let mut square = crate::win32::gfx::Surface::new(side, side, 32);
+    let mut shown = vec![true; (side * side) as usize];
+    for y in 0..side {
+        for x in 0..side {
+            let from = ((top + y) * picture.width + left + x) as usize;
+            square.pixels[(y * side + x) as usize] = picture.pixels[from];
+            if let Some(opaque) = &opaque {
+                shown[(y * side + x) as usize] = opaque.get(from).copied().unwrap_or(true);
+            }
+        }
+    }
+    let mut logo = super::capture::thumbnail(&square, (TOAST_LOGO, TOAST_LOGO));
+    let n = logo.width;
+    for y in 0..n {
+        for x in 0..n {
+            // Each pixel's middle, in the square's pixels and as a part of
+            // the circle's radius.
+            let (sx, sy) = ((2 * x + 1) * side / (2 * n), (2 * y + 1) * side / (2 * n));
+            let (dx, dy) = (2 * x + 1 - n, 2 * y + 1 - n);
+            let outside = circle && dx * dx + dy * dy > n * n;
+            if outside || !shown[(sy * side + sx) as usize] {
+                logo.pixels[(y * n + x) as usize] = None;
+            }
+        }
+    }
+    Some(logo)
+}
+
+/// A toast's inline picture (or, `hero`, its hero) from its file's
+/// bytes, at most [`TOAST_PICTURE`]. An inline picture keeps its shape; a
+/// hero is cut to twice as wide as tall, as Windows shows it (measured,
+/// pic1015.cpp: a square hero shows its top half; a wider one is taken
+/// from its middle).
+pub fn toast_picture(bytes: &[u8], hero: bool) -> Option<icons::Bitmap> {
+    let (mut picture, _) = toast_decode(bytes)?;
+    if hero && picture.width > 0 && picture.height > 0 {
+        let (w, h) = (picture.width.min(picture.height * 2), (picture.width / 2).clamp(1, picture.height));
+        let left = (picture.width - w) / 2;
+        let mut cut = crate::win32::gfx::Surface::new(w, h, 32);
+        for y in 0..h {
+            let from = (y * picture.width + left) as usize;
+            cut.pixels[(y * w) as usize..((y + 1) * w) as usize].copy_from_slice(&picture.pixels[from..from + w as usize]);
+        }
+        picture = cut;
+    }
+    Some(super::capture::thumbnail(&picture, TOAST_PICTURE))
+}
+
+impl Shell {
+    /// The pictures of a program's toast (#1015), read from its files:
+    /// the app logo for the card's icon, and the hero (else the inline
+    /// picture) under its text. A picture that is not there or not a
+    /// picture is left out; the toast shows without it.
+    pub fn toast_pictures(&self, toast: &toasts::Toast) -> (Option<icons::Bitmap>, Option<icons::Bitmap>) {
+        let Some(volume) = self.volume.as_ref() else { return (None, None) };
+        let read = |src: &str| toast_picture_path(src).and_then(|path| volume.read(&super::volume::from_guest(&path)).ok());
+        let logo = read(&toast.logo).and_then(|bytes| toast_logo(&bytes, toast.logo_circle));
+        let picture = [(&toast.hero, true), (&toast.inline, false)].into_iter().find_map(|(src, hero)| read(src).and_then(|bytes| toast_picture(&bytes, hero)));
+        (logo, picture)
+    }
+}
+
 impl Shell {
     /// The user's registry (their `HKEY_CURRENT_USER`).
     fn notice_hkcu(&self) -> String {
@@ -952,6 +1081,88 @@ mod tests {
         // No id: the program is the sender.
         let n = toast_notice("CHAT.EXE", 1, &Toast::default());
         assert_eq!((n.app.id.as_str(), n.sound, n.seconds), ("chat.exe", true, None));
+    }
+
+    #[test]
+    fn a_toasts_picture_is_a_file_uri_or_a_full_path() {
+        // #1015: a desktop program's pictures are its files.
+        assert_eq!(toast_picture_path("file:///C:/Users/Ann/My%20Pics/a.png").as_deref(), Some("C:\\Users\\Ann\\My Pics\\a.png"));
+        assert_eq!(toast_picture_path("FILE:///d:/x.jpg").as_deref(), Some("d:\\x.jpg"));
+        assert_eq!(toast_picture_path("C:\\Pics\\b.bmp").as_deref(), Some("C:\\Pics\\b.bmp"));
+        assert_eq!(toast_picture_path("file:///C:/100%.png").as_deref(), Some("C:\\100%.png"), "a % that is no escape stays");
+        // What a program without a package cannot use.
+        for src in ["", "a.png", "ms-appx:///Assets/a.png", "ms-appdata:///local/a.png", "https://example.com/a.png", "http://example.com/a.png", "\\\\server\\a.png"] {
+            assert_eq!(toast_picture_path(src), None, "{src}");
+        }
+    }
+
+    fn png(w: i32, h: i32, colour: u32) -> Vec<u8> {
+        let mut s = crate::win32::gfx::Surface::new(w, h, 32);
+        s.pixels.fill(colour);
+        super::super::capture::png_file(&s)
+    }
+
+    #[test]
+    fn a_toasts_logo_is_the_pictures_middle_square_and_a_circle_when_asked() {
+        // A wide picture: its middle square, at most 48 across.
+        let mut wide = crate::win32::gfx::Surface::new(300, 100, 32);
+        for (i, p) in wide.pixels.iter_mut().enumerate() {
+            *p = if (100..200).contains(&(i % 300)) { 0x00FF00 } else { 0xFF0000 };
+        }
+        let logo = toast_logo(&super::super::capture::png_file(&wide), false).unwrap();
+        assert_eq!((logo.width, logo.height), (TOAST_LOGO, TOAST_LOGO));
+        assert!(logo.pixels.iter().all(|p| *p == Some(0x00FF00)), "the middle square only");
+        // A small one is never enlarged.
+        let small = toast_logo(&png(16, 16, 0x123456), false).unwrap();
+        assert_eq!((small.width, small.pixels[0]), (16, Some(0x123456)));
+        // Cut to a circle: the corners see-through, the middle and the
+        // edges' middles kept.
+        let round = toast_logo(&png(48, 48, 0x123456), true).unwrap();
+        let at = |x: i32, y: i32| round.pixels[(y * 48 + x) as usize];
+        assert_eq!((at(0, 0), at(47, 0), at(0, 47), at(47, 47)), (None, None, None, None));
+        assert_eq!((at(24, 24), at(0, 24), at(24, 0), at(47, 24)), (Some(0x123456), Some(0x123456), Some(0x123456), Some(0x123456)));
+        // A PNG's see-through pixels stay see-through (2 x 2 RGBA, the
+        // top left transparent, the rest red).
+        const SEE_THROUGH: [u8; 74] = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x11, 0x49,
+            0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x00, 0x82, 0xff, 0x20, 0x04, 0x22, 0x40, 0x18, 0x00, 0x28, 0xe9, 0x05, 0xfb, 0x31, 0x70, 0xec, 0xad, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let logo = toast_logo(&SEE_THROUGH, false).unwrap();
+        assert_eq!(logo.pixels, [None, Some(0xFF0000), Some(0xFF0000), Some(0xFF0000)]);
+        // Not a picture: none.
+        assert!(toast_logo(b"MZ not a picture", false).is_none());
+    }
+
+    #[test]
+    fn a_toasts_hero_is_twice_as_wide_as_tall_and_an_inline_picture_keeps_its_shape() {
+        // Measured (pic1015.cpp, Windows Server 2022): a square hero of
+        // red, green / blue, white quarters showed red and no blue: its
+        // top half.
+        let mut square = crate::win32::gfx::Surface::new(64, 64, 32);
+        for (i, p) in square.pixels.iter_mut().enumerate() {
+            let (x, y) = (i % 64, i / 64);
+            *p = match (x < 32, y < 32) {
+                (true, true) => 0xFF0000,
+                (false, true) => 0x00FF00,
+                (true, false) => 0x0000FF,
+                (false, false) => 0xFFFFFF,
+            };
+        }
+        let square = super::super::capture::png_file(&square);
+        let hero = toast_picture(&square, true).unwrap();
+        assert_eq!((hero.width, hero.height), (64, 32));
+        assert!(hero.pixels.iter().all(|p| *p != Some(0x0000FF)), "no blue: the top half");
+        // An inline one keeps all of it.
+        let inline = toast_picture(&square, false).unwrap();
+        assert_eq!((inline.width, inline.height, inline.pixels[63 * 64]), (64, 64, Some(0x0000FF)));
+        // A wide hero: its middle; a large one at most 300 x 150.
+        let hero = toast_picture(&png(900, 100, 0x445566), true).unwrap();
+        assert_eq!((hero.width, hero.height), (200, 100));
+        let hero = toast_picture(&png(1200, 800, 0x445566), true).unwrap();
+        assert_eq!((hero.width, hero.height), (300, 150));
+        let inline = toast_picture(&png(600, 200, 0x445566), false).unwrap();
+        assert_eq!((inline.width, inline.height), (300, 100));
+        assert!(toast_picture(b"", false).is_none());
     }
 
     #[test]

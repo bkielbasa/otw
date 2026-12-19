@@ -222,6 +222,11 @@ fn a_toasts_xml_becomes_what_the_notice_shows() {
     assert_eq!(toast.lines, ["1", "2"]);
     assert_eq!(toast.attribution, "Via SMS");
     assert_eq!((toast.logo.as_str(), toast.hero.as_str(), toast.inline.as_str()), ("logo.png", "hero.png", "inline.png"));
+    assert!(!toast.logo_circle);
+    // #1015: a logo cropped to a circle.
+    let circle = "<toast><visual><binding template=\"ToastGeneric\"><text>T</text><image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"file:///C:/me.png\"/></binding></visual></toast>";
+    let toast2 = toast_of(&load_xml(circle).unwrap(), 1, "A").unwrap();
+    assert_eq!((toast2.logo.as_str(), toast2.logo_circle), ("file:///C:/me.png", true));
     assert_eq!(toast.actions.len(), toasts::ACTIONS);
     assert_eq!(toast.actions[0].activation, Activation::Protocol);
     assert_eq!(toast.actions[1].activation, Activation::System);

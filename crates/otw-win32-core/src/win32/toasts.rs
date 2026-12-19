@@ -60,6 +60,8 @@ pub struct Toast {
     pub logo: String,
     pub hero: String,
     pub inline: String,
+    /// The app logo cropped to a circle (`hint-crop="circle"`).
+    pub logo_circle: bool,
     /// The toast's own arguments (`launch`), heard when it is clicked.
     pub launch: String,
     pub actions: Vec<Action>,
