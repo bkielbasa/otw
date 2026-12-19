@@ -14,7 +14,9 @@
  * callback is told and what the messages answer.
  * Part "T" (round 991, #991 and #992): Tab, Shift+Tab and Return through
  * SysLinks in a plain dialog and a task dialog, task dialogs too high
- * for the screen, and the width of every height from 190 to 760. */
+ * for the screen, and the width of every height from 190 to 760.
+ * Part "X" (round 1010, #1010): hyperlink content, expanded information
+ * and small content panels in dialogs too high for the screen. */
 #define COBJMACROS
 #define UNICODE
 #define _UNICODE
@@ -585,6 +587,7 @@ static int tick_more(void) {
 
 static int tick_959(void);
 static int tick_991(void);
+static int tick_1010(void);
 
 static void tick_body(void);
 
@@ -1659,6 +1662,17 @@ static int tick_959(void) {
     case 9913:
     case 9917:
         return tick_991();
+    case 10101:
+    case 10102:
+    case 10103:
+    case 10104:
+    case 10105:
+    case 10106:
+    case 10107:
+    case 10108:
+    case 10109:
+    case 10110:
+        return tick_1010();
     case 901:
     case 904:
         if (ticks == 2) {
@@ -2303,6 +2317,171 @@ out:
     KillTimer(0, timer);
 }
 
+/* ---- round 1010 (#1010), part "X" ----
+ * Task dialogs too high for the work area, beyond round 991: content
+ * with hyperlinks (a SysLink) scrolled in its panel, expanded
+ * information (TDF_EXPANDED_BY_DEFAULT) too high in the content area
+ * and in the footer's, and content panels only a few pixels high. */
+static void r1010_state(const char *when) {
+    bar_line(when);
+    EnumChildWindows(box, child_line, 0);
+    accessible(0);
+}
+
+static int tick_1010(void) {
+    if (scenario == 10110) {
+        /* The series: where the scroll bar is, and its range. */
+        if (ticks == 1) {
+            RECT c, b;
+            GetClientRect(box, &c);
+            visible_bar = 0;
+            EnumChildWindows(box, find_bar, 0);
+            if (!visible_bar) {
+                printf(" client %ld x %ld, no scroll bar\n", c.right, c.bottom);
+                return 2;
+            }
+            GetWindowRect(visible_bar, &b);
+            MapWindowPoints(0, box, (POINT *)&b, 2);
+            printf(" client %ld x %ld, the scroll bar (%ld,%ld)-(%ld,%ld);", c.right, c.bottom, b.left, b.top, b.right, b.bottom);
+            bar_line("as opened");
+        }
+        return 2;
+    }
+    if (ticks == 2) {
+        visible_bar = 0;
+        EnumChildWindows(box, find_bar, 0);
+        if (!visible_bar) {
+            printf(" no scroll bar\n");
+            accessible(0);
+            return 3;
+        }
+        HWND sink = GetParent(visible_bar);
+        bar_line("as opened");
+        if (scenario == 10101)
+            ink();
+        SendMessageW(sink, WM_VSCROLL, SB_LINEDOWN, (LPARAM)visible_bar);
+        r1010_state("after SB_LINEDOWN");
+        if (scenario == 10101)
+            ink();
+        SendMessageW(sink, WM_VSCROLL, SB_PAGEDOWN, (LPARAM)visible_bar);
+        bar_line("after SB_PAGEDOWN");
+        SendMessageW(sink, WM_VSCROLL, SB_BOTTOM, (LPARAM)visible_bar);
+        r1010_state("after SB_BOTTOM");
+        if (scenario == 10101) {
+            ink();
+            /* Back to the top, then Tab through the links: does the
+             * panel scroll to the focused one? */
+            SendMessageW(sink, WM_VSCROLL, SB_TOP, (LPARAM)visible_bar);
+            bar_line("after SB_TOP");
+            SetForegroundWindow(box);
+            pump_dialog(box);
+            for (int k = 0; k < 6; k++) {
+                key_press(VK_TAB, 0);
+                pump_dialog(box);
+                printf(" Tab %d:", k + 1);
+                focus_line(box);
+                printf("\n");
+                bar_line("then");
+            }
+            EnumChildWindows(box, child_line, 0);
+        }
+    }
+    return 3;
+}
+
+static void r1010_dialogs(void) {
+    static TASKDIALOG_BUTTON radios[40];
+    static WCHAR names[40][16];
+    static WCHAR text[4000], more[4000];
+    UINT_PTR timer = SetTimer(0, 0, 100, tick);
+    for (int i = 0; i < 40; i++) {
+        swprintf(names[i], 16, L"R%d", i);
+        radios[i].nButtonID = 200 + i, radios[i].pszButtonText = names[i];
+    }
+    /* What each dialog is: hyperlinks, expanded lines, the footer area,
+     * content lines, radio buttons, main instruction lines. */
+    static const struct { int links, expanded, footer, lines, radios, main; const char *what; } cases[] = {
+        {1, 0, 0, 60, 0, 1, "hyperlinks, content of 60 lines with links on the first, the 30th and the last"},
+        {0, 60, 0, 1, 0, 1, "expanded by default, content of a line, expanded information of 60 lines"},
+        {0, 60, 1, 1, 0, 1, "expanded by default in the footer area, content of a line, expanded information of 60 lines"},
+        {0, 60, 0, 0, 0, 1, "expanded by default, no content, expanded information of 60 lines"},
+        {0, 0, 0, 40, 23, 1, "content of 40 lines, 23 radio buttons"},
+        {0, 0, 0, 40, 24, 1, "content of 40 lines, 24 radio buttons"},
+        {0, 0, 0, 40, 25, 1, "content of 40 lines, 25 radio buttons"},
+        {0, 0, 0, 40, 24, 2, "content of 40 lines, 24 radio buttons, a main instruction of 2 lines"},
+        {0, 0, 0, 40, 25, 2, "content of 40 lines, 25 radio buttons, a main instruction of 2 lines"},
+    };
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        TASKDIALOGCONFIG c;
+        int button = -1, radio = 77;
+        BOOL verified = -1;
+        memset(&c, 0, sizeof c);
+        c.cbSize = sizeof c;
+        c.pszWindowTitle = L"TaskProbe";
+        c.pszMainInstruction = cases[k].main == 2 ? L"The main\ninstruction" : L"The main instruction";
+        c.pfCallback = callback;
+        text[0] = 0;
+        for (int i = 0; i < cases[k].lines; i++) {
+            if (i)
+                wcscat(text, L"\n");
+            if (cases[k].links && (i == 0 || i == 29 || i == cases[k].lines - 1)) {
+                WCHAR one[64];
+                swprintf(one, 64, L"<a href=\"l%d\">link %d</a>", i, i);
+                wcscat(text, one);
+            } else
+                wcscat(text, i == 0 ? L"first" : i == cases[k].lines - 1 ? L"last" : L"n");
+        }
+        if (cases[k].lines)
+            c.pszContent = text;
+        if (cases[k].links)
+            c.dwFlags |= TDF_ENABLE_HYPERLINKS;
+        if (cases[k].expanded) {
+            more[0] = 0;
+            for (int i = 0; i < cases[k].expanded; i++) {
+                if (i)
+                    wcscat(more, L"\n");
+                wcscat(more, i == 0 ? L"top" : i == cases[k].expanded - 1 ? L"end" : L"x");
+            }
+            c.pszExpandedInformation = more;
+            c.dwFlags |= TDF_EXPANDED_BY_DEFAULT | (cases[k].footer ? TDF_EXPAND_FOOTER_AREA : 0);
+        }
+        if (cases[k].radios)
+            c.pRadioButtons = radios, c.cRadioButtons = cases[k].radios;
+        printf("r1010 dialog %d, %s:\n", 10101 + k, cases[k].what);
+        scenario = 10101 + k, seen[0] = 0, ticks = 0, box = 0, brief = 0;
+        TaskDialogIndirect(&c, &button, &radio, &verified);
+    }
+    /* Series: content of 40 or 4 lines, a main instruction of 2 + k
+     * lines and 24 - k radio buttons: the panel the content would
+     * scroll in 20 + k high (a line of the main instruction 21, a radio
+     * button 22). */
+    for (int lines = 40; lines >= 4; lines -= 36)
+        for (int k = 0; k <= 21; k++) {
+            static WCHAR mt[400];
+            TASKDIALOGCONFIG c;
+            int button = -1, radio = 77;
+            BOOL verified = -1;
+            memset(&c, 0, sizeof c);
+            c.cbSize = sizeof c;
+            c.pszWindowTitle = L"TaskProbe";
+            c.pfCallback = callback;
+            mt[0] = 0;
+            for (int i = 0; i < 2 + k; i++)
+                wcscat(mt, i ? L"\nm" : L"m");
+            c.pszMainInstruction = mt;
+            text[0] = 0;
+            for (int i = 0; i < lines; i++)
+                wcscat(text, i ? L"\nn" : L"n");
+            c.pszContent = text;
+            c.pRadioButtons = radios, c.cRadioButtons = 24 - k;
+            printf("r1010 series: content %d lines, main instruction %d lines, %d radio buttons:", lines, 2 + k, 24 - k);
+            scenario = 10110, seen[0] = 0, ticks = 0, box = 0, brief = 3;
+            TaskDialogIndirect(&c, &button, &radio, &verified);
+        }
+    brief = 0;
+    KillTimer(0, timer);
+}
+
 static DWORD watchdog_ms = 240000;
 
 static DWORD WINAPI watchdog(void *arg) {
@@ -2317,7 +2496,7 @@ static DWORD WINAPI watchdog(void *arg) {
 int main(int argc, char **argv) {
     WCHAR path[MAX_PATH];
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc > 2 && (strchr(argv[2], '9') || strchr(argv[2], 'W') || strchr(argv[2], 'T')))
+    if (argc > 2 && (strchr(argv[2], '9') || strchr(argv[2], 'W') || strchr(argv[2], 'T') || strchr(argv[2], 'X')))
         watchdog_ms = 900000;
     CloseHandle(CreateThread(0, 0, watchdog, 0, 0, 0));
     CoInitialize(0);
@@ -2364,6 +2543,8 @@ int main(int argc, char **argv) {
         r991_plain();
         r991_dialogs();
     }
+    if (strchr(parts, 'X'))
+        r1010_dialogs();
     DestroyWindow(top);
     printf("done\n");
     return 0;

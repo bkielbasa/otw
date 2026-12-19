@@ -1,0 +1,1465 @@
+taskdlg: pointer size 8, fonts added 1, themed 1
+r1010 dialog 10101, hyperlinks, content of 60 lines with links on the first, the 30th and the last:
+ opened: class "#32770", title "TaskProbe", window 779 x 720 at (114,0), client 763 x 681, style 86c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(763,681) 763 x 681, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (736,46)-(753,625) 17 x 579, style 56000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(736,946) 726 x 900, style 56000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "<a href="l0">link 0</a>|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,46)-(736,946) 726 x 900, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (685,649)-(753,672) 68 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (685,649)-(753,672) 68 x 23, style 50000001, ex style 00000000, hidden; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(763,681) 763 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (736,46)-(753,625) 17 x 579
+  acc     role 9, state 100000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,46)-(736,946) 726 x 900
+  acc       role 10, state 108000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,46)-(736,946) 726 x 900
+  acc         role 30, state 500000, "link 0", (10,46)-(38,61) 28 x 15, action "Click"
+  acc         role 30, state 500000, "link 29", (10,481)-(44,496) 34 x 15, action "Click"
+  acc         role 30, state 500000, "link 59", (10,931)-(44,946) 34 x 15, action "Click"
+  acc     role 9, state 100004, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-681:000000
+ the scroll bar as opened: min 0, max 899, page 579, pos 0, track 0
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-58, columns 11-38
+  ink rows 59-60, columns 10-38
+  ink rows 63-418, columns 11-746
+  ink rows 427-433, columns 11-17
+  ink rows 442-448, columns 11-17
+  ink rows 457-463, columns 11-17
+  ink rows 472-478, columns 11-17
+  ink rows 484-493, columns 11-44
+  ink rows 494-495, columns 10-44
+  ink rows 502-508, columns 11-17
+  ink rows 517-523, columns 11-17
+  ink rows 532-538, columns 11-17
+  ink rows 547-553, columns 11-17
+  ink rows 562-568, columns 11-17
+  ink rows 577-583, columns 11-17
+  ink rows 592-598, columns 11-17
+  ink rows 607-613, columns 11-17
+  ink rows 622-625, columns 11-17
+  ink rows 650-671, columns 686-752
+ the scroll bar after SB_LINEDOWN: min 0, max 899, page 579, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(763,681) 763 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (736,46)-(753,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(736,936) 726 x 900, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "<a href="l0">link 0</a>|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,36)-(736,936) 726 x 900, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (685,649)-(753,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (685,649)-(753,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(763,681) 763 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (736,46)-(753,625) 17 x 579
+  acc     role 9, state 100000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,36)-(736,936) 726 x 900
+  acc       role 10, state 100000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,36)-(736,936) 726 x 900
+  acc         role 30, state 500000, "link 0", (10,36)-(38,51) 28 x 15, action "Click"
+  acc         role 30, state 500000, "link 29", (10,471)-(44,486) 34 x 15, action "Click"
+  acc         role 30, state 500000, "link 59", (10,921)-(44,936) 34 x 15, action "Click"
+  acc     role 9, state 100004, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 46-48, columns 11-38
+  ink rows 49-50, columns 10-38
+  ink rows 57-63, columns 11-17
+  ink rows 69-423, columns 11-746
+  ink rows 432-438, columns 11-17
+  ink rows 447-453, columns 11-17
+  ink rows 462-468, columns 11-17
+  ink rows 474-483, columns 11-44
+  ink rows 484-485, columns 10-44
+  ink rows 492-498, columns 11-17
+  ink rows 507-513, columns 11-17
+  ink rows 522-528, columns 11-17
+  ink rows 537-543, columns 11-17
+  ink rows 552-558, columns 11-17
+  ink rows 567-573, columns 11-17
+  ink rows 582-588, columns 11-17
+  ink rows 597-603, columns 11-17
+  ink rows 612-618, columns 11-17
+  ink rows 650-671, columns 686-752
+ the scroll bar after SB_PAGEDOWN: min 0, max 899, page 579, pos 321, track 321
+ the scroll bar after SB_BOTTOM: min 0, max 899, page 579, pos 321, track 321
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(763,681) 763 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (736,46)-(753,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-275)-(736,625) 726 x 900, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "<a href="l0">link 0</a>|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,-275)-(736,625) 726 x 900, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-265)-(10,-265) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-265)-(10,-265) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (685,649)-(753,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (685,649)-(753,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(763,681) 763 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (736,46)-(753,625) 17 x 579
+  acc     role 9, state 100000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,-275)-(736,625) 726 x 900
+  acc       role 10, state 100000, "link 0|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|link 29|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|", (10,-275)-(736,625) 726 x 900
+  acc         role 30, state 500000, "link 0", (10,-275)-(38,-260) 28 x 15, action "Click"
+  acc         role 30, state 500000, "link 29", (10,160)-(44,175) 34 x 15, action "Click"
+  acc         role 30, state 500000, "link 59", (10,610)-(44,625) 34 x 15, action "Click"
+  acc     role 9, state 100004, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (685,649)-(753,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 46-52, columns 11-17
+  ink rows 61-67, columns 11-17
+  ink rows 76-82, columns 11-17
+  ink rows 91-97, columns 11-17
+  ink rows 106-112, columns 11-17
+  ink rows 121-127, columns 11-17
+  ink rows 136-142, columns 11-17
+  ink rows 151-157, columns 11-17
+  ink rows 163-172, columns 11-44
+  ink rows 173-174, columns 10-44
+  ink rows 181-187, columns 11-17
+  ink rows 196-202, columns 11-17
+  ink rows 211-217, columns 11-17
+  ink rows 226-232, columns 11-17
+  ink rows 241-247, columns 11-17
+  ink rows 256-608, columns 11-746
+  ink rows 613-622, columns 11-44
+  ink rows 623-624, columns 10-44
+  ink rows 650-671, columns 686-752
+ the scroll bar after SB_TOP: min 0, max 899, page 579, pos 0, track 0
+ Tab 1: "SysLink" 0 "<a href="l" link 0;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+ Tab 2: "SysLink" 0 "<a href="l" link 1;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+ Tab 3: "SysLink" 0 "<a href="l" link 2;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+ Tab 4: "Button" 0 "OK" link -1;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+ Tab 5: "SysLink" 0 "<a href="l" link 0;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+ Tab 6: "SysLink" 0 "<a href="l" link 1;
+ the scroll bar then: min 0, max 899, page 579, pos 0, track 0
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(763,681) 763 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (736,46)-(753,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (736,46)-(753,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(736,946) 726 x 900, style 56000000, ex style 00000000
+  child "SysLink" in "CtrlNotifySink", id 0, text "<a href="l0">link 0</a>|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n", (10,46)-(736,946) 726 x 900, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (685,649)-(753,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (685,649)-(753,672) 68 x 23, style 50000000, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+r1010 dialog 10102, expanded by default, content of a line, expanded information of 60 lines:
+ opened: class "#32770", title "TaskProbe", window 789 x 720 at (109,0), client 773 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(773,681) 773 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (746,46)-(763,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (746,46)-(763,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,71)-(10,71) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,71)-(10,71) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (695,649)-(763,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (695,649)-(763,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(773,681) 773 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (746,46)-(763,625) 17 x 579
+  acc     role 41, state 0, "first", (10,46)-(746,61) 736 x 15
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,71)-(746,971) 736 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-58, columns 10-30
+  ink rows 63-404, columns 10-756
+  ink rows 407-413, columns 10-15
+  ink rows 422-428, columns 10-15
+  ink rows 437-443, columns 10-15
+  ink rows 452-458, columns 10-15
+  ink rows 467-473, columns 10-15
+  ink rows 482-488, columns 10-15
+  ink rows 497-503, columns 10-15
+  ink rows 512-518, columns 10-15
+  ink rows 527-533, columns 10-15
+  ink rows 542-548, columns 10-15
+  ink rows 557-563, columns 10-15
+  ink rows 572-578, columns 10-15
+  ink rows 587-593, columns 10-15
+  ink rows 602-608, columns 10-15
+  ink rows 617-623, columns 10-15
+  ink rows 650-671, columns 15-762
+ the scroll bar as opened: min 0, max 924, page 579, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 924, page 579, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(773,681) 773 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (746,46)-(763,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (746,46)-(763,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,61)-(10,61) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,61)-(10,61) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (695,649)-(763,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (695,649)-(763,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(773,681) 773 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (746,46)-(763,625) 17 x 579
+  acc     role 41, state 0, "first", (10,36)-(746,51) 736 x 15
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,61)-(746,961) 736 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 924, page 579, pos 346, track 346
+ the scroll bar after SB_BOTTOM: min 0, max 924, page 579, pos 346, track 346
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(773,681) 773 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (746,46)-(763,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (746,46)-(763,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-300)-(10,-300) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-300)-(10,-300) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-275)-(10,-275) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-275)-(10,-275) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (695,649)-(763,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (695,649)-(763,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(773,681) 773 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (746,46)-(763,625) 17 x 579
+  acc     role 41, state 10000, "first", (10,-300)-(746,-285) 736 x 15
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,-275)-(746,625) 736 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (695,649)-(763,672) 68 x 23, action "Push"
+r1010 dialog 10103, expanded by default in the footer area, content of a line, expanded information of 60 lines:
+ opened: class "#32770", title "TaskProbe", window 792 x 720 at (108,0), client 776 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(776,681) 776 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (759,0)-(776,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (759,0)-(776,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,128)-(10,128) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,128)-(10,128) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (681,85)-(749,108) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (681,85)-(749,108) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(776,681) 776 x 681
+  acc     role 9, state 100000, "Vertical", (759,0)-(776,681) 17 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "first", (10,46)-(749,61) 739 x 15
+  acc     role 43, state 200, "Hide details", (10,86)-(101,107) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (681,85)-(749,108) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (681,85)-(749,108) 68 x 23, action "Push"
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,128)-(749,1028) 739 x 900
+  ink (PrintWindow 1): panels 0-76:ffffff 76-77:dfdfdf 77-117:f0f0f0 117-118:dfdfdf 118-119:ffffff 119-681:f0f0f0
+  ink rows 15-442, columns 10-769
+  ink rows 449-455, columns 10-15
+  ink rows 464-470, columns 10-15
+  ink rows 479-485, columns 10-15
+  ink rows 494-500, columns 10-15
+  ink rows 509-515, columns 10-15
+  ink rows 524-530, columns 10-15
+  ink rows 539-545, columns 10-15
+  ink rows 554-560, columns 10-15
+  ink rows 569-575, columns 10-15
+  ink rows 584-590, columns 10-15
+  ink rows 599-605, columns 10-15
+  ink rows 614-620, columns 10-15
+  ink rows 629-635, columns 10-15
+  ink rows 644-650, columns 10-15
+  ink rows 659-665, columns 10-15
+  ink rows 674-680, columns 10-15
+ the scroll bar as opened: min 0, max 1036, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 1036, page 681, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(776,681) 776 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (759,0)-(776,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (759,0)-(776,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,118)-(10,118) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,118)-(10,118) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (681,75)-(749,98) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (681,75)-(749,98) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(776,681) 776 x 681
+  acc     role 9, state 100000, "Vertical", (759,0)-(776,681) 17 x 681
+  acc     role 41, state 0, "The main instruction", (10,0)-(152,21) 142 x 21
+  acc     role 41, state 0, "first", (10,36)-(749,51) 739 x 15
+  acc     role 43, state 200, "Hide details", (10,76)-(101,97) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (681,75)-(749,98) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (681,75)-(749,98) 68 x 23, action "Push"
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,118)-(749,1018) 739 x 900
+ the scroll bar after SB_PAGEDOWN: min 0, max 1036, page 681, pos 356, track 356
+ the scroll bar after SB_BOTTOM: min 0, max 1036, page 681, pos 356, track 356
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(776,681) 776 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (759,0)-(776,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (759,0)-(776,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-310)-(10,-310) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-300)-(10,-300) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-300)-(10,-300) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-228)-(10,-228) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-228)-(10,-228) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (681,-271)-(749,-248) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (681,-271)-(749,-248) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(776,681) 776 x 681
+  acc     role 9, state 100000, "Vertical", (759,0)-(776,681) 17 x 681
+  acc     role 41, state 10000, "The main instruction", (10,-346)-(152,-325) 142 x 21
+  acc     role 41, state 10000, "first", (10,-310)-(749,-295) 739 x 15
+  acc     role 43, state 10200, "Hide details", (10,-270)-(101,-249) 91 x 21, action "Push"
+  acc     role 9, state 10000, "OK", (681,-271)-(749,-248) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (681,-271)-(749,-248) 68 x 23, action "Push"
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,-228)-(749,672) 739 x 900
+r1010 dialog 10104, expanded by default, no content, expanded information of 60 lines:
+ opened: class "#32770", title "TaskProbe", window 782 x 720 at (113,0), client 766 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(766,681) 766 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (739,46)-(756,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (739,46)-(756,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (688,649)-(756,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (688,649)-(756,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(766,681) 766 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (739,46)-(756,625) 17 x 579
+  acc     role 41, state 10000, "", (10,46)-(739,46) 729 x 0
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,56)-(739,956) 729 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 60-413, columns 10-749
+  ink rows 422-428, columns 10-15
+  ink rows 437-443, columns 10-15
+  ink rows 452-458, columns 10-15
+  ink rows 467-473, columns 10-15
+  ink rows 482-488, columns 10-15
+  ink rows 497-503, columns 10-15
+  ink rows 512-518, columns 10-15
+  ink rows 527-533, columns 10-15
+  ink rows 542-548, columns 10-15
+  ink rows 557-563, columns 10-15
+  ink rows 572-578, columns 10-15
+  ink rows 587-593, columns 10-15
+  ink rows 602-608, columns 10-15
+  ink rows 617-623, columns 10-15
+  ink rows 650-671, columns 15-755
+ the scroll bar as opened: min 0, max 909, page 579, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 909, page 579, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(766,681) 766 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (739,46)-(756,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (739,46)-(756,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (688,649)-(756,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (688,649)-(756,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(766,681) 766 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (739,46)-(756,625) 17 x 579
+  acc     role 41, state 10000, "", (10,36)-(739,36) 729 x 0
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,46)-(739,946) 729 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 909, page 579, pos 331, track 331
+ the scroll bar after SB_BOTTOM: min 0, max 909, page 579, pos 331, track 331
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(766,681) 766 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (739,46)-(756,625) 17 x 579, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (739,46)-(756,625) 17 x 579, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-285)-(10,-285) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-285)-(10,-285) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-275)-(10,-275) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-275)-(10,-275) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (688,649)-(756,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (688,649)-(756,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(766,681) 766 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (739,46)-(756,625) 17 x 579
+  acc     role 41, state 10000, "", (10,-285)-(739,-285) 729 x 0
+  acc     role 41, state 0, "top|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x|x", (10,-275)-(739,625) 729 x 900
+  acc     role 43, state 200, "Hide details", (10,650)-(101,671) 91 x 21, action "Push"
+  acc     role 9, state 100004, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (688,649)-(756,672) 68 x 23, action "Push"
+r1010 dialog 10105, content of 40 lines, 23 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 857 x 720 at (75,0), client 841 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(841,681) 841 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (814,46)-(831,109) 17 x 63, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (814,46)-(831,109) 17 x 63, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(821,141) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,124)-(821,141) 801 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(821,163) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(821,185) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(821,207) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(821,229) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(821,251) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(821,273) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(821,295) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(821,317) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(821,339) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(821,361) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(821,383) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(821,405) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(821,427) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(821,449) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(821,471) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(821,493) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(821,515) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(821,537) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(821,559) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(821,581) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(821,603) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(821,625) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,608)-(821,625) 801 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (763,649)-(831,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (763,649)-(831,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(841,681) 841 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (814,46)-(831,109) 17 x 63
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,46)-(814,646) 804 x 600
+  acc     role 9, state 100000, "R0", (20,124)-(821,141) 801 x 17
+  acc       role 45, state 100010, "R0", (20,124)-(821,141) 801 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,608)-(821,625) 801 x 17
+  acc       role 45, state 100000, "R22", (20,608)-(821,625) 801 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-58, columns 10-30
+  ink rows 63-80, columns 11-824
+  ink rows 82-88, columns 11-17
+  ink rows 97-103, columns 11-17
+  ink rows 126-139, columns 20-49
+  ink rows 148-161, columns 20-47
+  ink rows 170-183, columns 20-49
+  ink rows 192-205, columns 20-49
+  ink rows 214-227, columns 20-49
+  ink rows 236-249, columns 20-49
+  ink rows 258-271, columns 20-49
+  ink rows 280-293, columns 20-49
+  ink rows 302-315, columns 20-49
+  ink rows 324-337, columns 20-49
+  ink rows 346-359, columns 20-55
+  ink rows 368-381, columns 20-53
+  ink rows 390-403, columns 20-55
+  ink rows 412-425, columns 20-55
+  ink rows 434-447, columns 20-55
+  ink rows 456-469, columns 20-55
+  ink rows 478-491, columns 20-55
+  ink rows 500-513, columns 20-55
+  ink rows 522-535, columns 20-55
+  ink rows 544-557, columns 20-55
+  ink rows 566-579, columns 20-55
+  ink rows 588-601, columns 20-53
+  ink rows 610-623, columns 20-55
+  ink rows 650-671, columns 764-830
+ the scroll bar as opened: min 0, max 599, page 63, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 599, page 63, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(841,681) 841 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (814,46)-(831,109) 17 x 63, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (814,46)-(831,109) 17 x 63, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(821,141) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,124)-(821,141) 801 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(821,163) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(821,185) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(821,207) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(821,229) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(821,251) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(821,273) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(821,295) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(821,317) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(821,339) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(821,361) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(821,383) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(821,405) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(821,427) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(821,449) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(821,471) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(821,493) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(821,515) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(821,537) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(821,559) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(821,581) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(821,603) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(821,625) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,608)-(821,625) 801 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (763,649)-(831,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (763,649)-(831,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(841,681) 841 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (814,46)-(831,109) 17 x 63
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,36)-(814,636) 804 x 600
+  acc     role 9, state 100000, "R0", (20,124)-(821,141) 801 x 17
+  acc       role 45, state 100010, "R0", (20,124)-(821,141) 801 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,608)-(821,625) 801 x 17
+  acc       role 45, state 100000, "R22", (20,608)-(821,625) 801 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 599, page 63, pos 63, track 63
+ the scroll bar after SB_BOTTOM: min 0, max 599, page 63, pos 537, track 537
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(841,681) 841 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (814,46)-(831,109) 17 x 63, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (814,46)-(831,109) 17 x 63, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-491)-(10,-491) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-491)-(10,-491) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-481)-(10,-481) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-481)-(10,-481) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(821,141) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,124)-(821,141) 801 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(821,163) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(821,185) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(821,207) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(821,229) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(821,251) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(821,273) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(821,295) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(821,317) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(821,339) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(821,361) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(821,383) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(821,405) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(821,427) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(821,449) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(821,471) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(821,493) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(821,515) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(821,537) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(821,559) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(821,581) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(821,603) 801 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(821,625) 801 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,608)-(821,625) 801 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (763,649)-(831,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (763,649)-(831,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(841,681) 841 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (814,46)-(831,109) 17 x 63
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,-491)-(814,109) 804 x 600
+  acc     role 9, state 100000, "R0", (20,124)-(821,141) 801 x 17
+  acc       role 45, state 100010, "R0", (20,124)-(821,141) 801 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,608)-(821,625) 801 x 17
+  acc       role 45, state 100000, "R22", (20,608)-(821,625) 801 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (763,649)-(831,672) 68 x 23, action "Push"
+r1010 dialog 10106, content of 40 lines, 24 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 866 x 720 at (71,0), client 850 x 681, style 96c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(850,681) 850 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (823,46)-(840,87) 17 x 41, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (823,46)-(840,87) 17 x 41, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(830,119) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,102)-(830,119) 810 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(830,141) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(830,163) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(830,185) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(830,207) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(830,229) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(830,251) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(830,273) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(830,295) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(830,317) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(830,339) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(830,361) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(830,383) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(830,405) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(830,427) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(830,449) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(830,471) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(830,493) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(830,515) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(830,537) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(830,559) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(830,581) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(830,603) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,586)-(830,603) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(830,625) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,608)-(830,625) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (772,649)-(840,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (772,649)-(840,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(850,681) 850 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (823,46)-(840,87) 17 x 41
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,46)-(823,646) 813 x 600
+  acc     role 9, state 100000, "R0", (20,102)-(830,119) 810 x 17
+  acc       role 45, state 100010, "R0", (20,102)-(830,119) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,586)-(830,603) 810 x 17
+  acc       role 45, state 100000, "R22", (20,586)-(830,603) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,608)-(830,625) 810 x 17
+  acc       role 45, state 100000, "R23", (20,608)-(830,625) 810 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-640:ffffff 640-641:dfdfdf 641-681:f0f0f0
+  ink rows 15-27, columns 10-151
+  ink rows 49-58, columns 10-30
+  ink rows 67-73, columns 11-17
+  ink rows 82-87, columns 11-17
+  ink rows 104-117, columns 20-49
+  ink rows 126-139, columns 20-47
+  ink rows 148-161, columns 20-49
+  ink rows 170-183, columns 20-49
+  ink rows 192-205, columns 20-49
+  ink rows 214-227, columns 20-49
+  ink rows 236-249, columns 20-49
+  ink rows 258-271, columns 20-49
+  ink rows 280-293, columns 20-49
+  ink rows 302-315, columns 20-49
+  ink rows 324-337, columns 20-55
+  ink rows 346-359, columns 20-53
+  ink rows 368-381, columns 20-55
+  ink rows 390-403, columns 20-55
+  ink rows 412-425, columns 20-55
+  ink rows 434-447, columns 20-55
+  ink rows 456-469, columns 20-55
+  ink rows 478-491, columns 20-55
+  ink rows 500-513, columns 20-55
+  ink rows 522-535, columns 20-55
+  ink rows 544-557, columns 20-55
+  ink rows 566-579, columns 20-53
+  ink rows 588-601, columns 20-55
+  ink rows 610-623, columns 20-55
+  ink rows 650-671, columns 773-839
+ the scroll bar as opened: min 0, max 599, page 41, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 599, page 41, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(850,681) 850 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (823,46)-(840,87) 17 x 41, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (823,46)-(840,87) 17 x 41, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(830,119) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,102)-(830,119) 810 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(830,141) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(830,163) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(830,185) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(830,207) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(830,229) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(830,251) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(830,273) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(830,295) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(830,317) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(830,339) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(830,361) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(830,383) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(830,405) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(830,427) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(830,449) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(830,471) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(830,493) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(830,515) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(830,537) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(830,559) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(830,581) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(830,603) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,586)-(830,603) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(830,625) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,608)-(830,625) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (772,649)-(840,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (772,649)-(840,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(850,681) 850 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (823,46)-(840,87) 17 x 41
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,36)-(823,636) 813 x 600
+  acc     role 9, state 100000, "R0", (20,102)-(830,119) 810 x 17
+  acc       role 45, state 100010, "R0", (20,102)-(830,119) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,586)-(830,603) 810 x 17
+  acc       role 45, state 100000, "R22", (20,586)-(830,603) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,608)-(830,625) 810 x 17
+  acc       role 45, state 100000, "R23", (20,608)-(830,625) 810 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 599, page 41, pos 41, track 41
+ the scroll bar after SB_BOTTOM: min 0, max 599, page 41, pos 559, track 559
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(850,681) 850 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (823,46)-(840,87) 17 x 41, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (823,46)-(840,87) 17 x 41, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-503)-(10,-503) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-503)-(10,-503) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(830,119) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,102)-(830,119) 810 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(830,141) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(830,163) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(830,185) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(830,207) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(830,229) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(830,251) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(830,273) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(830,295) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(830,317) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(830,339) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(830,361) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(830,383) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(830,405) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(830,427) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(830,449) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(830,471) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(830,493) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(830,515) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(830,537) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(830,559) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(830,581) 810 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(830,603) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,586)-(830,603) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(830,625) 810 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,608)-(830,625) 810 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (772,649)-(840,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (772,649)-(840,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(850,681) 850 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 9, state 100000, "Vertical", (823,46)-(840,87) 17 x 41
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,-513)-(823,87) 813 x 600
+  acc     role 9, state 100000, "R0", (20,102)-(830,119) 810 x 17
+  acc       role 45, state 100010, "R0", (20,102)-(830,119) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,586)-(830,603) 810 x 17
+  acc       role 45, state 100000, "R22", (20,586)-(830,603) 810 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,608)-(830,625) 810 x 17
+  acc       role 45, state 100000, "R23", (20,608)-(830,625) 810 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (772,649)-(840,672) 68 x 23, action "Push"
+r1010 dialog 10107, content of 40 lines, 25 radio buttons:
+ opened: class "#32770", title "TaskProbe", window 872 x 720 at (68,0), client 856 x 681, style 86c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,56)-(10,56) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,56)-(10,56) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,661)-(819,678) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,661)-(819,678) 799 x 17, style 50012409, ex style 00000000, hidden; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,683)-(819,700) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,705)-(819,722) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,727)-(819,744) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,749)-(819,766) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,771)-(819,788) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,793)-(819,810) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,815)-(819,832) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,837)-(819,854) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,859)-(819,876) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,881)-(819,898) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,903)-(819,920) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,925)-(819,942) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,947)-(819,964) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,969)-(819,986) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,991)-(819,1008) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1013)-(819,1030) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1035)-(819,1052) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1057)-(819,1074) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1079)-(819,1096) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1101)-(819,1118) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1123)-(819,1140) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1145)-(819,1162) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1145)-(819,1162) 799 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1167)-(819,1184) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1167)-(819,1184) 799 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1189)-(819,1206) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,1189)-(819,1206) 799 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,1230)-(829,1253) 68 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,1230)-(829,1253) 68 x 23, style 50000001, ex style 00000000, hidden; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 0, "The main instruction", (10,10)-(152,31) 142 x 21
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,46)-(829,646) 819 x 600
+  acc     role 9, state 100000, "R0", (20,661)-(819,678) 799 x 17
+  acc       role 45, state 100010, "R0", (20,661)-(819,678) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1145)-(819,1162) 799 x 17
+  acc       role 45, state 10000, "R22", (20,1145)-(819,1162) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1167)-(819,1184) 799 x 17
+  acc       role 45, state 10000, "R23", (20,1167)-(819,1184) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R24", (20,1189)-(819,1206) 799 x 17
+  acc       role 45, state 10000, "R24", (20,1189)-(819,1206) 799 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (761,1230)-(829,1253) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (761,1230)-(829,1253) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-681:000000
+ the scroll bar as opened: min 0, max 1261, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 1261, page 681, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,36)-(10,36) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,36)-(10,36) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,46)-(10,46) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,46)-(10,46) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,651)-(819,668) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,651)-(819,668) 799 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,673)-(819,690) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,695)-(819,712) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,717)-(819,734) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,739)-(819,756) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,761)-(819,778) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,783)-(819,800) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,805)-(819,822) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,827)-(819,844) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,849)-(819,866) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,871)-(819,888) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,893)-(819,910) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,915)-(819,932) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,937)-(819,954) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,959)-(819,976) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,981)-(819,998) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1003)-(819,1020) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1025)-(819,1042) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1047)-(819,1064) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1069)-(819,1086) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1091)-(819,1108) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1113)-(819,1130) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1135)-(819,1152) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1135)-(819,1152) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1157)-(819,1174) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1157)-(819,1174) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1179)-(819,1196) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,1179)-(819,1196) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,1220)-(829,1243) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,1220)-(829,1243) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 0, "The main instruction", (10,0)-(152,21) 142 x 21
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,36)-(829,636) 819 x 600
+  acc     role 9, state 100000, "R0", (20,651)-(819,668) 799 x 17
+  acc       role 45, state 100010, "R0", (20,651)-(819,668) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1135)-(819,1152) 799 x 17
+  acc       role 45, state 10000, "R22", (20,1135)-(819,1152) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1157)-(819,1174) 799 x 17
+  acc       role 45, state 10000, "R23", (20,1157)-(819,1174) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R24", (20,1179)-(819,1196) 799 x 17
+  acc       role 45, state 10000, "R24", (20,1179)-(819,1196) 799 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (761,1220)-(829,1243) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (761,1220)-(829,1243) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 1261, page 681, pos 581, track 581
+ the scroll bar after SB_BOTTOM: min 0, max 1261, page 681, pos 581, track 581
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-525)-(10,-525) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-525)-(10,-525) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,80)-(819,97) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,80)-(819,97) 799 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(819,119) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(819,141) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(819,163) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(819,185) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(819,207) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(819,229) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(819,251) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(819,273) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(819,295) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(819,317) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(819,339) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(819,361) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(819,383) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(819,405) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(819,427) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(819,449) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(819,471) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(819,493) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(819,515) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(819,537) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(819,559) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(819,581) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,564)-(819,581) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(819,603) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,586)-(819,603) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(819,625) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,608)-(819,625) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,649)-(829,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,649)-(829,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 10000, "The main instruction", (10,-571)-(152,-550) 142 x 21
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,-535)-(829,65) 819 x 600
+  acc     role 9, state 100000, "R0", (20,80)-(819,97) 799 x 17
+  acc       role 45, state 100010, "R0", (20,80)-(819,97) 799 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,564)-(819,581) 799 x 17
+  acc       role 45, state 100000, "R22", (20,564)-(819,581) 799 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,586)-(819,603) 799 x 17
+  acc       role 45, state 100000, "R23", (20,586)-(819,603) 799 x 17, action "Check"
+  acc     role 9, state 100000, "R24", (20,608)-(819,625) 799 x 17
+  acc       role 45, state 100000, "R24", (20,608)-(819,625) 799 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (761,649)-(829,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (761,649)-(829,672) 68 x 23, action "Push"
+r1010 dialog 10108, content of 40 lines, 24 radio buttons, a main instruction of 2 lines:
+ opened: class "#32770", title "TaskProbe", window 872 x 720 at (68,0), client 856 x 681, style 86c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,77)-(10,77) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,77)-(10,77) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,682)-(819,699) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,682)-(819,699) 799 x 17, style 50012409, ex style 00000000, hidden; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,704)-(819,721) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,726)-(819,743) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,748)-(819,765) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,770)-(819,787) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,792)-(819,809) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,814)-(819,831) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,836)-(819,853) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,858)-(819,875) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,880)-(819,897) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,902)-(819,919) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,924)-(819,941) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,946)-(819,963) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,968)-(819,985) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,990)-(819,1007) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1012)-(819,1029) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1034)-(819,1051) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1056)-(819,1073) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1078)-(819,1095) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1100)-(819,1117) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1122)-(819,1139) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1144)-(819,1161) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1166)-(819,1183) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1166)-(819,1183) 799 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1188)-(819,1205) 799 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1188)-(819,1205) 799 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,1229)-(829,1252) 68 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,1229)-(829,1252) 68 x 23, style 50000001, ex style 00000000, hidden; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 0, "The main|instruction", (10,10)-(84,52) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,67)-(829,667) 819 x 600
+  acc     role 9, state 10000, "R0", (20,682)-(819,699) 799 x 17
+  acc       role 45, state 10000, "R0", (20,682)-(819,699) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1166)-(819,1183) 799 x 17
+  acc       role 45, state 10000, "R22", (20,1166)-(819,1183) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1188)-(819,1205) 799 x 17
+  acc       role 45, state 10000, "R23", (20,1188)-(819,1205) 799 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (761,1229)-(829,1252) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (761,1229)-(829,1252) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-681:000000
+ the scroll bar as opened: min 0, max 1260, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 1260, page 681, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,672)-(819,689) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,672)-(819,689) 799 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,694)-(819,711) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,716)-(819,733) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,738)-(819,755) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,760)-(819,777) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,782)-(819,799) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,804)-(819,821) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,826)-(819,843) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,848)-(819,865) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,870)-(819,887) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,892)-(819,909) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,914)-(819,931) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,936)-(819,953) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,958)-(819,975) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,980)-(819,997) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1002)-(819,1019) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1024)-(819,1041) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1046)-(819,1063) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1068)-(819,1085) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1090)-(819,1107) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1112)-(819,1129) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1134)-(819,1151) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1156)-(819,1173) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1156)-(819,1173) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1178)-(819,1195) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1178)-(819,1195) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,1219)-(829,1242) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,1219)-(829,1242) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 0, "The main|instruction", (10,0)-(84,42) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,57)-(829,657) 819 x 600
+  acc     role 9, state 100000, "R0", (20,672)-(819,689) 799 x 17
+  acc       role 45, state 100010, "R0", (20,672)-(819,689) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1156)-(819,1173) 799 x 17
+  acc       role 45, state 10000, "R22", (20,1156)-(819,1173) 799 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1178)-(819,1195) 799 x 17
+  acc       role 45, state 10000, "R23", (20,1178)-(819,1195) 799 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (761,1219)-(829,1242) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (761,1219)-(829,1242) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 1260, page 681, pos 580, track 580
+ the scroll bar after SB_BOTTOM: min 0, max 1260, page 681, pos 580, track 580
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(856,681) 856 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (839,0)-(856,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (839,0)-(856,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-513)-(10,-513) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-503)-(10,-503) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-503)-(10,-503) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(819,119) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,102)-(819,119) 799 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(819,141) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(819,163) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(819,185) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(819,207) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(819,229) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(819,251) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(819,273) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(819,295) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(819,317) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(819,339) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(819,361) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(819,383) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(819,405) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(819,427) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(819,449) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(819,471) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(819,493) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(819,515) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(819,537) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(819,559) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(819,581) 799 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(819,603) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,586)-(819,603) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(819,625) 799 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,608)-(819,625) 799 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (761,649)-(829,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (761,649)-(829,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(856,681) 856 x 681
+  acc     role 9, state 100000, "Vertical", (839,0)-(856,681) 17 x 681
+  acc     role 41, state 10000, "The main|instruction", (10,-570)-(84,-528) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,-513)-(829,87) 819 x 600
+  acc     role 9, state 100000, "R0", (20,102)-(819,119) 799 x 17
+  acc       role 45, state 100010, "R0", (20,102)-(819,119) 799 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,586)-(819,603) 799 x 17
+  acc       role 45, state 100000, "R22", (20,586)-(819,603) 799 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,608)-(819,625) 799 x 17
+  acc       role 45, state 100000, "R23", (20,608)-(819,625) 799 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (761,649)-(829,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (761,649)-(829,672) 68 x 23, action "Push"
+r1010 dialog 10109, content of 40 lines, 25 radio buttons, a main instruction of 2 lines:
+ opened: class "#32770", title "TaskProbe", window 881 x 720 at (63,0), client 865 x 681, style 86c00284, ex style 00010101; work area (0,0)-(1024,720), owner (0,0)-(0,0); focus in "Button" "OK"
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(865,681) 865 x 681, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (848,0)-(865,681) 17 x 681, style 56000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (848,0)-(865,681) 17 x 681, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,77)-(10,77) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,77)-(10,77) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,682)-(828,699) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,682)-(828,699) 808 x 17, style 50012409, ex style 00000000, hidden; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,704)-(828,721) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,726)-(828,743) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,748)-(828,765) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,770)-(828,787) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,792)-(828,809) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,814)-(828,831) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,836)-(828,853) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,858)-(828,875) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,880)-(828,897) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,902)-(828,919) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,924)-(828,941) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,946)-(828,963) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,968)-(828,985) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,990)-(828,1007) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1012)-(828,1029) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1034)-(828,1051) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1056)-(828,1073) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1078)-(828,1095) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1100)-(828,1117) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1122)-(828,1139) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1144)-(828,1161) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1166)-(828,1183) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1166)-(828,1183) 808 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1188)-(828,1205) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1188)-(828,1205) 808 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1210)-(828,1227) 808 x 17, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,1210)-(828,1227) 808 x 17, style 50002409, ex style 00000000, hidden; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (770,1251)-(838,1274) 68 x 23, style 56000000, ex style 00000000, hidden
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (770,1251)-(838,1274) 68 x 23, style 50000001, ex style 00000000, hidden; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(865,681) 865 x 681
+  acc     role 9, state 100000, "Vertical", (848,0)-(865,681) 17 x 681
+  acc     role 41, state 0, "The main|instruction", (10,10)-(84,52) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,67)-(838,667) 828 x 600
+  acc     role 9, state 10000, "R0", (20,682)-(828,699) 808 x 17
+  acc       role 45, state 10000, "R0", (20,682)-(828,699) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1166)-(828,1183) 808 x 17
+  acc       role 45, state 10000, "R22", (20,1166)-(828,1183) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1188)-(828,1205) 808 x 17
+  acc       role 45, state 10000, "R23", (20,1188)-(828,1205) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R24", (20,1210)-(828,1227) 808 x 17
+  acc       role 45, state 10000, "R24", (20,1210)-(828,1227) 808 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (770,1251)-(838,1274) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (770,1251)-(838,1274) 68 x 23, action "Push"
+  ink (PrintWindow 1): panels 0-681:000000
+ the scroll bar as opened: min 0, max 1282, page 681, pos 0, track 0
+ the scroll bar after SB_LINEDOWN: min 0, max 1282, page 681, pos 10, track 10
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(865,681) 865 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (848,0)-(865,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (848,0)-(865,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,57)-(10,57) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,57)-(10,57) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,67)-(10,67) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,67)-(10,67) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,672)-(828,689) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,672)-(828,689) 808 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,694)-(828,711) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,716)-(828,733) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,738)-(828,755) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,760)-(828,777) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,782)-(828,799) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,804)-(828,821) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,826)-(828,843) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,848)-(828,865) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,870)-(828,887) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,892)-(828,909) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,914)-(828,931) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,936)-(828,953) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,958)-(828,975) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,980)-(828,997) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1002)-(828,1019) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1024)-(828,1041) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1046)-(828,1063) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1068)-(828,1085) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1090)-(828,1107) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1112)-(828,1129) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1134)-(828,1151) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1156)-(828,1173) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,1156)-(828,1173) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1178)-(828,1195) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,1178)-(828,1195) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,1200)-(828,1217) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,1200)-(828,1217) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (770,1241)-(838,1264) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (770,1241)-(838,1264) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(865,681) 865 x 681
+  acc     role 9, state 100000, "Vertical", (848,0)-(865,681) 17 x 681
+  acc     role 41, state 0, "The main|instruction", (10,0)-(84,42) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,57)-(838,657) 828 x 600
+  acc     role 9, state 100000, "R0", (20,672)-(828,689) 808 x 17
+  acc       role 45, state 100010, "R0", (20,672)-(828,689) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R22", (20,1156)-(828,1173) 808 x 17
+  acc       role 45, state 10000, "R22", (20,1156)-(828,1173) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R23", (20,1178)-(828,1195) 808 x 17
+  acc       role 45, state 10000, "R23", (20,1178)-(828,1195) 808 x 17, action "Check"
+  acc     role 9, state 10000, "R24", (20,1200)-(828,1217) 808 x 17
+  acc       role 45, state 10000, "R24", (20,1200)-(828,1217) 808 x 17, action "Check"
+  acc     role 9, state 10000, "OK", (770,1241)-(838,1264) 68 x 23, action "Push"
+  acc       role 43, state 10000, "OK", (770,1241)-(838,1264) 68 x 23, action "Push"
+ the scroll bar after SB_PAGEDOWN: min 0, max 1282, page 681, pos 602, track 602
+ the scroll bar after SB_BOTTOM: min 0, max 1282, page 681, pos 602, track 602
+  child "DirectUIHWND" in "#32770", id 0, text "", (0,0)-(865,681) 865 x 681, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (848,0)-(865,681) 17 x 681, style 56000000, ex style 00000000
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (848,0)-(865,681) 17 x 681, style 50000001, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (0,0)-(0,0) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (0,0)-(0,0) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "ScrollBar" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000000, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-535)-(10,-535) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (10,-525)-(10,-525) 0 x 0, style 46000000, ex style 00000000, hidden
+  child "SysLink" in "CtrlNotifySink", id 0, text "", (10,-525)-(10,-525) 0 x 0, style 50000001, ex style 00000000, hidden
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,80)-(828,97) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R0", (20,80)-(828,97) 808 x 17, style 50012409, ex style 00000000; label 13 wide in "Segoe UI" -12, ideal 31x17, check 1
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,102)-(828,119) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,124)-(828,141) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,146)-(828,163) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,168)-(828,185) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,190)-(828,207) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,212)-(828,229) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,234)-(828,251) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,256)-(828,273) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,278)-(828,295) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,300)-(828,317) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,322)-(828,339) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,344)-(828,361) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,366)-(828,383) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,388)-(828,405) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,410)-(828,427) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,432)-(828,449) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,454)-(828,471) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,476)-(828,493) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,498)-(828,515) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,520)-(828,537) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,542)-(828,559) 808 x 17, style 56000000, ex style 00000000
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,564)-(828,581) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R22", (20,564)-(828,581) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,586)-(828,603) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R23", (20,586)-(828,603) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (20,608)-(828,625) 808 x 17, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "R24", (20,608)-(828,625) 808 x 17, style 50002409, ex style 00000000; label 19 wide in "Segoe UI" -12, ideal 37x17, check 0
+  child "CtrlNotifySink" in "DirectUIHWND", id 0, text "", (770,649)-(838,672) 68 x 23, style 56000000, ex style 00000000
+  child "Button" in "CtrlNotifySink", id 0, text "OK", (770,649)-(838,672) 68 x 23, style 50000001, ex style 00000000; label 16 wide in "Segoe UI" -12, ideal 24x23, check 0
+  acc role 9, state 100000, "TaskProbe", (0,0)-(865,681) 865 x 681
+  acc     role 9, state 100000, "Vertical", (848,0)-(865,681) 17 x 681
+  acc     role 41, state 10000, "The main|instruction", (10,-592)-(84,-550) 74 x 42
+  acc     role 41, state 0, "first|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|n|last", (10,-535)-(838,65) 828 x 600
+  acc     role 9, state 100000, "R0", (20,80)-(828,97) 808 x 17
+  acc       role 45, state 100010, "R0", (20,80)-(828,97) 808 x 17, action "Check"
+  acc     role 9, state 100000, "R22", (20,564)-(828,581) 808 x 17
+  acc       role 45, state 100000, "R22", (20,564)-(828,581) 808 x 17, action "Check"
+  acc     role 9, state 100000, "R23", (20,586)-(828,603) 808 x 17
+  acc       role 45, state 100000, "R23", (20,586)-(828,603) 808 x 17, action "Check"
+  acc     role 9, state 100000, "R24", (20,608)-(828,625) 808 x 17
+  acc       role 45, state 100000, "R24", (20,608)-(828,625) 808 x 17, action "Check"
+  acc     role 9, state 100004, "OK", (770,649)-(838,672) 68 x 23, action "Push"
+  acc       role 43, state 100104, "OK", (770,649)-(838,672) 68 x 23, action "Push"
+r1010 series: content 40 lines, main instruction 2 lines, 24 radio buttons: client 856 x 681
+ client 856 x 681, the scroll bar (839,0)-(856,681); the scroll bar as opened: min 0, max 1260, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 3 lines, 23 radio buttons: client 856 x 681
+ client 856 x 681, the scroll bar (839,0)-(856,681); the scroll bar as opened: min 0, max 1259, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 4 lines, 22 radio buttons: client 856 x 681
+ client 856 x 681, the scroll bar (839,0)-(856,681); the scroll bar as opened: min 0, max 1258, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 5 lines, 21 radio buttons: client 855 x 681
+ client 855 x 681, the scroll bar (838,0)-(855,681); the scroll bar as opened: min 0, max 1257, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 6 lines, 20 radio buttons: client 855 x 681
+ client 855 x 681, the scroll bar (838,0)-(855,681); the scroll bar as opened: min 0, max 1256, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 7 lines, 19 radio buttons: client 855 x 681
+ client 855 x 681, the scroll bar (838,0)-(855,681); the scroll bar as opened: min 0, max 1255, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 8 lines, 18 radio buttons: client 855 x 681
+ client 855 x 681, the scroll bar (838,0)-(855,681); the scroll bar as opened: min 0, max 1254, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 9 lines, 17 radio buttons: client 855 x 681
+ client 855 x 681, the scroll bar (838,0)-(855,681); the scroll bar as opened: min 0, max 1253, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 10 lines, 16 radio buttons: client 853 x 681
+ client 853 x 681, the scroll bar (836,0)-(853,681); the scroll bar as opened: min 0, max 1252, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 11 lines, 15 radio buttons: client 853 x 681
+ client 853 x 681, the scroll bar (836,0)-(853,681); the scroll bar as opened: min 0, max 1251, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 12 lines, 14 radio buttons: client 853 x 681
+ client 853 x 681, the scroll bar (836,0)-(853,681); the scroll bar as opened: min 0, max 1250, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 13 lines, 13 radio buttons: client 853 x 681
+ client 853 x 681, the scroll bar (836,0)-(853,681); the scroll bar as opened: min 0, max 1249, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 14 lines, 12 radio buttons: client 853 x 681
+ client 853 x 681, the scroll bar (836,0)-(853,681); the scroll bar as opened: min 0, max 1248, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 15 lines, 11 radio buttons: client 851 x 681
+ client 851 x 681, the scroll bar (834,0)-(851,681); the scroll bar as opened: min 0, max 1247, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 16 lines, 10 radio buttons: client 851 x 681
+ client 851 x 681, the scroll bar (834,0)-(851,681); the scroll bar as opened: min 0, max 1246, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 17 lines, 9 radio buttons: client 851 x 681
+ client 851 x 681, the scroll bar (834,0)-(851,681); the scroll bar as opened: min 0, max 1245, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 18 lines, 8 radio buttons: client 851 x 681
+ client 851 x 681, the scroll bar (834,0)-(851,681); the scroll bar as opened: min 0, max 1244, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 19 lines, 7 radio buttons: client 851 x 681
+ client 851 x 681, the scroll bar (834,0)-(851,681); the scroll bar as opened: min 0, max 1243, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 20 lines, 6 radio buttons: client 850 x 681
+ client 850 x 681, the scroll bar (833,0)-(850,681); the scroll bar as opened: min 0, max 1242, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 21 lines, 5 radio buttons: client 850 x 681
+ client 850 x 681, the scroll bar (833,0)-(850,681); the scroll bar as opened: min 0, max 1241, page 681, pos 0, track 0
+r1010 series: content 40 lines, main instruction 22 lines, 4 radio buttons: client 850 x 681
+ client 850 x 681, the scroll bar (823,487)-(840,527); the scroll bar as opened: min 0, max 599, page 40, pos 0, track 0
+r1010 series: content 40 lines, main instruction 23 lines, 3 radio buttons: client 850 x 681
+ client 850 x 681, the scroll bar (823,508)-(840,549); the scroll bar as opened: min 0, max 599, page 41, pos 0, track 0
+r1010 series: content 4 lines, main instruction 2 lines, 24 radio buttons: client 648 x 681
+ client 648 x 681, the scroll bar (631,0)-(648,681); the scroll bar as opened: min 0, max 720, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 3 lines, 23 radio buttons: client 646 x 681
+ client 646 x 681, the scroll bar (629,0)-(646,681); the scroll bar as opened: min 0, max 719, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 4 lines, 22 radio buttons: client 646 x 681
+ client 646 x 681, the scroll bar (629,0)-(646,681); the scroll bar as opened: min 0, max 718, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 5 lines, 21 radio buttons: client 646 x 681
+ client 646 x 681, the scroll bar (629,0)-(646,681); the scroll bar as opened: min 0, max 717, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 6 lines, 20 radio buttons: client 646 x 681
+ client 646 x 681, the scroll bar (629,0)-(646,681); the scroll bar as opened: min 0, max 716, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 7 lines, 19 radio buttons: client 645 x 681
+ client 645 x 681, the scroll bar (628,0)-(645,681); the scroll bar as opened: min 0, max 715, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 8 lines, 18 radio buttons: client 645 x 681
+ client 645 x 681, the scroll bar (628,0)-(645,681); the scroll bar as opened: min 0, max 714, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 9 lines, 17 radio buttons: client 645 x 681
+ client 645 x 681, the scroll bar (628,0)-(645,681); the scroll bar as opened: min 0, max 713, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 10 lines, 16 radio buttons: client 643 x 681
+ client 643 x 681, the scroll bar (626,0)-(643,681); the scroll bar as opened: min 0, max 712, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 11 lines, 15 radio buttons: client 643 x 681
+ client 643 x 681, the scroll bar (626,0)-(643,681); the scroll bar as opened: min 0, max 711, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 12 lines, 14 radio buttons: client 643 x 681
+ client 643 x 681, the scroll bar (626,0)-(643,681); the scroll bar as opened: min 0, max 710, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 13 lines, 13 radio buttons: client 643 x 681
+ client 643 x 681, the scroll bar (626,0)-(643,681); the scroll bar as opened: min 0, max 709, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 14 lines, 12 radio buttons: client 641 x 681
+ client 641 x 681, the scroll bar (624,0)-(641,681); the scroll bar as opened: min 0, max 708, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 15 lines, 11 radio buttons: client 641 x 681
+ client 641 x 681, the scroll bar (624,0)-(641,681); the scroll bar as opened: min 0, max 707, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 16 lines, 10 radio buttons: client 641 x 681
+ client 641 x 681, the scroll bar (624,0)-(641,681); the scroll bar as opened: min 0, max 706, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 17 lines, 9 radio buttons: client 641 x 681
+ client 641 x 681, the scroll bar (624,0)-(641,681); the scroll bar as opened: min 0, max 705, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 18 lines, 8 radio buttons: client 640 x 681
+ client 640 x 681, the scroll bar (623,0)-(640,681); the scroll bar as opened: min 0, max 704, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 19 lines, 7 radio buttons: client 640 x 681
+ client 640 x 681, the scroll bar (623,0)-(640,681); the scroll bar as opened: min 0, max 703, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 20 lines, 6 radio buttons: client 640 x 681
+ client 640 x 681, the scroll bar (623,0)-(640,681); the scroll bar as opened: min 0, max 702, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 21 lines, 5 radio buttons: client 638 x 681
+ client 638 x 681, the scroll bar (621,0)-(638,681); the scroll bar as opened: min 0, max 701, page 681, pos 0, track 0
+r1010 series: content 4 lines, main instruction 22 lines, 4 radio buttons: client 638 x 681
+ client 638 x 681, the scroll bar (611,487)-(628,527); the scroll bar as opened: min 0, max 59, page 40, pos 0, track 0
+r1010 series: content 4 lines, main instruction 23 lines, 3 radio buttons: client 638 x 681
+ client 638 x 681, the scroll bar (611,508)-(628,549); the scroll bar as opened: min 0, max 59, page 41, pos 0, track 0
+done

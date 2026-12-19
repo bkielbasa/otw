@@ -555,6 +555,10 @@ const WM_VSCROLL: u32 = 0x0115;
 const SB_THUMBTRACK: u32 = 5;
 /// How far a scroll bar's arrow scrolls a dialog.
 const SCROLL_LINE: i32 = 10;
+/// The lowest panel the content scrolls in; lower, the whole client
+/// area scrolls instead (#1010; `taskdlg.c` round 1010, run 50509623542:
+/// a panel 40 high on Windows Server 2025 and 2022, none of 39).
+const LEAST_PAGE: i32 = 40;
 
 /// What of a dialog is there besides what its configuration says: its
 /// icons, and whether its expanded information is shown.
@@ -698,10 +702,11 @@ pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32)
 /// work area; #991, `taskdlg.c` round 991, runs 50504412777 and 50505114731, dialogs 9912
 /// to 9918 on work areas 720 and 728 high, client areas 681 and 689):
 /// as wide as its whole height asks (`width_for_height`), and then
-/// - with content higher than what is too much, the content alone
-///   scrolls: its text broken into 17 less, shown in a panel that much
-///   lower than it, a scroll bar 17 wide right of it as high as the
-///   panel, the parts below moved up;
+/// - with content (and expanded information shown in its area, #1010:
+///   `content_panel`) higher than what is too much, it alone scrolls: its
+///   text broken into 17 less, shown in a panel that much lower than it
+///   (at least `LEAST_PAGE`), a scroll bar 17 wide right of it as high as
+///   the panel, the parts below moved up;
 /// - otherwise the whole client area scrolls, laid out 17 narrower, the
 ///   scroll bar along its right edge.
 pub fn layout_within(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32), tallest: i32) -> Layout {
@@ -711,15 +716,15 @@ pub fn layout_within(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], boo
     }
     let width = plan.client.0;
     let too_much = plan.client.1 - tallest;
-    if plan.content.is_some_and(|c| c.height() > too_much) {
+    if content_panel(config, &plan).is_some_and(|panel| panel.height() > too_much) {
         let mut plan = layout_at_inset(config, shown, measure, width, SCROLL_BAR);
-        let content = plan.content.unwrap_or_default();
+        let panel = content_panel(config, &plan).unwrap_or_default();
         let too_much = plan.client.1 - tallest;
-        let page = content.height() - too_much;
-        if page > 0 {
-            plan.shift_below(content.bottom, -too_much);
+        let page = panel.height() - too_much;
+        if page >= LEAST_PAGE {
+            plan.shift_below(panel.bottom, -too_much);
             plan.client.1 = tallest;
-            plan.scroll = Some(Scroll { bar: Rect::sized(content.right, content.top, SCROLL_BAR, page), total: content.height(), page, content: true });
+            plan.scroll = Some(Scroll { bar: Rect::sized(panel.right, panel.top, SCROLL_BAR, page), total: panel.height(), page, content: true });
             return plan;
         }
     }
@@ -728,6 +733,24 @@ pub fn layout_within(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], boo
     plan.client = (width, tallest);
     plan.scroll = Some(Scroll { bar: Rect::sized(width - SCROLL_BAR, 0, SCROLL_BAR, tallest), total, page: tallest, content: false });
     plan
+}
+
+/// What scrolls in a panel of its own in a dialog too high for the work
+/// area: the content and, shown in the content's area (not
+/// TDF_EXPAND_FOOTER_AREA), the expanded information 10 below it, the
+/// content's place kept without content (#1010; `taskdlg.c` round 1010,
+/// runs 50509448493 and 50509623542, dialogs 10102 to 10104: a line of content and 60 lines
+/// of expanded information scroll 925 in a panel at 46; without content
+/// 910, the information at 56; in the footer's area the whole client
+/// area scrolls).
+fn content_panel(config: &Config, plan: &Layout) -> Option<Rect> {
+    let expanded = plan.expanded.filter(|_| config.flags & TDF_EXPAND_FOOTER_AREA == 0);
+    match (plan.content, expanded) {
+        (Some(content), Some(expanded)) => Some(Rect::new(content.left, content.top, content.right, expanded.bottom)),
+        (Some(content), None) => Some(content),
+        (None, Some(expanded)) => Some(Rect::new(expanded.left, expanded.top - MARGIN, expanded.right, expanded.bottom)),
+        (None, None) => None,
+    }
 }
 
 /// Where a scroll bar's code (SB_*) and thumb take a dialog scrolled
@@ -831,7 +854,9 @@ fn layout_at_inset(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool,
     if expander > 0 && !below {
         y += MARGIN;
         if shown.open {
-            let rect = block(&config.expanded, false, left, y);
+            // (In the content's panel, as narrow as the content.)
+            let room = client_w - left - MARGIN - inset;
+            let rect = Rect::sized(left, y, room, if config.expanded.is_empty() { 0 } else { measure(&config.expanded, false, room).1 });
             y = rect.bottom;
             out.expanded = Some(rect);
         }
@@ -1094,20 +1119,40 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let make_element = |memory: &mut dyn GuestMemory, index: usize| -> u32 {
         let Some(mut rect) = [plan.content, plan.expanded, plan.footer, plan.main][index] else { return 0 };
         let mut text = texts[index].clone();
-        // Content that scrolls in its panel: the lines above it gone, the
-        // rest in the panel (and the line it cuts above it).
-        if let Some(scroll) = plan.scroll.filter(|s| s.content && index == 0) {
-            let lines = text.split(|&u| u == u16::from(b'\n')).count().max(1) as i32;
-            let line = (rect.height() / lines).max(1);
-            let (skip, cut) = if hyperlinks { (0, 0) } else { (pos / line, pos % line) };
-            if skip > 0 {
-                text = text.split(|&u| u == u16::from(b'\n')).skip(skip as usize).collect::<Vec<_>>().join(&u16::from(b'\n'));
+        // Content (and expanded information) that scrolls in its panel
+        // (#991, #1010): drawn `pos` higher, what is outside the panel
+        // cut. A Static's lines above the panel are gone (and the line it
+        // cuts above it shown whole); a SysLink is drawn from above its
+        // window's top.
+        let mut link_scroll = 0;
+        if let Some(scroll) = plan.scroll.filter(|s| s.content && index < 2) {
+            let (top, bottom) = (scroll.bar.top, scroll.bar.bottom);
+            let moved = rect.offset(0, -pos);
+            let above = (top - moved.top).max(0);
+            if hyperlinks {
+                link_scroll = above;
+                rect = Rect::new(rect.left, moved.top + above, rect.right, moved.bottom.min(bottom));
+            } else {
+                let lines = text.split(|&u| u == u16::from(b'\n')).count().max(1) as i32;
+                let line = (rect.height() / lines).max(1);
+                let (skip, cut) = (above / line, above % line);
+                if skip > 0 {
+                    text = text.split(|&u| u == u16::from(b'\n')).skip(skip as usize).collect::<Vec<_>>().join(&u16::from(b'\n'));
+                }
+                rect = Rect::new(rect.left, moved.top + above - cut, rect.right, moved.bottom.min(bottom));
             }
-            rect = Rect::new(rect.left, rect.top - cut, rect.right, rect.top + scroll.page);
+            if rect.bottom <= top.max(rect.top) {
+                // (All of it outside the panel: nothing high.)
+                rect = Rect::new(rect.left, top, rect.right, top);
+            }
         }
         if hyperlinks && index < 3 {
             let markup = [&config.content, &config.expanded, &config.footer][index];
-            child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT | WS_TABSTOP, rect, 0xFFFF)
+            let link = child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT | WS_TABSTOP, rect, 0xFFFF);
+            if link_scroll != 0 {
+                crate::win32::syslink::scroll_to(ctx, link, link_scroll);
+            }
+            link
         } else {
             child(memory, "Static", &text, 0x80, rect, 0xFFFF)
         }
@@ -2760,6 +2805,143 @@ mod tests {
     /// #991: what the scroll bar's arrows, pages and ends do (run
     /// 50505114731: SB_LINEDOWN 10; SB_PAGEDOWN and SB_BOTTOM to 321 of
     /// max 899 page 579, 179 of 859 by 681, 194 of 874 by 681).
+    /// #1010: what scrolls in a panel of its own (`taskdlg.c` round 1010,
+    /// runs 50509448493 and 50509623542, testdata/taskdialog1010-windows.txt, Windows
+    /// Server 2025's work area): expanded information shown in the
+    /// content's area scrolls with the content (dialogs 10102 and 10104,
+    /// without content the content's place kept 10 above it); in the
+    /// footer's area the whole client area scrolls (10103); and a panel
+    /// lower than 40 is none: the whole client area scrolls (the series).
+    #[test]
+    fn what_scrolls_in_a_too_high_task_dialogs_panel_is_as_on_windows() {
+        let measure = |text: &[u16], main: bool, room: i32| -> (i32, i32) { round959_measure(text, main, room) };
+        let lines = |n: usize, first: &str, other: &str, last: &str| -> Vec<u16> { units(&(0..n).map(|k| if k == 0 { first } else if k == n - 1 { last } else { other }).collect::<Vec<_>>().join("\n")) };
+        let at = |r: Rect| (r.left, r.top, r.right, r.bottom);
+        let scroll = |plan: &Layout| plan.scroll.map(|s| (at(s.bar), s.total, s.page, s.content));
+        let open = Shown { open: true, ..Shown::default() };
+        let expanded = Config { main: units("The main instruction"), content: units("first"), expanded: lines(60, "top", "x", "end"), flags: TDF_EXPANDED_BY_DEFAULT, ..Config::default() };
+        // 10102: the panel from the content's top to the information's
+        // end, 925 high; the information as narrow as the content.
+        let plan = layout_within(&expanded, open, &measure, 681);
+        assert_eq!((plan.client, scroll(&plan)), ((773, 681), Some(((746, 46, 763, 625), 925, 579, true))));
+        assert_eq!((plan.content.map(at), plan.expanded.map(at), plan.expander.map(|r| r.top), plan.buttons[0].top), (Some((10, 46, 746, 61)), Some((10, 71, 746, 971)), Some(650), 649));
+        // 10104: no content: the panel from its place, 10 above the
+        // information.
+        let plan = layout_within(&Config { content: Vec::new(), ..expanded.clone() }, open, &measure, 681);
+        assert_eq!((plan.client, scroll(&plan), plan.expanded.map(at)), ((766, 681), Some(((739, 46, 756, 625), 910, 579, true)), Some((10, 56, 739, 956))));
+        // 10103: TDF_EXPAND_FOOTER_AREA: the whole client area, 1037.
+        let plan = layout_within(&Config { flags: TDF_EXPANDED_BY_DEFAULT | TDF_EXPAND_FOOTER_AREA, ..expanded.clone() }, open, &measure, 681);
+        assert_eq!((plan.client, scroll(&plan)), ((776, 681), Some(((759, 0, 776, 681), 1037, 681, false))));
+        assert_eq!((plan.expander.map(|r| r.top), plan.expanded.map(at)), (Some(86), Some((10, 128, 749, 1028))));
+        // 10105 and 10106: panels 63 and 41 high; 10107: 19, none.
+        let content = Config { main: units("The main instruction"), content: lines(40, "first", "n", "last"), ..Config::default() };
+        let radios = |n: u32| -> Vec<(u32, Vec<u16>)> { (0..n).map(|k| (200 + k, units(&format!("R{k}")))).collect() };
+        for (count, client, expected) in [(23, 841, ((814, 46, 831, 109), 600, 63, true)), (24, 850, ((823, 46, 840, 87), 600, 41, true)), (25, 856, ((839, 0, 856, 681), 1262, 681, false))] {
+            let plan = layout_within(&Config { radios: radios(count), ..content.clone() }, Shown::default(), &measure, 681);
+            assert_eq!((plan.client, scroll(&plan)), ((client, 681), Some(expected)), "{count} radio buttons");
+        }
+        // The series: content of 40 or 4 lines, main instructions of 2 to
+        // 23 lines, 24 to 3 radio buttons.
+        let mut replayed = 0;
+        let text = include_str!("testdata/taskdialog1010-windows.txt");
+        let mut rows = text.lines();
+        while let Some(line) = rows.next() {
+            let Some(rest) = line.strip_prefix("r1010 series: content ") else { continue };
+            let numbers = |l: &str| -> Vec<i32> { l.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap()).collect() };
+            let [content_lines, main_lines, count, ..] = numbers(rest)[..] else { panic!("{line}") };
+            let next = rows.next().unwrap();
+            let [w, h, l, t, r, b, _, max, page, ..] = numbers(next)[..] else { panic!("{next}") };
+            let config = Config {
+                main: lines(main_lines as usize, "m", "m", "m"),
+                content: lines(content_lines as usize, "n", "n", "n"),
+                radios: radios(count as u32),
+                ..Config::default()
+            };
+            let plan = layout_within(&config, Shown::default(), &measure, 681);
+            assert_eq!((plan.client, scroll(&plan)), ((w, h), Some(((l, t, r, b), max + 1, page, page < 681))), "{line}");
+            replayed += 1;
+        }
+        assert_eq!(replayed, 44, "the series replayed");
+    }
+
+    /// #1010: content with hyperlinks (a SysLink) scrolled in its panel
+    /// moves as Windows' does (`taskdlg.c` round 1010, run 50509448493,
+    /// dialog 10101: a SysLink 900 high whose links 0, 29 and 59 are at
+    /// 46, 481 and 931, at 36, 471 and 921 after SB_LINEDOWN and at -275,
+    /// 160 and 610 after SB_BOTTOM (321), what is outside the panel 46 to
+    /// 625 cut; Tab to a link out of sight scrolls nothing): the SysLink
+    /// as high as the panel, its text drawn that much higher in it, its
+    /// links found where they are drawn.
+    #[test]
+    fn hyperlink_content_scrolls_in_its_panel_as_on_windows() {
+        let (ctx, mut p) = program(8);
+        let content = (0..60).map(|k| if k == 0 || k == 29 || k == 59 { format!("<a href=\"l{k}\">link {k}</a>") } else { "n".to_string() }).collect::<Vec<_>>().join("\n");
+        let config = Config { flags: TDF_ENABLE_HYPERLINKS, main: units("The main instruction"), content: units(&content), ..Config::default() };
+        let dialog = open(&ctx, &mut p, config);
+        let task = with_task(&ctx, dialog, |t| t.clone()).unwrap();
+        let scroll = task.plan.scroll.unwrap();
+        assert!(scroll.content);
+        let line = task.plan.content.unwrap().height() / 60;
+        let (top, bottom) = (scroll.bar.top, scroll.bar.bottom);
+        let rows = |ctx: &ApiContext| -> (i32, i32) {
+            let element = with_task(ctx, dialog, |t| t.elements[0]).unwrap();
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(element).unwrap();
+            (window.y, window.y + window.height)
+        };
+        assert_eq!(rows(&ctx).0, top);
+        assert_eq!(rows(&ctx), (top, bottom), "the SysLink as high as its panel");
+        // Which link is at a row of the dialog (the SysLink's top at the
+        // panel's).
+        let at_row = |ctx: &ApiContext, row: i32| -> Option<usize> {
+            let element = with_task(ctx, dialog, |t| t.elements[0]).unwrap();
+            crate::win32::syslink::link_at_point(ctx, element, 2, row - top)
+        };
+        assert_eq!((at_row(&ctx, top), at_row(&ctx, top + 29 * line + 1), at_row(&ctx, top + line + 1)), (Some(0), Some(1), None));
+        // SB_LINEDOWN: all 10 higher.
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 1, task.scroll_bar);
+        let bar = with_task(&ctx, dialog, |t| t.scroll_bar).unwrap();
+        assert_eq!(at_row(&ctx, top + 29 * line - 10 + 1), Some(1));
+        assert_eq!(at_row(&ctx, top + line - 10 - 1), Some(0), "the first link's line cut by the panel's top");
+        // SB_BOTTOM: the last link at the panel's end.
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 7, bar);
+        let pos = with_task(&ctx, dialog, |t| t.scroll).unwrap();
+        assert_eq!(pos, scroll.total - scroll.page);
+        assert_eq!((at_row(&ctx, bottom - 1), at_row(&ctx, top + 29 * line - pos + 1)), (Some(2), Some(1)));
+        assert_eq!(rows(&ctx), (top, bottom), "the SysLink kept in its panel");
+    }
+
+    /// #1010: expanded information shown in the content's area scrolls
+    /// with the content in its panel: the lines above the panel gone,
+    /// none drawn below it.
+    #[test]
+    fn expanded_information_scrolls_with_the_content() {
+        let (ctx, mut p) = program(8);
+        let expanded = units(&(0..60).map(|k| format!("x{k}")).collect::<Vec<_>>().join("\n"));
+        let config = Config { flags: TDF_EXPANDED_BY_DEFAULT, main: units("The main instruction"), content: units("first"), expanded, ..Config::default() };
+        let dialog = open(&ctx, &mut p, config);
+        let task = with_task(&ctx, dialog, |t| t.clone()).unwrap();
+        let scroll = task.plan.scroll.unwrap();
+        assert!(scroll.content, "the content's panel");
+        let (top, bottom) = (scroll.bar.top, scroll.bar.bottom);
+        let expanded = task.plan.expanded.unwrap();
+        let line = expanded.height() / 60;
+        let element = |ctx: &ApiContext, index: usize| -> (String, i32, i32) {
+            let hwnd = with_task(ctx, dialog, |t| t.elements[index]).unwrap();
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(hwnd).unwrap();
+            (window.title.split('\n').next().unwrap().to_string(), window.y, window.y + window.height)
+        };
+        assert_eq!(element(&ctx, 1), ("x0".to_string(), expanded.top, bottom), "cut at the panel's end");
+        // Scrolled past the content: the content nothing high at the
+        // panel's top, the information's lines above it gone.
+        let to = expanded.top - top + 3 * line;
+        user::send(&ctx, &mut p, dialog, WM_VSCROLL, 4 | ((to as u32) << 16), task.scroll_bar);
+        assert_eq!(element(&ctx, 1), ("x3".to_string(), top, bottom));
+        let (_, y0, y1) = element(&ctx, 0);
+        assert_eq!(y0, y1, "the content out of sight");
+    }
+
     #[test]
     fn a_too_high_task_dialog_scrolls_by_windows_steps() {
         for (total, page, end) in [(900, 579, 321), (860, 681, 179), (875, 681, 194)] {

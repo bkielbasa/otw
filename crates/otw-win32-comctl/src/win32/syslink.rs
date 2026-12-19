@@ -106,12 +106,15 @@ pub struct Item {
     pub state: u32,
 }
 
-/// A SysLink: its text without the marks, its links, the link pressed.
+/// A SysLink: its text without the marks, its links, the link pressed,
+/// and how far its text is drawn above its top (a task dialog's content
+/// scrolled in its panel, #1010).
 #[derive(Clone, Debug, Default)]
 pub struct SysLink {
     pub plain: Vec<u16>,
     pub items: Vec<Item>,
     pub pressed: Option<usize>,
+    pub scrolled: i32,
 }
 
 #[derive(Default)]
@@ -319,7 +322,7 @@ pub fn item_at(runs: &[Run], line_height: i32, x: i32, y: i32) -> Option<usize> 
 impl SysLink {
     pub fn new(markup: &[u16]) -> SysLink {
         let (plain, items) = parse(markup);
-        SysLink { plain, items, pressed: None }
+        SysLink { plain, items, pressed: None, scrolled: 0 }
     }
 
     pub fn focused(&self) -> Option<usize> {
@@ -401,6 +404,14 @@ pub fn url_of(ctx: &ApiContext, hwnd: u32, item: usize) -> Option<Vec<u16>> {
     shared.gui.ext.find::<SysLinks>()?.0.get(&hwnd)?.items.get(item).map(|it| it.url.clone())
 }
 
+/// Draw the text `by` pixels higher than the window's top, as a task
+/// dialog's content scrolled in its panel (#1010): what is above the
+/// top is cut, and a point is a link of the text where it is drawn.
+pub fn scroll_to(ctx: &ApiContext, hwnd: u32, by: i32) {
+    with_link(ctx, hwnd, |l| l.scrolled = by);
+    redraw(ctx, hwnd);
+}
+
 /// Read the markup again from the window's text.
 pub fn reread(ctx: &ApiContext, hwnd: u32) {
     let markup = ctx.shared.borrow().gui.window(hwnd).map(|w| unicode::title_units(&w.title)).unwrap_or_default();
@@ -458,8 +469,14 @@ fn point(lparam: u32) -> (i32, i32) {
 
 fn link_at(ctx: &ApiContext, hwnd: u32, lparam: u32) -> Option<usize> {
     let (x, y) = point(lparam);
+    link_at_point(ctx, hwnd, x, y)
+}
+
+/// The link at a point of the window, the text drawn `scrolled` higher.
+pub(crate) fn link_at_point(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Option<usize> {
     let (runs, _, _, line_height) = measured(ctx, hwnd, client_width(ctx, hwnd).max(1));
-    item_at(&runs, line_height, x, y)
+    let scrolled = with_link(ctx, hwnd, |l| l.scrolled);
+    item_at(&runs, line_height, x, y + scrolled)
 }
 
 /// Where a LITEM's fields are in memory: its NMHDR before it in an
@@ -555,7 +572,10 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             dc.attrs.text_color = if is_link { LINK_COLOUR } else { text_color };
             dc.attrs.bk_mode = 1;
         }
-        let top = run.line * line_height;
+        let top = run.line * line_height - link.scrolled;
+        if top + line_height <= 0 || top >= ch {
+            continue;
+        }
         let _ = gdi::write_rect(memory, rect, Rect::new(run.x, top, run.x + run.width + 1, top + line_height));
         // DT_SINGLELINE | DT_NOPREFIX.
         gdi::draw_text_wide(ctx, memory, hdc, &link.plain[run.start..run.end], rect, 0x20 | 0x800);
@@ -717,8 +737,7 @@ pub fn syslink_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             let x = memory.read_u32(lparam).unwrap_or(0) as i32;
             let y = memory.read_u32(lparam + 4).unwrap_or(0) as i32;
-            let (runs, _, _, line_height) = measured(ctx, hwnd, client_width(ctx, hwnd).max(1));
-            let Some(index) = item_at(&runs, line_height, x, y) else { return 0 };
+            let Some(index) = link_at_point(ctx, hwnd, x, y) else { return 0 };
             let item = with_link(ctx, hwnd, |l| l.items[index].clone());
             write_item(memory, lparam + 8, index, &item, LIF_ITEMINDEX | LIF_STATE | LIF_ITEMID | LIF_URL, u32::MAX);
             1
