@@ -13444,4 +13444,233 @@ mod tests {
         assert_eq!(pages.told[1..], ["querycancel 1", "reset 1", "reset 2"]);
         assert_eq!(ctx.shared.borrow().gui.window(sheet).unwrap().dlg_result, Some(0), "wizard result 0");
     }
+
+    /// A context whose built-in window procedures are all reachable.
+    fn with_builtin_procs() -> ApiContext {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        ctx
+    }
+
+    const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+
+    /// The MIRROR guest's page template (`build_template`): a
+    /// DLGTEMPLATEEX, WS_CHILD | DS_CONTROL, 160 x 60 dialog units, in
+    /// the system font, with one button (id 200) at 7, 7, 50 x 14.
+    fn mirror_page_template(ex_style: u32) -> Vec<u8> {
+        let mut t = Vec::new();
+        let words = |t: &mut Vec<u8>, values: &[u16]| values.iter().for_each(|v| t.extend_from_slice(&v.to_le_bytes()));
+        let longs = |t: &mut Vec<u8>, values: &[u32]| values.iter().for_each(|v| t.extend_from_slice(&v.to_le_bytes()));
+        words(&mut t, &[1, 0xFFFF]);
+        longs(&mut t, &[0, ex_style, 0x4000_0400]);
+        words(&mut t, &[1, 40, 40, 160, 60, 0, 0]);
+        t.extend(crate::win32::nt6::testing::wide("MirrorDialog"));
+        while t.len() % 4 != 0 {
+            t.push(0);
+        }
+        // WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON.
+        longs(&mut t, &[0, 0, 0x5001_0000]);
+        words(&mut t, &[7, 7, 50, 14]);
+        longs(&mut t, &[200]);
+        words(&mut t, &[0xFFFF, 0x0080]);
+        t.extend(crate::win32::nt6::testing::wide("Cancel"));
+        words(&mut t, &[0]);
+        t
+    }
+
+    /// The MIRROR guest's "a page is mirrored by its own template alone"
+    /// and "a mirrored page's control is placed from its right edge"
+    /// (`sheet_case`, #822, #901; Windows Server 2022 and 2025, run
+    /// 50310332519): a sheet's page is WS_EX_LAYOUTRTL when its template
+    /// says so and not otherwise, whatever SetProcessDefaultLayout said
+    /// (the sheet itself is never mirrored); the button 7 dialog units
+    /// from the template's left is that far from a mirrored page's right
+    /// edge on the screen, and from an unmirrored one's left.
+    #[test]
+    fn a_sheets_page_is_mirrored_by_its_own_template_alone_and_its_control_is_placed_from_its_right() {
+        const SHEET: u32 = 0x500;
+        for (page_ex_style, process_layout) in [(0, 0), (WS_EX_LAYOUTRTL, 0), (0, 1), (WS_EX_LAYOUTRTL, 1)] {
+            let what = format!("template {page_ex_style:#x}, process layout {process_layout}");
+            let ctx = with_builtin_procs();
+            ctx.shared.borrow_mut().ext.get_mut::<user::rtl::ProcessLayout>().0 = process_layout;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: SHEET, class: "#32770".into(), ex_style: sheet_ex_style(0), x: 100, y: 100, width: 400, height: 300, visible: true, extra: vec![0; 32], ..Default::default() });
+            let mut pages = Pages { memory: Sparse::default(), ctx: ctx.clone(), told: Vec::new(), refuses: u32::MAX, killed: 0 };
+            pages.memory.write_bytes(0x1000, &mirror_page_template(page_ex_style)).unwrap();
+            // (Its PROPSHEETPAGE at 0x2000: no flags.)
+            let page = Page { handle: 0x7000, psp: 0x2000, title: units("Page"), icon: None, template: 0x1000, dlg_proc: PAGE_PROC, resource_id: 0, hwnd: 0 };
+            let state = Sheet { wizard: false, wide: true, instance: 0x40_0000, pages: vec![page], current: usize::MAX, page_x: 7, page_y: 7, page_at: (0, 0), tabs: 0, changed: Vec::new(), images: 0 };
+            ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(SHEET, state.clone());
+            let page = create_page(&ctx, &mut pages, SHEET, &state, 0);
+            assert_ne!(page, 0, "{what}");
+            let shared = ctx.shared.borrow();
+            let ex_style = |hwnd: u32| shared.gui.window(hwnd).unwrap().ex_style & WS_EX_LAYOUTRTL;
+            assert_eq!(ex_style(SHEET), 0, "{what}: a property sheet takes no layout");
+            assert_eq!(ex_style(page), page_ex_style, "{what}: a page is mirrored by its own template alone");
+            let inner = shared.gui.windows.iter().find(|w| w.parent == page && w.id == 200).map(|w| w.hwnd).expect("the page's button");
+            let (r_page, r_inner) = (user::window_screen_rect(&shared.gui, page), user::window_screen_rect(&shared.gui, inner));
+            let base = controls::dialog_base_units(&shared, page);
+            let (margin, width) = (controls::map_dialog_units(7, 0, base).0, controls::map_dialog_units(50, 0, base).0);
+            let (from_left, from_right) = (r_inner.left - r_page.left, r_page.right - r_inner.right);
+            assert_eq!(r_inner.width(), width, "{what}");
+            if page_ex_style != 0 {
+                assert_eq!(from_right, margin, "{what}: placed from the page's right edge");
+                assert!(from_right < from_left, "{what}");
+            } else {
+                assert_eq!(from_left, margin, "{what}: placed from the page's left edge");
+                assert!(from_left < from_right, "{what}");
+            }
+        }
+    }
+
+    /// The first and last dark column and the width of rows `y0..y1` of
+    /// a window's client area as it is on the screen, left to right,
+    /// after it is painted: the MIRROR guest's `client_spans` (a pixel
+    /// is dark when its red, green and blue are all below 0x60).
+    fn dark_columns(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, y0: i32, y1: i32) -> (i32, i32, i32) {
+        let (w, h) = user::client_size(ctx.shared.borrow().gui.window(hwnd).unwrap());
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = shared.gui.window_mut(hwnd).unwrap();
+            window.update = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::new(0, 0, w, h));
+            window.erase = true;
+        }
+        user::send(ctx, memory, hwnd, 0x000F, 0, 0);
+        let mut shared = ctx.shared.borrow_mut();
+        let top = shared.gui.top_level_for(hwnd).unwrap();
+        let device = user::with_painter(&mut shared, hwnd, true, |p| p.device(crate::win32::gfx::Rect::new(0, y0, w, y1.min(h)))).unwrap();
+        let surface = &shared.gdi.surfaces[&top];
+        let dark = |c: u32| (c >> 16) & 0xFF < 0x60 && (c >> 8) & 0xFF < 0x60 && c & 0xFF < 0x60;
+        let columns: Vec<i32> = (device.left..device.right).filter(|&x| (device.top..device.bottom).any(|y| surface.get(x, y).is_some_and(dark))).map(|x| x - device.left).collect();
+        (columns.first().copied().unwrap_or(w), columns.last().copied().unwrap_or(-1), w)
+    }
+
+    /// The MIRROR guest's `check_at_right` checks (#821, #901; Windows
+    /// Server 2022 and 2025, run 50310332519): in a WS_EX_LAYOUTRTL
+    /// window (frameless, 400 x 300), "a mirrored list view's columns
+    /// start at its right", and so do a tab control's tabs, a toolbar's
+    /// buttons, a status bar's parts and a tree view's items: the
+    /// controls inherit the layout, and what they draw (the first row,
+    /// the tabs, the buttons, the parts, the items) is all in the right
+    /// half of their client areas on the screen, where in an unmirrored
+    /// window it starts at their left. The controls, their styles,
+    /// places and contents are the guest's.
+    #[test]
+    fn a_mirrored_windows_common_controls_start_at_its_right() {
+        use crate::win32::nt6::testing::wide;
+        const TOP: u32 = 0x20;
+        let spans = |ex_style: u32| {
+            let ctx = with_builtin_procs();
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let wndproc = *ctx.builtin.get("DefWindowProcA").expect("DefWindowProcA");
+                // WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN.
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, wndproc, class: "MirrorCtl".into(), style: 0x9200_0000, ex_style, x: 100, y: 100, width: 400, height: 300, visible: true, ..Default::default() });
+                shared.gui.active_hwnd = TOP;
+                // A white window, as the guest's.
+                let shared = &mut *shared;
+                user::ensure_surface(shared, TOP);
+                let surface = shared.gdi.surfaces.get_mut(&TOP).unwrap();
+                for (x, y) in (0..400).flat_map(|x| (0..300).map(move |y| (x, y))) {
+                    surface.put(x, y, 0xFF_FFFF);
+                }
+            }
+            let mut memory = Sparse::default();
+            let child = |memory: &mut Sparse, class: &str, child_ex_style: u32, style: u32, at: [i32; 4], id: u32| {
+                let params = user::CreateParams { class: class.into(), ex_style: child_ex_style, style: 0x5000_0000 | style, x: at[0], y: at[1], width: at[2], height: at[3], parent: TOP, menu: id, wide: true, ..Default::default() };
+                let hwnd = user::create_window(&ctx, memory, params);
+                assert_ne!(hwnd, 0, "{class}");
+                assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().ex_style & WS_EX_LAYOUTRTL, ex_style, "{class} inherits its parent's layout");
+                hwnd
+            };
+            // The texts, and a structure to send.
+            let text = |memory: &mut Sparse, index: u32, text: &str| {
+                let at = 0xA_0000 + 0x100 * index;
+                memory.write_bytes(at, &wide(text)).unwrap();
+                at
+            };
+            let (item, rect) = (0xA_2000, 0xA_3000);
+            let fields = |memory: &mut Sparse, at: u32, values: &[(u32, u32)]| {
+                for &(offset, value) in values {
+                    memory.write_u32(at + offset, value).unwrap();
+                }
+            };
+            // A report list view (WS_EX_CLIENTEDGE): columns "One" 60
+            // and "Two" 80; "alpha"/"one", "beta"/"two".
+            let list = child(&mut memory, "SysListView32", 0x200, LVS_REPORT, [170, 120, 220, 90], 7);
+            for (index, (title, width)) in [("One", 60), ("Two", 80)].into_iter().enumerate() {
+                let title = text(&mut memory, index as u32, title);
+                fields(&mut memory, item, &[(0, 2 | 4), (4, 0), (8, width), (12, title), (16, 0), (20, 0)]); // LVCF_WIDTH | LVCF_TEXT
+                assert_eq!(user::send(&ctx, &mut memory, list, 0x1061, index as u32, item), index as u32, "LVM_INSERTCOLUMNW");
+            }
+            for (index, (label, sub)) in [("alpha", "one"), ("beta", "two")].into_iter().enumerate() {
+                let (label, sub) = (text(&mut memory, 2 + 2 * index as u32, label), text(&mut memory, 3 + 2 * index as u32, sub));
+                fields(&mut memory, item, &[(0, 1), (4, index as u32), (8, 0), (12, 0), (16, 0), (20, label)]); // LVIF_TEXT
+                assert_eq!(user::send(&ctx, &mut memory, list, 0x104D, 0, item), index as u32, "LVM_INSERTITEMW");
+                fields(&mut memory, item, &[(8, 1), (20, sub)]);
+                user::send(&ctx, &mut memory, list, 0x104C, 0, item); // LVM_SETITEMW
+            }
+            // A tab control: "First", "Second".
+            let tab = child(&mut memory, "SysTabControl32", 0, 0, [170, 10, 220, 28], 8);
+            for (index, title) in ["First", "Second"].into_iter().enumerate() {
+                let title = text(&mut memory, 8 + index as u32, title);
+                fields(&mut memory, item, &[(0, 1), (4, 0), (8, 0), (12, title), (16, 0), (20, 0)]); // TCIF_TEXT
+                assert_eq!(user::send(&ctx, &mut memory, tab, 0x133E, index as u32, item), index as u32, "TCM_INSERTITEMW");
+            }
+            // A toolbar (CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER
+            // | TBSTYLE_LIST): "Alpha", "Beta".
+            let tool = child(&mut memory, "ToolbarWindow32", 0, 0x4 | 0x8 | 0x40 | 0x1000, [170, 44, 220, 30], 9);
+            user::send(&ctx, &mut memory, tool, 0x41E, 20, 0); // TB_BUTTONSTRUCTSIZE
+            for (index, title) in ["Alpha", "Beta"].into_iter().enumerate() {
+                let title = text(&mut memory, 10 + index as u32, title);
+                // I_IMAGENONE; TBSTATE_ENABLED, BTNS_SHOWTEXT | BTNS_AUTOSIZE.
+                fields(&mut memory, item + 20 * index as u32, &[(0, -2i32 as u32), (4, 300 + index as u32), (8, 0x04 | 0x50 << 8), (12, 0), (16, title)]);
+            }
+            assert_eq!(user::send(&ctx, &mut memory, tool, 0x444, 2, item), 1, "TB_ADDBUTTONSW");
+            // A status bar: parts ending at 100 and at its right edge,
+            // "Ready" and "Second part".
+            let status = child(&mut memory, "msctls_statusbar32", 0, 0, [0, 0, 0, 0], 10);
+            fields(&mut memory, item, &[(0, 100), (4, -1i32 as u32)]);
+            assert_eq!(user::send(&ctx, &mut memory, status, 0x404, 2, item), 1, "SB_SETPARTS");
+            for (index, title) in ["Ready", "Second part"].into_iter().enumerate() {
+                let title = text(&mut memory, 12 + index as u32, title);
+                assert_eq!(user::send(&ctx, &mut memory, status, 0x40B, index as u32, title), 1, "SB_SETTEXTW");
+            }
+            // A tree view (WS_EX_CLIENTEDGE; TVS_HASBUTTONS |
+            // TVS_HASLINES | TVS_LINESATROOT): "Root" and its "Leaf",
+            // expanded.
+            let tree = child(&mut memory, "SysTreeView32", 0x200, 0x1 | 0x2 | 0x4, [170, 215, 220, 50], 11);
+            let title = text(&mut memory, 14, "Root");
+            fields(&mut memory, item, &[(0, 0), (4, 0xFFFF_0002), (8, 1), (12, 0), (16, 0), (20, 0), (24, title)]); // TVI_LAST, TVIF_TEXT
+            let root = user::send(&ctx, &mut memory, tree, 0x1132, 0, item); // TVM_INSERTITEMW
+            assert_ne!(root, 0, "TVM_INSERTITEMW");
+            let title = text(&mut memory, 15, "Leaf");
+            fields(&mut memory, item, &[(0, root), (24, title)]);
+            user::send(&ctx, &mut memory, tree, 0x1132, 0, item);
+            user::send(&ctx, &mut memory, tree, 0x1102, 2, root); // TVM_EXPAND, TVE_EXPAND
+            // The list view's first row (LVM_GETITEMRECT, LVIR_BOUNDS).
+            fields(&mut memory, rect, &[(0, 0), (4, 0), (8, 0), (12, 0)]);
+            user::send(&ctx, &mut memory, list, 0x100E, 0, rect);
+            let (row_top, row_bottom) = (memory.read_u32(rect + 4).unwrap() as i32, memory.read_u32(rect + 12).unwrap() as i32);
+            assert!(row_bottom > row_top, "the first row: {row_top}..{row_bottom}");
+            [
+                ("a list view's columns", dark_columns(&ctx, &mut memory, list, row_top, row_bottom)),
+                ("a tab control's tabs", dark_columns(&ctx, &mut memory, tab, 0, 28)),
+                ("a toolbar's buttons", dark_columns(&ctx, &mut memory, tool, 0, 30)),
+                ("a status bar's parts", dark_columns(&ctx, &mut memory, status, 0, 30)),
+                ("a tree view's items", dark_columns(&ctx, &mut memory, tree, 0, 50)),
+            ]
+        };
+        // The guest's check_at_right.
+        for (what, (left, right, width)) in spans(WS_EX_LAYOUTRTL) {
+            assert!(right > left && left > width / 2 - 8, "mirrored, {what} start at its right: dark columns {left}..={right} of {width}");
+        }
+        for (what, (left, right, width)) in spans(0) {
+            assert!(right > left && left < 40 && right < width - 8, "left to right, {what} start at its left: dark columns {left}..={right} of {width}");
+        }
+    }
 }

@@ -9960,6 +9960,111 @@ mod tests {
         assert_eq!(origin.0 - on_screen.right, want.0, "its x measured from the dialog's right edge");
     }
 
+    /// The MIRROR guest's "Escape closes the dialog" (`dialog_checks`,
+    /// #811, #901; Windows Server 2022 and 2025, run 50310332519): the
+    /// mirrored dialog's one button is IDCANCEL; Escape, taken by
+    /// IsDialogMessage, sends the dialog's procedure WM_COMMAND IDCANCEL
+    /// with the button, on which the guest's procedure destroys it.
+    #[test]
+    fn escape_cancels_a_mirrored_dialog() {
+        let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
+        let ctx = with_dialog_procs();
+        let mut program = Program::default();
+        let mut template = dialog_template(0x90C8_0080, true, None);
+        template[8..12].copy_from_slice(&layout_rtl.to_le_bytes());
+        // The button's id (before its class, 0xFFFF 0x0080): IDCANCEL.
+        let id = template.windows(8).rposition(|w| w == [1, 0, 0, 0, 0xFF, 0xFF, 0x80, 0]).expect("the button's id");
+        template[id] = 2;
+        let (dialog, _) = make_dialog(&ctx, &mut program, &template);
+        let cancel = dialog_item(&ctx, dialog, 2);
+        assert_ne!(cancel, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().ex_style & layout_rtl, layout_rtl);
+        program.sent.clear();
+        let escape = GuestMessage { hwnd: cancel, message: WM_KEYDOWN, wparam: 0x1B, lparam: 0 };
+        assert!(is_dialog_message(&ctx, &mut program, dialog, escape), "IsDialogMessage takes it");
+        let commands: Vec<_> = program.sent.iter().filter(|m| m.1 == WM_COMMAND).copied().collect();
+        assert_eq!(commands, [(dialog, WM_COMMAND, 2, cancel)]);
+        // A key that is another window's is not the dialog's.
+        assert!(!is_dialog_message(&ctx, &mut program, dialog, GuestMessage { hwnd: 0x7777, ..escape }));
+    }
+
+    /// The MIRROR guest's "Enter is OK" (`message_box_checks`, #811,
+    /// #901; Windows Server 2022 and 2025, run 50310332519): MessageBoxW
+    /// with MB_OK | MB_ICONINFORMATION | MB_RTLREADING | MB_RIGHT is a
+    /// mirrored box, and Enter on it ends it with IDOK.
+    #[test]
+    fn enter_ends_a_mirrored_message_box_with_idok() {
+        let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let mut memory = Sparse::default();
+        let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let kind = 0x40 | MB_RTLREADING | MB_RIGHT;
+        let (dialog, ok) = make_message_box(&ctx, &mut memory, (0, 0), &units("A mirrored message box"), &units("MirrorBox"), kind, true, &[(1, b"OK")]).unwrap();
+        let layout_rtl = crate::win32::user::rtl::WS_EX_LAYOUTRTL;
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().ex_style & layout_rtl, layout_rtl, "MB_RTLREADING mirrors the message box");
+        show_window(&ctx, &mut memory, dialog, 5);
+        set_focus(&ctx, &mut memory, ok);
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_result, None);
+        let enter = GuestMessage { hwnd: ok, message: WM_KEYDOWN, wparam: 0x0D, lparam: 0 };
+        assert!(is_dialog_message(&ctx, &mut memory, dialog, enter));
+        assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_result, Some(1), "IDOK");
+    }
+
+    /// The MIRROR guest's "a scroll bar control in a mirrored window
+    /// runs right to left" (#821, #901; Windows Server 2022 and 2025,
+    /// run 50310332519): an SBS_HORZ scroll bar at 10,90, 150 x 17, of a
+    /// mirrored window at 100,100, 400 wide (0..100, page 10, at 50), is
+    /// the screen's 340..490. A click 8 from its right edge is the
+    /// parent's WM_HSCROLL SB_LINELEFT, 8 from its left SB_LINERIGHT, on
+    /// its shaft 30 from the right SB_PAGELEFT, each followed by
+    /// SB_ENDSCROLL with the bar in lParam: six in all. (The click's
+    /// lParam is the bar's mirrored client point, as its message has
+    /// it.) Left to right: the other way round.
+    #[test]
+    fn a_scroll_bar_control_in_a_mirrored_window_scrolls_from_its_right() {
+        const PARENT: u32 = 0x10;
+        const BAR: u32 = 0x20;
+        let codes = |ex_style: u32| {
+            let ctx = ApiContext::default();
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, class: "MirrorCtl".into(), style: user::WS_POPUP | WS_VISIBLE, ex_style, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 400, height: 300, ..Default::default() });
+                gui.windows.push(crate::win32::GuestWindow {
+                    hwnd: BAR,
+                    parent: PARENT,
+                    class: "ScrollBar".into(),
+                    style: WS_CHILD | WS_VISIBLE,
+                    ex_style,
+                    visible: true,
+                    x: 10,
+                    y: 90,
+                    width: 150,
+                    height: 17,
+                    scroll: [(0, 100, 50, 10), (0, 0, 0, 0)],
+                    ..Default::default()
+                });
+            }
+            let on_screen = user::window_screen_rect(&ctx.shared.borrow().gui, BAR);
+            let mut program = Program::default();
+            for x in [on_screen.right - 8, on_screen.left + 8, on_screen.right - 30] {
+                let click = RawInput::Button { x, y: (on_screen.top + on_screen.bottom) / 2, button: 0, down: true };
+                let message = crate::win32::inputhook::raw_message(&ctx.shared.borrow().gui, BAR, &click).unwrap();
+                scrollbar_proc(&ctx, &mut program, BAR, message.message, message.wparam, message.lparam);
+            }
+            (on_screen.left, program.sent.iter().map(|m| (m.0, m.1, m.2, m.3)).collect::<Vec<_>>())
+        };
+        let scroll = |code: u32| (PARENT, user::WM_HSCROLL, code, BAR);
+        // SB_LINELEFT 0, SB_LINERIGHT 1, SB_PAGELEFT 2, SB_PAGERIGHT 3,
+        // SB_ENDSCROLL 8.
+        assert_eq!(codes(crate::win32::user::rtl::WS_EX_LAYOUTRTL), (340, vec![scroll(0), scroll(8), scroll(1), scroll(8), scroll(2), scroll(8)]));
+        assert_eq!(codes(0), (110, vec![scroll(1), scroll(8), scroll(0), scroll(8), scroll(3), scroll(8)]));
+    }
+
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

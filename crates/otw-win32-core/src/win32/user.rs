@@ -17924,4 +17924,111 @@ mod tests {
         let pos: Vec<_> = program.seen.iter().filter(|m| m.0 == WM_WINDOWPOSCHANGING || m.0 == WM_WINDOWPOSCHANGED).copied().collect();
         assert_eq!(pos, [(WM_WINDOWPOSCHANGING, (520, 110, 200, 100), 0x14), (WM_WINDOWPOSCHANGED, (520, 110, 200, 100), 0x815)]);
     }
+
+    /// The MIRROR guest's "a child keeps its place from the parent's
+    /// right edge, with no WM_MOVE" and "made narrower with SWP_NOMOVE:
+    /// its left edge moves, WM_MOVE says so" (#822, #901; Windows Server
+    /// 2022 and 2025, run 50310332519): a bordered child at x 10, 90
+    /// wide, of a mirrored window 400 wide. The window made 420 wide
+    /// with SWP_NOMOVE: the child is 20 further right on the screen and
+    /// is sent nothing. The child made 80 wide with SWP_NOMOVE: its x
+    /// stays 10, so its left edge on the screen moves from 300 to 310;
+    /// WM_WINDOWPOSCHANGED says 310 and one WM_MOVE says 311 (its client
+    /// area, inside the border). An unmirrored parent's child made
+    /// narrower is sent no WM_MOVE.
+    #[test]
+    fn a_mirrored_parents_child_made_narrower_is_sent_wm_move_and_none_when_its_parent_is_resized() {
+        let ctx = ApiContext::default();
+        let mut program = pos_program(&ctx, true);
+        let lay_out = |ex_style: u32| {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            let parent = gui.window_mut(0x10).unwrap();
+            (parent.ex_style, parent.width) = (ex_style, 400);
+            let child = gui.window_mut(0x20).unwrap();
+            (child.ex_style, child.style, child.x, child.width) = (ex_style, WS_CHILD | WS_BORDER, 10, 90);
+        };
+        lay_out(rtl::WS_EX_LAYOUTRTL);
+        let across = || {
+            let rect = window_screen_rect(&ctx.shared.borrow().gui, 0x20);
+            (rect.left, rect.right)
+        };
+        assert_eq!(across(), (400, 490));
+        // SetWindowPos(parent, 0, 0, 0, 420, 300, SWP_NOMOVE | SWP_NOZORDER).
+        set_window_pos(&ctx, &mut program, 0x10, 0, 0, 0, 420, 300, 0x6);
+        assert_eq!(across(), (420, 510), "from the parent's right edge");
+        // (The parent's own pair; the child's WINDOWPOS would be 10 or
+        // 320 across and 90 wide.)
+        assert_eq!(program.seen.iter().filter(|m| m.0 == WM_MOVE || m.1 .2 == 90).count(), 0, "the child is sent nothing: {:?}", program.seen);
+        // Back at 100,100, 400 wide, as the guest puts it.
+        set_window_pos(&ctx, &mut program, 0x10, 0, 100, 100, 400, 300, 0x4);
+        program.seen.clear();
+        // SetWindowPos(child, 0, 0, 0, 80, 24, SWP_NOMOVE | SWP_NOZORDER).
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 80, 24, 0x6);
+        assert_eq!(ctx.shared.borrow().gui.window(0x20).map(|w| (w.x, w.width)), Some((10, 80)), "its own x as it was");
+        assert_eq!(across(), (410, 490));
+        let changed: Vec<_> = program.seen.iter().filter(|m| m.0 == WM_WINDOWPOSCHANGED).map(|m| m.1).collect();
+        assert_eq!(changed, [(310, 10, 80, 24)], "WM_WINDOWPOSCHANGED in device units");
+        let moves: Vec<_> = program.seen.iter().filter(|m| m.0 == WM_MOVE).map(|m| (m.1 .0, m.1 .1)).collect();
+        assert_eq!(moves, [(311, 11)], "one WM_MOVE, the client area's left edge");
+        // Left to right, the left edge stays: no WM_MOVE.
+        lay_out(0);
+        program.seen.clear();
+        set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 80, 24, 0x6);
+        assert_eq!(program.seen.iter().filter(|m| m.0 == WM_MOVE).count(), 0, "{:?}", program.seen);
+        assert_eq!(program.seen.iter().filter(|m| m.0 == WM_WINDOWPOSCHANGED).map(|m| m.1).collect::<Vec<_>>(), [(10, 10, 80, 24)]);
+    }
+
+    /// The MIRROR guest's "a mirrored window's own horizontal scroll bar
+    /// runs right to left" (#821, #901; Windows Server 2022 and 2025,
+    /// run 50310332519): a WS_HSCROLL child at 10,40, 150 x 40, of a
+    /// mirrored window at 100,100, 400 wide, is the screen's 340..490, y
+    /// 140..180, its bar its last rows (0..100, page 10, at 50). A click
+    /// 8 from its right edge on the bar is WM_HSCROLL SB_LINELEFT then
+    /// SB_ENDSCROLL, lParam 0; 8 from its left edge SB_LINERIGHT then
+    /// SB_ENDSCROLL: four in all. Left to right, the other way round.
+    #[test]
+    fn a_click_on_a_mirrored_windows_own_horizontal_bar_scrolls_from_its_right() {
+        const SCROLLED: u32 = 0x20;
+        let codes = |ex_style: u32| {
+            let ctx = ApiContext::default();
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                gui.windows.push(GuestWindow { hwnd: 0x10, class: "MirrorCtl".into(), style: WS_POPUP | WS_VISIBLE, ex_style, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 400, height: 300, ..Default::default() });
+                gui.windows.push(GuestWindow {
+                    hwnd: SCROLLED,
+                    parent: 0x10,
+                    class: "MirrorCtl".into(),
+                    style: WS_CHILD | WS_VISIBLE | WS_HSCROLL,
+                    ex_style,
+                    wndproc: PROGRAM_PROC,
+                    visible: true,
+                    x: 10,
+                    y: 40,
+                    width: 150,
+                    height: 40,
+                    scroll: [(0, 100, 50, 10), (0, 0, 0, 0)],
+                    ..Default::default()
+                });
+            }
+            let on_screen = window_screen_rect(&ctx.shared.borrow().gui, SCROLLED);
+            let mut program = Program::default();
+            for x in [on_screen.right - 8, on_screen.left + 8] {
+                let y = on_screen.bottom - 8;
+                let window = ctx.shared.borrow().gui.window(SCROLLED).cloned().unwrap();
+                assert_eq!(nc_hit_test(&window, x - on_screen.left, y - on_screen.top), HTHSCROLL);
+                // (WM_NCLBUTTONDOWN's lParam is the screen's point.)
+                def_window_proc(&ctx, &mut program, SCROLLED, WM_NCLBUTTONDOWN, HTHSCROLL as u32, make_long(x, y));
+            }
+            (on_screen, program.sent.iter().filter(|m| m.1 == WM_HSCROLL).map(|m| (m.0, m.2, m.3)).collect::<Vec<_>>())
+        };
+        const SB_LINELEFT: u32 = 0;
+        const SB_LINERIGHT: u32 = 1;
+        const SB_ENDSCROLL: u32 = 8;
+        let (on_screen, mirrored) = codes(rtl::WS_EX_LAYOUTRTL);
+        assert_eq!((on_screen.left, on_screen.right, on_screen.top, on_screen.bottom), (340, 490, 140, 180));
+        assert_eq!(mirrored, [(SCROLLED, SB_LINELEFT, 0), (SCROLLED, SB_ENDSCROLL, 0), (SCROLLED, SB_LINERIGHT, 0), (SCROLLED, SB_ENDSCROLL, 0)]);
+        let (on_screen, plain) = codes(0);
+        assert_eq!((on_screen.left, on_screen.right), (110, 260));
+        assert_eq!(plain, [(SCROLLED, SB_LINERIGHT, 0), (SCROLLED, SB_ENDSCROLL, 0), (SCROLLED, SB_LINELEFT, 0), (SCROLLED, SB_ENDSCROLL, 0)]);
+    }
 }
