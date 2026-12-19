@@ -1374,7 +1374,8 @@ pub(crate) mod tests {
         prefs.holidays = true;
         assert_eq!(prefs.holidays_shown(&warsaw).as_deref(), Some("PL"));
         assert_eq!(prefs.holidays_shown(&find("GMT Standard Time").unwrap()).as_deref(), Some("GB-EAW"));
-        assert_eq!(prefs.holidays_shown(&find("Tokyo Standard Time").unwrap()), None, "no rules for Japan");
+        assert_eq!(prefs.holidays_shown(&find("Tokyo Standard Time").unwrap()).as_deref(), Some("JP"));
+        assert_eq!(prefs.holidays_shown(&find("E. South America Standard Time").unwrap()), None, "no rules for Brazil");
         assert_eq!(prefs.holidays_shown(&zone::utc()), None);
         prefs.holiday_region = Some("US".into());
         assert_eq!(prefs.holidays_shown(&warsaw).as_deref(), Some("US"));

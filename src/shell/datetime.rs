@@ -1299,7 +1299,7 @@ mod tests {
         page.wheel(100);
         assert_eq!(page.region_scroll, 0);
         let (x, y) = center(page.region_rect(1).unwrap());
-        assert_eq!(page.click(x, y), Outcome::SetPrefs(Prefs { holidays: true, holiday_region: Some("DE".into()), ..Prefs::default() }));
+        assert_eq!(page.click(x, y), Outcome::SetPrefs(Prefs { holidays: true, holiday_region: Some(REGIONS[1].code.into()), ..Prefs::default() }));
         // The wheel over the list scrolls it, to its end and no further.
         assert_eq!(page.scroll_rect(), page.regions_rect());
         page.wheel(-1);

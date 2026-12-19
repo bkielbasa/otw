@@ -1,14 +1,14 @@
 //! Public holidays, for the clock's calendar: the rules of a few
 //! countries (and their regions where the days differ), worked out for
-//! any year from [`FIRST_YEAR`] on.
+//! any year from [`FIRST_YEAR`] on (or a country's own first year).
 //!
 //! The rules are OTW's own, written from the countries' public law (each
 //! region's list names its source; see docs/holidays.md): no data set is
-//! copied. A rule is a fixed date, the nth weekday of a month, a day
-//! counted from Easter (Western or Orthodox), the last weekday before a
-//! date, or a day of one year; some move off a weekend (the US's Friday
-//! or Monday, the UK's substitute day).
-
+//! copied. A rule is a fixed date, the nth weekday of a month (and days
+//! after it), a day counted from Easter (Western or Orthodox), the last
+//! weekday before a date, an equinox, or a day of one year; some move off
+//! a weekend (the US's Friday or Monday, the UK's substitute day, Japan's
+//! substitute holiday) or off a Sunday (Canada Day).
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
@@ -19,9 +19,15 @@ use super::calendar::{Date, SATURDAY, SUNDAY};
 /// The first year the rules are written for: none are given before it.
 pub const FIRST_YEAR: i64 = 2000;
 
+const SUN: u8 = 0;
 const MON: u8 = 1;
+const TUE: u8 = 2;
 const WED: u8 = 3;
 const THU: u8 = 4;
+
+/// In a rule's `only`: the country's own list (its code alone, "CA"),
+/// not its regions'.
+const NATIONAL: &str = "";
 
 /// Which day a rule falls on in a year.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +45,18 @@ enum Day {
     Before(i64, i64, u8),
     /// That year only: year, month, day.
     Once(i64, i64, i64),
+    /// Days after the nth weekday of a month: month, weekday, n, days
+    /// (Geneva's Fast: the Thursday after the first Sunday of September).
+    NthPlus(i64, u8, i64, i64),
+    /// Month, day if it is a Friday, else the first Monday of the month
+    /// (Ireland's St Brigid's Day).
+    FridayOrFirstMonday(i64, i64),
+    /// Month, day, or the Saturday before when it is a Sunday (the
+    /// Netherlands' King's Day).
+    SaturdayIfSunday(i64, i64),
+    /// The March (true) or September equinox's day in Japan (the
+    /// formula valid from 1980 to 2099).
+    Equinox(bool),
 }
 
 /// What happens to a holiday on a weekend.
@@ -53,6 +71,13 @@ enum Moved {
     /// a holiday (Christmas on a Saturday: Monday 27th, Boxing Day Tuesday
     /// 28th).
     Substitute,
+    /// On a Sunday only, also kept the Monday after (Canada Day under the
+    /// Holidays Act; Queensland's Anzac Day).
+    Sunday,
+    /// Japan's substitute holiday (Act on National Holidays, art. 3(2)):
+    /// a holiday on a Sunday gives the next day that is not a holiday
+    /// (before 2007: the Monday, if it is not one).
+    Japan,
 }
 
 struct Rule {
@@ -91,11 +116,17 @@ impl Rule {
     const fn not_in(self, not_in: &'static [i64]) -> Self {
         Rule { not_in, ..self }
     }
+
+    const fn to(self, year: i64) -> Self {
+        Rule { to: year, ..self }
+    }
 }
 
 /// A country's rules.
 struct Country {
     code: &'static str,
+    /// The first year its rules are written for (at least [`FIRST_YEAR`]).
+    first: i64,
     rules: &'static [Rule],
 }
 
@@ -111,10 +142,30 @@ pub struct Region {
 
 /// Every region, in the order a list shows them.
 pub const REGIONS: &[Region] = &[
+    Region { code: "AU", name: "Australia (national days)" },
+    Region { code: "AU-NSW", name: "Australia: New South Wales" },
+    Region { code: "AU-QLD", name: "Australia: Queensland" },
+    Region { code: "AU-VIC", name: "Australia: Victoria" },
+    Region { code: "AT", name: "Austria" },
+    Region { code: "CA", name: "Canada (federal)" },
+    Region { code: "CA-AB", name: "Canada: Alberta" },
+    Region { code: "CA-BC", name: "Canada: British Columbia" },
+    Region { code: "CA-MB", name: "Canada: Manitoba" },
+    Region { code: "CA-NB", name: "Canada: New Brunswick" },
+    Region { code: "CA-NL", name: "Canada: Newfoundland and Labrador" },
+    Region { code: "CA-NS", name: "Canada: Nova Scotia" },
+    Region { code: "CA-ON", name: "Canada: Ontario" },
+    Region { code: "CA-PE", name: "Canada: Prince Edward Island" },
+    Region { code: "CA-QC", name: "Canada: Quebec" },
+    Region { code: "CA-SK", name: "Canada: Saskatchewan" },
     Region { code: "FR", name: "France" },
+    Region { code: "FR-6AE", name: "France: Alsace" },
+    Region { code: "FR-57", name: "France: Moselle" },
     Region { code: "DE", name: "Germany (national days)" },
     Region { code: "DE-BW", name: "Germany: Baden-W\u{fc}rttemberg" },
     Region { code: "DE-BY", name: "Germany: Bavaria" },
+    Region { code: "DE-BY-AUG", name: "Germany: Bavaria (Augsburg)" },
+    Region { code: "DE-BY-CATH", name: "Germany: Bavaria (Catholic communities)" },
     Region { code: "DE-BE", name: "Germany: Berlin" },
     Region { code: "DE-BB", name: "Germany: Brandenburg" },
     Region { code: "DE-HB", name: "Germany: Bremen" },
@@ -126,11 +177,24 @@ pub const REGIONS: &[Region] = &[
     Region { code: "DE-RP", name: "Germany: Rhineland-Palatinate" },
     Region { code: "DE-SL", name: "Germany: Saarland" },
     Region { code: "DE-SN", name: "Germany: Saxony" },
+    Region { code: "DE-SN-CC", name: "Germany: Saxony (Corpus Christi communities)" },
     Region { code: "DE-ST", name: "Germany: Saxony-Anhalt" },
     Region { code: "DE-SH", name: "Germany: Schleswig-Holstein" },
     Region { code: "DE-TH", name: "Germany: Thuringia" },
+    Region { code: "DE-TH-CC", name: "Germany: Thuringia (Corpus Christi communities)" },
     Region { code: "GR", name: "Greece" },
+    Region { code: "IE", name: "Ireland" },
+    Region { code: "IT", name: "Italy" },
+    Region { code: "JP", name: "Japan" },
+    Region { code: "NL", name: "Netherlands" },
     Region { code: "PL", name: "Poland" },
+    Region { code: "ES", name: "Spain (national days)" },
+    Region { code: "CH-BS", name: "Switzerland: Basel-Stadt" },
+    Region { code: "CH-BE", name: "Switzerland: Bern" },
+    Region { code: "CH-GE", name: "Switzerland: Geneva" },
+    Region { code: "CH-TI", name: "Switzerland: Ticino" },
+    Region { code: "CH-VD", name: "Switzerland: Vaud" },
+    Region { code: "CH-ZH", name: "Switzerland: Zurich" },
     Region { code: "GB-EAW", name: "United Kingdom: England and Wales" },
     Region { code: "GB-NIR", name: "United Kingdom: Northern Ireland" },
     Region { code: "GB-SCT", name: "United Kingdom: Scotland" },
@@ -138,11 +202,14 @@ pub const REGIONS: &[Region] = &[
 ];
 
 const COUNTRIES: &[Country] = &[
-    // Code du travail, article L3133-1.
+    // Code du travail, article L3133-1; in Alsace and Moselle also
+    // article L3134-13 (Good Friday, 26 December).
     Country {
         code: "FR",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Good Friday", Day::Easter(-2)).only(&["6AE", "57"]),
             rule("Easter Monday", Day::Easter(1)),
             rule("Labour Day", Day::Fixed(5, 1)),
             rule("Victory in Europe Day", Day::Fixed(5, 8)),
@@ -153,11 +220,19 @@ const COUNTRIES: &[Country] = &[
             rule("All Saints' Day", Day::Fixed(11, 1)),
             rule("Armistice Day", Day::Fixed(11, 11)),
             rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("St Stephen's Day", Day::Fixed(12, 26)).only(&["6AE", "57"]),
         ],
     },
-    // The Einigungsvertrag (German Unity Day) and each state's Feiertagsgesetz.
+    // The Einigungsvertrag (German Unity Day) and each state's
+    // Feiertagsgesetz; days of part of a state: Bavaria's FTG art. 1
+    // (Assumption Day in communities with a mostly Catholic population,
+    // the Peace Festival in Augsburg), Saxony's SächsSFG § 1 with its
+    // ordinance (Corpus Christi in named Sorbian Catholic communities),
+    // Thuringia's ThürFtG § 2 (Corpus Christi in mostly Catholic
+    // communities).
     Country {
         code: "DE",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)),
             rule("Epiphany", Day::Fixed(1, 6)).only(&["BW", "BY", "ST"]),
@@ -172,8 +247,9 @@ const COUNTRIES: &[Country] = &[
             rule("Ascension Day", Day::Easter(39)),
             rule("Whit Sunday", Day::Easter(49)).only(&["BB"]),
             rule("Whit Monday", Day::Easter(50)),
-            rule("Corpus Christi", Day::Easter(60)).only(&["BW", "BY", "HE", "NW", "RP", "SL"]),
-            rule("Assumption Day", Day::Fixed(8, 15)).only(&["SL"]),
+            rule("Corpus Christi", Day::Easter(60)).only(&["BW", "BY", "HE", "NW", "RP", "SL", "SN-CC", "TH-CC"]),
+            rule("Peace Festival", Day::Fixed(8, 8)).only(&["BY-AUG"]),
+            rule("Assumption Day", Day::Fixed(8, 15)).only(&["SL", "BY-CATH", "BY-AUG"]),
             rule("World Children's Day", Day::Fixed(9, 20)).only(&["TH"]).from(2019),
             rule("German Unity Day", Day::Fixed(10, 3)),
             rule("Reformation Day", Day::Fixed(10, 31)).only(&["BB", "MV", "SN", "ST", "TH"]),
@@ -186,9 +262,13 @@ const COUNTRIES: &[Country] = &[
             rule("Second Day of Christmas", Day::Fixed(12, 26)),
         ],
     },
-    // Law 1157/1981 and the public sector's list of days off.
+    // Law 1157/1981 and the public sector's list of days off; Labour Day
+    // moved out of Easter week by the Minister of Labour's decision
+    // (2013: 9280/196, FEK B 774; 2016: 12618/288, FEK B 826; 2021 and
+    // 2024: the year's decision).
     Country {
         code: "GR",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)),
             rule("Epiphany", Day::Fixed(1, 6)),
@@ -197,7 +277,11 @@ const COUNTRIES: &[Country] = &[
             rule("Good Friday", Day::Orthodox(-2)),
             rule("Easter Sunday", Day::Orthodox(0)),
             rule("Easter Monday", Day::Orthodox(1)),
-            rule("Labour Day", Day::Fixed(5, 1)),
+            rule("Labour Day", Day::Fixed(5, 1)).not_in(&[2013, 2016, 2021, 2024]),
+            rule("Labour Day", Day::Once(2013, 5, 7)),
+            rule("Labour Day", Day::Once(2016, 5, 3)),
+            rule("Labour Day", Day::Once(2021, 5, 4)),
+            rule("Labour Day", Day::Once(2024, 5, 7)),
             rule("Whit Monday", Day::Orthodox(50)),
             rule("Assumption Day", Day::Fixed(8, 15)),
             rule("Ochi Day", Day::Fixed(10, 28)),
@@ -210,6 +294,7 @@ const COUNTRIES: &[Country] = &[
     // 2018 for 12 November 2018.
     Country {
         code: "PL",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)),
             rule("Epiphany", Day::Fixed(1, 6)).from(2011),
@@ -233,6 +318,7 @@ const COUNTRIES: &[Country] = &[
     // or added days.
     Country {
         code: "GB",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)).moved(Moved::Substitute),
             rule("2 January", Day::Fixed(1, 2)).moved(Moved::Substitute).only(&["SCT"]),
@@ -262,6 +348,7 @@ const COUNTRIES: &[Country] = &[
     // 5 U.S.C. 6103 (Juneteenth from 2021).
     Country {
         code: "US",
+        first: FIRST_YEAR,
         rules: &[
             rule("New Year's Day", Day::Fixed(1, 1)).moved(Moved::Observed),
             rule("Birthday of Martin Luther King, Jr.", Day::Nth(1, MON, 3)),
@@ -274,6 +361,253 @@ const COUNTRIES: &[Country] = &[
             rule("Veterans Day", Day::Fixed(11, 11)).moved(Moved::Observed),
             rule("Thanksgiving Day", Day::Nth(11, THU, 4)),
             rule("Christmas Day", Day::Fixed(12, 25)).moved(Moved::Observed),
+        ],
+    },
+    // Australia: the days every state keeps, and New South Wales' Public
+    // Holidays Act 2010 (and its 2026 and 2027 orders for the Monday after
+    // Anzac Day), Victoria's Public Holidays Act 1993, Queensland's
+    // Holidays Act 1983. Written for 2020 on.
+    Country {
+        code: "AU",
+        first: 2020,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)).moved(Moved::Substitute),
+            rule("Australia Day", Day::Fixed(1, 26)).moved(Moved::Substitute),
+            rule("Labour Day", Day::Nth(3, MON, 2)).only(&["VIC"]),
+            rule("Good Friday", Day::Easter(-2)),
+            rule("Easter Saturday", Day::Easter(-1)).only(&["NSW", "QLD", "VIC"]),
+            rule("Easter Sunday", Day::Easter(0)).only(&["NSW", "QLD", "VIC"]),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("Anzac Day", Day::Fixed(4, 25)).only(&[NATIONAL, "NSW", "VIC"]),
+            rule("Anzac Day", Day::Fixed(4, 25)).moved(Moved::Sunday).only(&["QLD"]),
+            rule("Anzac Day (additional day)", Day::Once(2026, 4, 27)).only(&["NSW"]),
+            rule("Anzac Day (additional day)", Day::Once(2027, 4, 26)).only(&["NSW"]),
+            rule("Labour Day", Day::Nth(5, MON, 1)).only(&["QLD"]),
+            rule("Queen's Birthday", Day::Nth(6, MON, 2)).only(&["NSW", "VIC"]).to(2022),
+            rule("King's Birthday", Day::Nth(6, MON, 2)).only(&["NSW", "VIC"]).from(2023),
+            rule("National Day of Mourning", Day::Once(2022, 9, 22)),
+            rule("Labour Day", Day::Nth(10, MON, 1)).only(&["NSW"]),
+            rule("Queen's Birthday", Day::Nth(10, MON, 1)).only(&["QLD"]).to(2022),
+            rule("King's Birthday", Day::Nth(10, MON, 1)).only(&["QLD"]).from(2023),
+            rule("Melbourne Cup", Day::Nth(11, TUE, 1)).only(&["VIC"]),
+            rule("Christmas Day", Day::Fixed(12, 25)).moved(Moved::Substitute),
+            rule("Boxing Day", Day::Fixed(12, 26)).moved(Moved::Substitute),
+        ],
+    },
+    // Feiertagsruhegesetz 1957, § 1.
+    Country {
+        code: "AT",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Epiphany", Day::Fixed(1, 6)),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("National Holiday", Day::Fixed(5, 1)),
+            rule("Ascension Day", Day::Easter(39)),
+            rule("Whit Monday", Day::Easter(50)),
+            rule("Corpus Christi", Day::Easter(60)),
+            rule("Assumption Day", Day::Fixed(8, 15)),
+            rule("National Day", Day::Fixed(10, 26)),
+            rule("All Saints' Day", Day::Fixed(11, 1)),
+            rule("Immaculate Conception", Day::Fixed(12, 8)),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("St Stephen's Day", Day::Fixed(12, 26)),
+        ],
+    },
+    // Canada: the Canada Labour Code's general holidays (s. 166) for
+    // "CA", each province's employment standards law for its own
+    // (Alberta's Employment Standards Code, British Columbia's Employment
+    // Standards Act, Manitoba's Employment Standards Code, New Brunswick's
+    // Employment Standards Act, Newfoundland and Labrador's Labour
+    // Standards Act, Nova Scotia's Labour Standards Code, Ontario's
+    // Employment Standards Act 2000, Prince Edward Island's Employment
+    // Standards Act, Quebec's Act respecting labour standards and National
+    // Holiday Act, The Saskatchewan Employment Act), and the Holidays Act
+    // for Canada Day on a Sunday (the 2nd of July).
+    Country {
+        code: "CA",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Family Day", Day::Nth(2, MON, 3)).only(&["AB"]),
+            rule("Family Day", Day::Nth(2, MON, 3)).only(&["SK"]).from(2007),
+            rule("Family Day", Day::Nth(2, MON, 3)).only(&["ON"]).from(2008),
+            rule("Family Day", Day::Nth(2, MON, 3)).only(&["NB"]).from(2018),
+            rule("Family Day", Day::Nth(2, MON, 2)).only(&["BC"]).from(2013).to(2018),
+            rule("Family Day", Day::Nth(2, MON, 3)).only(&["BC"]).from(2019),
+            rule("Louis Riel Day", Day::Nth(2, MON, 3)).only(&["MB"]).from(2008),
+            rule("Islander Day", Day::Nth(2, MON, 3)).only(&["PE"]).from(2009),
+            rule("Heritage Day", Day::Nth(2, MON, 3)).only(&["NS"]).from(2015),
+            rule("Good Friday", Day::Easter(-2)),
+            // The Monday before 25 May.
+            rule("Victoria Day", Day::Before(5, 25, MON)).only(&[NATIONAL, "AB", "BC", "MB", "ON", "SK"]),
+            rule("National Patriotes' Day", Day::Before(5, 25, MON)).only(&["QC"]).from(2003),
+            rule("National Holiday", Day::Fixed(6, 24)).moved(Moved::Sunday).only(&["QC"]),
+            rule("Canada Day", Day::Fixed(7, 1)).moved(Moved::Sunday),
+            rule("British Columbia Day", Day::Nth(8, MON, 1)).only(&["BC"]),
+            rule("New Brunswick Day", Day::Nth(8, MON, 1)).only(&["NB"]),
+            rule("Saskatchewan Day", Day::Nth(8, MON, 1)).only(&["SK"]),
+            rule("Labour Day", Day::Nth(9, MON, 1)),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&[NATIONAL]).from(2021),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["PE"]).from(2022),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["BC"]).from(2023),
+            rule("National Day for Truth and Reconciliation", Day::Fixed(9, 30)).only(&["MB"]).from(2024),
+            rule("Thanksgiving", Day::Nth(10, MON, 2)).only(&[NATIONAL, "AB", "BC", "MB", "ON", "QC", "SK"]),
+            rule("Remembrance Day", Day::Fixed(11, 11)).only(&[NATIONAL, "AB", "BC", "NB", "NL", "PE", "SK"]),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("Boxing Day", Day::Fixed(12, 26)).only(&[NATIONAL, "ON"]),
+        ],
+    },
+    // Each canton's law on public holidays (Zurich's Ruhetags- und
+    // Ladenöffnungsgesetz, Bern's Gesetz über die Ruhetage, Basel-Stadt's
+    // Ruhetagsgesetz, Geneva's Loi sur les jours fériés, Vaud's and
+    // Ticino's lists of official holidays), and the Federal Constitution,
+    // art. 110 (1 August).
+    Country {
+        code: "CH",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Berchtold's Day", Day::Fixed(1, 2)).only(&["BE", "VD"]),
+            rule("Epiphany", Day::Fixed(1, 6)).only(&["TI"]),
+            rule("St Joseph's Day", Day::Fixed(3, 19)).only(&["TI"]),
+            rule("Good Friday", Day::Easter(-2)).only(&["BE", "BS", "GE", "VD", "ZH"]),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("Labour Day", Day::Fixed(5, 1)).only(&["BS", "TI", "ZH"]),
+            rule("Ascension Day", Day::Easter(39)),
+            rule("Whit Monday", Day::Easter(50)),
+            rule("Corpus Christi", Day::Easter(60)).only(&["TI"]),
+            rule("St Peter and St Paul", Day::Fixed(6, 29)).only(&["TI"]),
+            rule("Swiss National Day", Day::Fixed(8, 1)),
+            rule("Assumption Day", Day::Fixed(8, 15)).only(&["TI"]),
+            // The Thursday after the first Sunday of September.
+            rule("Geneva Fast", Day::NthPlus(9, SUN, 1, 4)).only(&["GE"]),
+            // The Monday after the third Sunday of September.
+            rule("Federal Fast Monday", Day::NthPlus(9, SUN, 3, 1)).only(&["VD"]),
+            rule("All Saints' Day", Day::Fixed(11, 1)).only(&["TI"]),
+            rule("Immaculate Conception", Day::Fixed(12, 8)).only(&["TI"]),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("St Stephen's Day", Day::Fixed(12, 26)).only(&["BE", "BS", "TI", "ZH"]),
+            rule("Restoration of the Republic", Day::Fixed(12, 31)).only(&["GE"]),
+        ],
+    },
+    // Real Decreto 2001/1983, art. 45, and the Estatuto de los
+    // Trabajadores, art. 37.2: the days no community may replace.
+    Country {
+        code: "ES",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Good Friday", Day::Easter(-2)),
+            rule("Labour Day", Day::Fixed(5, 1)),
+            rule("Assumption Day", Day::Fixed(8, 15)),
+            rule("National Day of Spain", Day::Fixed(10, 12)),
+            rule("All Saints' Day", Day::Fixed(11, 1)),
+            rule("Constitution Day", Day::Fixed(12, 6)),
+            rule("Immaculate Conception", Day::Fixed(12, 8)),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+        ],
+    },
+    // The Organisation of Working Time Act 1997, Schedule 2, as amended
+    // (St Brigid's Day from 2023; 18 March 2022 once). A day on a weekend
+    // is not moved: the Act gives an employee another benefit instead.
+    Country {
+        code: "IE",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("St Brigid's Day", Day::FridayOrFirstMonday(2, 1)).from(2023),
+            rule("St Patrick's Day", Day::Fixed(3, 17)),
+            rule("Day of Remembrance and Recognition", Day::Once(2022, 3, 18)),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("May Day", Day::Nth(5, MON, 1)),
+            rule("June Bank Holiday", Day::Nth(6, MON, 1)),
+            rule("August Bank Holiday", Day::Nth(8, MON, 1)),
+            rule("October Bank Holiday", Day::Nth(10, MON, -1)),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("St Stephen's Day", Day::Fixed(12, 26)),
+        ],
+    },
+    // Legge 260/1949 as amended (by Legge 54/1977 and DPR 792/1985), Legge
+    // 336/2000 (2 June again from 2001), Legge 151/2025 (4 October from
+    // 2026), and the law of 2011 for 17 March 2011.
+    Country {
+        code: "IT",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Epiphany", Day::Fixed(1, 6)),
+            rule("150th anniversary of the Unification of Italy", Day::Once(2011, 3, 17)),
+            rule("Easter Sunday", Day::Easter(0)),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("Liberation Day", Day::Fixed(4, 25)),
+            rule("Labour Day", Day::Fixed(5, 1)),
+            rule("Republic Day", Day::Nth(6, SUN, 1)).to(2000),
+            rule("Republic Day", Day::Fixed(6, 2)).from(2001),
+            rule("Assumption Day", Day::Fixed(8, 15)),
+            rule("St Francis of Assisi", Day::Fixed(10, 4)).from(2026),
+            rule("All Saints' Day", Day::Fixed(11, 1)),
+            rule("Immaculate Conception", Day::Fixed(12, 8)),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("St Stephen's Day", Day::Fixed(12, 26)),
+        ],
+    },
+    // The Act on National Holidays (Law 178 of 1948) as amended: Showa
+    // Day and Greenery Day's move in 2007, the Happy Monday laws of 1998
+    // and 2001, Mountain Day from 2016, the Emperor's Birthday of the
+    // reign, the special laws of 2018 and 2020 for 2019 and for the Tokyo
+    // Olympics' days in 2020 and 2021. The citizens' holiday (art. 3(3))
+    // is worked out in [`holidays`].
+    Country {
+        code: "JP",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)).moved(Moved::Japan),
+            rule("Coming of Age Day", Day::Nth(1, MON, 2)),
+            rule("National Foundation Day", Day::Fixed(2, 11)).moved(Moved::Japan),
+            rule("The Emperor's Birthday", Day::Fixed(2, 23)).moved(Moved::Japan).from(2020),
+            rule("Vernal Equinox Day", Day::Equinox(true)).moved(Moved::Japan),
+            rule("Greenery Day", Day::Fixed(4, 29)).moved(Moved::Japan).to(2006),
+            rule("Showa Day", Day::Fixed(4, 29)).moved(Moved::Japan).from(2007),
+            rule("Enthronement Day", Day::Once(2019, 5, 1)),
+            rule("Constitution Memorial Day", Day::Fixed(5, 3)).moved(Moved::Japan),
+            rule("Greenery Day", Day::Fixed(5, 4)).moved(Moved::Japan).from(2007),
+            rule("Children's Day", Day::Fixed(5, 5)).moved(Moved::Japan),
+            rule("Marine Day", Day::Fixed(7, 20)).moved(Moved::Japan).to(2002),
+            rule("Marine Day", Day::Nth(7, MON, 3)).from(2003).not_in(&[2020, 2021]),
+            rule("Marine Day", Day::Once(2020, 7, 23)),
+            rule("Marine Day", Day::Once(2021, 7, 22)),
+            rule("Sports Day", Day::Once(2020, 7, 24)),
+            rule("Sports Day", Day::Once(2021, 7, 23)),
+            rule("Mountain Day", Day::Fixed(8, 11)).moved(Moved::Japan).from(2016).not_in(&[2020, 2021]),
+            rule("Mountain Day", Day::Once(2020, 8, 10)),
+            rule("Mountain Day", Day::Once(2021, 8, 8)).moved(Moved::Japan),
+            rule("Respect for the Aged Day", Day::Fixed(9, 15)).moved(Moved::Japan).to(2002),
+            rule("Respect for the Aged Day", Day::Nth(9, MON, 3)).from(2003),
+            rule("Autumnal Equinox Day", Day::Equinox(false)).moved(Moved::Japan),
+            rule("Health and Sports Day", Day::Nth(10, MON, 2)).to(2019),
+            rule("Sports Day", Day::Nth(10, MON, 2)).from(2022),
+            rule("Enthronement Ceremony Day", Day::Once(2019, 10, 22)),
+            rule("Culture Day", Day::Fixed(11, 3)).moved(Moved::Japan),
+            rule("Labour Thanksgiving Day", Day::Fixed(11, 23)).moved(Moved::Japan),
+            rule("The Emperor's Birthday", Day::Fixed(12, 23)).moved(Moved::Japan).to(2018),
+        ],
+    },
+    // The Algemene termijnenwet, art. 3 (King's Day from 2014, Queen's
+    // Day before; on a Sunday the Saturday before).
+    Country {
+        code: "NL",
+        first: FIRST_YEAR,
+        rules: &[
+            rule("New Year's Day", Day::Fixed(1, 1)),
+            rule("Easter Monday", Day::Easter(1)),
+            rule("Queen's Day", Day::SaturdayIfSunday(4, 30)).to(2013),
+            rule("King's Day", Day::SaturdayIfSunday(4, 27)).from(2014),
+            rule("Liberation Day", Day::Fixed(5, 5)),
+            rule("Ascension Day", Day::Easter(39)),
+            rule("Whit Monday", Day::Easter(50)),
+            rule("Christmas Day", Day::Fixed(12, 25)),
+            rule("Second Day of Christmas", Day::Fixed(12, 26)),
         ],
     },
 ];
@@ -305,6 +639,30 @@ pub fn orthodox_easter(year: i64) -> Date {
     julian.add_days(year / 100 - year / 400 - 2)
 }
 
+/// The day of the month of Japan's March (`march`) or September
+/// equinox day in `year`: the formula the equinox is worked out by in
+/// civil use, int(base + 0.242194 (y - 1980) - int((y - 1980) / 4)) with
+/// base 20.8431 (March) or 23.2488 (September), in whole millionths.
+/// Valid from 1980 to 2099; None outside.
+pub fn equinox_day(year: i64, march: bool) -> Option<i64> {
+    if !(1980..=2099).contains(&year) {
+        return None;
+    }
+    let y = year - 1980;
+    let base = if march { 20_843_100 } else { 23_248_800 };
+    Some((base + 242_194 * y) / 1_000_000 - y / 4)
+}
+
+/// Whether a region's part ("BY-AUG") is one of a rule's `only` entries:
+/// the entry itself or a part of it ("BY"); the country's own list (no
+/// part) only for [`NATIONAL`].
+fn part_in(part: Option<&str>, only: &[&str]) -> bool {
+    let Some(part) = part else { return only.contains(&NATIONAL) };
+    only.iter().filter(|o| !o.is_empty()).any(|o| {
+        part.eq_ignore_ascii_case(o) || (part.len() > o.len() && part.as_bytes()[o.len()] == b'-' && part[..o.len()].eq_ignore_ascii_case(o))
+    })
+}
+
 impl Day {
     fn date(self, year: i64) -> Option<Date> {
         match self {
@@ -325,6 +683,23 @@ impl Day {
                 Some(date.add_days(-((date.weekday() as i64 - weekday as i64).rem_euclid(7))))
             }
             Day::Once(y, month, day) => (y == year).then(|| Date::new(y, month, day)).flatten(),
+            Day::NthPlus(month, weekday, n, days) => Some(Day::Nth(month, weekday, n).date(year)?.add_days(days)),
+            Day::FridayOrFirstMonday(month, day) => {
+                let date = Date::new(year, month, day)?;
+                if date.weekday() == 5 {
+                    Some(date)
+                } else {
+                    Day::Nth(month, MON, 1).date(year)
+                }
+            }
+            Day::SaturdayIfSunday(month, day) => {
+                let date = Date::new(year, month, day)?;
+                Some(if date.weekday() == SUNDAY { date.add_days(-1) } else { date })
+            }
+            Day::Equinox(march) => {
+                let day = equinox_day(year, march)?;
+                Date::new(year, if march { 3 } else { 9 }, day)
+            }
         }
     }
 }
@@ -344,10 +719,14 @@ pub fn region(code: &str) -> Option<&'static Region> {
 
 /// The region to show for a country (ISO 3166, "PL"; the user's region, or
 /// their time zone's) until they choose one: the country's own list, or
-/// for the UK England and Wales'. None for a country with no rules here.
+/// for the UK England and Wales', for Switzerland (whose days are all
+/// cantonal) Zurich's. None for a country with no rules here.
 pub fn region_of_country(country: &str) -> Option<&'static str> {
     if country.eq_ignore_ascii_case("GB") {
         return Some("GB-EAW");
+    }
+    if country.eq_ignore_ascii_case("CH") {
+        return Some("CH-ZH");
     }
     region(country).map(|r| r.code)
 }
@@ -360,7 +739,7 @@ fn kept(country: &Country, part: Option<&str>, year: i64) -> Vec<(Date, &'static
         if year < rule.from.max(FIRST_YEAR) || year > rule.to || rule.not_in.contains(&year) {
             continue;
         }
-        if !rule.only.is_empty() && !part.is_some_and(|p| rule.only.iter().any(|o| o.eq_ignore_ascii_case(p))) {
+        if !rule.only.is_empty() && !part_in(part, rule.only) {
             continue;
         }
         let Some(date) = rule.day.date(year) else { continue };
@@ -385,6 +764,9 @@ pub fn holidays(region_code: &str, year: i64) -> Vec<Holiday> {
         None => (region.code, None),
     };
     let Some(country) = COUNTRIES.iter().find(|c| c.code == country) else { return Vec::new() };
+    if year < country.first {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     // The years either side: their moved days can fall in this one.
     for y in year - 1..=year + 1 {
@@ -410,12 +792,50 @@ pub fn holidays(region_code: &str, year: i64) -> Vec<Holiday> {
                     taken.push(to);
                     out.push(Holiday { date: to, name: format!("{} (substitute day)", rule.name) });
                 }
+                Moved::Sunday => {
+                    if date.weekday() == SUNDAY {
+                        out.push(Holiday { date: date.add_days(1), name: format!("{} (substitute day)", rule.name) });
+                    }
+                }
+                Moved::Japan => {
+                    if date.weekday() != SUNDAY {
+                        continue;
+                    }
+                    let mut to = date.add_days(1);
+                    if y >= 2007 {
+                        while taken.contains(&to) {
+                            to = to.add_days(1);
+                        }
+                    } else if taken.contains(&to) {
+                        continue;
+                    }
+                    taken.push(to);
+                    out.push(Holiday { date: to, name: "Substitute holiday".into() });
+                }
             }
+        }
+        if country.code == "JP" {
+            out.extend(citizens_holidays(&days, &taken, y));
         }
     }
     out.retain(|h| h.date.year == year && year >= FIRST_YEAR);
     out.sort_by_key(|h| h.date);
     out
+}
+
+/// Japan's citizens' holidays (Act on National Holidays, art. 3(3)): a
+/// day that is not a holiday between two national holidays (`days`) is
+/// one (September 2026's 22nd, between Respect for the Aged Day and the
+/// equinox). Before 2007 the act left out Sundays and substitute
+/// holidays (`taken` holds the year's holidays and substitutes).
+fn citizens_holidays(days: &[(Date, &'static Rule)], taken: &[Date], year: i64) -> Vec<Holiday> {
+    let national = |d: Date| days.iter().any(|(x, _)| *x == d);
+    days.iter()
+        .map(|(d, _)| d.add_days(1))
+        .filter(|&d| !national(d) && national(d.add_days(1)))
+        .filter(|&d| year >= 2007 || (d.weekday() != SUNDAY && !taken.contains(&d)))
+        .map(|date| Holiday { date, name: "Citizens' Holiday".into() })
+        .collect()
 }
 
 /// The holidays on `date` in `region`, their names joined ("Christmas
@@ -610,6 +1030,228 @@ mod tests {
         assert_eq!(named("GR", 2027, "Easter Monday"), [d(2027, 5, 3)]);
     }
 
+    fn dated(region: &str, year: i64) -> Vec<String> {
+        list(region, year).into_iter().map(|h| format!("{}-{} {}", h.0, h.1, h.2)).collect()
+    }
+
+    #[test]
+    fn a_part_of_a_region_takes_its_own_rules_and_its_regions() {
+        assert!(part_in(Some("BY-AUG"), &["BY"]));
+        assert!(part_in(Some("by-aug"), &["BY-AUG"]));
+        assert!(!part_in(Some("BY"), &["BY-AUG"]));
+        assert!(!part_in(Some("BYX"), &["BY"]));
+        assert!(!part_in(None, &["BY"]));
+        assert!(part_in(None, &[NATIONAL, "ON"]));
+        assert!(!part_in(Some("ON"), &[NATIONAL]));
+        // Augsburg: Bavaria's days, the Peace Festival and Assumption Day.
+        assert_eq!(named("DE-BY-AUG", 2026, "Peace Festival"), [d(2026, 8, 8)]);
+        assert_eq!(named("DE-BY-AUG", 2026, "Assumption Day"), [d(2026, 8, 15)]);
+        assert_eq!(named("DE-BY-AUG", 2026, "Corpus Christi"), [d(2026, 6, 4)]);
+        assert_eq!(named("DE-BY-AUG", 2026, "Epiphany"), [d(2026, 1, 6)]);
+        assert!(named("DE-BY", 2026, "Assumption Day").is_empty());
+        assert_eq!(named("DE-BY-CATH", 2026, "Assumption Day"), [d(2026, 8, 15)]);
+        assert!(named("DE-BY-CATH", 2026, "Peace Festival").is_empty());
+        // Corpus Christi in parts of Saxony and Thuringia only.
+        assert!(named("DE-SN", 2026, "Corpus Christi").is_empty());
+        assert_eq!(named("DE-SN-CC", 2026, "Corpus Christi"), [d(2026, 6, 4)]);
+        assert_eq!(named("DE-SN-CC", 2026, "Day of Repentance and Prayer"), [d(2026, 11, 18)]);
+        assert_eq!(named("DE-TH-CC", 2027, "Corpus Christi"), [d(2027, 5, 27)]);
+        assert_eq!(named("DE-TH-CC", 2027, "World Children's Day"), [d(2027, 9, 20)]);
+        // Alsace and Moselle: Good Friday and 26 December besides France's.
+        assert_eq!(named("FR-57", 2026, "Good Friday"), [d(2026, 4, 3)]);
+        assert_eq!(named("FR-6AE", 2026, "St Stephen's Day"), [d(2026, 12, 26)]);
+        assert_eq!(list("FR-6AE", 2026).len(), 13);
+        assert!(named("FR", 2026, "Good Friday").is_empty());
+    }
+
+    #[test]
+    fn greece_moves_labour_day_out_of_easter_week_by_decision() {
+        assert_eq!(named("GR", 2013, "Labour Day"), [d(2013, 5, 7)]);
+        assert_eq!(named("GR", 2016, "Labour Day"), [d(2016, 5, 3)]);
+        assert_eq!(named("GR", 2021, "Labour Day"), [d(2021, 5, 4)]);
+        assert_eq!(named("GR", 2024, "Labour Day"), [d(2024, 5, 7)]);
+        assert_eq!(named("GR", 2026, "Labour Day"), [d(2026, 5, 1)]);
+    }
+
+    #[test]
+    fn japan_counts_equinoxes_substitute_and_citizens_holidays() {
+        // The formula against the days the National Astronomical
+        // Observatory announced.
+        assert_eq!((equinox_day(2012, true), equinox_day(2012, false)), (Some(20), Some(22)));
+        assert_eq!((equinox_day(2025, true), equinox_day(2025, false)), (Some(20), Some(23)));
+        assert_eq!((equinox_day(2026, true), equinox_day(2026, false)), (Some(20), Some(23)));
+        assert_eq!(equinox_day(2100, true), None);
+        assert_eq!(
+            dated("JP", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-12 Coming of Age Day",
+                "2-11 National Foundation Day",
+                "2-23 The Emperor's Birthday",
+                "3-20 Vernal Equinox Day",
+                "4-29 Showa Day",
+                "5-3 Constitution Memorial Day",
+                "5-4 Greenery Day",
+                "5-5 Children's Day",
+                "5-6 Substitute holiday",
+                "7-20 Marine Day",
+                "8-11 Mountain Day",
+                "9-21 Respect for the Aged Day",
+                "9-22 Citizens' Holiday",
+                "9-23 Autumnal Equinox Day",
+                "10-12 Sports Day",
+                "11-3 Culture Day",
+                "11-23 Labour Thanksgiving Day"
+            ]
+        );
+        // A Sunday's substitute skips holidays from 2007 (4 May 2008, a
+        // Sunday: past Children's Day to Tuesday 6th).
+        assert_eq!(on("JP", d(2008, 5, 6)).as_deref(), Some("Substitute holiday"));
+        // 2019: the enthronement made 30 April and 2 May citizens'
+        // holidays; Children's Day on a Sunday gave 6 May.
+        assert_eq!(on("JP", d(2019, 4, 30)).as_deref(), Some("Citizens' Holiday"));
+        assert_eq!(on("JP", d(2019, 5, 2)).as_deref(), Some("Citizens' Holiday"));
+        assert_eq!(on("JP", d(2019, 5, 6)).as_deref(), Some("Substitute holiday"));
+        assert_eq!(named("JP", 2019, "The Emperor's Birthday"), Vec::<Date>::new());
+        // Before 2007, 4 May was a citizens' holiday unless a Sunday.
+        assert_eq!(on("JP", d(2005, 5, 4)).as_deref(), Some("Citizens' Holiday"));
+        assert_eq!(on("JP", d(2003, 5, 4)), None);
+        // The Olympics' years.
+        assert_eq!(named("JP", 2020, "Sports Day"), [d(2020, 7, 24)]);
+        assert_eq!(named("JP", 2021, "Mountain Day"), [d(2021, 8, 8)]);
+        assert_eq!(on("JP", d(2021, 8, 9)).as_deref(), Some("Substitute holiday"));
+        assert_eq!(named("JP", 2009, "Citizens' Holiday"), [d(2009, 9, 22)]);
+    }
+
+    #[test]
+    fn canada_federal_and_provinces() {
+        assert_eq!(
+            dated("CA", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-18 Victoria Day",
+                "7-1 Canada Day",
+                "9-7 Labour Day",
+                "9-30 National Day for Truth and Reconciliation",
+                "10-12 Thanksgiving",
+                "11-11 Remembrance Day",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day"
+            ]
+        );
+        // The Monday before 25 May (2027: the 24th itself).
+        assert_eq!(named("CA-ON", 2027, "Victoria Day"), [d(2027, 5, 24)]);
+        assert_eq!(named("CA-QC", 2026, "National Patriotes' Day"), [d(2026, 5, 18)]);
+        // A Sunday's Canada Day and Quebec's National Holiday: the Monday.
+        assert_eq!(named("CA-AB", 2018, "Canada Day (substitute day)"), [d(2018, 7, 2)]);
+        assert_eq!(named("CA-QC", 2018, "National Holiday (substitute day)"), [d(2018, 6, 25)]);
+        assert!(named("CA", 2017, "Canada Day (substitute day)").is_empty(), "a Saturday stays");
+        assert_eq!(named("CA-ON", 2026, "Family Day"), [d(2026, 2, 16)]);
+        assert_eq!(named("CA-BC", 2018, "Family Day"), [d(2018, 2, 12)]);
+        assert_eq!(named("CA-BC", 2019, "Family Day"), [d(2019, 2, 18)]);
+        assert!(named("CA-ON", 2026, "Remembrance Day").is_empty());
+        assert!(named("CA-BC", 2022, "National Day for Truth and Reconciliation").is_empty());
+        assert_eq!(named("CA-BC", 2023, "National Day for Truth and Reconciliation"), [d(2023, 9, 30)]);
+        assert!(named("CA-ON", 2026, "National Day for Truth and Reconciliation").is_empty());
+        assert_eq!(list("CA-NS", 2014).len(), 5);
+        assert_eq!(named("CA-NS", 2015, "Heritage Day"), [d(2015, 2, 16)]);
+    }
+
+    #[test]
+    fn australia_national_days_and_three_states() {
+        assert_eq!(
+            dated("AU-NSW", 2026),
+            [
+                "1-1 New Year's Day",
+                "1-26 Australia Day",
+                "4-3 Good Friday",
+                "4-4 Easter Saturday",
+                "4-5 Easter Sunday",
+                "4-6 Easter Monday",
+                "4-25 Anzac Day",
+                "4-27 Anzac Day (additional day)",
+                "6-8 King's Birthday",
+                "10-5 Labour Day",
+                "12-25 Christmas Day",
+                "12-26 Boxing Day",
+                "12-28 Boxing Day (substitute day)"
+            ]
+        );
+        // Queensland: Anzac Day on a Sunday gives the Monday; Christmas on
+        // a Saturday and Boxing Day on a Sunday, Monday 27th and Tuesday
+        // 28th.
+        assert_eq!(named("AU-QLD", 2027, "Anzac Day (substitute day)"), [d(2027, 4, 26)]);
+        assert!(named("AU-QLD", 2026, "Anzac Day (substitute day)").is_empty(), "a Saturday stays");
+        assert_eq!(named("AU-QLD", 2027, "Christmas Day (substitute day)"), [d(2027, 12, 27)]);
+        assert_eq!(named("AU-QLD", 2027, "Boxing Day (substitute day)"), [d(2027, 12, 28)]);
+        assert_eq!(named("AU-QLD", 2027, "King's Birthday"), [d(2027, 10, 4)]);
+        assert_eq!(named("AU-QLD", 2022, "Queen's Birthday"), [d(2022, 10, 3)]);
+        assert_eq!(named("AU-VIC", 2026, "Labour Day"), [d(2026, 3, 9)]);
+        assert_eq!(named("AU-VIC", 2026, "Melbourne Cup"), [d(2026, 11, 3)]);
+        // Australia Day on a Sunday: the Monday.
+        assert_eq!(named("AU", 2025, "Australia Day (substitute day)"), [d(2025, 1, 27)]);
+        assert_eq!(named("AU", 2022, "National Day of Mourning"), [d(2022, 9, 22)]);
+        assert!(named("AU", 2026, "Easter Sunday").is_empty());
+        assert!(holidays("AU-NSW", 2019).is_empty(), "written from 2020");
+    }
+
+    #[test]
+    fn ireland_italy_netherlands_austria_and_spain() {
+        // St Brigid's Day: the first Monday of February, or 1 February on
+        // a Friday.
+        assert_eq!(named("IE", 2023, "St Brigid's Day"), [d(2023, 2, 6)]);
+        assert_eq!(named("IE", 2026, "St Brigid's Day"), [d(2026, 2, 2)]);
+        assert_eq!(named("IE", 2030, "St Brigid's Day"), [d(2030, 2, 1)]);
+        assert!(named("IE", 2022, "St Brigid's Day").is_empty());
+        assert_eq!(named("IE", 2022, "Day of Remembrance and Recognition"), [d(2022, 3, 18)]);
+        assert_eq!(named("IE", 2026, "October Bank Holiday"), [d(2026, 10, 26)]);
+        assert!(!list("IE", 2027).iter().any(|h| h.2.contains('(')), "nothing moves");
+        // Italy: 13 days from 2026 (St Francis), Republic Day's Sunday in 2000.
+        assert_eq!(list("IT", 2026).len(), 13);
+        assert!(named("IT", 2025, "St Francis of Assisi").is_empty());
+        assert_eq!(named("IT", 2000, "Republic Day"), [d(2000, 6, 4)]);
+        assert_eq!(named("IT", 2011, "150th anniversary of the Unification of Italy"), [d(2011, 3, 17)]);
+        // The Netherlands: King's Day on a Sunday the Saturday before.
+        assert_eq!(named("NL", 2014, "King's Day"), [d(2014, 4, 26)]);
+        assert_eq!(named("NL", 2026, "King's Day"), [d(2026, 4, 27)]);
+        assert_eq!(named("NL", 2006, "Queen's Day"), [d(2006, 4, 29)]);
+        assert!(named("NL", 2014, "Queen's Day").is_empty());
+        assert_eq!(list("AT", 2026).len(), 13);
+        assert_eq!(named("AT", 2026, "Corpus Christi"), [d(2026, 6, 4)]);
+        assert_eq!(
+            dated("ES", 2026),
+            [
+                "1-1 New Year's Day",
+                "4-3 Good Friday",
+                "5-1 Labour Day",
+                "8-15 Assumption Day",
+                "10-12 National Day of Spain",
+                "11-1 All Saints' Day",
+                "12-6 Constitution Day",
+                "12-8 Immaculate Conception",
+                "12-25 Christmas Day"
+            ]
+        );
+    }
+
+    #[test]
+    fn swiss_cantons_keep_their_own_days() {
+        assert_eq!(
+            dated("CH-ZH", 2026),
+            ["1-1 New Year's Day", "4-3 Good Friday", "4-6 Easter Monday", "5-1 Labour Day", "5-14 Ascension Day", "5-25 Whit Monday", "8-1 Swiss National Day", "12-25 Christmas Day", "12-26 St Stephen's Day"]
+        );
+        // Geneva's Fast: the Thursday after the first Sunday of September;
+        // Vaud's: the Monday after the third.
+        assert_eq!(named("CH-GE", 2026, "Geneva Fast"), [d(2026, 9, 10)]);
+        assert_eq!(named("CH-GE", 2026, "Restoration of the Republic"), [d(2026, 12, 31)]);
+        assert_eq!(named("CH-VD", 2026, "Federal Fast Monday"), [d(2026, 9, 21)]);
+        assert_eq!(named("CH-BE", 2026, "Berchtold's Day"), [d(2026, 1, 2)]);
+        assert!(named("CH-TI", 2026, "Good Friday").is_empty());
+        assert_eq!(named("CH-TI", 2026, "St Peter and St Paul"), [d(2026, 6, 29)]);
+        assert!(named("CH-GE", 2026, "St Stephen's Day").is_empty());
+    }
+
     #[test]
     fn regions_their_defaults_and_a_day_by_date() {
         assert_eq!(on("DE-BY", d(2026, 12, 25)).as_deref(), Some("Christmas Day"));
@@ -620,13 +1262,20 @@ mod tests {
         assert_eq!(region_of_country("GB"), Some("GB-EAW"));
         assert_eq!(region_of_country("pl"), Some("PL"));
         assert_eq!(region_of_country("DE"), Some("DE"));
-        assert_eq!(region_of_country("JP"), None);
-        // Every region has rules, every year: at least eight days.
-        for r in REGIONS {
+        assert_eq!(region_of_country("JP"), Some("JP"));
+        assert_eq!(region_of_country("ch"), Some("CH-ZH"));
+        assert_eq!(region_of_country("BR"), None);
+        // Every region has rules, every year from its country's first: at
+        // least five days (Nova Scotia's labour code has five before
+        // 2015), and each code once.
+        for (i, r) in REGIONS.iter().enumerate() {
             assert!(region(r.code).is_some());
-            for year in 2000..2040 {
+            assert!(!REGIONS[..i].iter().any(|o| o.code.eq_ignore_ascii_case(r.code)), "{}", r.code);
+            let country = COUNTRIES.iter().find(|c| r.code.split('-').next() == Some(c.code)).unwrap();
+            assert!(holidays(r.code, country.first - 1).is_empty(), "{}", r.code);
+            for year in country.first..2040 {
                 let days = holidays(r.code, year);
-                assert!(days.len() >= 8, "{} {year}", r.code);
+                assert!(days.len() >= 5, "{} {year}", r.code);
                 assert!(days.iter().all(|h| h.date.year == year), "{} {year}", r.code);
             }
         }
