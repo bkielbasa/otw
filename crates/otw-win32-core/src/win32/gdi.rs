@@ -734,7 +734,8 @@ pub fn shoot_window(shared: &SharedState, top: u32) -> Option<WindowShot> {
 /// shows in it or not by its blink then (#630).
 pub fn shoot_window_at(shared: &SharedState, top: u32, now_us: u64) -> Option<WindowShot> {
     let surface = shared.gdi.surfaces.get(&top)?;
-    let shape = shared.gui.window(top).and_then(|window| window.region.clone());
+    // (Its window region and its frame's invisible border, #896.)
+    let shape = shared.gui.window(top).and_then(|window| crate::win32::user::shown_shape(window, surface.width, surface.height));
     let mut look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
     if let crate::win32::see_through::Look::Glass { backdrop: Some(colour), .. } = &mut look {
         // (The frame's colour as it is drawn: active or not.)

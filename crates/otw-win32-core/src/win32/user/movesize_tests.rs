@@ -134,9 +134,8 @@ fn run_watched(full: bool, edit_rects: bool, heading: &str, outlines: Option<&mu
 /// window's edge inverted, four wide, where the last step left it: none
 /// until the rectangle first differs from the window's, moved at each
 /// step that changes it, gone before WM_CAPTURECHANGED at the end, the
-/// screen as it was after. Windows' outline is DWM's frame, 7 inside the
-/// window's rectangle at the left, right and bottom; OTW's at the
-/// rectangle's edge, where its frame is.
+/// screen as it was after. The outline is the frame as it shows, 7
+/// inside the window's rectangle at the left, right and bottom (#896).
 #[test]
 fn the_outline_moves_with_each_step_as_on_windows() {
     let oracle = include_str!("../testdata/probe999-outline-windows.txt");
@@ -150,9 +149,7 @@ fn the_outline_moves_with_each_step_as_on_windows() {
             .take_while(|line| line.starts_with("    "))
             .map(|line| {
                 let (what, outline) = line.trim().split_once(": ").unwrap();
-                let Some(numbers) = outline.strip_prefix("outline ") else { return line.trim().to_string() };
-                let n: Vec<i32> = numbers.split(' ').filter_map(|word| word.parse().ok()).collect();
-                format!("{what}: outline {} {} {} {} width {} {} {} {}", n[0] - 7, n[1], n[2] + 7, n[3] + 7, n[4], n[5], n[6], n[7])
+                format!("{what}: {outline}")
             })
             .collect();
         index += 1 + windows.len();
@@ -261,7 +258,7 @@ fn the_wheel_goes_under_the_pointer_whoever_has_the_capture() {
 }
 
 /// #996: user940.c's "996" sections: a child of six styles maximized
-/// fills its parent's client area grown by its frame (OTW's frame: #883;
+/// fills its parent's client area grown by its frame (Windows' 8: #896;
 /// a child of none or a border the very numbers), is asked
 /// WM_GETMINMAXINFO first and placed with SWP_FRAMECHANGED |
 /// SWP_STATECHANGED, is zoomed with WS_MAXIMIZE and show state 3, and
@@ -318,7 +315,7 @@ fn a_child_maximized_fills_its_parents_client_area() {
             let n: Vec<i32> = (0..11).map(|i| program.memory.read_u32(PLACEMENT + 4 * i).unwrap() as i32).collect();
             format!("{},{} {} x {}, zoomed {}, style has WS_MAXIMIZE {}, placement show {}, normal {} {} {} {}", w.x, w.y, w.width, w.height, w.maximized as u32, (full_style(&w) & WS_MAXIMIZE != 0) as u32, n[2], n[7], n[8], n[9], n[10])
         };
-        // Windows' "then" line, its place and size made OTW's frame's.
+        // Windows' "then" line.
         let expected = |line: &str, maximized_in: Option<(i32, i32)>| -> String {
             let rest = line.trim().strip_prefix("then at ").unwrap();
             let numbers: Vec<i32> = rest.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|w| w.parse().ok()).collect();

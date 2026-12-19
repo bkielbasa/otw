@@ -642,6 +642,8 @@ pub const GLYPH_CLOSE: u8 = 0;
 pub const GLYPH_MAXIMIZE: u8 = 1;
 pub const GLYPH_MINIMIZE: u8 = 2;
 pub const GLYPH_RESTORE: u8 = 3;
+/// The help button's question mark (WS_EX_CONTEXTHELP, #896).
+pub const GLYPH_HELP: u8 = 4;
 
 /// A flat caption button: no face of its own, the glyph drawn in thin
 /// lines; pressed, it lights up (red for close).
@@ -675,6 +677,17 @@ pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8, active: bool, 
             color,
         ),
         GLYPH_MINIMIZE => p.hline(cx - half, cx + half + 1, cy, color),
+        GLYPH_HELP => {
+            // A question mark: a hook over a stem, and a dot.
+            const MARK: [&str; 7] = [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."];
+            for (row, line) in MARK.iter().enumerate() {
+                for (column, cell) in line.bytes().enumerate() {
+                    if cell == b'#' {
+                        p.pixel(cx - 2 + column as i32, cy - 3 + row as i32, color);
+                    }
+                }
+            }
+        }
         _ => {
             // Restore: a square with another behind it.
             let front = Rect::new(cx - half, cy - half + 2, cx + half - 1, cy + half + 1);

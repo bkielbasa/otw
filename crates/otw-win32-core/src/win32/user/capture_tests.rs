@@ -396,8 +396,8 @@ fn the_move_size_loop_tells_the_window_it_lost_the_mouse() {
 /// lines say for each style and ex style it made a window with: what
 /// WM_NCCREATE's CREATESTRUCT says and the window has then, what it has
 /// once made, and what SetWindowLong(GWL_STYLE, then GWL_EXSTYLE) of
-/// what it was made with leaves. (Not its client area: OTW's frames
-/// are thinner than Windows 11's.)
+/// what it was made with leaves. (Not its client area: the frame's own
+/// tests replay that, frame_tests.rs.)
 #[test]
 fn create_window_adds_styles_as_windows_does() {
     let ctx = context(0x00CF_0000);

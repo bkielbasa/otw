@@ -456,9 +456,10 @@ fn prepare_sys_menu(ctx: &ApiContext, hwnd: u32) -> Option<(u32, (i32, i32))> {
     let (wx, wy) = user::window_screen_origin(&shared.gui, hwnd);
     // (Under the caption icon: at a mirrored window's right, where
     // the popup ends. Windows: a window at 120..420 has its window
-    // menu at 227..412; #822, run 50310332519.)
+    // menu at 227..412; #822, run 50310332519; and from the icon's
+    // bottom, 150 of a window at 120 whose frame is 8, #896.)
     let x = if user::rtl::mirrored(&window) { wx + window.width - frame } else { wx + frame };
-    Some((menu, (x, wy + frame + CAPTION_HEIGHT)))
+    Some((menu, (x, wy + sys_icon_rect(&window).bottom)))
 }
 
 /// Whether a window has a system menu to reach from its menu bar: a
@@ -2963,10 +2964,9 @@ mod tracking {
         assert_eq!(walk[2], (vec![VIEW], 704, VIEW, 0x80));
         assert_eq!(walk[3], (vec![sys], RESTORE, sys, 0x2083), "Right from the last item: the system menu");
         assert_eq!(walk[4], (vec![VIEW], 704, VIEW, 0x80), "and Left from there the last item again");
-        // Under the caption's icon: the window's left frame (4), below
-        // its caption (Windows: 128, top 150 with a frame of 8 and a
-        // caption of 22).
-        assert_eq!((places[3][0].0, places[3][0].2), (120 + 4, 120 + 4 + CAPTION_HEIGHT));
+        // Under the caption's icon: the window's left frame (8), below
+        // the icon (Windows: 128, top 150).
+        assert_eq!((places[3][0].0, places[3][0].2), (128, 150));
         let (walk, ..) = bar_walk(false, 'f' as u32, &[DOWN, RIGHT, RIGHT, LEFT, LEFT, LEFT]);
         assert_eq!(walk[1], (vec![FILE], 1, FILE, 0x90), "Down: Recent");
         assert_eq!(walk[2], (vec![FILE, RECENT], 711, RECENT, 0x80), "Right: its submenu");
@@ -2988,7 +2988,7 @@ mod tracking {
         assert_eq!(walk[2], (vec![VIEW], 704, VIEW, 0x80));
         assert_eq!(walk[3], (vec![EDIT], 703, EDIT, 0x80));
         assert_eq!(walk[4], (vec![VIEW], 704, VIEW, 0x80));
-        assert_eq!((places[1][0].1, places[1][0].2), (420 - 4, 120 + 4 + CAPTION_HEIGHT), "its right edge inside the frame");
+        assert_eq!((places[1][0].1, places[1][0].2), (412, 150), "its right edge inside the frame, as on Windows");
         let (walk, ..) = bar_walk(true, 'f' as u32, &[DOWN, RIGHT, RIGHT, LEFT, LEFT, LEFT]);
         assert_eq!(walk[1], (vec![FILE], 1, FILE, 0x90));
         assert_eq!(walk[2], (vec![sys], RESTORE, sys, 0x2083), "Right does not open Recent there");
@@ -3098,7 +3098,7 @@ mod tracking {
             let one_row = bar_rects(&ctx.shared.borrow(), 0x10);
             assert!(one_row.iter().all(|r| r.top == one_row[0].top));
             // As wide as File and Edit and all of View but a pixel.
-            let width = 2 * 4 + one_row.iter().map(Rect::width).sum::<i32>() - 1;
+            let width = 2 * 8 + one_row.iter().map(Rect::width).sum::<i32>() - 1;
             {
                 let mut shared = ctx.shared.borrow_mut();
                 shared.gui.window_mut(0x10).unwrap().width = width;
@@ -3108,19 +3108,19 @@ mod tracking {
             (ctx, one_row, width)
         };
         let (ctx, one_row, width) = narrow(false);
-        let top = 120 + 4 + CAPTION_HEIGHT;
+        let top = 120 + 8 + CAPTION_HEIGHT;
         {
             let shared = ctx.shared.borrow();
             let rects = bar_rects(&shared, 0x10);
             assert_eq!(rects[..2], one_row[..2], "File and Edit where they were");
-            assert_eq!(rects[2], Rect::sized(120 + 4, top + 19, one_row[2].width(), 19), "View under File");
+            assert_eq!(rects[2], Rect::sized(120 + 8, top + 19, one_row[2].width(), 19), "View under File");
             let window = shared.gui.window(0x10).unwrap();
             assert_eq!(window.menu_rows, 1, "a row beyond the first");
-            assert_eq!(user::nc_insets(window), (4, 4 + CAPTION_HEIGHT + user::MENU_HEIGHT + 19, 4, 4));
-            assert_eq!(user::client_size(window), (width - 8, 200 - 8 - CAPTION_HEIGHT - user::MENU_HEIGHT - 19));
+            assert_eq!(user::nc_insets(window), (8, 8 + CAPTION_HEIGHT + user::MENU_HEIGHT + 19, 8, 8));
+            assert_eq!(user::client_size(window), (width - 16, 200 - 16 - CAPTION_HEIGHT - user::MENU_HEIGHT - 19));
             assert_eq!(item_rect(&shared, 0x10, BAR, 2), Some(rects[2]), "GetMenuItemRect");
             let whole = bar_info(&shared, 0x10, OBJID_MENU, 0).unwrap();
-            assert_eq!(whole.rect, Rect::new(120 + 4, top, 120 + width - 4, top + 2 * 19), "GetMenuBarInfo: both rows");
+            assert_eq!(whole.rect, Rect::new(120 + 8, top, 120 + width - 8, top + 2 * 19), "GetMenuBarInfo: both rows");
             assert_eq!(bar_info(&shared, 0x10, OBJID_MENU, 3).unwrap().rect, rects[2]);
         }
         // The keys: File, Edit, View (in the second row), the system
@@ -3132,14 +3132,14 @@ mod tracking {
         let (ctx, ..) = narrow(false);
         let (walk, places, _) = walk_bar(ctx, 'v' as u32, &[]);
         assert_eq!(walk[0], (vec![VIEW], 704, VIEW, 0x80));
-        assert_eq!((places[0][0].0, places[0][0].2), (120 + 4, top + 2 * 19));
+        assert_eq!((places[0][0].0, places[0][0].2), (120 + 8, top + 2 * 19));
         // A mirrored window's rows run from its right.
         let (ctx, one_row, width) = narrow(true);
         let shared = ctx.shared.borrow();
         let rects = bar_rects(&shared, 0x10);
-        assert_eq!(rects[0].right, 120 + width - 4, "File at the right");
+        assert_eq!(rects[0].right, 120 + width - 8, "File at the right");
         assert_eq!(rects[1].right, rects[0].left);
-        assert_eq!(rects[2], Rect::sized(120 + width - 4 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
+        assert_eq!(rects[2], Rect::sized(120 + width - 8 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
     }
 
     /// #922: MenuItemFromPoint is the item whose rectangle holds the
@@ -3257,12 +3257,12 @@ mod tracking {
         const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
         let side = user::CAPTION_BUTTON.1;
         assert_eq!(side, 22, "30 - 8 on Windows");
-        for (rtl, left) in [(false, 120 + 4), (true, 420 - 4 - side)] {
+        for (rtl, left) in [(false, 120 + 8), (true, 420 - 8 - side)] {
             let ctx = framed(rtl);
             ensure_sys_menu(&ctx, 0x10);
             let sys = sys_menu(&ctx, 0x10);
             let shared = ctx.shared.borrow();
-            let want = BarInfo { rect: Rect::sized(left, 124, side, side), menu: sys, popup: 0, bar_focused: false, focused: false };
+            let want = BarInfo { rect: Rect::sized(left, 128, side, side), menu: sys, popup: 0, bar_focused: false, focused: false };
             assert_eq!(bar_info(&shared, 0x10, OBJID_SYSMENU, 0), Ok(want), "rtl {rtl}");
             assert_eq!(bar_info(&shared, 0x10, OBJID_SYSMENU, 1), Ok(want));
         }

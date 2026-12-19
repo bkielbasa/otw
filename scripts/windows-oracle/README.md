@@ -35,6 +35,7 @@ compare with it.
 | `threadend.c` | what becomes of a thread's windows when it ends (returns, ExitThread, TerminateThread; #856): which are still windows (its own top-level, child, owned and message-only ones; another thread's child and owned popup of its window; its child and owned popup of another thread's window), every WM_DESTROY, WM_NCDESTROY, WM_PARENTNOTIFY, activation, focus and capture message any procedure got and on which thread, what the calls naming such a window or thread answer, the hooks it set and those set for it, and the foreground, active, focus and capture windows afterwards; and what the calls that name a thread answer for one that ended, one that runs but made no USER call, and an id that never was (#873: EnumThreadWindows, GetGUIThreadInfo, PostThreadMessage, AttachThreadInput, GetKeyboardLayout, SetWindowsHookEx, GetThreadDesktop) | `crates/otw-win32-core/src/win32/testdata/threadend-windows.txt` (compared in `user/threadend_tests.rs`) |
 | `blt863.c` | which source pixels BitBlt, StretchBlt and StretchDIBits put on each destination pixel: shrinking and growing every size from 1-12 to 1-16 in each SetStretchBltMode (the sources' pixels have one bit clear or set each, so a destination pixel names the pixels ANDed or ORed into it), extents of either sign, both axes, a source rectangle partly outside its bitmap, on mirrored and orientation-preserving DCs too; BitBlt with negative extents between mirrored and unmirrored DCs; a few HALFTONE colours (#863) | `crates/otw-win32-core/src/win32/testdata/blt863-windows.txt` (every fourth line or so), replayed line by line in `gdi/mirror/tests.rs` (`blt863`) |
 | `frame883.c` | the frame's system metrics, AdjustWindowRectEx and the real client area of each kind of frame, the caption buttons' places and WM_NCHITTEST along the caption, a menu bar's item rectangles (#883); a list view's and a tree view's own scroll bars: the style bits, the client area, GetScrollInfo and GetScrollBarInfo as rows, columns and the size change (#881); the messages of a destroyed window's children, of a child shown or moved in a hidden window, and of an activation by SetActiveWindow, SetForegroundWindow, SetFocus, BringWindowToTop, SetWindowPos and a click (SendInput; #882) | `crates/otw-win32-core/src/win32/testdata/frame883-windows.txt` |
+| `frame896.c` | the frame's metrics, AdjustWindowRectEx of 38 top-level and 10 child kinds of frame, each window's client area, DefWindowProc's WM_NCCALCSIZE, what of it DWM shows (DWMWA_EXTENDED_FRAME_BOUNDS), WM_NCHITTEST at every pixel and one round it, the screen's pixels across each edge over a backdrop, dialogs from templates, maximized windows (place, WM_GETMINMAXINFO, hit tests) and MDI children (#896) | `crates/otw-win32-core/src/win32/testdata/frame896-windows.txt` |
 | `fontadv.c` | the widths GDI gives the fonts OTW ships, loaded from `fonts/` (AddFontResourceEx): for 17 faces and 46 LOGFONT heights (an em and a cell, 8 to 48), TEXTMETRIC and GetCharWidth32W of ASCII (U+00A0..U+017F too for three faces), two strings' GetTextExtentPoint32W, and whether GetCharWidthI, GetCharABCWidthsW, GetGlyphOutlineW, GetCharWidthFloatW and each lfQuality say the same (#888) | `crates/otw-win32-core/src/win32/ttfont/testdata/fontadv-windows.txt` (compared by `ttfont/advance_tests.rs`) |
 | `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
 | `crtlocale.c` run as `crtlocale.exe DLL streams PART` (PART: `basic`, `reads`, `u0` to `u12`, each a process of its own) and `crtlocale.exe DLL dbcs`, DLL `ucrtbase` or `msvcrt` | streams: a stream's and a descriptor's text mode (#942): what fputs, fputc, fwrite, fputwc and fputws write in "w", "wt", "wb" and "a", what fgets, fgetc, fread, fgetwc and ftell read of CR LF, lone CRs and Ctrl+Z, _open, _write and _read in text and binary, _setmode's answers, _set_fmode and _get_fmode, _O_U16TEXT, _O_U8TEXT and _O_WTEXT, and fopen's `ccs=` (the BOM written and read); dbcs: the double-byte locales ".932", ".936", ".949" and ".950" and ".1253"'s bytes that are no character in each conversion (#963), setlocale's names for them, fgetwc and fputwc in them | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt`, `crtlocale-streams-msvcrt.txt` (replayed in `ucrt/textmode_tests.rs`), `crtlocale-dbcs-ucrtbase.txt` and `crtlocale-dbcs-msvcrt.txt` (replayed in `ucrt/locale_tests.rs`) |
@@ -596,6 +597,29 @@ WM_WINDOWPOSCHANGING 0003 after the other window's WM_NCACTIVATE and
 WM_ACTIVATE 0, and WM_WINDOWPOSCHANGED 1803 when it came above another
 window; a click sends WM_PARENTNOTIFY to the parent, then
 WM_MOUSEACTIVATE (in the active window too), and WM_ACTIVATE 2.
+Run 50521084241 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022 10.0.20348, `cl /nologo /W3 frame896.c user32.lib gdi32.lib
+dwmapi.lib`, run as `frame896.exe > frame896.txt`, x64, no manifest, from
+a workflow of its own on branch `ci-896`): #896. The Server 2025 output is
+kept; Server 2022's differs in the work area (728 against 720 high) and
+the frame line's colours only. What it settled: a captioned window's
+frame is SM_CXSIZEFRAME 4 + SM_CXPADDEDBORDER 4 = 8, an uncaptioned
+WS_THICKFRAME one 7 (8 with WS_BORDER, WS_DLGFRAME or
+WS_EX_DLGMODALFRAME), WS_DLGFRAME 3, WS_BORDER 1, WS_EX_CLIENTEDGE 2 more,
+WS_EX_STATICEDGE 1 more but not round a wide frame (AdjustWindowRectEx
+says one less there). Of a top-level window with a wide frame DWM shows
+the frame's top and, at the left, right and bottom, the one pixel next to
+the client area (7 0 193 93 of a WS_OVERLAPPEDWINDOW 200 x 100); the rest
+is an invisible border the backdrop shows through and WM_NCHITTEST still
+sizes by. Maximized, it hangs its frame over the work area's edges
+(-8,-8 to 1032,728) and none of the frame shows. WM_NCHITTEST: the
+caption's corners 19 (18 at the top row) wide, the bottom's 18 and 17, a
+tool window's 15 and 14 with a sizing band of 3 at the top; a frame that
+does not size is HTCAPTION at the top and sides and HTBORDER below; the
+caption buttons are the close 35 wide, maximize and minimize 33 with a gap
+of 2, a help button 34 (HTHELP), a tool window's close 21; the icon 19
+wide, none for WS_EX_DLGMODALFRAME without an icon of its own; a child
+with a frame the same but its frame shows whole.
 Runs 50387567272, 50388724177 and 50389644797 (2026-12-18, Windows Server
 2025 10.0.26100.34034, `cl /nologo /W3 sendmsg.c user32.lib`, run as
 `sendmsg.exe process N > sendmsg-process-N.txt 2> ms-N.txt` for x64, from

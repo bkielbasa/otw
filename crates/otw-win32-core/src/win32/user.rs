@@ -67,6 +67,7 @@ pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 pub const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 pub const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
 pub const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+pub const WS_EX_CONTEXTHELP: u32 = 0x0000_0400;
 pub const WS_EX_STATICEDGE: u32 = 0x0002_0000;
 
 // Messages.
@@ -204,13 +205,14 @@ pub const HTBOTTOMLEFT: i32 = 16;
 pub const HTBOTTOMRIGHT: i32 = 17;
 pub const HTBORDER: i32 = 18;
 pub const HTCLOSE: i32 = 20;
+pub const HTHELP: i32 = 21;
 
-// The frame's sizes (#883). Each is what GetSystemMetrics answers, what
-// the frame draws, what AdjustWindowRect and WM_NCCALCSIZE take from the
-// window and what WM_NCHITTEST goes by: one number for all four. The
-// values are Windows' (Server 2022 and 2025, windows-oracle run
-// 50393678413, kept in testdata/frame883-windows.txt), with one
-// exception that is OTW's own look, the frame's width (`frame_width`).
+// The frame's sizes (#883, #896). Each is what GetSystemMetrics answers,
+// what the frame draws, what AdjustWindowRect and WM_NCCALCSIZE take from
+// the window and what WM_NCHITTEST goes by: one number for all four. The
+// values are Windows' (Server 2022 and 2025, windows-oracle runs
+// 50393678413 and 50521084241, kept in testdata/frame883-windows.txt and
+// testdata/frame896-windows.txt).
 
 /// A caption's height (SM_CYCAPTION); a tool window's is the same
 /// (SM_CYSMCAPTION).
@@ -233,14 +235,17 @@ pub const MENU_CHECK: i32 = 15;
 /// icon (SM_CXSMICON) and 3 pixels beside it, 19 as on Windows.
 pub const CAPTION_ICON: i32 = 16;
 pub const CAPTION_ICON_WIDTH: i32 = CAPTION_ICON + 3;
-/// A sizing frame (SM_CXSIZEFRAME) and a dialog frame (SM_CXFIXEDFRAME).
-/// Windows adds SM_CXPADDEDBORDER (4) to every captioned window's frame,
-/// 8 in all, of which it draws one pixel; OTW draws all of its frame, so
-/// its frames stay this wide and SM_CXPADDEDBORDER is 0: a program that
-/// adds the two gets the frame OTW draws.
+/// A sizing frame (SM_CXSIZEFRAME) and a dialog frame (SM_CXFIXEDFRAME),
+/// and the padding Windows adds to every captioned window's frame
+/// (SM_CXPADDEDBORDER): a captioned window's frame is SIZE_FRAME +
+/// PADDED_BORDER = 8, a sizing frame without a caption one less (#896).
+/// Of such a frame one pixel shows, the one next to the client area; the
+/// rest is an invisible sizing border (`shown_bounds`).
 pub const SIZE_FRAME: i32 = 4;
 pub const FIXED_FRAME: i32 = 3;
-pub const PADDED_BORDER: i32 = 0;
+pub const PADDED_BORDER: i32 = 4;
+/// The frame of a captioned window (SM_CXFRAME + SM_CXPADDEDBORDER).
+pub const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
 /// A scroll bar's thickness and its arrow buttons' length (SM_CXVSCROLL,
 /// SM_CYHSCROLL and the rest): 17 on Windows (#859; Server 2022 and 2025,
 /// windows-oracle runs 50324295889 and 50333635996).
@@ -326,17 +331,74 @@ pub fn has_menu_bar(window: &GuestWindow) -> bool {
     window.menu != 0 && window.style & WS_CHILD == 0
 }
 
-/// Frame width for a style: thick frame, dialog frame or thin border.
+/// Frame width for a style (#896, Windows Server 2022 and 2025, run
+/// 50521084241): a caption's frame is SYSTEM_FRAME (8) whatever its other
+/// bits, a tool window's and a dialog's too; a sizing frame without a
+/// caption one less (7), but for WS_BORDER, WS_DLGFRAME or
+/// WS_EX_DLGMODALFRAME with it (8); then a dialog frame (3) and a thin
+/// border (1).
 pub fn frame_width(style: u32, ex_style: u32) -> i32 {
-    if style & WS_THICKFRAME != 0 {
-        SIZE_FRAME + PADDED_BORDER
-    } else if style & WS_DLGFRAME != 0 || ex_style & WS_EX_DLGMODALFRAME != 0 {
+    let dialog = style & WS_DLGFRAME != 0 || ex_style & WS_EX_DLGMODALFRAME != 0;
+    if style & WS_CAPTION == WS_CAPTION {
+        SYSTEM_FRAME
+    } else if style & WS_THICKFRAME != 0 {
+        SYSTEM_FRAME - 1 + (dialog || style & WS_BORDER != 0) as i32
+    } else if dialog {
         FIXED_FRAME
     } else if style & WS_BORDER != 0 {
         1
     } else {
         0
     }
+}
+
+/// Whether a style's frame is the wide one Windows' DWM draws: a caption
+/// or a sizing frame (7 or 8, one pixel of it shown).
+pub fn wide_frame(style: u32) -> bool {
+    style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0
+}
+
+/// The edges inside the frame: WS_EX_CLIENTEDGE's 2 and
+/// WS_EX_STATICEDGE's 1 (3 with both); a wide frame takes in a static
+/// edge (a WS_OVERLAPPEDWINDOW with it has its client area at 8,31).
+pub fn edge_width(style: u32, ex_style: u32) -> i32 {
+    let client = if ex_style & WS_EX_CLIENTEDGE != 0 { 2 } else { 0 };
+    let fixed = ex_style & WS_EX_STATICEDGE != 0 && !wide_frame(style);
+    client + fixed as i32
+}
+
+/// The part of a window that shows on the screen, in window coordinates
+/// (#896): a top-level window with a wide frame (`wide_frame`) shows its
+/// frame's top and, at the left, right and bottom, the one pixel next to
+/// the client area's edge (DWMWA_EXTENDED_FRAME_BOUNDS: 7 0 193 93 of a
+/// WS_OVERLAPPEDWINDOW 200 x 100, 6 0 194 94 of a WS_POPUP |
+/// WS_THICKFRAME, 9 0 191 91 with WS_EX_CLIENTEDGE); the rest of the
+/// frame is an invisible sizing border, the desktop or the windows behind
+/// showing there. Maximized, none of its frame shows (0 0 1024 720 of a
+/// window at -8 -8 1032 728: the work area). A child and any other frame
+/// show all of the window. A window that drew its own frame
+/// (WM_NCCALCSIZE) shows to a pixel outside its client area where that
+/// is in the frame.
+pub fn shown_bounds(window: &GuestWindow) -> Rect {
+    let whole = Rect::sized(0, 0, window.width, window.height);
+    if window.style & WS_CHILD != 0 || window.minimized || !wide_frame(window.style) {
+        return whole;
+    }
+    // (A client edge is in the frame's hidden part; a static edge shows,
+    // inside the pixel that shows of the frame: 6 0 194 94 of a
+    // WS_OVERLAPPEDWINDOW with WS_EX_STATICEDGE, whose client area is
+    // still at 8,31.)
+    let static_edge = window.ex_style & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE;
+    let frame = frame_width(window.style, window.ex_style) + edge_width(window.style, window.ex_style) - static_edge as i32;
+    let (left, top, right, bottom) = match window.nc_override {
+        Some((l, t, r, b)) => (l.min(frame), t.min(frame), r.min(frame), b.min(frame)),
+        None => (frame, frame, frame, frame),
+    };
+    if window.maximized {
+        return Rect::new(left, top, window.width - right, window.height - bottom).intersect(&whole);
+    }
+    let hidden = |inset: i32| (inset - 1).max(0);
+    Rect::new(hidden(left), 0, window.width - hidden(right), window.height - hidden(bottom)).intersect(&whole)
 }
 
 /// Non-client insets (left, top, right, bottom) of a window.
@@ -516,13 +578,7 @@ pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i
     if menu {
         insets.1 += MENU_HEIGHT;
     }
-    let edge = if ex_style & WS_EX_CLIENTEDGE != 0 {
-        2
-    } else if ex_style & WS_EX_STATICEDGE != 0 {
-        1
-    } else {
-        0
-    };
+    let edge = edge_width(style, ex_style);
     insets.0 += edge;
     insets.1 += edge;
     insets.2 += edge;
@@ -836,20 +892,37 @@ pub fn in_window_region(window: &GuestWindow, x: i32, y: i32) -> bool {
 
 /// Where a top-level window shows on the screen, `width` by `height`
 /// (its surface's size) at its position, less what its window region
-/// leaves out: screen rectangles, banded as Windows keeps regions. The
+/// and its frame's invisible sizing border (`shown_bounds`, #896) leave
+/// out: screen rectangles, banded as Windows keeps regions. The
 /// compositor copies the window's surface only there, and the desktop
 /// shows elsewhere.
 pub fn shown_rects(window: &GuestWindow, width: i32, height: i32) -> Vec<Rect> {
-    let bounds = Rect::sized(0, 0, width, height);
-    let mut rects = match &window.region {
-        None if bounds.is_empty() => Vec::new(),
-        None => vec![bounds],
-        Some(region) => region.intersect_rect(&bounds).banded(),
+    let mut rects = match shown_shape(window, width, height) {
+        None => {
+            let bounds = Rect::sized(0, 0, width, height);
+            if bounds.is_empty() { Vec::new() } else { vec![bounds] }
+        }
+        Some(region) => region.banded(),
     };
     for rect in &mut rects {
         *rect = rect.offset(window.x, window.y);
     }
     rects
+}
+
+/// The part of a top-level window's surface (`width` by `height`) that
+/// shows, in its coordinates: inside its window region (SetWindowRgn) and
+/// its frame's shown bounds (`shown_bounds`). None: all of it.
+pub fn shown_shape(window: &GuestWindow, width: i32, height: i32) -> Option<Region> {
+    let bounds = Rect::sized(0, 0, width, height);
+    let shown = shown_bounds(window);
+    let framed = shown != Rect::sized(0, 0, window.width, window.height);
+    match &window.region {
+        None if !framed => None,
+        None => Some(Region::from_rect(shown.intersect(&bounds))),
+        Some(region) if !framed => Some(region.intersect_rect(&bounds)),
+        Some(region) => Some(region.intersect_rect(&shown.intersect(&bounds))),
+    }
 }
 
 /// Rectangles of the caption buttons in window coordinates:
@@ -862,25 +935,73 @@ pub fn caption_buttons(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Opt
 }
 
 /// [`caption_buttons`] as a window laid out left to right has them.
+///
+/// Where Windows' hit test finds them (#883, #896: WM_NCHITTEST of
+/// windows-oracle runs 50393678413 and 50521084241), from the frame's
+/// inner edge at the top, SM_CYSIZE high: the close button SM_CXSIZE - 1
+/// wide (35) at the frame's right, then the maximize button and, 2
+/// pixels apart, the minimize button, SM_CXSIZE - 3 (33) each; a tool
+/// window's close button SM_CXSMSIZE - 1 (21).
 fn caption_buttons_ltr(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
     if window.style & WS_CAPTION != WS_CAPTION || window.style & WS_SYSMENU == 0 {
         return (None, None, None);
     }
     let frame = frame_width(window.style, window.ex_style);
     let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
-    // Flat buttons side by side at the caption's right, from its top.
     let (bw, bh) = if tool { SMALL_CAPTION_BUTTON } else { CAPTION_BUTTON };
     let top = frame;
-    let close = Rect::sized(window.width - frame - bw, top, bw, bh);
+    let close = Rect::new(window.width - frame - (bw - 1), top, window.width - frame, top + bh);
     if tool || window.style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX) == 0 {
         return (Some(close), None, None);
     }
-    let max = Rect::sized(close.left - bw, top, bw, bh);
-    let min = Rect::sized(max.left - bw, top, bw, bh);
+    let max = Rect::new(close.left - (bw - 3), top, close.left, top + bh);
+    let min = Rect::new(max.left - 2 - (bw - 3), top, max.left - 2, top + bh);
     (Some(close), Some(max), Some(min))
 }
 
+/// The help button (WS_EX_CONTEXTHELP) of a captioned window with a
+/// system menu and neither box: beside the close button, SM_CXSIZE - 2
+/// (34) wide (#896). A mirrored window's at its left.
+pub fn help_button(window: &GuestWindow) -> Option<Rect> {
+    if window.ex_style & (WS_EX_CONTEXTHELP | WS_EX_TOOLWINDOW) != WS_EX_CONTEXTHELP || window.style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX) != 0 {
+        return None;
+    }
+    let (close, _, _) = caption_buttons_ltr(window);
+    let close = close?;
+    let help = Rect::new(close.left - (CAPTION_BUTTON.0 - 2), close.top, close.left, close.bottom);
+    Some(rtl::window_rect_flip(window, help))
+}
+
+/// Whether a window's caption shows its icon (the system menu's): a
+/// captioned window with a system menu, not a tool window, and a dialog
+/// frame's (WS_EX_DLGMODALFRAME) only when it was given an icon of its
+/// own (#896: a dialog made from a DS_MODALFRAME template has none).
+pub fn shows_caption_icon(window: &GuestWindow) -> bool {
+    window.style & WS_CAPTION == WS_CAPTION
+        && window.style & WS_SYSMENU != 0
+        && window.ex_style & WS_EX_TOOLWINDOW == 0
+        && (window.ex_style & WS_EX_DLGMODALFRAME == 0 || window.icon_small != 0 || window.icon_big != 0)
+}
+
+/// How far Windows' sizing corners reach (#896, run 50521084241): along
+/// a captioned window's top 19 from the left and 18 from the right, along
+/// its bottom 18 and 17; a tool window's top 15 and 14. A frame without
+/// a caption's: the frame and SM_CYSIZE (29 of a frame of 7) each way.
+const CORNER_TOP: (i32, i32) = (19, 18);
+const CORNER_BOTTOM: (i32, i32) = (18, 17);
+const TOOL_CORNER_TOP: (i32, i32) = (15, 14);
+
 /// Default non-client hit test in window coordinates.
+///
+/// As Windows' DefWindowProc answers WM_NCHITTEST (#883, #896: every
+/// pixel of 37 kinds of frame, windows-oracle run 50521084241, kept in
+/// testdata/frame896-windows.txt): a captioned window's frame is 8 and
+/// all of it sizes, the invisible part too; a caption's sizing band is
+/// wider where nothing is in the caption (19 at the left, 18 at the
+/// right) and a tool window's narrower (3); the caption of a window that
+/// does not size takes its frame's top and sides, and the bottom of such
+/// a frame is the client's but for its outer pixels; a maximized
+/// window's caption takes its frame there too.
 pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
     if x < 0 || y < 0 || x >= window.width || y >= window.height {
         return HTNOWHERE;
@@ -893,54 +1014,184 @@ pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
         }
         return if y < t && x >= l && x < window.width - r { HTCAPTION } else { HTBORDER };
     }
+    let (w, h) = (window.width, window.height);
     let frame = frame_width(window.style, window.ex_style);
-    if window.style & WS_THICKFRAME != 0 && !window.maximized {
-        if let Some(hit) = crate::win32::cursor::frame_hit(Rect::sized(0, 0, window.width, window.height), x, y, frame, crate::win32::cursor::CORNER) {
-            return hit;
+    let sized = window.style & WS_THICKFRAME != 0;
+    let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
+    let child = window.style & WS_CHILD != 0;
+    if window.style & WS_CAPTION != WS_CAPTION {
+        if sized {
+            let corner = frame + CAPTION_BUTTON.1;
+            if let Some(hit) = crate::win32::cursor::frame_hit(Rect::sized(0, 0, w, h), x, y, frame, corner) {
+                return hit;
+            }
         }
-    } else if x < frame || y < frame || x >= window.width - frame || y >= window.height - frame {
+        return inner_hit(window, x, y);
+    }
+    let bottom = frame + CAPTION_HEIGHT;
+    if y < bottom {
+        return caption_hit(window, x, y, frame, sized && !window.maximized);
+    }
+    if sized {
+        // The sides, and the bottom with its corners (a top-level
+        // window's first row of it sizes sideways at its very ends).
+        if y < h - frame {
+            if x < frame {
+                return HTLEFT;
+            }
+            if x >= w - frame {
+                return HTRIGHT;
+            }
+            return inner_hit(window, x, y);
+        }
+        if y == h - frame && !child {
+            if x <= frame {
+                return HTLEFT;
+            }
+            if x >= w - frame {
+                return HTRIGHT;
+            }
+        }
+        return if x < CORNER_BOTTOM.0 {
+            HTBOTTOMLEFT
+        } else if x >= w - CORNER_BOTTOM.1 {
+            HTBOTTOMRIGHT
+        } else {
+            HTBOTTOM
+        };
+    }
+    // A frame that does not size: its outer pixels are border; the rest
+    // of its bottom (and a tool window's sides) the client's.
+    let (outer_left, outer_right) = (FIXED_FRAME, FIXED_FRAME - 1);
+    if window.maximized {
+        if y > h - frame && x >= frame && x < w - frame {
+            return HTCLIENT;
+        }
+        if y >= h - frame || x < frame || x >= w - frame {
+            return HTBORDER;
+        }
+        return inner_hit(window, x, y);
+    }
+    if y >= h - outer_right || x < outer_left || x >= w - outer_right {
         return HTBORDER;
     }
+    let in_bands = x < frame || x >= w - frame;
+    if y >= h - frame {
+        return HTCLIENT;
+    }
+    if in_bands {
+        // (A top-level tool window's first row under its caption is
+        // border to its frame, as any other's.)
+        return if tool && (child || y > bottom) { HTCLIENT } else { HTBORDER };
+    }
+    inner_hit(window, x, y)
+}
+
+/// [`nc_hit_test`] in a caption's rows (`frame` to the caption's bottom,
+/// and the frame above it); `sizing`: its bands size the window.
+fn caption_hit(window: &GuestWindow, x: i32, y: i32, frame: i32, sizing: bool) -> i32 {
+    let w = window.width;
+    let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
+    let item = || {
+        let (close, max, min) = caption_buttons(window);
+        for (rect, hit) in [(close, HTCLOSE), (max, HTMAXBUTTON), (min, HTMINBUTTON), (help_button(window), HTHELP)] {
+            if rect.is_some_and(|r| r.contains(x, y)) {
+                return Some(hit);
+            }
+        }
+        // The icon: SM_CXSMICON and 3 beside it, as high as the buttons
+        // (at a mirrored window's right, #811).
+        let near = if rtl::mirrored(window) { w - 1 - x } else { x };
+        (shows_caption_icon(window) && near >= frame && near < frame + CAPTION_ICON_WIDTH && y >= frame && y < frame + CAPTION_BUTTON.1).then_some(HTSYSMENU)
+    };
+    if !sizing {
+        return item().unwrap_or(HTCAPTION);
+    }
+    if tool {
+        // A band of 3 round its caption, the corners rounded off at the
+        // top, sizing corners to 17 down.
+        if y < 3 {
+            return if x < TOOL_CORNER_TOP.0 {
+                HTTOPLEFT
+            } else if x >= w - TOOL_CORNER_TOP.1 {
+                HTTOPRIGHT
+            } else {
+                HTTOP
+            };
+        }
+        let side = match y {
+            3 => 5,
+            4 => 4,
+            _ => 3,
+        };
+        let corner = y < 17;
+        if x < side {
+            return if corner { HTTOPLEFT } else { HTLEFT };
+        }
+        if x >= w - side {
+            return if corner { HTTOPRIGHT } else { HTRIGHT };
+        }
+        return if y < frame { HTCAPTION } else { item().unwrap_or(HTCAPTION) };
+    }
+    if y < frame {
+        return if x < CORNER_TOP.0 {
+            HTTOPLEFT
+        } else if x >= w - CORNER_TOP.1 {
+            HTTOPRIGHT
+        } else {
+            HTTOP
+        };
+    }
+    // The frame's sides; then what is in the caption; then the wider
+    // band where nothing is. The frame's first row inside is still top.
+    let corner = y == frame;
+    let (left, right) = if corner { (HTTOPLEFT, HTTOPRIGHT) } else { (HTLEFT, HTRIGHT) };
+    if x < frame {
+        return left;
+    }
+    if x >= w - frame {
+        return right;
+    }
+    if let Some(hit) = item() {
+        return hit;
+    }
+    if x < CORNER_TOP.0 {
+        return left;
+    }
+    if x >= w - CORNER_TOP.1 {
+        return right;
+    }
+    if corner {
+        HTTOP
+    } else {
+        HTCAPTION
+    }
+}
+
+/// [`nc_hit_test`] inside the frame: the menu bar, the scroll bars and
+/// their corner, the client area, and the edges (border).
+fn inner_hit(window: &GuestWindow, x: i32, y: i32) -> i32 {
+    let frame = frame_width(window.style, window.ex_style);
     let mut top = frame;
     if window.style & WS_CAPTION == WS_CAPTION {
-        let caption = CAPTION_HEIGHT;
-        if y < top + caption {
-            let (close, max, min) = caption_buttons(window);
-            if close.is_some_and(|r| r.contains(x, y)) {
-                return HTCLOSE;
-            }
-            if max.is_some_and(|r| r.contains(x, y)) {
-                return HTMAXBUTTON;
-            }
-            if min.is_some_and(|r| r.contains(x, y)) {
-                return HTMINBUTTON;
-            }
-            // (The icon at a mirrored window's right, #811.)
-            let near = if rtl::mirrored(window) { window.width - 1 - x } else { x };
-            if window.style & WS_SYSMENU != 0
-                && near < frame + CAPTION_ICON_WIDTH
-                && window.ex_style & WS_EX_TOOLWINDOW == 0
-            {
-                return HTSYSMENU;
-            }
-            return HTCAPTION;
-        }
-        top += caption;
+        top += CAPTION_HEIGHT;
     }
     // (All its rows and the line under them, between the frames, where
     // there is no item too, #897.)
-    if has_menu_bar(window) {
-        if y < top + MENU_HEIGHT + window.menu_rows * MENU_BUTTON {
-            return HTMENU;
-        }
+    if has_menu_bar(window) && y >= top && y < top + MENU_HEIGHT + window.menu_rows * MENU_BUTTON && x >= frame && x < window.width - frame {
+        return HTMENU;
     }
     let (l, t, r, b) = nc_insets(window);
-    let (vertical, horizontal, _) = rtl::scroll_bar_rects(window, scroll_style(window));
+    let (vertical, horizontal, corner) = rtl::scroll_bar_rects(window, scroll_style(window));
     if vertical.is_some_and(|rect| rect.contains(x, y)) {
         return HTVSCROLL;
     }
     if horizontal.is_some_and(|rect| rect.contains(x, y)) {
         return HTHSCROLL;
+    }
+    // (The box between the bars sizes a window that sizes, #896.)
+    if corner.is_some_and(|rect| rect.contains(x, y)) && window.style & WS_THICKFRAME != 0 && !window.maximized {
+        return if rtl::scroll_bar_left(window.ex_style) { HTBOTTOMLEFT } else { HTBOTTOMRIGHT };
     }
     if x >= l && y >= t && x < window.width - r && y < window.height - b {
         return HTCLIENT;
@@ -1630,15 +1881,19 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         let mut y = 0;
         if frame >= 3 {
             // Flat and dark: a one-pixel outline (the accent while the
-            // window is in use), the rest of the frame the caption's colour.
+            // window is in use), the rest of the frame the caption's
+            // colour. A top-level window's wide frame shows only its top
+            // and the pixel next to its client area (#896): the outline
+            // goes round what shows (`shown_bounds`), the caption's colour
+            // filling the frame's top under it.
             let fill = crate::win32::theme::caption(active);
             for inset in 1..frame {
                 p.outline(Rect::new(inset, inset, w - inset, h - inset), fill);
             }
-            p.outline(
-                Rect::new(0, 0, w, h),
-                crate::win32::theme::frame_outline(active),
-            );
+            // (Maximized, no frame shows: no outline.)
+            if !window.maximized || !wide_frame(window.style) {
+                p.outline(shown_bounds(&window), crate::win32::theme::frame_outline(active));
+            }
             y = frame;
         } else if frame == 1 {
             p.hline(0, w, 0, sys_color(6));
@@ -1648,13 +1903,12 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             y = 1;
         }
         if window.style & WS_CAPTION == WS_CAPTION {
-            let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
             let caption = CAPTION_HEIGHT;
             let bar = Rect::new(frame, y, w - frame, y + caption);
             p.fill(bar, if active { sys_color(2) } else { sys_color(3) });
             let text_color = if active { sys_color(9) } else { sys_color(19) };
             let mut text_x = frame + 3;
-            if window.style & WS_SYSMENU != 0 && !tool {
+            if shows_caption_icon(&window) {
                 let icon_x = near(frame + 2, CAPTION_ICON);
                 let icon_y = y + (caption - CAPTION_ICON) / 2;
                 match &own_icon {
@@ -1672,8 +1926,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 text_x = frame + CAPTION_ICON_WIDTH + 1;
             }
             let (close, max, min) = caption_buttons_ltr(&window);
+            let help = help_button(&window).map(|r| rtl::window_rect_flip(&window, r));
             let limit = min
                 .or(max)
+                .or(help)
                 .or(close)
                 .map(|r| r.left - 2)
                 .unwrap_or(w - frame);
@@ -1703,6 +1959,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 (close, 0u8),
                 (max, if window.maximized { 3 } else { 1 }),
                 (min, 2),
+                (help_button(&window), crate::win32::theme::GLYPH_HELP),
             ] {
                 if let Some(rect) = rect {
                     crate::win32::theme::caption_button(p, rect, glyph, active, false);
@@ -5832,9 +6089,8 @@ pub fn sized_when_made(style: u32) -> bool {
 //
 // A WS_POPUP or WS_CHILD window without a sizing frame, captioned or not,
 // is sent no WM_GETMINMAXINFO and takes any size. The numbers are
-// Windows' with its frame of 8 (7 without a caption) put in; OTW's frames
-// are its own (`frame_width`), so its windows keep the client area
-// Windows leaves them: 120 wide under a caption.
+// Windows' with its frame of 8 (7 without a caption), which OTW's frame
+// is too since #896 (`frame_width`): 120 wide under a caption.
 
 /// Whether a window of this style has its size held (above).
 pub fn tracks_size(style: u32) -> bool {
@@ -5864,12 +6120,13 @@ fn track_captioned(style: u32) -> bool {
 
 /// The ptMinTrackSize WM_GETMINMAXINFO is given: the system's for a
 /// captioned window, a tool window's and an uncaptioned one's two frames
-/// (16 x 16 and 14 x 14 on Windows). `frame` is the window's own.
+/// (16 x 16 and 14 x 14 on Windows), 2 x 2 without a frame (#896: a
+/// WS_POPUP window maximized). `frame` is the window's own.
 pub fn given_min_track(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (i32, i32) {
     if track_captioned(style) && ex_style & WS_EX_TOOLWINDOW == 0 {
         min_track_metric(system_frame)
     } else {
-        (2 * frame, 2 * frame)
+        (2 * frame.max(1), 2 * frame.max(1))
     }
 }
 
@@ -5896,9 +6153,6 @@ pub fn least_size(style: u32, ex_style: u32, system_frame: i32, frame: i32) -> (
 pub fn held_size(size: (i32, i32), min: (i32, i32), max: (i32, i32), least: (i32, i32)) -> (i32, i32) {
     (size.0.min(max.0).max(min.0.max(least.0)), size.1.min(max.1).max(min.1.max(least.1)))
 }
-
-/// OTW's sizing frame as the system metrics say it.
-const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
 
 /// WM_GETMINMAXINFO sent to a window whose size is held: the
 /// ptMinTrackSize and ptMaxTrackSize it leaves in the MINMAXINFO, which
@@ -8957,6 +9211,9 @@ struct MoveSize {
     /// is from the screen's origin.
     drawn: Option<Rect>,
     origin: (i32, i32),
+    /// How far inside the window's rectangle its frame shows (left, top,
+    /// right, bottom: `shown_bounds`, #896).
+    shown: (i32, i32, i32, i32),
 }
 
 /// The bands of the outline the move/size loop draws for a window at
@@ -8965,10 +9222,10 @@ struct MoveSize {
 /// it (#1011, scripts/windows-oracle/probe999.c `outline`, run
 /// 50509892105, `testdata/probe999-outline-windows.txt`): every pixel
 /// of the bands XORed with white, no pattern, four wide each side, at
-/// the window's edge as shown (DWM's frame, 7 inside the window's
-/// rectangle at the left, right and bottom there; an OTW window shows
-/// its frame to its rectangle's edge). Top and bottom across, the sides
-/// between them, so no pixel is inverted twice.
+/// the window's edge as shown (its frame's, 7 inside the window's
+/// rectangle at the left, right and bottom: `shown_bounds`, #896). Top
+/// and bottom across, the sides between them, so no pixel is inverted
+/// twice.
 fn drag_outline(rect: Rect) -> [Rect; 4] {
     let width = SIZE_FRAME.min(rect.width() / 2).min(rect.height() / 2).max(0);
     [
@@ -8983,17 +9240,23 @@ impl MoveSize {
     fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: Rect, moving: bool) -> (Self, (i32, i32), (i32, i32)) {
         let (min, max) = sizing_track(ctx, memory, hwnd);
         send(ctx, memory, hwnd, WM_ENTERSIZEMOVE, 0, 0);
-        let (outline, origin) = {
+        let (outline, origin, shown) = {
             let shared = ctx.shared.borrow();
             let (sx, sy) = window_screen_origin(&shared.gui, hwnd);
-            (shared.gui.drag_outline, (sx - start.left, sy - start.top))
+            let shown = shared.gui.window(hwnd).map_or((0, 0, 0, 0), |w| {
+                let rect = shown_bounds(w);
+                (rect.left, rect.top, w.width - rect.right, w.height - rect.bottom)
+            });
+            (shared.gui.drag_outline, (sx - start.left, sy - start.top), shown)
         };
-        (MoveSize { hwnd, start, current: start, outline, moving, drawn: None, origin }, min, max)
+        (MoveSize { hwnd, start, current: start, outline, moving, drawn: None, origin, shown }, min, max)
     }
 
     /// Invert the outline of `rect` on the screen: drawn, or taken off
     /// when it is there.
     fn invert(&self, ctx: &ApiContext, rect: Rect) {
+        let (l, t, r, b) = self.shown;
+        let rect = Rect::new(rect.left + l, rect.top + t, rect.right - r, rect.bottom - b);
         let bands = drag_outline(rect.offset(self.origin.0, self.origin.1));
         crate::win32::gdi::invert_on_screen(&mut ctx.shared.borrow_mut(), &bands);
     }
@@ -11015,8 +11278,14 @@ fn dispatch_call(
             } else {
                 0
             };
-            let (l, t, r, b) =
+            let (mut l, mut t, mut r, mut b) =
                 nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
+            if args[1] & WS_CAPTION == WS_CAPTION && ex & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE {
+                // Windows' answer for a caption with a static edge is a
+                // pixel short of the window it makes (7, 30, 7, 7 against
+                // a client area at 8,31; #896, run 50521084241).
+                (l, t, r, b) = (l - 1, t - 1, r - 1, b - 1);
+            }
             let _ = write_rect(
                 memory,
                 args[0],
@@ -12031,26 +12300,34 @@ fn dispatch_call(
                 0x1F => {
                     let _ = memory.write_bytes(args[2], &system_logfont());
                 }
-                // SPI_GETNONCLIENTMETRICS: Windows 95's standard sizes (the
-                // frame OTW draws), with Windows 10's fonts: Segoe UI 9.
+                // SPI_GETNONCLIENTMETRICS: the frame's sizes as the system
+                // metrics say them, with Windows 10's fonts: Segoe UI 9
+                // (#883, #896: border 1, scroll 17 x 17, caption buttons
+                // 36 x 22, a tool window's 22 x 22, the menu bar's 19 x
+                // 19, padded border 4 in Vista's longer structure).
                 0x29 => {
-                    let mut metrics = Vec::with_capacity(340);
+                    let mut metrics = Vec::with_capacity(344);
                     metrics.extend_from_slice(&340u32.to_le_bytes());
-                    for value in [1u32, 16, 16, 18, 18] {
+                    for value in [1, SCROLL_SIZE, SCROLL_SIZE, CAPTION_BUTTON.0, CAPTION_BUTTON.1] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
                     metrics.extend(system_logfont());
-                    for value in [12u32, 14] {
+                    for value in [SMALL_CAPTION_BUTTON.0, SMALL_CAPTION_BUTTON.1] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
                     metrics.extend(system_logfont());
-                    for value in [18u32, 18] {
+                    for value in [MENU_BUTTON, MENU_BUTTON] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
                     for _ in 0..3 {
                         metrics.extend(system_logfont());
                     }
                     if args[2] != 0 {
+                        let size = memory.read_u32(args[2]).unwrap_or(340);
+                        if size >= 344 {
+                            metrics[..4].copy_from_slice(&size.to_le_bytes());
+                            metrics.extend_from_slice(&PADDED_BORDER.to_le_bytes());
+                        }
                         let _ = memory.write_bytes(args[2], &metrics);
                     }
                 }
@@ -12628,12 +12905,17 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
         52 => SMALL_CAPTION_BUTTON.0,
         53 => SMALL_CAPTION_BUTTON.1,
         54 | 55 => MENU_BUTTON,
+        // A minimized window's size (160 x 28 on Windows, #896).
         57 => 160,
-        58 => 24,
+        58 => 28,
+        // SM_CXFOCUSBORDER, SM_CYFOCUSBORDER.
+        83 | 84 => 1,
         59 => max_track_metric((sw, sh), SYSTEM_FRAME).0,
         60 => max_track_metric((sw, sh), SYSTEM_FRAME).1,
-        61 => sw + 8,
-        62 => sh - TASKBAR_HEIGHT + 8,
+        // A maximized window: the work area and its frames (1040 x 736
+        // of Windows' 1024 x 768 with a taskbar 48 high).
+        61 => sw + 2 * SYSTEM_FRAME,
+        62 => sh - TASKBAR_HEIGHT + 2 * SYSTEM_FRAME,
         68 => DRAG_WIDTH,
         69 => DRAG_HEIGHT,
         71 | 72 => MENU_CHECK,
@@ -14386,9 +14668,10 @@ mod tests {
         assert_eq!(nc_hit_test(&window, 0, 199), HTBOTTOMLEFT);
         assert_eq!(nc_hit_test(&window, 299, 199), HTBOTTOMRIGHT);
         assert_eq!(nc_hit_test(&window, 150, frame + 5), HTCAPTION);
-        // Maximized: no borders to size by.
+        // Maximized: the caption takes its frame (#896: off the screen
+        // there, at -8,-8).
         let maximized = GuestWindow { maximized: true, ..window };
-        assert_ne!(nc_hit_test(&maximized, 0, 100), HTLEFT);
+        assert_eq!((nc_hit_test(&maximized, 0, 10), nc_hit_test(&maximized, 150, 0)), (HTCAPTION, HTCAPTION));
     }
 
     #[test]
@@ -15679,16 +15962,16 @@ mod tests {
             (w.menu_rows + 1, nc_insets(w).1, client_size(w))
         };
         let rects = || crate::win32::menu::bar_rects(&ctx.shared.borrow(), 0x20);
-        let (frame, top) = (4, 4 + CAPTION_HEIGHT);
+        let (frame, top) = (8, 8 + CAPTION_HEIGHT);
         sized(&mut program, 1000, 200);
-        assert_eq!(state(), (1, top + MENU_HEIGHT, (992, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
+        assert_eq!(state(), (1, top + MENU_HEIGHT, (984, 200 - 16 - CAPTION_HEIGHT - MENU_HEIGHT)));
         let widths: Vec<(i32, u32)> = rects().iter().map(|r| (r.width(), 0)).collect();
         let mut most = 1;
-        for width in [400, 250, 200, 172, 150, 136, 128] {
+        for width in [400, 250, 200, 172, 150, 136] {
             let before = state().0;
             sized(&mut program, width, 200);
             let (laid, rows) = crate::win32::menu::bar_layout(&widths, width - 2 * frame);
-            assert_eq!(state(), (rows, top + rows * 19 + 1, (width - 8, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)), "{width} wide");
+            assert_eq!(state(), (rows, top + rows * 19 + 1, (width - 16, 200 - 16 - CAPTION_HEIGHT - rows * 19 - 1)), "{width} wide");
             let on_screen: Vec<Rect> = laid.iter().map(|r| r.offset(300 + frame, 200 + top)).collect();
             assert_eq!(rects(), on_screen, "{width} wide");
             // The window is told its client area's new size, and that
@@ -15699,16 +15982,15 @@ mod tests {
             most = most.max(rows);
         }
         assert!(most >= 4, "{most} rows in the narrowest");
-        // (#925: no narrower. Asked to be 100 or 60 wide, Windows'
-        // window is 136, its client area 120 wide; OTW's, whose frame is
-        // 4, is 128 with the same client area and the same rows.)
+        // (#925: no narrower. Asked to be 100 or 60 wide, the window is
+        // 136, its client area 120 wide, as on Windows.)
         for line in ["  100 wide: window 136 x 200, client 120 x 65 at 8,127;", "  60 wide: window 136 x 200, client 120 x 65 at 8,127;"] {
             assert!(ORACLE.contains(line), "{line}");
         }
         let narrowest = state();
         for width in [100, 60] {
             sized(&mut program, width, 200);
-            assert_eq!(ctx.shared.borrow().gui.window(0x20).unwrap().width, 128);
+            assert_eq!(ctx.shared.borrow().gui.window(0x20).unwrap().width, 136);
             assert_eq!((state(), state().2 .0), (narrowest, 120), "asked to be {width} wide");
         }
         // WM_NCHITTEST: the rows and the line under them are the menu
@@ -15717,9 +15999,9 @@ mod tests {
         let hit = |x: i32, y: i32| nc_hit_test(ctx.shared.borrow().gui.window(0x20).unwrap(), x, y);
         let bottom = top + rows * 19 + 1;
         for y in [top, top + 19, bottom - 2, bottom - 1] {
-            assert!((frame..128 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
+            assert!((frame..136 - frame).all(|x| hit(x, y) == HTMENU), "y {y}");
         }
-        assert!((frame..128 - frame).all(|x| hit(x, bottom) == HTCLIENT));
+        assert!((frame..136 - frame).all(|x| hit(x, bottom) == HTCLIENT));
         assert_eq!(hit(50, top - 1), HTCAPTION);
         // The bar is drawn in its rows: the last row's label, and the
         // line under it.
@@ -15733,11 +16015,11 @@ mod tests {
             assert!((last.left..last.right).any(|x| (last.top..last.bottom).any(|y| surface.get(x, y) != ground)), "the label");
             let line = surface.get(frame, bottom - 1);
             assert_ne!(line, ground);
-            assert!((frame..128 - frame).all(|x| surface.get(x, bottom - 1) == line), "the line under the rows");
+            assert!((frame..136 - frame).all(|x| surface.get(x, bottom - 1) == line), "the line under the rows");
         }
         // A window too low for its rows: no client area, and the bar as
         // far as its bottom frame.
-        sized(&mut program, 128, 60);
+        sized(&mut program, 136, 60);
         assert_eq!(state(), (rows, bottom, (120, 0)));
         assert_eq!((hit(20, top), hit(20, 60 - frame - 1), hit(20, 60 - 1)), (HTMENU, HTMENU, HTBOTTOM));
         // Items appended: the bar's rows stay until DrawMenuBar.
@@ -15751,13 +16033,13 @@ mod tests {
         assert_eq!(state().0, rows, "not yet");
         assert_eq!(rects()[9].top, 200 + top + rows * 19, "though GetMenuItemRect says its row");
         assert_eq!(api(&mut program, "DrawMenuBar", &[0x20]), 1);
-        assert_eq!(state(), (rows + 1, top + (rows + 1) * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - (rows + 1) * 19 - 1)));
+        assert_eq!(state(), (rows + 1, top + (rows + 1) * 19 + 1, (184, 200 - 16 - CAPTION_HEIGHT - (rows + 1) * 19 - 1)));
         assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
         // Items removed: one row again, at DrawMenuBar.
         ctx.shared.borrow_mut().gui.menus.get_mut(&0x500).unwrap().items.truncate(3);
         assert_eq!(state().0, rows + 1);
         api(&mut program, "DrawMenuBar", &[0x20]);
-        assert_eq!(state(), (1, top + MENU_HEIGHT, (192, 200 - 8 - CAPTION_HEIGHT - MENU_HEIGHT)));
+        assert_eq!(state(), (1, top + MENU_HEIGHT, (184, 200 - 16 - CAPTION_HEIGHT - MENU_HEIGHT)));
         // No menu: no rows. The bar of ten again: its rows (SetMenu).
         let items = ctx.shared.borrow().gui.menus[&0x500].items.clone();
         ctx.shared.borrow_mut().gui.menus.insert(0x501, crate::win32::GuestMenu { items: [items.clone(), items.clone(), items].concat(), popup: false });
@@ -15771,13 +16053,13 @@ mod tests {
         assert!(include_str!("testdata/track925-windows.txt").contains("    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037\n    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037\n    WM_NCCALCSIZE 1\n    WM_WINDOWPOSCHANGED 10 x 10 flags 1837\n"));
         program.seen.clear();
         assert_eq!(api(&mut program, "SetMenu", &[0x20, 0]), 1);
-        assert_eq!(state(), (1, top, (192, 200 - 8 - CAPTION_HEIGHT)));
+        assert_eq!(state(), (1, top, (184, 200 - 16 - CAPTION_HEIGHT)));
         assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
         program.seen.clear();
         assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
         let rows = state().0;
         assert!(rows > 1);
-        assert_eq!(state(), (rows, top + rows * 19 + 1, (192, 200 - 8 - CAPTION_HEIGHT - rows * 19 - 1)));
+        assert_eq!(state(), (rows, top + rows * 19 + 1, (184, 200 - 16 - CAPTION_HEIGHT - rows * 19 - 1)));
         assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x37), (0x20, WM_SIZE, 0)]);
         program.seen.clear();
         assert_eq!(api(&mut program, "SetMenu", &[0x20, 0x501]), 1);
@@ -15897,23 +16179,11 @@ mod tests {
         said
     }
 
-    /// Windows' numbers in OTW's frames: a captioned window's (8 there,
-    /// 4 here) and an uncaptioned sizing frame's (7 there).
-    const CAPTIONED: &[(&str, &str)] = &[("1040 x 784 at -8,-8", "1032 x 776 at -4,-4"), ("136 x 39", "128 x 31"), ("1044 x 788", "1036 x 780")];
-    /// (A WS_POPUP | WS_CAPTION window 10 x 10, which nothing holds: no
-    /// client area inside Windows' frames of 8, 4 x 0 inside OTW's
-    /// dialog frames of 3.)
-    const POPUP_CAPTION: &[(&str, &str)] = &[("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 4 x 0")];
-    /// (Asked to be 10 x 10 such a window is 14 x 14 there, with no
-    /// client area; here it is 10 x 10, over OTW's two frames of 4.)
-    const UNCAPTIONED: &[(&str, &str)] = &[
-        ("1038 x 782 at -7,-7", "1032 x 776 at -4,-4"),
-        ("track 14 x 14", "track 8 x 8"),
-        ("14 x 14", "10 x 10"),
-        ("1044 x 788", "1036 x 780"),
-        ("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 2 x 2"),
-        ("WM_SIZE 0: 6 x 6", "WM_SIZE 0: 12 x 12"),
-    ];
+    /// Windows' numbers in OTW's frames, which are Windows' since #896:
+    /// nothing to change.
+    const CAPTIONED: &[(&str, &str)] = &[];
+    const POPUP_CAPTION: &[(&str, &str)] = &[];
+    const UNCAPTIONED: &[(&str, &str)] = &[];
 
     /// #925 (Windows Server 2022 and 2025, run 50481905052, kept as
     /// testdata/track925-windows.txt): the rule itself, over every
@@ -15989,14 +16259,13 @@ mod tests {
             sizes += 1;
         }
         assert!(sizes >= 1300 && asked >= 90, "{sizes} sizes, {asked} WM_GETMINMAXINFO");
-        // OTW's own numbers: its sizing frame is 4, so a captioned
-        // window is at least 128 x 31, its client area 120 wide as on
-        // Windows; the metrics say the same.
+        // A captioned window is at least 136 x 39, its client area 120
+        // wide; the metrics say the same, as on Windows (#896).
         assert_eq!((min_track_metric(8), max_track_metric((1024, 768), 8)), ((136, 39), (1044, 788)), "Windows' SM_CXMINTRACK and SM_CXMAXTRACK");
-        assert_eq!([28, 29, 34, 35, 59, 60].map(|index| system_metric(index, 1024, 768)), [128, 31, 128, 31, 1036, 780]);
+        assert_eq!([28, 29, 34, 35, 59, 60].map(|index| system_metric(index, 1024, 768)), [136, 39, 136, 39, 1044, 788]);
         let window = GuestWindow { style: FRAME_WINDOW, ..Default::default() };
-        assert_eq!(least_size_of(&window), (128, 31));
-        assert_eq!(client_size(&GuestWindow { width: 128, height: 31, ..window }), (120, 0));
+        assert_eq!(least_size_of(&window), (136, 39));
+        assert_eq!(client_size(&GuestWindow { width: 136, height: 39, ..window }), (120, 0));
     }
 
     /// #925: the messages. A window of each kind, hidden, 200 x 150 (or
@@ -16012,20 +16281,20 @@ mod tests {
         const MOVE: &str = "(MoveWindow 60,60 10 x 10)";
         const HUGE: &str = "(SetWindowPos 30000 x 30000)";
         for (mode, name, style, from, step, ours, becomes) in [
-            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
-            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), HUGE, CAPTIONED, (1036, 780)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (136, 39)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), HUGE, CAPTIONED, (1044, 788)),
             (0, "WS_POPUP", WS_POPUP, (200, 150), MOVE, CAPTIONED, (10, 10)),
-            (0, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (14, 14)),
             (0, "WS_POPUP | WS_CAPTION", WS_POPUP | WS_CAPTION, (200, 150), MOVE, POPUP_CAPTION, (10, 10)),
-            (1, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
+            (1, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (136, 39)),
             (1, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (20, 20)),
             (2, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (300, 250), MOVE, CAPTIONED, (300, 250)),
-            // (10 x 10: no client area inside Windows' frames, 2 x 0 inside OTW's.)
-            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, &[("WM_SIZE 0: 0 x 0", "WM_SIZE 0: 2 x 0")], (10, 10)),
+            // (10 x 10: no client area inside the frames.)
+            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (10, 10)),
             (4, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (150, 120), HUGE, CAPTIONED, (150, 120)),
-            (5, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (128, 31)),
+            (5, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (200, 150), MOVE, CAPTIONED, (136, 39)),
             (6, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, (500, 400), MOVE, CAPTIONED, (500, 400)),
-            (7, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (10, 10)),
+            (7, "WS_POPUP | WS_THICKFRAME", THICK_POPUP, (200, 150), MOVE, UNCAPTIONED, (14, 14)),
         ] {
             let ctx = ApiContext::default();
             {
@@ -16061,12 +16330,12 @@ mod tests {
         assert_eq!(size(), (10, 10));
         assert!(!program.said.iter().any(|line| line.contains("WM_GETMINMAXINFO")), "{:?}", program.said);
         set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 10, 10, 0x16);
-        assert_eq!(size(), (128, 31));
+        assert_eq!(size(), (136, 39));
         // A sizing frame without a caption: no smaller than its two
-        // frames (14 x 14 on Windows, 8 x 8 here).
+        // frames (14 x 14, as on Windows).
         ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().style = WS_POPUP | WS_THICKFRAME;
         set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 5, 5, 0x16);
-        assert_eq!(size(), (8, 8));
+        assert_eq!(size(), (14, 14));
     }
 
     /// #925: CreateWindowEx. A window with a sizing frame, or neither
@@ -16079,17 +16348,17 @@ mod tests {
     #[test]
     fn create_window_holds_the_size_between_the_windows_track_sizes() {
         for (mode, name, style, asked, ours, made) in [
-            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (128, 31)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (136, 39)),
             (0, "WS_POPUP", WS_POPUP, 10, CAPTIONED, (10, 10)),
-            (0, "WS_POPUP | WS_THICKFRAME", WS_POPUP | WS_THICKFRAME, 10, UNCAPTIONED, (10, 10)),
+            (0, "WS_POPUP | WS_THICKFRAME", WS_POPUP | WS_THICKFRAME, 10, UNCAPTIONED, (14, 14)),
             (0, "WS_POPUP | WS_CAPTION", WS_POPUP | WS_CAPTION, 10, POPUP_CAPTION, (10, 10)),
             (1, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (20, 20)),
             (2, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (300, 250)),
-            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (128, 31)),
+            (3, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (136, 39)),
             (6, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (500, 400)),
-            // (Windows' two frames are 16, more than was asked; OTW's 8.)
-            (7, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (10, 10)),
-            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 30000, CAPTIONED, (1036, 780)),
+            // (Its two frames are 16, more than was asked.)
+            (7, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 10, CAPTIONED, (16, 16)),
+            (0, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 30000, CAPTIONED, (1044, 788)),
             (4, "WS_OVERLAPPEDWINDOW", FRAME_WINDOW, 30000, CAPTIONED, (150, 120)),
         ] {
             let ctx = ApiContext::default();
@@ -16105,12 +16374,11 @@ mod tests {
             let window = shared.gui.window(hwnd).unwrap();
             assert_eq!((window.width, window.height), made, "mode {mode}, {name}, {asked}");
             if asked == 10 {
-                // (Windows' own two frames, 16 x 16, where the window
-                // said 5 x 5: OTW's are 8 x 8.)
+                // (The two frames, 16 x 16, where the window said 5 x 5.)
                 let said = windows_said(mode, name, "(CreateWindowEx 10 x 10)", ours);
                 assert_eq!(program.said, said, "mode {mode}, {name}");
             } else {
-                let line = format!("  style {style:08x}, mode {mode}:\n   made 30000 x 30000: {}\n", if made.0 == 1036 { "1044 x 788".to_string() } else { format!("{} x {}", made.0, made.1) });
+                let line = format!("  style {style:08x}, mode {mode}:\n   made 30000 x 30000: {} x {}\n", made.0, made.1);
                 assert!(TRACK_ORACLE.contains(&line), "{line}");
             }
         }
@@ -17707,18 +17975,18 @@ mod tests {
         };
         let other = GuestWindow { hwnd: 0x2000, class: "Other".into(), x: 300, y: 200, width: 200, height: 100, visible: true, ..Default::default() };
         gui.windows.extend([dialog, other, child(0x2002, 0x2000, 0x406, 5, 5, true), child(0x103a, 0x1012, 0x406, 96, 330, true), child(0x103e, 0x1012, 0x407, 96, 354, true)]);
-        assert_eq!(client_screen_origin(&gui, 0x1012), (3, 3 + CAPTION_HEIGHT));
-        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((107, 337 + CAPTION_HEIGHT)));
-        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 361 + CAPTION_HEIGHT)));
+        assert_eq!(client_screen_origin(&gui, 0x1012), (8, 8 + CAPTION_HEIGHT));
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((112, 342 + CAPTION_HEIGHT)));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((112, 366 + CAPTION_HEIGHT)));
         assert_eq!(control_point(&gui, 0x2000, 0x406, 0, 0), Some((305, 205)), "the other window's");
         assert_eq!(control_point(&gui, 0x1012, 0x405, 8, 4), None);
         assert_eq!(control_point(&gui, 0x1000, 0x406, 8, 4), None, "not a window there is");
         // Moved (a dialog laid out in a wider font): the point moves too.
         gui.window_mut(0x103a).unwrap().x = 112;
-        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((123, 337 + CAPTION_HEIGHT)));
+        assert_eq!(control_point(&gui, 0x1012, 0x406, 8, 4), Some((128, 342 + CAPTION_HEIGHT)));
         // A hidden control with the id comes after the visible one.
         gui.windows.insert(2, child(0x1050, 0x1012, 0x407, 400, 400, false));
-        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((107, 361 + CAPTION_HEIGHT)));
+        assert_eq!(control_point(&gui, 0x1012, 0x407, 8, 4), Some((112, 366 + CAPTION_HEIGHT)));
         gui.window_mut(0x103e).unwrap().visible = false;
         assert!(control_point(&gui, 0x1012, 0x407, 8, 4).is_some(), "a hidden one when only hidden ones are");
     }

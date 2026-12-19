@@ -2478,6 +2478,10 @@ fn native(
                     wide.extend(logfont_a_to_w(&ansi[start..start + 60]));
                 }
                 wide.resize(size.clamp(500, 504) as usize, 0);
+                if wide.len() >= 504 {
+                    // iPaddedBorderWidth (#896).
+                    wide[500..504].copy_from_slice(&crate::win32::user::PADDED_BORDER.to_le_bytes());
+                }
                 let _ = memory.write_bytes(args[2], &wide);
                 result
             }
