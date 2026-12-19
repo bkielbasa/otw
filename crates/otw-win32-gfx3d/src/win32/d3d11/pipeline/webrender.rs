@@ -285,13 +285,15 @@ fn an_instance_allocates_only_its_six_corners() {
     // corners (the primitives the pixel stage takes) and nothing else:
     // no cache, no invocation, no list of its own, and rasterizing its
     // triangles allocates nothing.
-    // (20 instances more, each filling the 72 x 72 target: with 20 and 120
-    // of them the test drew 140 for each shader and took 7 s, #937.)
+    // (40 instances more, each filling the 72 x 72 target: with 20 and 120
+    // of them the test drew 140 for each shader and took 7 s, #937; with
+    // 4 and 24 the two or three times a growing list is moved in between
+    // were more than the tenth of an allocation allowed.)
     for case in cases() {
-        let few = allocations(&case, 4);
-        let many = allocations(&case, 24);
-        let per_instance = (many - few) as f64 / 20.0;
-        assert!(per_instance <= 6.1, "{}: {per_instance} allocations an instance ({few} for 4, {many} for 24)", case.name);
+        let few = allocations(&case, 10);
+        let many = allocations(&case, 50);
+        let per_instance = (many - few) as f64 / 40.0;
+        assert!(per_instance <= 6.1, "{}: {per_instance} allocations an instance ({few} for 10, {many} for 50)", case.name);
     }
 }
 
