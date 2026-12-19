@@ -130,6 +130,16 @@ pub struct TreeView {
     /// (hashed) it was measured for: the horizontal bar's range is the
     /// widest row's, and a tree filled item by item measures each once.
     widths: HashMap<u32, (u32, u64, i32)>,
+    /// Where the widest row measured ends (#1037): the horizontal bar's
+    /// range. It grows as rows are measured, and is taken again from the
+    /// rows shown only when `rescan` says so; `shown_widest` is the one
+    /// the bar was last shown or hidden by (`sync_bars`).
+    widest: i32,
+    shown_widest: i32,
+    rescan: bool,
+    /// TVS_NOHSCROLL was given after the tree was made: Windows' tree
+    /// goes on as without it (#1037: its bar stays, scrolled or not).
+    late_no_hscroll: bool,
     /// Normal and state image lists.
     normal_images: u32,
     state_images: u32,
@@ -654,7 +664,12 @@ fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32
     if notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
         return 0;
     }
+    let style = style(ctx, hwnd);
     with_tree(ctx, hwnd, |tree| {
+        if !want {
+            let going = rows_under(tree, handle, false);
+            rescan_if_widest(tree, style, &going);
+        }
         if let Some(item) = tree.items.get_mut(&handle) {
             item.state ^= TVIS_EXPANDED;
             // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
@@ -780,8 +795,55 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
 /// scroll sideways. Without the horizontal bar the tree is back at its
 /// left.
 fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    sync_bars(ctx, memory, hwnd, true);
+}
+
+/// `sync_scroll` for what moves the view or paints it (a paint,
+/// TVM_SELECTITEM, TVM_ENSUREVISIBLE, the scroll messages): version 5
+/// measures the rows but shows or hides the horizontal bar only by the
+/// widest row it had at the last change that sizes the tree (#1037:
+/// Windows Server 2022 and 2025, `scripts/windows-oracle/tree1037.c`,
+/// run 50547136013: a label made wider than the tree brings no bar, and
+/// WM_SIZE afterwards brings one for it).
+fn sync_scroll_kept(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    sync_bars(ctx, memory, hwnd, version6(ctx));
+}
+
+/// Where a row's label ends, in the rows' coordinates (unscrolled), by
+/// its width last measured.
+fn row_end(tree: &TreeView, style: u32, handle: u32, depth: i32) -> Option<i32> {
+    tree.widths.get(&handle).map(|kept| layout(tree, style, depth).3 + tree.left + kept.2 + 4)
+}
+
+/// The tree takes the widest row again from the rows it shows (#1037)
+/// when one of `going` (rows deleted or collapsed away) is the widest.
+fn rescan_if_widest(tree: &mut TreeView, style: u32, going: &[(u32, i32)]) {
+    if going.iter().any(|&(handle, depth)| row_end(tree, style, handle, depth) == Some(tree.widest)) {
+        tree.rescan = true;
+    }
+}
+
+/// The rows under `handle` (itself too when `with_self`) shown now.
+fn rows_under(tree: &TreeView, handle: u32, with_self: bool) -> Vec<(u32, i32)> {
+    let rows = rows(tree);
+    let Some(at) = rows.iter().position(|r| r.0 == handle) else { return Vec::new() };
+    let depth = rows[at].1;
+    let below = rows[at + 1..].iter().take_while(|r| r.1 > depth).copied();
+    if with_self { std::iter::once(rows[at]).chain(below).collect() } else { below.collect() }
+}
+
+/// The scroll bars kept in step (`sync_scroll`); `full` false: the
+/// horizontal one as the widest row last shown it (`sync_scroll_kept`).
+///
+/// The horizontal bar's range is the widest row the tree has measured,
+/// not the widest it shows (#1037, the same run, comctl32 5 and 6): a
+/// label made wider than the tree and then short again, or deleted, or
+/// collapsed away, leaves the bar and its range as they were; the widest
+/// row is taken again from the rows shown after WM_SETFONT,
+/// TVM_SETINDENT (the same indent too), TVM_SETIMAGELIST, TVS_NOHSCROLL
+/// taken off, and when the row deleted or collapsed away is the widest.
+fn sync_bars(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, full: bool) {
     const TVS_NOSCROLL: u32 = 0x2000;
-    const TVS_NOHSCROLL: u32 = 0x8000;
     let Some((style, font_handle, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
         // The room without either bar.
         let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
@@ -806,13 +868,18 @@ fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             tree.widths.retain(|handle, _| items.contains_key(handle));
         }
         let rows = rows(tree);
-        let widest = rows.iter().map(|&(handle, depth)| layout(tree, style, depth).3 + tree.left + tree.widths[&handle].2 + 4).max().unwrap_or(0);
-        (rows.len() as i32, widest)
+        let shown = rows.iter().map(|&(handle, depth)| layout(tree, style, depth).3 + tree.left + tree.widths[&handle].2 + 4).max().unwrap_or(0);
+        tree.widest = if std::mem::take(&mut tree.rescan) { shown } else { tree.widest.max(shown) };
+        if full {
+            tree.shown_widest = tree.widest;
+        }
+        (rows.len() as i32, tree.shown_widest)
     });
     let row = item_height(ctx, hwnd).max(1);
     let fit = |height: i32| (height / row).max(1);
     let bar = user::SCROLL_SIZE;
-    let (down, across) = (style & TVS_NOSCROLL == 0, style & (TVS_NOSCROLL | TVS_NOHSCROLL) == 0);
+    let late = with_tree(ctx, hwnd, |tree| tree.late_no_hscroll);
+    let (down, across) = (style & TVS_NOSCROLL == 0, style & TVS_NOSCROLL == 0 && (style & TVS_NOHSCROLL == 0 || late));
     let mut horizontal = across && widest > width;
     let mut vertical = down && total > fit(height - if horizontal { bar } else { 0 });
     if vertical && !horizontal {
@@ -847,7 +914,7 @@ fn text_key(text: &[u16]) -> u64 {
 /// Scroll so that `top` is the first visible row.
 fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, top: i64) {
     with_tree(ctx, hwnd, |tree| tree.top = top.max(0) as usize);
-    sync_scroll(ctx, memory, hwnd);
+    sync_scroll_kept(ctx, memory, hwnd);
     invalidate(ctx, hwnd);
 }
 
@@ -993,6 +1060,9 @@ fn check_images(themed: bool) -> Vec<icon::IconImage> {
     let blank = icon::IconImage { width: unchecked.width, height: unchecked.height, pixels: vec![None; unchecked.pixels.len()] };
     vec![blank, unchecked, checked]
 }
+
+/// No horizontal scroll bar.
+const TVS_NOHSCROLL: u32 = 0x8000;
 
 /// Whether the program is a comctl32 version 6 one.
 fn version6(ctx: &ApiContext) -> bool {
@@ -1391,8 +1461,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
     // The bars for what the paint measured (a bar brought now
-    // invalidates the tree again, #1020).
-    sync_scroll(ctx, memory, hwnd);
+    // invalidates the tree again, #1020; version 5 brings none, #1037).
+    sync_scroll_kept(ctx, memory, hwnd);
 }
 
 /// NMTVCUSTOMDRAW: NMCUSTOMDRAW, clrText, clrTextBk, iLevel.
@@ -1768,8 +1838,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_DELETEITEM
         0x1101 => {
+            let style = style(ctx, hwnd);
             with_tree(ctx, hwnd, |tree| {
                 if lparam == 0 || lparam == TVI_ROOT {
+                    tree.rescan = true;
                     tree.items.clear();
                     tree.roots.clear();
                     tree.selected = 0;
@@ -1777,6 +1849,8 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     tree.insert_mark = 0;
                     tree.drop = 0;
                 } else {
+                    let going = rows_under(tree, lparam, true);
+                    rescan_if_widest(tree, style, &going);
                     delete(tree, lparam);
                 }
             });
@@ -1824,7 +1898,11 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // TVM_GETINDENT, TVM_SETINDENT
         0x1106 => with_tree(ctx, hwnd, |tree| tree.indent as u32),
         0x1107 => {
-            with_tree(ctx, hwnd, |tree| tree.indent = (wparam as i32).max(8));
+            with_tree(ctx, hwnd, |tree| {
+                tree.indent = (wparam as i32).max(8);
+                tree.rescan = true;
+            });
+            sync_scroll(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             0
         }
@@ -1841,6 +1919,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 // (tabs917: 19 with images of 16, 27 of 24, 35 of 32).
                 tree.image_width = width;
                 tree.indent = tree.indent.max(width + 3);
+                tree.rescan = true;
                 std::mem::replace(&mut tree.normal_images, lparam)
             });
             // (The rows' height follows the images.)
@@ -1899,7 +1978,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                         tree.top = row;
                     }
                 });
-                sync_scroll(ctx, memory, hwnd);
+                sync_scroll_kept(ctx, memory, hwnd);
                 invalidate(ctx, hwnd);
             } else if wparam == 8 {
                 // TVGN_DROPHILITE (Wine's TREEVIEW_DoSelectItem): the
@@ -2005,7 +2084,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     }
                 }
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll_kept(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             1
         }
@@ -2098,7 +2177,16 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 if new & TVS_CHECKBOXES != 0 && old & TVS_CHECKBOXES == 0 {
                     check_boxes_added(ctx, memory, hwnd);
                 }
-                sync_scroll(ctx, memory, hwnd);
+                // (TVS_NOHSCROLL given leaves the bars as they are;
+                // taken off, the widest row is taken again: #1037.)
+                if old & TVS_NOHSCROLL != 0 && new & TVS_NOHSCROLL == 0 {
+                    with_tree(ctx, hwnd, |tree| (tree.rescan, tree.late_no_hscroll) = (true, false));
+                } else if new & !old & TVS_NOHSCROLL != 0 {
+                    with_tree(ctx, hwnd, |tree| tree.late_no_hscroll = true);
+                }
+                if !(new & !old == TVS_NOHSCROLL && old & !new == 0) {
+                    sync_scroll(ctx, memory, hwnd);
+                }
                 invalidate(ctx, hwnd);
             }
             0
@@ -2110,6 +2198,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         user::WM_SETFONT => {
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            with_tree(ctx, hwnd, |tree| tree.rescan = true);
             sync_scroll(ctx, memory, hwnd);
             result
         }
@@ -2154,7 +2243,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 };
                 tree.left = target.max(0);
             });
-            sync_scroll(ctx, memory, hwnd);
+            sync_scroll_kept(ctx, memory, hwnd);
             invalidate(ctx, hwnd);
             0
         }
@@ -3673,16 +3762,6 @@ mod tests {
                     assert_eq!(program.send(0x113F, 0, block), 1);
                     let ours: Vec<String> = program.drawn1020.drain(..).map(|l| normal(&l)).collect();
                     assert_eq!(ours, during, "v6 {v6}, {case}, {name}: during TVM_SETITEMW");
-                    // (Windows keeps the horizontal bar "Second, longer"
-                    // brought in its 30-pixel Arial after the label
-                    // shrank, and cuts the rows at 43 from the child's
-                    // change on; OTW takes it away. Left to #1037.)
-                    if v6 && case.contains("CDRF_NEWFONT") && k >= 4 {
-                        program.send(user::WM_PAINT, 0, 0);
-                        program.drawn1020.clear();
-                        checked += 1;
-                        continue;
-                    }
                     let update = ctx.shared.borrow().gui.window(hwnd).unwrap().update.clone();
                     let region = if update.rects.is_empty() { "nothing".to_string() } else { update.rects.iter().map(|r| format!("{},{}..{},{}", r.left, r.top, r.right, r.bottom)).collect::<Vec<_>>().join(" ") };
                     assert_eq!(region, invalid, "v6 {v6}, {case}, {name}: invalid");
@@ -3707,6 +3786,241 @@ mod tests {
             }
         }
         assert_eq!(checked, 2 * 7 * 15);
+    }
+
+    /// #1037 (Windows Server 2022 and 2025, `scripts/windows-oracle/
+    /// tree1037.c`, run 50547136013, kept as testdata/tree1037-windows.txt
+    /// and tree1037v6-windows.txt): when a tree takes its horizontal bar
+    /// away. A 150 x 60 tree (TVS_HASBUTTONS | TVS_HASLINES |
+    /// TVS_LINESATROOT) of "Item" ("Hidden" under it, collapsed),
+    /// "Second" ("Child" under it, expanded) and "Third": the second
+    /// label made wider than the tree, then "Two", then one of 25 more
+    /// steps, each in a tree of its own; a wide child collapsed away; a
+    /// wide item added and deleted. Compared at each step: the bars, the
+    /// client area, and whether SB_HORZ's range is still the wide label's
+    /// (the labels are not as wide in OTW's font as in Windows').
+    #[test]
+    fn a_trees_horizontal_bar_stays_for_the_widest_row_it_measured_as_on_windows() {
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        // A state line: (horizontal bar, vertical bar, client, SB_HORZ max
+        // and pos when the horizontal bar is shown).
+        let windows = |line: &str| -> (bool, bool, (i32, i32), Option<(i32, i32)>) {
+            let (_, rest) = line.split_once(": ").unwrap();
+            let h = rest.starts_with("WS_HSCROLL");
+            let v = rest.contains("WS_VSCROLL");
+            let n = numbers(rest.split_once("client ").unwrap().1);
+            (h, v, (n[0], n[1]), h.then(|| (n[3], n[5])))
+        };
+        fn fresh(ctx: &ApiContext, v6: bool) -> Program<'_> {
+            ctx.shared.borrow_mut().uxtheme.themed = v6;
+            let mut program = Program::new(ctx, 4);
+            program.parented(false);
+            {
+                let gui = &mut ctx.shared.borrow_mut().gui;
+                let tree = gui.window_mut(program.hwnd).unwrap();
+                (tree.style, tree.visible, tree.width, tree.height) = (0x4000_0000 | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT, true, 150, 60);
+                gui.window_mut(PARENT).unwrap().visible = true;
+            }
+            program.send(user::WM_SIZE, 0, 0);
+            let item = program.insert(TVI_ROOT, TVI_LAST, "Item", 0);
+            let hidden = program.insert(item, TVI_LAST, "Hidden", 0);
+            let second = program.insert(TVI_ROOT, TVI_LAST, "Second", 0);
+            let child = program.insert(second, TVI_LAST, "Child", 0);
+            let third = program.insert(TVI_ROOT, TVI_LAST, "Third", 0);
+            program.send(0x1102, 2, second);
+            program.send(user::WM_PAINT, 0, 0);
+            program.order = vec![item, hidden, second, child, third];
+            program
+        }
+        const WIDE: &str = "Second, a label wider than the tree";
+        let mut checked = 0;
+        for (oracle, v6) in [(include_str!("testdata/tree1037-windows.txt"), false), (include_str!("testdata/tree1037v6-windows.txt"), true)] {
+            let set_text = |program: &mut Program, index: usize, text: &str| {
+                let (block, label) = (0x1_4000, 0x1_5000);
+                program.write_bytes(block, &[0; 64]);
+                program.write_bytes(label, &[text.as_bytes(), b"\0"].concat());
+                let handle = program.order[index];
+                let view = View::new(&*program, &TVITEM, block);
+                view.set(program, 0, TVIF_TEXT);
+                view.set(program, 1, handle);
+                view.set(program, 4, label);
+                assert_eq!(program.send(0x110D, 0, block), 1);
+            };
+            let ours = |program: &mut Program| -> (bool, bool, (i32, i32), Option<(i32, i32)>) {
+                program.send(user::WM_PAINT, 0, 0);
+                let shared = program.ctx.shared.borrow();
+                let w = shared.gui.window(program.hwnd).unwrap();
+                let h = w.style & user::WS_HSCROLL != 0;
+                (h, w.style & user::WS_VSCROLL != 0, user::client_size(w), h.then(|| (w.scroll[0].1, w.scroll[0].2)))
+            };
+            let restyle = |program: &mut Program, new: u32| {
+                let hwnd = program.hwnd;
+                let old = program.ctx.shared.borrow().gui.window(hwnd).unwrap().style;
+                program.ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().style = new;
+                let _ = program.write_u32(0x5_0000, old);
+                let _ = program.write_u32(0x5_0004, new);
+                program.send(user::WM_STYLECHANGED, (-16i32) as u32, 0x5_0000);
+            };
+            let resize = |program: &mut Program, width: i32| {
+                let hwnd = program.hwnd;
+                program.ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().width = width;
+                program.send(user::WM_SIZE, 0, 0);
+            };
+            // Each case: its name and the lines after it.
+            let section: Vec<&str> = oracle.lines().skip_while(|l| *l != "1037 the tree's own font").skip(1).take_while(|l| !l.starts_with("1037 the parent")).collect();
+            let starts: Vec<usize> = (0..section.len()).filter(|&i| !section[i].starts_with("    ")).collect();
+            assert_eq!(starts.len(), 25, "v6 {v6}");
+            for (n, &start) in starts.iter().enumerate() {
+                let case = section[start].trim();
+                let lines = &section[start + 1..starts.get(n + 1).copied().unwrap_or(section.len())];
+                let ctx = ApiContext::default();
+                let mut program = fresh(&ctx, v6);
+                let mut compare = |program: &mut Program, line: &str, wide_max: Option<i32>, our_wide: Option<i32>| {
+                    let (want, got) = (windows(line), ours(program));
+                    // The range: the wide label's (as it was) or not.
+                    let kept = |range: Option<(i32, i32)>, wide: Option<i32>| range.map(|(max, pos)| (Some(max) == wide, pos));
+                    assert_eq!((got.0, got.1, got.2, kept(got.3, our_wide)), (want.0, want.1, want.2, kept(want.3, wide_max)), "v6 {v6}, {case}: {line}");
+                    checked += 1;
+                    got.3.map(|r| r.0)
+                };
+                compare(&mut program, lines[0], None, None);
+                set_text(&mut program, 2, WIDE);
+                let wide_max = windows(lines[1]).3.map(|r| r.0);
+                // (Version 5 shows no bar for it yet: its range is the
+                // one WM_SIZE shows later.)
+                let our_wide = {
+                    let got = ours(&mut program);
+                    assert_eq!((got.0, got.2), (windows(lines[1]).0, windows(lines[1]).2), "v6 {v6}, {case}: wide");
+                    with_tree(&ctx, program.hwnd, |tree| tree.widest - 1)
+                };
+                let wide_max = wide_max.or_else(|| lines.iter().find_map(|l| windows(l).3.map(|r| r.0)));
+                set_text(&mut program, 2, "Two");
+                compare(&mut program, lines[2], wide_max, Some(our_wide));
+                let mut next = 3;
+                let hwnd = program.hwnd;
+                match n {
+                    0 => {}
+                    1 => set_text(&mut program, 0, "First"),
+                    // (The same size: no WM_SIZE, nothing for the tree.)
+                    2 => {}
+                    3 => {
+                        resize(&mut program, 300);
+                        compare(&mut program, lines[3], wide_max, Some(our_wide));
+                        next = 4;
+                        resize(&mut program, 150);
+                    }
+                    4 => {
+                        program.send(0x111B, 20, 0);
+                    }
+                    5 | 6 => {
+                        let font = program.ctx.shared.borrow().gui.window(hwnd).unwrap().font;
+                        program.send(user::WM_SETFONT, font, 1);
+                    }
+                    7 => {
+                        program.send(0x1107, 25, 0);
+                    }
+                    8 => {
+                        program.send(0x1102, 1, program.order[2]);
+                        compare(&mut program, lines[3], wide_max, Some(our_wide));
+                        next = 4;
+                        program.send(0x1102, 2, program.order[2]);
+                    }
+                    9 => {
+                        program.send(0x1102, 2, program.order[0]);
+                    }
+                    10 => {
+                        program.insert(TVI_ROOT, TVI_LAST, "Fourth", 0);
+                    }
+                    11 => {
+                        program.send(0x1101, 0, program.order[4]);
+                    }
+                    12 => {
+                        program.send(0x1101, 0, program.order[2]);
+                    }
+                    13 => {
+                        program.send(0x1113, 0, TVI_ROOT);
+                    }
+                    14 => {
+                        program.send(0x1114, 0, program.order[4]);
+                    }
+                    15 => {
+                        let list = 0x00A1_1037;
+                        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
+                        program.send(0x1109, 0, list);
+                    }
+                    16 => {
+                        invalidate(&ctx, hwnd);
+                    }
+                    17 => {
+                        program.send(0x110B, 9, program.order[4]);
+                    }
+                    18 => {
+                        program.send(0x0115, 1, 0);
+                    }
+                    19 => {
+                        program.send(0x0114, 1, 0);
+                    }
+                    20 => {
+                        set_text(&mut program, 2, WIDE);
+                        let got = ours(&mut program);
+                        assert_eq!((got.0, got.2), (windows(lines[3]).0, windows(lines[3]).2), "v6 {v6}, {case}: wide again");
+                        next = 4;
+                        set_text(&mut program, 2, "Two");
+                    }
+                    21 => {
+                        program.send(0x111B, u32::MAX, 0);
+                    }
+                    22 => {
+                        let style = program.ctx.shared.borrow().gui.window(hwnd).unwrap().style;
+                        restyle(&mut program, style | TVS_NOHSCROLL);
+                        compare(&mut program, lines[3], wide_max, Some(our_wide));
+                        next = 4;
+                        restyle(&mut program, style);
+                    }
+                    23 => {
+                        program.send(0x1101, 0, program.order[3]);
+                    }
+                    24 => {
+                        let indent = program.send(0x1106, 0, 0);
+                        program.send(0x1107, indent, 0);
+                    }
+                    _ => unreachable!(),
+                }
+                compare(&mut program, lines[next], wide_max, Some(our_wide));
+            }
+            // A wide child, its parent collapsed, expanded, the child short,
+            // collapsed again; a wide item added and deleted.
+            let rest: Vec<&str> = oracle.lines().skip_while(|l| *l != "1037 the child's label wide").collect();
+            let ctx = ApiContext::default();
+            let mut program = fresh(&ctx, v6);
+            let second = program.order[2];
+            set_text(&mut program, 3, WIDE);
+            let got = ours(&mut program);
+            assert_eq!((got.0, got.2), (windows(rest[1]).0, windows(rest[1]).2), "v6 {v6}: wide child");
+            for (line, step) in [(rest[2], 1), (rest[3], 2), (rest[4], 0), (rest[5], 1)] {
+                match step {
+                    0 => set_text(&mut program, 3, "C"),
+                    how => {
+                        program.send(0x1102, how, second);
+                    }
+                }
+                let (want, got) = (windows(line), ours(&mut program));
+                assert_eq!((got.0, got.1, got.2), (want.0, want.1, want.2), "v6 {v6}: {line}");
+                checked += 1;
+            }
+            let ctx = ApiContext::default();
+            let mut program = fresh(&ctx, v6);
+            let wide = program.insert(TVI_ROOT, TVI_LAST, WIDE, 0);
+            for (line, delete) in [(rest[7], false), (rest[8], true)] {
+                if delete {
+                    program.send(0x1101, 0, wide);
+                }
+                let (want, got) = (windows(line), ours(&mut program));
+                assert_eq!((got.0, got.1, got.2), (want.0, want.1, want.2), "v6 {v6}: {line}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 2 * (25 * 3 + 6), "{checked}");
     }
 
     /// The program's tree in its window (`PARENT`), visible, in `style`

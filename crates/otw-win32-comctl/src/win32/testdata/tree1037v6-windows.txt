@@ -1,0 +1,271 @@
+tree1037: comctl32 version 6
+1037 the tree's own font
+  nothing more
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  the first item's text
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  SetWindowPos the same size, SWP_FRAMECHANGED
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  SetWindowPos 300 x 60, then 150 x 60
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    300 x 60: WS_VSCROLL client 283 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_SETITEMHEIGHT 20
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  WM_SETFONT its own font
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..52
+  WM_SETFONT DEFAULT_GUI_FONT
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..47
+  TVM_SETINDENT 25
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 28..55
+  the second item collapsed, then expanded
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    collapsed: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  the first item expanded
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  an item added
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  the last item deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  the item that was wide deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL  client 150 x 43 SB_HORZ 0..206 page 150 pos 0
+  TVM_SORTCHILDREN of the root
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_ENSUREVISIBLE of the last item
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_SETIMAGELIST
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 41..68
+  InvalidateRect and a paint
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_SELECTITEM of the last item
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  SB_LINEDOWN
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  SB_LINERIGHT
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 5; Second's label 17..44
+  wide and short again
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    wide again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_SETITEMHEIGHT -1
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVS_NOHSCROLL added and taken off
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    TVS_NOHSCROLL added: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..49
+  the child deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+  TVM_SETINDENT the same
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..207
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..49
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..49
+1037 the parent answers CDRF_NEWFONT, a 30-pixel Arial
+  nothing more
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  the first item's text
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  SetWindowPos the same size, SWP_FRAMECHANGED
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  SetWindowPos 300 x 60, then 150 x 60
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    300 x 60: WS_HSCROLL WS_VSCROLL client 283 x 43 SB_HORZ 0..481 page 283 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_SETITEMHEIGHT 20
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  WM_SETFONT its own font
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..82
+  WM_SETFONT DEFAULT_GUI_FONT
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..82
+  TVM_SETINDENT 25
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 28..88
+  the second item collapsed, then expanded
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    collapsed: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  the first item expanded
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  an item added
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  the last item deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  the item that was wide deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL  client 150 x 43 SB_HORZ 0..481 page 150 pos 0
+  TVM_SORTCHILDREN of the root
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_ENSUREVISIBLE of the last item
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_SETIMAGELIST
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..133 page 133 pos 0; Second's label 41..101
+  InvalidateRect and a paint
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_SELECTITEM of the last item
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  SB_LINEDOWN
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  SB_LINERIGHT
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 5; Second's label 17..77
+  wide and short again
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    wide again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_SETITEMHEIGHT -1
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVS_NOHSCROLL added and taken off
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    TVS_NOHSCROLL added: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..82
+  the child deleted
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+  TVM_SETINDENT the same
+    made: WS_VSCROLL client 133 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..127
+    wide: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..482
+    short again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..481 page 133 pos 0; Second's label 22..82
+    then: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..82
+1037 the child's label wide
+    wide child: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..225 page 133 pos 0; Second's label 22..65
+    its parent collapsed:  client 150 x 60 SB_HORZ 0..100 page 0 pos 0; Second's label 22..65
+    expanded again: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..225 page 133 pos 0; Second's label 22..65
+    short: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..225 page 133 pos 0; Second's label 22..65
+    its parent collapsed: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..225 page 133 pos 0; Second's label 22..65
+1037 a wide item added, then deleted
+    added: WS_HSCROLL WS_VSCROLL client 133 x 43 SB_HORZ 0..206 page 133 pos 0; Second's label 22..65
+    deleted: WS_VSCROLL client 133 x 60 SB_HORZ 0..0 page 1 pos 0; Second's label 22..65
+done
