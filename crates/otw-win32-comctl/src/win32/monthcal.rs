@@ -681,6 +681,30 @@ pub struct Hit {
     pub rect: Rect,
 }
 
+/// Which part of a title's text ("May 2020", from `left`: the month's
+/// name `month` wide, a space, the year `year` wide) is at client x:
+/// the month's name (true), the year (false) or neither.
+///
+/// The text reads left to right on the screen in a mirrored
+/// (WS_EX_LAYOUTRTL) calendar too, at the same place, so in its client
+/// coordinates, which run from the right, the year comes first.
+/// Windows Server 2022 and 2025 (the MIRROR guest's run 50469810356,
+/// #845), a calendar 176 wide showing May 2020, MCM_HITTEST along its
+/// title: unmirrored the month at 60..83 and the year at 87..115;
+/// mirrored the year at 60..88 and the month at 92..115. The arrows
+/// keep their client places (earlier months at 5..27, the screen's
+/// right there).
+fn title_part(left: i32, month: i32, space: i32, year: i32, mirrored: bool, x: i32) -> Option<bool> {
+    let (first, second) = if mirrored { (year, month) } else { (month, year) };
+    if (left..left + first).contains(&x) {
+        Some(!mirrored)
+    } else if (left + first + space..left + first + space + second).contains(&x) {
+        Some(mirrored)
+    } else {
+        None
+    }
+}
+
 pub fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Hit {
     let g = geometry(ctx, hwnd, None);
     let style = style_of(ctx, hwnd);
@@ -710,12 +734,11 @@ pub fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> Hit {
                 let name = crate::win32::clock::format::month_name(month);
                 let (nw, yw, space) = (font.width(&units(&name)), font.width(&units(&format!("{year}"))), font.width(&units(" ")));
                 let left = title.left + (title.width() - nw - space - yw) / 2;
-                if (left..left + nw).contains(&x) {
-                    MCHT_TITLEMONTH
-                } else if (left + nw + space..left + nw + space + yw).contains(&x) {
-                    MCHT_TITLEYEAR
-                } else {
-                    MCHT_TITLE
+                let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
+                match title_part(left, nw, space, yw, mirrored, x) {
+                    Some(true) => MCHT_TITLEMONTH,
+                    Some(false) => MCHT_TITLEYEAR,
+                    None => MCHT_TITLE,
                 }
             };
             return Hit { code, month: index, rect: title, ..nowhere };
@@ -1786,5 +1809,27 @@ mod tests {
         // Week numbers: a column more; no "Today:".
         let weeks = Geometry::new(14, 15, 16, MCS_WEEKNUMBERS | MCS_NOTODAY, (300, 200));
         assert_eq!((weeks.weeks, weeks.month.0, weeks.today), (32, 256, 0));
+    }
+
+    /// #845: a mirrored calendar's title reads "May 2020" on the screen
+    /// as an unmirrored one's, so along its client x the year is first.
+    /// Windows' spans (run 50469810356): the name 23 wide, a space of
+    /// 4, the year 28, from 60.
+    #[test]
+    fn a_mirrored_calendars_title_has_its_year_first_along_x() {
+        let along = |mirrored: bool| {
+            let mut changes = Vec::new();
+            let mut last = None;
+            for x in 50..125 {
+                let part = title_part(60, 23, 4, 28, mirrored, x);
+                if Some(part) != last {
+                    changes.push((x, part));
+                    last = Some(part);
+                }
+            }
+            changes
+        };
+        assert_eq!(along(false), [(50, None), (60, Some(true)), (83, None), (87, Some(false)), (115, None)]);
+        assert_eq!(along(true), [(50, None), (60, Some(false)), (88, None), (92, Some(true)), (115, None)]);
     }
 }
