@@ -278,6 +278,12 @@ def console_wide_file(out_dir, code_pages):
                                fill byte by code page, a surrogate pair in two calls of WriteConsoleW
         N cp name ...          WriteConsoleInputA's bytes by input code page (SetConsoleCP), peeked at as
                                W and as A; WriteConsoleInputW's units peeked at as A
+        M cp name ...          (#951) ReadConsoleInputA and PeekConsoleInputA with room for part of a
+                               character's bytes (ra1, pa1, ra3: room for 1 or 3 records; the events left
+                               in brackets), and ReadConsoleA / ReadFile of typed characters (U+4E2D A
+                               U+4E2D Enter in line mode 7, U+4E2D A in mode 0) with room for 64, 1 or 2
+                               bytes a call ("N> count : bytes"; "waited" when a read gave nothing for two
+                               seconds and a Z and Enter were typed for it)
 
     Not asked: WriteConsoleW of a double-width character in the last
     column in mode 1. That call did not return: not in the 90 and 60
@@ -1141,9 +1147,156 @@ def console_wide_file(out_dir, code_pages):
         k.SetConsoleCP(input_cp)
         k.CloseHandle(conin)
 
+    def input_cuts():
+        # M: reads with room for part of a character's bytes (#951), and
+        # ReadConsoleA / ReadFile of typed characters, by input code page.
+        import struct
+        k.CreateFileW.argtypes = [ctypes.c_wchar_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.CreateFileW.restype = wintypes.HANDLE
+        conin = k.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None)
+        if not conin or conin == wintypes.HANDLE(-1).value:
+            lines.append(f"M no CONIN$ ({ctypes.get_last_error()})")
+            return
+        for name in ("WriteConsoleInputW", "ReadConsoleInputA", "ReadConsoleInputW", "PeekConsoleInputW", "PeekConsoleInputA"):
+            getattr(k, name).argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        k.ReadConsoleA.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        k.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        k.GetNumberOfConsoleInputEvents.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        k.FlushConsoleInputBuffer.argtypes = [wintypes.HANDLE]
+        k.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        input_cp = k.GetConsoleCP()
+        old_mode = wintypes.DWORD()
+        k.GetConsoleMode(conin, ctypes.byref(old_mode))
+        lines.append(f"M input mode {old_mode.value:x}")
+
+        def key(ch, vk=0, scan=0, down=1):
+            return struct.pack("<HHiHHHHI", 1, 0, down, 1, vk, scan, ch, 0)
+
+        def write(units, enter=False):
+            data = b"".join(key(u, 0x41 if u == 0x41 else 0) for u in units)
+            count = len(units)
+            if enter:
+                data += key(0x0D, 0x0D, 0x1C)
+                count += 1
+            done.value = 0
+            k.WriteConsoleInputW(conin, data, count, ctypes.byref(done))
+            return done.value
+
+        def events():
+            count = wintypes.DWORD()
+            k.GetNumberOfConsoleInputEvents(conin, ctypes.byref(count))
+            return count.value
+
+        def records(name, length):
+            # One record call with room for `length` records: what it gave.
+            if events() == 0:
+                return "0 :"
+            buf = (ctypes.c_uint8 * (20 * 16))()
+            got = wintypes.DWORD()
+            if not getattr(k, name)(conin, buf, length, ctypes.byref(got)):
+                return f"!{ctypes.get_last_error()}"
+            raw = bytes(buf)
+            out = []
+            for i in range(got.value):
+                kind, _, down, repeat, vk, scan, ch, state = struct.unpack_from("<HHiHHHHI", raw, 20 * i)
+                out.append(f"{ch:04x}" if kind == 1 else f"type{kind}")
+            return f"{got.value} : " + " ".join(out)
+
+        def guarded(call):
+            # A read that might wait: on a thread of its own; if it has
+            # not returned after two seconds, a Z and Enter are typed for
+            # it and the line says "waited".
+            result = []
+            thread = threading.Thread(target=lambda: result.append(call()), daemon=True)
+            thread.start()
+            thread.join(2)
+            if thread.is_alive():
+                write([0x5A], True)
+                thread.join(5)
+                return "waited " + (result[0] if result else "stuck")
+            return result[0]
+
+        def text_read(fn, length):
+            buf = (ctypes.c_uint8 * 64)()
+            got = wintypes.DWORD()
+            if fn == "ReadConsoleA":
+                ok = k.ReadConsoleA(conin, buf, length, ctypes.byref(got), None)
+            else:
+                ok = k.ReadFile(conin, buf, length, ctypes.byref(got), None)
+            if not ok:
+                return f"!{ctypes.get_last_error()}"
+            return f"{got.value} : " + bytes(buf[: got.value]).hex()
+
+        def text_reads(fn, lengths, total):
+            # Reads of `lengths` bytes until `total` bytes came (or one gave nothing).
+            out, seen = [], 0
+            for length in lengths:
+                if seen >= total:
+                    break
+                said_ = guarded(lambda: text_read(fn, length))
+                out.append(f"{length}> {said_}")
+                try:
+                    seen += int(said_.split(" ")[0])
+                except ValueError:
+                    break
+            return " | ".join(out)
+
+        for code_page in (932, 936, 949, 950, 65001, 437):
+            ok = k.SetConsoleCP(code_page)
+            lines.append(f"M {code_page} set {int(bool(ok))} now {k.GetConsoleCP()}")
+            if not ok:
+                continue
+            k.SetConsoleMode(conin, 0)
+            for name, units in (("han-a", [0x4E2D, 0x41]), ("han-han", [0x4E2D, 0x4E2D]), ("a-han", [0x41, 0x4E2D])):
+                # Record reads of one record at a time.
+                k.FlushConsoleInputBuffer(conin)
+                wrote = write(units)
+                parts = [f"events {events()}"]
+                for _ in range(6):
+                    if events() == 0:
+                        break
+                    parts.append(f"ra1 {records('ReadConsoleInputA', 1)} ({events()})")
+                lines.append(f"M {code_page} {name} wciw {wrote} | " + " | ".join(parts))
+                # Peeks with room for one and two, a read of one, then
+                # what a peek and a read of the W records give.
+                k.FlushConsoleInputBuffer(conin)
+                wrote = write(units)
+                parts = [f"pa1 {records('PeekConsoleInputA', 1)}", f"pa2 {records('PeekConsoleInputA', 2)}",
+                         f"ra1 {records('ReadConsoleInputA', 1)} ({events()})", f"pa4 {records('PeekConsoleInputA', 4)}",
+                         f"pw4 {records('PeekConsoleInputW', 4)}", f"rw4 {records('ReadConsoleInputW', 4)} ({events()})"]
+                lines.append(f"M {code_page} {name}-mixed wciw {wrote} | " + " | ".join(parts))
+                # A read with room for three records.
+                k.FlushConsoleInputBuffer(conin)
+                wrote = write(units)
+                lines.append(f"M {code_page} {name}-three wciw {wrote} | ra3 {records('ReadConsoleInputA', 3)} ({events()})"
+                             f" | ra3 {records('ReadConsoleInputA', 3)} ({events()})")
+            # ReadConsoleA and ReadFile of typed characters: in line mode
+            # (7: processed, line, echo) with an Enter, and raw (mode 0).
+            for fn in ("ReadConsoleA", "ReadFile"):
+                for name, lengths in (("whole", [64]), ("ones", [1, 1, 1, 1, 1, 1, 1, 1]), ("twos", [2, 2, 2, 2, 2])):
+                    k.FlushConsoleInputBuffer(conin)
+                    k.SetConsoleMode(conin, 7)
+                    wrote = write([0x4E2D, 0x41, 0x4E2D], True)
+                    total = {65001: 3 + 1 + 3 + 2, 437: 1 + 1 + 1 + 2}.get(code_page, 2 + 1 + 2 + 2)
+                    lines.append(f"M {code_page} {fn}-line-{name} wciw {wrote} | {text_reads(fn, lengths, total)}")
+                    k.FlushConsoleInputBuffer(conin)
+                    k.SetConsoleMode(conin, 0)
+                    wrote = write([0x4E2D, 0x41])
+                    total = {65001: 3 + 1, 437: 1 + 1}.get(code_page, 2 + 1)
+                    lines.append(f"M {code_page} {fn}-raw-{name} wciw {wrote} | {text_reads(fn, lengths, total)} | left {events()}")
+        k.FlushConsoleInputBuffer(conin)
+        k.SetConsoleMode(conin, old_mode.value)
+        k.SetConsoleCP(input_cp)
+        k.CloseHandle(conin)
+
     for name, body in (("more", more), ("surrogates", surrogates), ("cuts", cuts), ("scrolls", scrolls), ("halves", halves), ("ansi", ansi),
                        ("double_byte", double_byte), ("no_wrap", no_wrap), ("double_byte_more", double_byte_more), ("leftover", leftover),
-                       ("input_bytes", input_bytes)):
+                       ("input_bytes", input_bytes), ("input_cuts", input_cuts)):
+        # OEMFIT_GROUPS=a,b: those groups alone.
+        only = os.environ.get("OEMFIT_GROUPS")
+        if only and name not in only.split(","):
+            continue
         group(name, body)
     watchdog.cancel()
     k.SetConsoleOutputCP(original)

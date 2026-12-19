@@ -109,9 +109,13 @@ pub struct Console {
     /// WriteConsoleInputA's lead byte of a double-byte code page, waiting
     /// for the record with the character's second byte (#935).
     input_lead: Option<u8>,
-    /// The bytes of a character ReadConsoleInputA had no room for: the
-    /// records the next one begins with (#935).
+    /// The bytes of a character ReadConsoleInputA or PeekConsoleInputA
+    /// had no room for: the records the next A read or peek begins with
+    /// (#935, #951; [`Console::narrow_records`]).
     input_rest: VecDeque<Record>,
+    /// The bytes of characters ReadConsoleA or ReadFile had no room for:
+    /// what the next such read begins with (#951).
+    read_rest: VecDeque<u8>,
     /// The window showing it (in the host's process), when there is one.
     pub window: u32,
     /// The host process, once started; whether one was asked for.
@@ -154,6 +158,7 @@ impl Console {
             utf8: Vec::new(),
             input_lead: None,
             input_rest: VecDeque::new(),
+            read_rest: VecDeque::new(),
             window: 0,
             host: None,
             wants_host: false,
@@ -234,14 +239,27 @@ impl Console {
     /// lacks is its best fit or '?' ("N 932 w-e9 ... 0065", "N 437 w-kana
     /// ... 003f"), half a surrogate pair as well (in 65001 U+FFFD's three
     /// bytes: "N 65001 w-pair wciw 2 | peeka 6 : 00ef 00bf 00bd 00ef 00bf
-    /// 00bd"), oemfit.py's N lines, #935. (Not measured: a read with no
-    /// room for all of a character's bytes. The rest are kept here for
-    /// the next read.)
+    /// 00bd"), oemfit.py's N lines, #935.
+    ///
+    /// With no room for all of a character's bytes (#951, the M lines,
+    /// testdata/console-input-cuts-windows.txt), as Windows Server 2025's
+    /// console does it: the bytes left over from an earlier A read or
+    /// peek come first (a read takes them, a peek leaves them), then
+    /// records are converted while there is room, and the bytes past the
+    /// room go to the end of those left over: a peek's too ("pa1 1 : 0092
+    /// | pa2 2 : 0086 0092"), though its records stay. They are not
+    /// events (GetNumberOfConsoleInputEvents), FlushConsoleInputBuffer
+    /// leaves them, and a W read or peek, or a read of text, drops them.
     fn narrow_records(&mut self, length: usize, keep: bool) -> Vec<Record> {
         let cp = self.input_cp;
-        let mut out: Vec<Record> = self.input_rest.iter().take(length).copied().collect();
+        let mut out: Vec<Record> = match keep {
+            true => self.input_rest.iter().take(length).copied().collect(),
+            false => {
+                let served = self.input_rest.len().min(length);
+                self.input_rest.drain(..served).collect()
+            }
+        };
         let mut taken = 0;
-        let mut rest = Vec::new();
         for record in &self.input {
             if out.len() >= length {
                 break;
@@ -252,18 +270,14 @@ impl Console {
                 continue;
             };
             for byte in codepage::encode(cp, &[key.ch]) {
-                let one = Record::Key(input::Key { ch: u16::from(byte), ..key });
-                match out.len() < length {
-                    true => out.push(one),
-                    false => rest.push(one),
-                }
+                out.push(Record::Key(input::Key { ch: u16::from(byte), ..key }));
             }
         }
+        if out.len() > length {
+            self.input_rest.extend(out.drain(length..));
+        }
         if !keep {
-            let served = self.input_rest.len().min(length);
-            self.input_rest.drain(..served);
             self.input.drain(..taken);
-            self.input_rest.extend(rest);
         }
         out
     }
@@ -735,13 +749,59 @@ pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, l
     let me = pid(ctx);
     let target = with(|s| s.target(me, handle))?;
     let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
-    let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp).unwrap_or(codepage::OEM));
-    // Characters, as many as could make `len` bytes.
-    let units = match read_units(ctx, memory, console, len.max(1), true) {
+    Some(read_narrow(ctx, memory, console, len, true))
+}
+
+/// What an A read of `len` bytes gives (ReadConsoleA, ReadFile, the C
+/// library's standard input): the bytes an earlier one had no room for,
+/// then characters read as [`read_units`] reads them, in the input code
+/// page, no more than `len` bytes; the rest wait for the next read. A
+/// character's bytes go one at a time to reads of one ("M 932
+/// ReadConsoleA-line-ones wciw 4 | 1> 1 : 92 | 1> 1 : 86 | ..."; #951,
+/// testdata/console-input-cuts-windows.txt).
+pub fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len: usize, eof: bool) -> Result<Vec<u8>, u32> {
+    let me = pid(ctx);
+    read_narrow_with(ctx, console, len, eof, &mut || {
+        if memory.stopping() || crate::win32::kobj::terminated(me) {
+            return false;
+        }
+        nap(ctx, memory, 10);
+        true
+    })
+}
+
+/// [`read_narrow`], waiting for keys with `wait`.
+fn read_narrow_with(ctx: &ApiContext, console: u32, len: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u8>, u32> {
+    let len = len.max(1);
+    // What was left; more only when nothing was or more is ready
+    // without waiting.
+    let (mut out, more, cp) = with(|s| {
+        let Some(c) = s.consoles.get_mut(&console) else { return (Vec::new(), true, codepage::OEM) };
+        let n = len.min(c.read_rest.len());
+        let out: Vec<u8> = c.read_rest.drain(..n).collect();
+        let more = out.len() < len && (out.is_empty() || !c.ready.is_empty());
+        (out, more, c.input_cp)
+    });
+    if !more {
+        return Ok(out);
+    }
+    let units = match read_units_with(ctx, console, len - out.len(), eof, wait) {
         Ok(units) => units,
-        Err(code) => return Some(Err(code)),
+        Err(_) if !out.is_empty() => return Ok(out),
+        Err(code) => return Err(code),
     };
-    Some(Ok(codepage::encode(cp, &units)))
+    let mut bytes = codepage::encode(cp, &units);
+    let room = len - out.len();
+    if bytes.len() > room {
+        let rest = bytes.split_off(room);
+        with(|s| {
+            if let Some(c) = s.consoles.get_mut(&console) {
+                c.read_rest.extend(rest);
+            }
+        });
+    }
+    out.extend(bytes);
+    Ok(out)
 }
 
 /// Whether process `ctx` reads its standard input from a console (as
@@ -777,6 +837,10 @@ fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: 
         with(|s| {
             if let Some(c) = s.consoles.get_mut(&console) {
                 c.readers = c.readers.saturating_add_signed(delta);
+                // A read of text drops the bytes an A record read left
+                // ("M 437 han-a ... ra1 1 : 003f" after 65001's left
+                // one, #951).
+                c.input_rest.clear();
             }
         })
     };
@@ -861,8 +925,7 @@ pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
     }
     let me = pid(ctx);
     let console = with(|s| s.console_of(me))?;
-    let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
-    let units = read_units_with(ctx, console, len.max(1), true, &mut || {
+    let bytes = read_narrow_with(ctx, console, len, true, &mut || {
         if crate::win32::kobj::terminated(me) {
             return false;
         }
@@ -870,7 +933,7 @@ pub fn read_std(ctx: &ApiContext, len: usize) -> Option<Vec<u8>> {
         crate::kernel::lock::unlocked(|| crate::win32::kobj::wait_change(generation, std::time::Duration::from_millis(20)));
         true
     });
-    Some(units.map(|u| codepage::encode(cp, &u)).unwrap_or_default())
+    Some(bytes.unwrap_or_default())
 }
 
 // ── Ctrl events ──
@@ -1331,7 +1394,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "ReadConsoleA" | "ReadConsoleW" => {
             // (handle, buffer, characters, &read, control)
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let result = read_units(ctx, memory, console, p(2).max(1) as usize, false);
+            // (Bytes: the A read's own, `read_narrow`, #951.)
+            let result = match wide {
+                true => read_units(ctx, memory, console, p(2).max(1) as usize, false),
+                false => read_narrow(ctx, memory, console, p(2) as usize, false)
+                    .map(|bytes| bytes.into_iter().map(u16::from).collect()),
+            };
             let units = match result {
                 Ok(units) => units,
                 Err(ERROR_OPERATION_ABORTED) => {
@@ -1348,8 +1416,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_bytes(p(1), &bytes);
                 units.len()
             } else {
-                let cp = with(|s| s.consoles.get(&console).map(|c| c.input_cp)).unwrap_or(codepage::OEM);
-                let bytes = codepage::encode(cp, &units);
+                let bytes: Vec<u8> = units.iter().map(|&b| b as u8).collect();
                 let _ = memory.write_bytes(p(1), &bytes);
                 bytes.len()
             };
@@ -1373,6 +1440,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     if !wide {
                         return c.narrow_records(length, keep);
                     }
+                    c.input_rest.clear();
                     let n = length.min(c.input.len());
                     match keep {
                         true => c.input.iter().take(n).copied().collect(),
@@ -1426,17 +1494,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetNumberOfConsoleInputEvents" => {
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let n = with(|s| s.consoles.get(&console).map(|c| c.input_rest.len() + c.input.len())).unwrap_or(0);
+            // (Records: not the bytes an A read left, #951.)
+            let n = with(|s| s.consoles.get(&console).map(|c| c.input.len())).unwrap_or(0);
             let _ = memory.write_u32(p(1), n as u32);
             ok(1)
         }
         "FlushConsoleInputBuffer" => {
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             with(|s| {
+                // (Only the records: what reads left of a line and of a
+                // character's bytes stays, #951.)
                 if let Some(c) = s.consoles.get_mut(&console) {
                     c.input.clear();
-                    c.input_rest.clear();
-                    c.ready.clear();
                 }
             });
             ok(1)

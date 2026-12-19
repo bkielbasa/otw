@@ -1,0 +1,144 @@
+# What Windows' console gives ReadConsoleInputA and PeekConsoleInputA with
+# room for only some of a character's bytes, and ReadConsoleA and ReadFile
+# of typed characters, in the input code pages 932, 936, 949, 950, 65001
+# and 437 (#951): the M lines of console-wide.txt, the output of
+# scripts/windows-oracle/oemfit.py (its console_wide_file explains the
+# lines; run with OEMFIT_ONLY=console-wide OEMFIT_GROUPS=input_cuts) on
+# Windows Server 2025 Datacenter 24H2, build 10.0.26100.34034, runner
+# image win25-vs2026 20261213.340.1, in GitHub Actions run
+# https://github.com/bkielbasa/otw/actions/runs/50496540369. The test
+# `console_input_cut_short` of tests.rs does what the probe did and
+# expects these lines. (The probe's first line, the input mode of a new
+# console, 1f7, is left out: not this test's.)
+M 932 set 1 now 932
+M 932 han-a wciw 2 | events 2 | ra1 1 : 0092 (1) | ra1 1 : 0086 (1) | ra1 1 : 0041 (0)
+M 932 han-a-mixed wciw 2 | pa1 1 : 0092 | pa2 2 : 0086 0092 | ra1 1 : 0086 (2) | pa4 4 : 0086 0092 0086 0041 | pw4 2 : 4e2d 0041 | rw4 2 : 4e2d 0041 (0)
+M 932 han-a-three wciw 2 | ra3 3 : 0092 0086 0041 (0) | ra3 0 : (0)
+M 932 han-han wciw 2 | events 2 | ra1 1 : 0092 (1) | ra1 1 : 0086 (1) | ra1 1 : 0092 (0)
+M 932 han-han-mixed wciw 2 | pa1 1 : 0086 | pa2 2 : 0086 0092 | ra1 1 : 0086 (2) | pa4 4 : 0086 0092 0086 0092 | pw4 2 : 4e2d 4e2d | rw4 2 : 4e2d 4e2d (0)
+M 932 han-han-three wciw 2 | ra3 3 : 0092 0086 0092 (0) | ra3 0 : (0)
+M 932 a-han wciw 2 | events 2 | ra1 1 : 0086 (2) | ra1 1 : 0041 (1) | ra1 1 : 0092 (0)
+M 932 a-han-mixed wciw 2 | pa1 1 : 0086 | pa2 2 : 0086 0041 | ra1 1 : 0086 (2) | pa4 3 : 0041 0092 0086 | pw4 2 : 0041 4e2d | rw4 2 : 0041 4e2d (0)
+M 932 a-han-three wciw 2 | ra3 3 : 0041 0092 0086 (0) | ra3 0 : (0)
+M 932 ReadConsoleA-line-whole wciw 4 | 64> 7 : 92864192860d0a
+M 932 ReadConsoleA-raw-whole wciw 2 | 64> 3 : 928641 | left 0
+M 932 ReadConsoleA-line-ones wciw 4 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 41 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 0d | 1> 1 : 0a
+M 932 ReadConsoleA-raw-ones wciw 2 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 41 | left 0
+M 932 ReadConsoleA-line-twos wciw 4 | 2> 2 : 9286 | 2> 2 : 4192 | 2> 2 : 860d | 2> 1 : 0a
+M 932 ReadConsoleA-raw-twos wciw 2 | 2> 2 : 9286 | 2> 1 : 41 | left 0
+M 932 ReadFile-line-whole wciw 4 | 64> 7 : 92864192860d0a
+M 932 ReadFile-raw-whole wciw 2 | 64> 3 : 928641 | left 0
+M 932 ReadFile-line-ones wciw 4 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 41 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 0d | 1> 1 : 0a
+M 932 ReadFile-raw-ones wciw 2 | 1> 1 : 92 | 1> 1 : 86 | 1> 1 : 41 | left 0
+M 932 ReadFile-line-twos wciw 4 | 2> 2 : 9286 | 2> 2 : 4192 | 2> 2 : 860d | 2> 1 : 0a
+M 932 ReadFile-raw-twos wciw 2 | 2> 2 : 9286 | 2> 1 : 41 | left 0
+M 936 set 1 now 936
+M 936 han-a wciw 2 | events 2 | ra1 1 : 00d6 (1) | ra1 1 : 00d0 (1) | ra1 1 : 0041 (0)
+M 936 han-a-mixed wciw 2 | pa1 1 : 00d6 | pa2 2 : 00d0 00d6 | ra1 1 : 00d0 (2) | pa4 4 : 00d0 00d6 00d0 0041 | pw4 2 : 4e2d 0041 | rw4 2 : 4e2d 0041 (0)
+M 936 han-a-three wciw 2 | ra3 3 : 00d6 00d0 0041 (0) | ra3 0 : (0)
+M 936 han-han wciw 2 | events 2 | ra1 1 : 00d6 (1) | ra1 1 : 00d0 (1) | ra1 1 : 00d6 (0)
+M 936 han-han-mixed wciw 2 | pa1 1 : 00d0 | pa2 2 : 00d0 00d6 | ra1 1 : 00d0 (2) | pa4 4 : 00d0 00d6 00d0 00d6 | pw4 2 : 4e2d 4e2d | rw4 2 : 4e2d 4e2d (0)
+M 936 han-han-three wciw 2 | ra3 3 : 00d6 00d0 00d6 (0) | ra3 0 : (0)
+M 936 a-han wciw 2 | events 2 | ra1 1 : 00d0 (2) | ra1 1 : 0041 (1) | ra1 1 : 00d6 (0)
+M 936 a-han-mixed wciw 2 | pa1 1 : 00d0 | pa2 2 : 00d0 0041 | ra1 1 : 00d0 (2) | pa4 3 : 0041 00d6 00d0 | pw4 2 : 0041 4e2d | rw4 2 : 0041 4e2d (0)
+M 936 a-han-three wciw 2 | ra3 3 : 0041 00d6 00d0 (0) | ra3 0 : (0)
+M 936 ReadConsoleA-line-whole wciw 4 | 64> 7 : d6d041d6d00d0a
+M 936 ReadConsoleA-raw-whole wciw 2 | 64> 3 : d6d041 | left 0
+M 936 ReadConsoleA-line-ones wciw 4 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 41 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 0d | 1> 1 : 0a
+M 936 ReadConsoleA-raw-ones wciw 2 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 41 | left 0
+M 936 ReadConsoleA-line-twos wciw 4 | 2> 2 : d6d0 | 2> 2 : 41d6 | 2> 2 : d00d | 2> 1 : 0a
+M 936 ReadConsoleA-raw-twos wciw 2 | 2> 2 : d6d0 | 2> 1 : 41 | left 0
+M 936 ReadFile-line-whole wciw 4 | 64> 7 : d6d041d6d00d0a
+M 936 ReadFile-raw-whole wciw 2 | 64> 3 : d6d041 | left 0
+M 936 ReadFile-line-ones wciw 4 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 41 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 0d | 1> 1 : 0a
+M 936 ReadFile-raw-ones wciw 2 | 1> 1 : d6 | 1> 1 : d0 | 1> 1 : 41 | left 0
+M 936 ReadFile-line-twos wciw 4 | 2> 2 : d6d0 | 2> 2 : 41d6 | 2> 2 : d00d | 2> 1 : 0a
+M 936 ReadFile-raw-twos wciw 2 | 2> 2 : d6d0 | 2> 1 : 41 | left 0
+M 949 set 1 now 949
+M 949 han-a wciw 2 | events 2 | ra1 1 : 00f1 (1) | ra1 1 : 00e9 (1) | ra1 1 : 0041 (0)
+M 949 han-a-mixed wciw 2 | pa1 1 : 00f1 | pa2 2 : 00e9 00f1 | ra1 1 : 00e9 (2) | pa4 4 : 00e9 00f1 00e9 0041 | pw4 2 : 4e2d 0041 | rw4 2 : 4e2d 0041 (0)
+M 949 han-a-three wciw 2 | ra3 3 : 00f1 00e9 0041 (0) | ra3 0 : (0)
+M 949 han-han wciw 2 | events 2 | ra1 1 : 00f1 (1) | ra1 1 : 00e9 (1) | ra1 1 : 00f1 (0)
+M 949 han-han-mixed wciw 2 | pa1 1 : 00e9 | pa2 2 : 00e9 00f1 | ra1 1 : 00e9 (2) | pa4 4 : 00e9 00f1 00e9 00f1 | pw4 2 : 4e2d 4e2d | rw4 2 : 4e2d 4e2d (0)
+M 949 han-han-three wciw 2 | ra3 3 : 00f1 00e9 00f1 (0) | ra3 0 : (0)
+M 949 a-han wciw 2 | events 2 | ra1 1 : 00e9 (2) | ra1 1 : 0041 (1) | ra1 1 : 00f1 (0)
+M 949 a-han-mixed wciw 2 | pa1 1 : 00e9 | pa2 2 : 00e9 0041 | ra1 1 : 00e9 (2) | pa4 3 : 0041 00f1 00e9 | pw4 2 : 0041 4e2d | rw4 2 : 0041 4e2d (0)
+M 949 a-han-three wciw 2 | ra3 3 : 0041 00f1 00e9 (0) | ra3 0 : (0)
+M 949 ReadConsoleA-line-whole wciw 4 | 64> 7 : f1e941f1e90d0a
+M 949 ReadConsoleA-raw-whole wciw 2 | 64> 3 : f1e941 | left 0
+M 949 ReadConsoleA-line-ones wciw 4 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 41 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 0d | 1> 1 : 0a
+M 949 ReadConsoleA-raw-ones wciw 2 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 41 | left 0
+M 949 ReadConsoleA-line-twos wciw 4 | 2> 2 : f1e9 | 2> 2 : 41f1 | 2> 2 : e90d | 2> 1 : 0a
+M 949 ReadConsoleA-raw-twos wciw 2 | 2> 2 : f1e9 | 2> 1 : 41 | left 0
+M 949 ReadFile-line-whole wciw 4 | 64> 7 : f1e941f1e90d0a
+M 949 ReadFile-raw-whole wciw 2 | 64> 3 : f1e941 | left 0
+M 949 ReadFile-line-ones wciw 4 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 41 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 0d | 1> 1 : 0a
+M 949 ReadFile-raw-ones wciw 2 | 1> 1 : f1 | 1> 1 : e9 | 1> 1 : 41 | left 0
+M 949 ReadFile-line-twos wciw 4 | 2> 2 : f1e9 | 2> 2 : 41f1 | 2> 2 : e90d | 2> 1 : 0a
+M 949 ReadFile-raw-twos wciw 2 | 2> 2 : f1e9 | 2> 1 : 41 | left 0
+M 950 set 1 now 950
+M 950 han-a wciw 2 | events 2 | ra1 1 : 00a4 (1) | ra1 1 : 00a4 (1) | ra1 1 : 0041 (0)
+M 950 han-a-mixed wciw 2 | pa1 1 : 00a4 | pa2 2 : 00a4 00a4 | ra1 1 : 00a4 (2) | pa4 4 : 00a4 00a4 00a4 0041 | pw4 2 : 4e2d 0041 | rw4 2 : 4e2d 0041 (0)
+M 950 han-a-three wciw 2 | ra3 3 : 00a4 00a4 0041 (0) | ra3 0 : (0)
+M 950 han-han wciw 2 | events 2 | ra1 1 : 00a4 (1) | ra1 1 : 00a4 (1) | ra1 1 : 00a4 (0)
+M 950 han-han-mixed wciw 2 | pa1 1 : 00a4 | pa2 2 : 00a4 00a4 | ra1 1 : 00a4 (2) | pa4 4 : 00a4 00a4 00a4 00a4 | pw4 2 : 4e2d 4e2d | rw4 2 : 4e2d 4e2d (0)
+M 950 han-han-three wciw 2 | ra3 3 : 00a4 00a4 00a4 (0) | ra3 0 : (0)
+M 950 a-han wciw 2 | events 2 | ra1 1 : 00a4 (2) | ra1 1 : 0041 (1) | ra1 1 : 00a4 (0)
+M 950 a-han-mixed wciw 2 | pa1 1 : 00a4 | pa2 2 : 00a4 0041 | ra1 1 : 00a4 (2) | pa4 3 : 0041 00a4 00a4 | pw4 2 : 0041 4e2d | rw4 2 : 0041 4e2d (0)
+M 950 a-han-three wciw 2 | ra3 3 : 0041 00a4 00a4 (0) | ra3 0 : (0)
+M 950 ReadConsoleA-line-whole wciw 4 | 64> 7 : a4a441a4a40d0a
+M 950 ReadConsoleA-raw-whole wciw 2 | 64> 3 : a4a441 | left 0
+M 950 ReadConsoleA-line-ones wciw 4 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 41 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 0d | 1> 1 : 0a
+M 950 ReadConsoleA-raw-ones wciw 2 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 41 | left 0
+M 950 ReadConsoleA-line-twos wciw 4 | 2> 2 : a4a4 | 2> 2 : 41a4 | 2> 2 : a40d | 2> 1 : 0a
+M 950 ReadConsoleA-raw-twos wciw 2 | 2> 2 : a4a4 | 2> 1 : 41 | left 0
+M 950 ReadFile-line-whole wciw 4 | 64> 7 : a4a441a4a40d0a
+M 950 ReadFile-raw-whole wciw 2 | 64> 3 : a4a441 | left 0
+M 950 ReadFile-line-ones wciw 4 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 41 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 0d | 1> 1 : 0a
+M 950 ReadFile-raw-ones wciw 2 | 1> 1 : a4 | 1> 1 : a4 | 1> 1 : 41 | left 0
+M 950 ReadFile-line-twos wciw 4 | 2> 2 : a4a4 | 2> 2 : 41a4 | 2> 2 : a40d | 2> 1 : 0a
+M 950 ReadFile-raw-twos wciw 2 | 2> 2 : a4a4 | 2> 1 : 41 | left 0
+M 65001 set 1 now 65001
+M 65001 han-a wciw 2 | events 2 | ra1 1 : 00e4 (1) | ra1 1 : 00b8 (1) | ra1 1 : 00ad (1) | ra1 1 : 0041 (0)
+M 65001 han-a-mixed wciw 2 | pa1 1 : 00e4 | pa2 2 : 00b8 00ad | ra1 1 : 00b8 (2) | pa4 4 : 00ad 00e4 00b8 00ad | pw4 2 : 4e2d 0041 | rw4 2 : 4e2d 0041 (0)
+M 65001 han-a-three wciw 2 | ra3 3 : 00e4 00b8 00ad (1) | ra3 1 : 0041 (0)
+M 65001 han-han wciw 2 | events 2 | ra1 1 : 00e4 (1) | ra1 1 : 00b8 (1) | ra1 1 : 00ad (1) | ra1 1 : 00e4 (0)
+M 65001 han-han-mixed wciw 2 | pa1 1 : 00b8 | pa2 2 : 00b8 00ad | ra1 1 : 00b8 (2) | pa4 4 : 00ad 00e4 00b8 00ad | pw4 2 : 4e2d 4e2d | rw4 2 : 4e2d 4e2d (0)
+M 65001 han-han-three wciw 2 | ra3 3 : 00e4 00b8 00ad (1) | ra3 3 : 00e4 00b8 00ad (0)
+M 65001 a-han wciw 2 | events 2 | ra1 1 : 0041 (1) | ra1 1 : 00e4 (0)
+M 65001 a-han-mixed wciw 2 | pa1 1 : 00b8 | pa2 2 : 00b8 00ad | ra1 1 : 00b8 (2) | pa4 4 : 00ad 0041 00e4 00b8 | pw4 2 : 0041 4e2d | rw4 2 : 0041 4e2d (0)
+M 65001 a-han-three wciw 2 | ra3 3 : 0041 00e4 00b8 (0) | ra3 0 : (0)
+M 65001 ReadConsoleA-line-whole wciw 4 | 64> 9 : e4b8ad41e4b8ad0d0a
+M 65001 ReadConsoleA-raw-whole wciw 2 | 64> 4 : e4b8ad41 | left 0
+M 65001 ReadConsoleA-line-ones wciw 4 | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | 1> 1 : 41 | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | 1> 1 : 0d
+M 65001 ReadConsoleA-raw-ones wciw 2 | 1> 1 : 0a | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | left 1
+M 65001 ReadConsoleA-line-twos wciw 4 | 2> 2 : e4b8 | 2> 2 : ad41 | 2> 2 : e4b8 | 2> 2 : ad0d | 2> 1 : 0a
+M 65001 ReadConsoleA-raw-twos wciw 2 | 2> 2 : e4b8 | 2> 2 : ad41 | left 0
+M 65001 ReadFile-line-whole wciw 4 | 64> 9 : e4b8ad41e4b8ad0d0a
+M 65001 ReadFile-raw-whole wciw 2 | 64> 4 : e4b8ad41 | left 0
+M 65001 ReadFile-line-ones wciw 4 | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | 1> 1 : 41 | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | 1> 1 : 0d
+M 65001 ReadFile-raw-ones wciw 2 | 1> 1 : 0a | 1> 1 : e4 | 1> 1 : b8 | 1> 1 : ad | left 1
+M 65001 ReadFile-line-twos wciw 4 | 2> 2 : e4b8 | 2> 2 : ad41 | 2> 2 : e4b8 | 2> 2 : ad0d | 2> 1 : 0a
+M 65001 ReadFile-raw-twos wciw 2 | 2> 2 : e4b8 | 2> 2 : ad41 | left 0
+M 437 set 1 now 437
+M 437 han-a wciw 2 | events 2 | ra1 1 : 003f (1) | ra1 1 : 0041 (0)
+M 437 han-a-mixed wciw 2 | pa1 1 : 003f | pa2 2 : 003f 0041 | ra1 1 : 003f (1) | pa4 1 : 0041 | pw4 1 : 0041 | rw4 1 : 0041 (0)
+M 437 han-a-three wciw 2 | ra3 2 : 003f 0041 (0) | ra3 0 : (0)
+M 437 han-han wciw 2 | events 2 | ra1 1 : 003f (1) | ra1 1 : 003f (0)
+M 437 han-han-mixed wciw 2 | pa1 1 : 003f | pa2 2 : 003f 003f | ra1 1 : 003f (1) | pa4 1 : 003f | pw4 1 : 4e2d | rw4 1 : 4e2d (0)
+M 437 han-han-three wciw 2 | ra3 2 : 003f 003f (0) | ra3 0 : (0)
+M 437 a-han wciw 2 | events 2 | ra1 1 : 0041 (1) | ra1 1 : 003f (0)
+M 437 a-han-mixed wciw 2 | pa1 1 : 0041 | pa2 2 : 0041 003f | ra1 1 : 0041 (1) | pa4 1 : 003f | pw4 1 : 4e2d | rw4 1 : 4e2d (0)
+M 437 a-han-three wciw 2 | ra3 2 : 0041 003f (0) | ra3 0 : (0)
+M 437 ReadConsoleA-line-whole wciw 4 | 64> 5 : 3f413f0d0a
+M 437 ReadConsoleA-raw-whole wciw 2 | 64> 2 : 3f41 | left 0
+M 437 ReadConsoleA-line-ones wciw 4 | 1> 1 : 3f | 1> 1 : 41 | 1> 1 : 3f | 1> 1 : 0d | 1> 1 : 0a
+M 437 ReadConsoleA-raw-ones wciw 2 | 1> 1 : 3f | 1> 1 : 41 | left 0
+M 437 ReadConsoleA-line-twos wciw 4 | 2> 2 : 3f41 | 2> 2 : 3f0d | 2> 1 : 0a
+M 437 ReadConsoleA-raw-twos wciw 2 | 2> 2 : 3f41 | left 0
+M 437 ReadFile-line-whole wciw 4 | 64> 5 : 3f413f0d0a
+M 437 ReadFile-raw-whole wciw 2 | 64> 2 : 3f41 | left 0
+M 437 ReadFile-line-ones wciw 4 | 1> 1 : 3f | 1> 1 : 41 | 1> 1 : 3f | 1> 1 : 0d | 1> 1 : 0a
+M 437 ReadFile-raw-ones wciw 2 | 1> 1 : 3f | 1> 1 : 41 | left 0
+M 437 ReadFile-line-twos wciw 4 | 2> 2 : 3f41 | 2> 2 : 3f0d | 2> 1 : 0a
+M 437 ReadFile-raw-twos wciw 2 | 2> 2 : 3f41 | left 0

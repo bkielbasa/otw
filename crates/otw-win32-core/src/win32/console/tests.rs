@@ -1194,18 +1194,133 @@ fn console_input_in_the_input_code_page() {
     let measured: Vec<&str> = include_str!("testdata/console-input-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
     let ours: Vec<&str> = lines.iter().map(|line| line.trim_end()).collect();
     assert_eq!(ours, measured);
-    // Not measured, and so only that nothing is lost: a read with no
-    // room for all of a character's bytes leaves the rest for the next.
-    call(&ctx, &mut memory, "SetConsoleCP", &[932]);
-    assert_eq!(write(&ctx, &mut memory, "WriteConsoleInputW", &[0x3042, 0x41]), 2);
-    let read = BUFFER + 0x400;
-    let mut got = Vec::new();
-    for _ in 0..3 {
-        assert_eq!(call(&ctx, &mut memory, "ReadConsoleInputA", &[STD_INPUT, read, 1, OUT]), 1);
-        assert_eq!(memory.read_u32(OUT), Some(1));
-        got.push(memory.read_bytes(read + 14, 1).unwrap()[0]);
+}
+
+/// #951: ReadConsoleInputA and PeekConsoleInputA with room for only some
+/// of a character's bytes, and ReadConsoleA and ReadFile of typed
+/// characters, as Windows Server 2025's console answered oemfit.py's
+/// probe (testdata/console-input-cuts-windows.txt, windows-oracle run
+/// 50496540369): what the probe did, line for line.
+#[test]
+fn console_input_cut_short() {
+    let (ctx, mut memory, console) = process();
+    let key = |ch: u16, vk: u16, scan: u16| Record::Key(Key { down: true, repeat: 1, vk, scan, ch, state: 0 }).to_bytes(|unit| unit);
+    let write = |ctx: &ApiContext, memory: &mut Sparse, units: &[u16], enter: bool| -> u32 {
+        let mut data: Vec<u8> = units.iter().flat_map(|&u| key(u, if u == 0x41 { 0x41 } else { 0 }, 0)).collect();
+        if enter {
+            data.extend(key(0x0D, 0x0D, 0x1C));
+        }
+        let _ = memory.write_bytes(BUFFER, &data);
+        let _ = memory.write_u32(OUT, 0);
+        assert_eq!(call(ctx, memory, "WriteConsoleInputW", &[STD_INPUT, BUFFER, (data.len() / 20) as u32, OUT]), 1);
+        memory.read_u32(OUT).unwrap()
+    };
+    let events = |ctx: &ApiContext, memory: &mut Sparse| -> u32 {
+        call(ctx, memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]);
+        memory.read_u32(OUT).unwrap()
+    };
+    let records = |ctx: &ApiContext, memory: &mut Sparse, name: &str, length: u32| -> String {
+        if events(ctx, memory) == 0 {
+            return "0 :".into();
+        }
+        let read = BUFFER + 0x400;
+        assert_eq!(call(ctx, memory, name, &[STD_INPUT, read, length, OUT]), 1);
+        let got = memory.read_u32(OUT).unwrap();
+        let units: Vec<String> = (0..got).map(|i| format!("{:04x}", u16::from_le_bytes(memory.read_bytes(read + 20 * i + 14, 2).unwrap().try_into().unwrap()))).collect();
+        format!("{got} : {}", units.join(" "))
+    };
+    let flush = |ctx: &ApiContext, memory: &mut Sparse| call(ctx, memory, "FlushConsoleInputBuffer", &[STD_INPUT]);
+    let mode = |ctx: &ApiContext, memory: &mut Sparse, mode: u32| call(ctx, memory, "SetConsoleMode", &[STD_INPUT, mode]);
+    // A text read the probe made on a thread of its own (a read that
+    // waits would have said "waited": none did); here one with nothing to
+    // read would wait for ever, so it is not made.
+    let text_reads = |ctx: &ApiContext, memory: &mut Sparse, name: &str, lengths: &[u32], total: u32| -> String {
+        let mut out = Vec::new();
+        let mut seen = 0;
+        for &length in lengths {
+            if seen >= total {
+                break;
+            }
+            let waiting = with(|s| s.consoles.get(&console).is_some_and(|c| !c.read_rest.is_empty() || !c.ready.is_empty() || !c.input.is_empty()));
+            if !waiting {
+                out.push(format!("{length}> would wait"));
+                break;
+            }
+            let read = BUFFER + 0x800;
+            assert_eq!(call(ctx, memory, name, &[STD_INPUT, read, length, OUT, 0]), 1);
+            let got = memory.read_u32(OUT).unwrap();
+            let bytes: String = memory.read_bytes(read, got as usize).unwrap().iter().map(|b| format!("{b:02x}")).collect();
+            out.push(format!("{length}> {got} : {bytes}"));
+            seen += got;
+        }
+        out.join(" | ")
+    };
+    let mut lines = Vec::new();
+    for cp in [932u32, 936, 949, 950, 65001, 437] {
+        let set = call(&ctx, &mut memory, "SetConsoleCP", &[cp]);
+        lines.push(format!("M {cp} set {set} now {}", call(&ctx, &mut memory, "GetConsoleCP", &[])));
+        mode(&ctx, &mut memory, 0);
+        let cases: [(&str, [u16; 2]); 3] = [("han-a", [0x4E2D, 0x41]), ("han-han", [0x4E2D, 0x4E2D]), ("a-han", [0x41, 0x4E2D])];
+        for (name, units) in cases {
+            flush(&ctx, &mut memory);
+            let wrote = write(&ctx, &mut memory, &units, false);
+            let mut parts = vec![format!("events {}", events(&ctx, &mut memory))];
+            for _ in 0..6 {
+                if events(&ctx, &mut memory) == 0 {
+                    break;
+                }
+                let got = records(&ctx, &mut memory, "ReadConsoleInputA", 1);
+                parts.push(format!("ra1 {got} ({})", events(&ctx, &mut memory)));
+            }
+            lines.push(format!("M {cp} {name} wciw {wrote} | {}", parts.join(" | ")));
+            flush(&ctx, &mut memory);
+            let wrote = write(&ctx, &mut memory, &units, false);
+            let mut parts = vec![
+                format!("pa1 {}", records(&ctx, &mut memory, "PeekConsoleInputA", 1)),
+                format!("pa2 {}", records(&ctx, &mut memory, "PeekConsoleInputA", 2)),
+            ];
+            let got = records(&ctx, &mut memory, "ReadConsoleInputA", 1);
+            parts.push(format!("ra1 {got} ({})", events(&ctx, &mut memory)));
+            parts.push(format!("pa4 {}", records(&ctx, &mut memory, "PeekConsoleInputA", 4)));
+            parts.push(format!("pw4 {}", records(&ctx, &mut memory, "PeekConsoleInputW", 4)));
+            let got = records(&ctx, &mut memory, "ReadConsoleInputW", 4);
+            parts.push(format!("rw4 {got} ({})", events(&ctx, &mut memory)));
+            lines.push(format!("M {cp} {name}-mixed wciw {wrote} | {}", parts.join(" | ")));
+            flush(&ctx, &mut memory);
+            let wrote = write(&ctx, &mut memory, &units, false);
+            let first = records(&ctx, &mut memory, "ReadConsoleInputA", 3);
+            let after = events(&ctx, &mut memory);
+            let second = records(&ctx, &mut memory, "ReadConsoleInputA", 3);
+            lines.push(format!("M {cp} {name}-three wciw {wrote} | ra3 {first} ({after}) | ra3 {second} ({})", events(&ctx, &mut memory)));
+        }
+        for name in ["ReadConsoleA", "ReadFile"] {
+            let sizes: [(&str, &[u32]); 3] = [("whole", &[64]), ("ones", &[1; 8]), ("twos", &[2; 5])];
+            for (size, lengths) in sizes {
+                flush(&ctx, &mut memory);
+                mode(&ctx, &mut memory, 7);
+                let wrote = write(&ctx, &mut memory, &[0x4E2D, 0x41, 0x4E2D], true);
+                let total = match cp {
+                    65001 => 9,
+                    437 => 5,
+                    _ => 7,
+                };
+                let said = text_reads(&ctx, &mut memory, name, lengths, total);
+                lines.push(format!("M {cp} {name}-line-{size} wciw {wrote} | {said}"));
+                flush(&ctx, &mut memory);
+                mode(&ctx, &mut memory, 0);
+                let wrote = write(&ctx, &mut memory, &[0x4E2D, 0x41], false);
+                let total = match cp {
+                    65001 => 4,
+                    437 => 2,
+                    _ => 3,
+                };
+                let said = text_reads(&ctx, &mut memory, name, lengths, total);
+                lines.push(format!("M {cp} {name}-raw-{size} wciw {wrote} | {said} | left {}", events(&ctx, &mut memory)));
+            }
+        }
     }
-    assert_eq!(got, [0x82, 0xA0, 0x41]);
-    call(&ctx, &mut memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]);
-    assert_eq!(memory.read_u32(OUT), Some(0));
+    let measured: Vec<&str> = include_str!("testdata/console-input-cuts-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+    let ours: Vec<&str> = lines.iter().map(|line| line.trim_end()).collect();
+    let differ: Vec<String> = ours.iter().zip(&measured).filter(|(a, b)| a != b).map(|(a, b)| format!("OTW:     {a}\nWindows: {b}")).collect();
+    assert!(differ.is_empty() && ours.len() == measured.len(), "{} lines of {} differ ({} made):\n{}", differ.len(), measured.len(), ours.len(), differ.join("\n"));
 }
