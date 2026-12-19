@@ -3,27 +3,31 @@
 //!
 //! A dialog of OTW's own controls whose procedure is Rust
 //! (`OTW_TaskDialogProc`): an icon, the main instruction in a larger
-//! font, the content, the expanded information (always shown), radio
-//! buttons, a row of buttons (the program's own, then the common ones)
-//! with the verification check box at its left, and a footer. What it
-//! returns and what it tells its callback are Windows' (LABELS6 guest,
-//! `scripts/guests/labels.c`, oracle run 50394543470 and the one after
-//! it):
+//! font, the content, the expanded information with the button that
+//! shows and hides it, a progress bar, radio buttons, command links, a
+//! row of buttons (the program's own, then the common ones) with the
+//! expander and the verification check box at its left, and a footer
+//! with its icon. What it returns and what it tells its callback are
+//! Windows' (LABELS6 guest, `scripts/guests/labels.c`, oracle run
+//! 50394543470 and the one after it; `scripts/windows-oracle/taskdlg.c`,
+//! runs 50480684908 to 50482663237, testdata/taskdialog-windows.txt):
 //!
 //! - no button named: OK; closing the dialog (its title bar, Escape) is
 //!   IDCANCEL with a Cancel button or TDF_ALLOW_DIALOG_CANCELLATION and
 //!   nothing without;
 //! - TDM_CLICK_BUTTON ends the dialog with the id it is given, a button's
-//!   or not, unless the callback answers TDN_BUTTON_CLICKED with S_FALSE;
+//!   or not, enabled or not, unless the callback answers
+//!   TDN_BUTTON_CLICKED with S_FALSE;
 //! - the callback hears TDN_DIALOG_CONSTRUCTED, TDN_CREATED, the default
 //!   radio button's TDN_RADIO_BUTTON_CLICKED, then what happens
 //!   (TDM_CLICK_RADIO_BUTTON's radio button twice), and TDN_DESTROYED
 //!   last;
-//! - a wrong cbSize or no configuration is E_INVALIDARG, the button 0.
+//! - a wrong cbSize or no configuration is E_INVALIDARG, the button 0;
+//! - the dialog's messages answer 0, but the progress bar's: the range,
+//!   the position and the state answer the ones before.
 //!
-//! Not here (a follow-up): the expander's button, the progress bar,
-//! hyperlinks that can be clicked, TDN_TIMER, command links' look,
-//! TDM_NAVIGATE_PAGE.
+//! Not here (follow-ups): hyperlinks that can be clicked, a command
+//! link's look, the shield of TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -41,31 +45,60 @@ pub const E_INVALIDARG: u32 = 0x8007_0057;
 
 const TDF_ENABLE_HYPERLINKS: u32 = 0x1;
 const TDF_USE_HICON_MAIN: u32 = 0x2;
+const TDF_USE_HICON_FOOTER: u32 = 0x4;
 const TDF_ALLOW_DIALOG_CANCELLATION: u32 = 0x8;
+pub const TDF_USE_COMMAND_LINKS: u32 = 0x10;
+pub const TDF_USE_COMMAND_LINKS_NO_ICON: u32 = 0x20;
+pub const TDF_EXPAND_FOOTER_AREA: u32 = 0x40;
+pub const TDF_EXPANDED_BY_DEFAULT: u32 = 0x80;
+pub const TDF_SHOW_PROGRESS_BAR: u32 = 0x200;
+pub const TDF_SHOW_MARQUEE_PROGRESS_BAR: u32 = 0x400;
+pub const TDF_CALLBACK_TIMER: u32 = 0x800;
+pub const TDF_POSITION_RELATIVE_TO_WINDOW: u32 = 0x1000;
+pub const TDF_RTL_LAYOUT: u32 = 0x2000;
+pub const TDF_CAN_BE_MINIMIZED: u32 = 0x8000;
 const TDF_VERIFICATION_FLAG_CHECKED: u32 = 0x100;
 const TDF_NO_DEFAULT_RADIO_BUTTON: u32 = 0x4000;
 
 const TDCBF_CANCEL_BUTTON: u32 = 0x8;
 
 pub const TDN_CREATED: u32 = 0;
+pub const TDN_NAVIGATED: u32 = 1;
 pub const TDN_BUTTON_CLICKED: u32 = 2;
+pub const TDN_TIMER: u32 = 4;
 pub const TDN_DESTROYED: u32 = 5;
 pub const TDN_RADIO_BUTTON_CLICKED: u32 = 6;
 pub const TDN_DIALOG_CONSTRUCTED: u32 = 7;
 pub const TDN_VERIFICATION_CLICKED: u32 = 8;
+pub const TDN_HELP: u32 = 9;
+pub const TDN_EXPANDO_BUTTON_CLICKED: u32 = 10;
 
+pub const TDM_NAVIGATE_PAGE: u32 = 0x465;
 pub const TDM_CLICK_BUTTON: u32 = 0x466;
+pub const TDM_SET_MARQUEE_PROGRESS_BAR: u32 = 0x467;
+pub const TDM_SET_PROGRESS_BAR_STATE: u32 = 0x468;
+pub const TDM_SET_PROGRESS_BAR_RANGE: u32 = 0x469;
+pub const TDM_SET_PROGRESS_BAR_POS: u32 = 0x46A;
+pub const TDM_SET_PROGRESS_BAR_MARQUEE: u32 = 0x46B;
 pub const TDM_SET_ELEMENT_TEXT: u32 = 0x46C;
 pub const TDM_CLICK_RADIO_BUTTON: u32 = 0x46E;
 pub const TDM_ENABLE_BUTTON: u32 = 0x46F;
 pub const TDM_ENABLE_RADIO_BUTTON: u32 = 0x470;
 pub const TDM_CLICK_VERIFICATION: u32 = 0x471;
 pub const TDM_UPDATE_ELEMENT_TEXT: u32 = 0x472;
+pub const TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE: u32 = 0x473;
+pub const TDM_UPDATE_ICON: u32 = 0x474;
+/// OTW's own, posted to the dialog by TDM_NAVIGATE_PAGE: the callback
+/// hears TDN_NAVIGATED once the message that navigated has been
+/// answered.
+const NAVIGATED: u32 = 0x4F7;
 
 const WS_GROUP: u32 = 0x0002_0000;
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WM_CLOSE: u32 = 0x0010;
 const WM_COMMAND: u32 = 0x0111;
+const WM_TIMER: u32 = 0x0113;
+const WM_HELP: u32 = 0x0053;
 const IDOK: u32 = 1;
 const IDCANCEL: u32 = 2;
 
@@ -73,6 +106,10 @@ const IDCANCEL: u32 = 2;
 /// is its own id).
 const RADIO_FIRST: u32 = 0x7000;
 const VERIFICATION: u32 = 0x7FF0;
+const EXPANDER: u32 = 0x7FF1;
+/// TDF_CALLBACK_TIMER's timer of the dialog, and how often it is due.
+const TIMER: u64 = 0x7FF2;
+const TIMER_MS: u32 = 200;
 
 /// The common buttons in the order Windows shows them: TDCBF_* flag, id
 /// and label.
@@ -98,6 +135,13 @@ pub struct Config {
     pub default_radio: u32,
     pub verification: Vec<u16>,
     pub expanded: Vec<u16>,
+    /// pszExpandedControlText and pszCollapsedControlText: the
+    /// expander's label while the information is shown, and while not.
+    pub expanded_label: Vec<u16>,
+    pub collapsed_label: Vec<u16>,
+    /// pszFooterIcon, as `icon` (an icon handle with
+    /// TDF_USE_HICON_FOOTER).
+    pub footer_icon: u32,
     pub footer: Vec<u16>,
     pub callback: u64,
     pub data: u64,
@@ -115,6 +159,42 @@ impl Config {
             all.push((IDOK, "OK".encode_utf16().collect()));
         }
         all
+    }
+
+    /// Whether the program's own buttons are command links
+    /// (TDF_USE_COMMAND_LINKS, TDF_USE_COMMAND_LINKS_NO_ICON).
+    pub fn links(&self) -> bool {
+        self.flags & (TDF_USE_COMMAND_LINKS | TDF_USE_COMMAND_LINKS_NO_ICON) != 0 && !self.buttons.is_empty()
+    }
+
+    /// The buttons of the row at the dialog's foot: all of them, or the
+    /// common ones under command links.
+    pub fn row_buttons(&self) -> Vec<(u32, Vec<u16>)> {
+        let all = self.all_buttons();
+        if self.links() {
+            all[self.buttons.len()..].to_vec()
+        } else {
+            all
+        }
+    }
+
+    /// The expander's labels, while the information is hidden and while
+    /// it is shown: Windows' own without any, and one given for both
+    /// when the other is not.
+    pub fn expander_labels(&self) -> (Vec<u16>, Vec<u16>) {
+        let own = |text: &str| -> Vec<u16> { text.encode_utf16().collect() };
+        match (self.collapsed_label.is_empty(), self.expanded_label.is_empty()) {
+            (true, true) => (own("See details"), own("Hide details")),
+            (true, false) => (self.expanded_label.clone(), self.expanded_label.clone()),
+            (false, true) => (self.collapsed_label.clone(), self.collapsed_label.clone()),
+            (false, false) => (self.collapsed_label.clone(), self.expanded_label.clone()),
+        }
+    }
+
+    /// Whether the dialog has a progress bar, and whether that is a
+    /// marquee as the dialog opens.
+    pub fn bar(&self) -> Option<bool> {
+        (self.flags & (TDF_SHOW_PROGRESS_BAR | TDF_SHOW_MARQUEE_PROGRESS_BAR) != 0).then_some(self.flags & TDF_SHOW_PROGRESS_BAR == 0)
     }
 
     /// The button Enter presses: nDefaultButton when it names one, else
@@ -138,19 +218,51 @@ impl Config {
     }
 }
 
+/// A task dialog's progress bar as its messages left it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub low: i32,
+    pub high: i32,
+    pub pos: i32,
+    /// PBST_NORMAL, PBST_ERROR, PBST_PAUSED.
+    pub state: u32,
+    pub marquee: bool,
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Progress { low: 0, high: 100, pos: 0, state: 1, marquee: false }
+    }
+}
+
 /// An open task dialog.
 #[derive(Clone, Debug, Default)]
 pub struct Task {
     pub config: Config,
-    /// (id, window) of its buttons and radio buttons.
+    /// (id, window) of its buttons (command links too) and radio buttons.
     pub buttons: Vec<(u32, u32)>,
     pub radios: Vec<(u32, u32)>,
     pub verification: u32,
+    /// The button that shows and hides the expanded information, and
+    /// whether it is shown.
+    pub expander: u32,
+    pub open: bool,
+    /// The progress bar's window and what it shows.
+    pub bar: u32,
+    pub progress: Progress,
     /// TDE_*'s windows: content, expanded information, footer, main
     /// instruction.
     pub elements: [u32; 4],
     pub radio: u32,
     pub verified: bool,
+    /// The buttons and radio buttons (true) TDM_ENABLE_* turned off.
+    pub disabled: Vec<(bool, u32)>,
+    /// Where its parts are.
+    pub plan: Layout,
+    /// The main and the footer's icon (0: none).
+    pub icons: (u32, u32),
+    /// When TDF_CALLBACK_TIMER's count began (the process's ticks).
+    pub started: u64,
     /// The main instruction's font, freed with the dialog.
     font: u32,
 }
@@ -201,8 +313,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "TaskDialogIndirect" => match read_config(ctx, memory, args[0]) {
             Some(config) => {
                 let (button, radio, verified) = run(ctx, memory, config);
+                // (No radio button chosen: Windows leaves *pnRadioButton
+                // as it was, `taskdlg.c` run 50482663237.)
                 for (va, value) in [(args[1], button), (args[2], radio), (args[3], u32::from(verified))] {
-                    if va != 0 {
+                    if va != 0 && (va != args[2] || radio != 0) {
                         let _ = memory.write_u32(va, value);
                     }
                 }
@@ -269,7 +383,7 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
     let (radio_count, radios, default_radio) = (next(memory, false) as u32, next(memory, true) as u32, next(memory, false) as u32);
     let verification = next(memory, true);
     let expanded = next(memory, true);
-    let (_expanded_control, _collapsed_control, _footer_icon) = (next(memory, true), next(memory, true), next(memory, true));
+    let (expanded_label, collapsed_label, footer_icon) = (next(memory, true), next(memory, true), next(memory, true) as u32);
     let footer = next(memory, true);
     let callback = next(memory, true);
     let data = next(memory, true);
@@ -301,6 +415,9 @@ pub fn read_config(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> O
         default_radio,
         verification: text(ctx, memory, instance, verification),
         expanded: text(ctx, memory, instance, expanded),
+        expanded_label: text(ctx, memory, instance, expanded_label),
+        collapsed_label: text(ctx, memory, instance, collapsed_label),
+        footer_icon,
         footer: text(ctx, memory, instance, footer),
         callback,
         data,
@@ -354,11 +471,27 @@ pub struct Layout {
     pub icon: Option<Rect>,
     pub main: Option<Rect>,
     pub content: Option<Rect>,
+    /// The expanded information, while it is shown.
     pub expanded: Option<Rect>,
+    pub progress: Option<Rect>,
     pub verification: Option<Rect>,
+    pub expander: Option<Rect>,
     pub radios: Vec<Rect>,
+    /// The command links.
+    pub links: Vec<Rect>,
+    /// The buttons of the row.
     pub buttons: Vec<Rect>,
+    pub footer_icon: Option<Rect>,
     pub footer: Option<Rect>,
+}
+
+/// What of a dialog is there besides what its configuration says: its
+/// icons, and whether its expanded information is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub icon: bool,
+    pub footer_icon: bool,
+    pub open: bool,
 }
 
 /// The margin round the dialog's parts, and between its icon and its
@@ -384,6 +517,17 @@ const RADIO_PITCH: i32 = 22;
 /// The verification box: this much wider than its label, this high.
 const CHECK_PADDING: i32 = 29;
 const CHECK_HEIGHT: i32 = 20;
+/// The expander: as much wider than the wider of its two labels, this
+/// high.
+const EXPANDER_HEIGHT: i32 = 21;
+const BAR_HEIGHT: i32 = 15;
+/// A command link without a note; with one it is a pixel and the note's
+/// lines higher (57 with a line, 72 with two).
+const LINK_HEIGHT: i32 = 41;
+/// The footer's icon, 2 further in than the texts, and where the
+/// footer's text begins beside it.
+const FOOTER_ICON: i32 = 16;
+const FOOTER_TEXT: i32 = 35;
 /// Between what is at the left of the buttons' row and the buttons.
 const ROW_GAP: i32 = 22;
 /// The client area is this wide at 96 dpi unless the buttons need more
@@ -410,82 +554,150 @@ pub fn button_widths(labels: &[i32]) -> Vec<i32> {
     widths
 }
 
-/// Lay a dialog out as Windows does at 96 dpi (#907; `taskdlg.c`, runs
-/// 50480684908 to 50482663237, testdata/taskdialog-windows.txt):
+/// Lay a dialog out as Windows does at 96 dpi (#907, #906; `taskdlg.c`,
+/// runs 50480684908 to 50482663237, testdata/taskdialog-windows.txt):
 /// `measure(text, main instruction's font, room)` is a text's size
 /// wrapped into `room` pixels.
 ///
 /// - the icon, 32 square, 10 from the left and the top; the texts 10
 ///   right of it (10 from the left without one) and 10 from the right;
 /// - the main instruction 10 from the top, the content 15 below it (15
-///   from the top without a main instruction), the radio buttons 15
-///   below that, 10 further in and 10 further from the right, 17 high
-///   and 22 apart; the panel ends 15 below the last of them, and no
-///   less than 10 below the icon;
+///   from the top without a main instruction); with an expander that
+///   opens here, 10 and, while it is open, the expanded information;
+///   the progress bar 15 below, 15 high; the radio buttons 15 below (10
+///   below the bar), 10 further in and 10 further from the right, 17
+///   high and 22 apart; the command links 15 below, one under another;
+///   the panel ends 15 below the last of them (10 below the bar or the
+///   links), and no less than 10 below the icon;
 /// - the row of buttons 9 below that and 9 above the end of its panel,
-///   23 high, at the right, 6 apart (`button_widths`); the verification
-///   box at the left of the row, its label and 29 wide, 20 high;
-/// - the footer 11 below the row's panel and 9 above the end;
+///   23 high, at the right, 6 apart (`button_widths`); at the left of
+///   the row the verification box, its label and 29 wide, 20 high, 1
+///   below the buttons' top, or the expander, 21 high, there; with both
+///   the expander at the buttons' top and the box under it, and the
+///   panel ends 9 below the box; no row without anything in it;
+/// - the footer 11 below the row's panel and 9 above the end, beside
+///   its icon (16 square, 12 from the left; the text 35 from it);
+/// - with TDF_EXPAND_FOOTER_AREA the expanded information below all
+///   that, 11 below and 9 above the end;
 /// - the client area 350 wide, cxWidth dialog units of 2 pixels if the
-///   program gives one, or what the row needs: 10, the verification box,
-///   22, the buttons, 10.
-pub fn layout(config: &Config, has_icon: bool, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32)) -> Layout {
+///   program gives one, or what the row needs: 10, the wider of the
+///   verification box and the expander, 22, the buttons, 10.
+///
+/// Windows makes some dialogs wider for reasons not found (with command
+/// links 540, 531 and 410, with TDF_SIZE_TO_CONTENT, and the run's
+/// dialog 118, 383): those are 350 here. A command link's note is
+/// wrapped here into the link's width less 40, which is not measured.
+pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32)) -> Layout {
     let single = |text: &[u16]| measure(text, false, i32::MAX).0;
-    let labels: Vec<i32> = config.all_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
+    let labels: Vec<i32> = config.row_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
     let widths = button_widths(&labels);
-    let row: i32 = widths.iter().sum::<i32>() + BUTTON_GAP * (widths.len() as i32 - 1);
+    let row: i32 = widths.iter().sum::<i32>() + BUTTON_GAP * (widths.len() as i32 - 1).max(0);
     let check = if config.verification.is_empty() { 0 } else { single(&label_shown(&config.verification)) + CHECK_PADDING };
+    let expander = if config.expanded.is_empty() {
+        0
+    } else {
+        let (collapsed, expanded) = config.expander_labels();
+        single(&label_shown(&collapsed)).max(single(&label_shown(&expanded))) + CHECK_PADDING
+    };
+    let below = config.flags & TDF_EXPAND_FOOTER_AREA != 0;
     let wanted = if config.width != 0 { config.width as i32 * 2 } else { CLIENT_WIDTH };
-    let client_w = wanted.max(MARGIN + check + ROW_GAP + row + MARGIN);
-    let left = if has_icon { MARGIN + ICON + MARGIN } else { MARGIN };
+    let client_w = wanted.max(MARGIN + check.max(expander) + ROW_GAP + row + MARGIN);
+    let left = if shown.icon { MARGIN + ICON + MARGIN } else { MARGIN };
     let room = client_w - left - MARGIN;
-    let mut out = Layout { icon: has_icon.then(|| Rect::sized(MARGIN, MARGIN, ICON, ICON)), ..Layout::default() };
-    let block = |text: &[u16], big: bool, y: i32| -> Rect { Rect::sized(left, y, room, if text.is_empty() { 0 } else { measure(text, big, room).1 }) };
+    let mut out = Layout { icon: shown.icon.then(|| Rect::sized(MARGIN, MARGIN, ICON, ICON)), ..Layout::default() };
+    let block = |text: &[u16], big: bool, x: i32, y: i32| -> Rect {
+        let room = client_w - x - MARGIN;
+        Rect::sized(x, y, room, if text.is_empty() { 0 } else { measure(text, big, room).1 })
+    };
     let mut y = MARGIN;
     if !config.main.is_empty() {
-        let rect = block(&config.main, true, y);
+        let rect = block(&config.main, true, left, y);
         y = rect.bottom + GAP;
         out.main = Some(rect);
     } else {
         y += 5;
     }
     // (Without content its place is still there, nothing high.)
-    let content = block(&config.content, false, y);
+    let content = block(&config.content, false, left, y);
     y = content.bottom;
     out.content = (!config.content.is_empty()).then_some(content);
-    // The expanded information 10 below the content.
-    if !config.expanded.is_empty() {
-        let rect = block(&config.expanded, false, y + MARGIN);
+    if expander > 0 && !below {
+        y += MARGIN;
+        if shown.open {
+            let rect = block(&config.expanded, false, left, y);
+            y = rect.bottom;
+            out.expanded = Some(rect);
+        }
+    }
+    // What the next part is below the last, and the panel's end below
+    // the last of all.
+    let (mut gap, mut end) = (GAP, GAP);
+    if config.bar().is_some() {
+        let rect = Rect::sized(left, y + GAP, room, BAR_HEIGHT);
         y = rect.bottom;
-        out.expanded = Some(rect);
+        out.progress = Some(rect);
+        (gap, end) = (MARGIN, MARGIN);
     }
     if !config.radios.is_empty() {
-        y += GAP;
+        y += gap;
         for _ in &config.radios {
             out.radios.push(Rect::sized(left + MARGIN, y, room - 2 * MARGIN, RADIO_HEIGHT));
             y += RADIO_PITCH;
         }
         y -= RADIO_PITCH - RADIO_HEIGHT;
+        (gap, end) = (GAP, GAP);
     }
-    y += GAP;
-    if has_icon {
+    if config.links() {
+        y += gap;
+        for (_, label) in &config.buttons {
+            let note = label.iter().position(|&u| u == u16::from(b'\n')).map(|at| &label[at + 1..]).filter(|note| !note.is_empty());
+            let height = LINK_HEIGHT + note.map_or(0, |note| 1 + measure(note, false, room - 40).1);
+            out.links.push(Rect::sized(left, y, room, height));
+            y += height;
+        }
+        end = MARGIN;
+    }
+    y += end;
+    if shown.icon {
         y = y.max(MARGIN + ICON + MARGIN);
     }
     // The row's panel.
-    y += ROW_MARGIN;
-    if check > 0 {
-        out.verification = Some(Rect::sized(MARGIN, y + (BUTTON_HEIGHT - CHECK_HEIGHT) / 2, check, CHECK_HEIGHT));
+    if !widths.is_empty() || check > 0 || expander > 0 {
+        let top = y + ROW_MARGIN;
+        let mut bottom = if widths.is_empty() { top } else { top + BUTTON_HEIGHT };
+        if expander > 0 {
+            let rect = Rect::sized(MARGIN, top + i32::from(check == 0), expander, EXPANDER_HEIGHT);
+            bottom = bottom.max(rect.bottom);
+            out.expander = Some(rect);
+        }
+        if check > 0 {
+            let rect = Rect::sized(MARGIN, out.expander.map_or(top + 1, |e| e.bottom), check, CHECK_HEIGHT);
+            bottom = bottom.max(rect.bottom);
+            out.verification = Some(rect);
+        }
+        let mut x = client_w - MARGIN - row;
+        for width in widths {
+            out.buttons.push(Rect::sized(x, top, width, BUTTON_HEIGHT));
+            x += width + BUTTON_GAP;
+        }
+        y = bottom + ROW_MARGIN;
     }
-    let mut x = client_w - MARGIN - row;
-    for width in widths {
-        out.buttons.push(Rect::sized(x, y, width, BUTTON_HEIGHT));
-        x += width + BUTTON_GAP;
-    }
-    y += BUTTON_HEIGHT + ROW_MARGIN;
     if !config.footer.is_empty() {
-        let (_, height) = measure(&config.footer, false, client_w - 2 * MARGIN);
-        out.footer = Some(Rect::sized(MARGIN, y + ROW_MARGIN + 2, client_w - 2 * MARGIN, height));
-        y += ROW_MARGIN + 2 + height + ROW_MARGIN;
+        let top = y + ROW_MARGIN + 2;
+        let rect = block(&config.footer, false, if shown.footer_icon { FOOTER_TEXT } else { MARGIN }, top);
+        let mut bottom = rect.bottom;
+        if shown.footer_icon {
+            let icon = Rect::sized(MARGIN + 2, top, FOOTER_ICON, FOOTER_ICON);
+            bottom = bottom.max(icon.bottom);
+            out.footer_icon = Some(icon);
+        }
+        out.footer = Some(rect);
+        y = bottom + ROW_MARGIN;
+    }
+    if expander > 0 && below && shown.open {
+        let rect = block(&config.expanded, false, MARGIN, y + ROW_MARGIN + 2);
+        y = rect.bottom + ROW_MARGIN;
+        out.expanded = Some(rect);
     }
     out.client = (client_w, y);
     out
@@ -531,10 +743,272 @@ pub fn place(work: Rect, over: Option<Rect>, size: (i32, i32), frame: (i32, i32)
     (x.max(work.left), y.max(work.top))
 }
 
+/// The icon `value` names, as pszMainIcon and pszFooterIcon do: an icon
+/// handle (`handle`: TDF_USE_HICON_*), a TD_*_ICON, or a resource of
+/// the program's; 0 without one.
+fn icon_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: &Config, value: u32, handle: bool) -> u32 {
+    if handle {
+        value
+    } else if let Some(id) = stock_icon(value) {
+        user::load_icon(ctx, memory, 0, id)
+    } else if value != 0 && config.instance != 0 {
+        user::load_icon(ctx, memory, config.instance, value)
+    } else {
+        0
+    }
+}
+
+/// The dialog's styles for a configuration (`taskdlg.c`: 96C00284 and
+/// 00010101 shown): DS_SETFOREGROUND | DS_MODALFRAME | DS_3DLOOK,
+/// WS_EX_CONTROLPARENT | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME; a close
+/// box only where closing cancels, or with the minimize box of
+/// TDF_CAN_BE_MINIMIZED (96CA0284); TDF_RTL_LAYOUT is WS_EX_LAYOUTRTL
+/// (00410101).
+pub fn styles(config: &Config) -> (u32, u32) {
+    let minimize = config.flags & TDF_CAN_BE_MINIMIZED != 0;
+    let style = user::WS_POPUP
+        | user::WS_CAPTION
+        | user::WS_CLIPSIBLINGS
+        | user::WS_CLIPCHILDREN
+        | 0x284
+        | if config.cancellable() || minimize { user::WS_SYSMENU } else { 0 }
+        | if minimize { user::WS_MINIMIZEBOX } else { 0 };
+    let ex_style = user::WS_EX_DLGMODALFRAME | 0x0001_0100 | if config.flags & TDF_RTL_LAYOUT != 0 { user::rtl::WS_EX_LAYOUTRTL } else { 0 };
+    (style, ex_style)
+}
+
+/// The dialog's title: the program's name without one.
+fn title_of(ctx: &ApiContext, config: &Config) -> Vec<u16> {
+    if config.title.is_empty() {
+        let path = ctx.shared.borrow().program_path.clone();
+        let name = path.rsplit(|&c| c == b'\\').next().unwrap_or(&path).to_vec();
+        unicode::ansi_to_wide(&name)
+    } else {
+        config.title.clone()
+    }
+}
+
+/// Where the dialog's parts go now, and its texts wrapped as they were
+/// measured (a static breaks lines at line feeds): content, expanded
+/// information, footer, main instruction.
+fn plan_of(ctx: &ApiContext, task: &Task) -> (Layout, [Vec<u16>; 4]) {
+    let (config, shell, big) = (&task.config, controls::shell_dialog_font(ctx), task.font);
+    let hdc = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Memory);
+    let font = |main: bool| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = if main { big } else { shell };
+        }
+    };
+    let measure = |text: &[u16], main: bool, room: i32| -> (i32, i32) {
+        font(main);
+        let extent = |units: &[u16]| controls::label_extent(ctx, hdc, units);
+        let wrapped = controls::wrap_text(|units| extent(units).0, text, room);
+        let lines: Vec<&[u16]> = wrapped.split(|&u| u == u16::from(b'\n')).collect();
+        (lines.iter().map(|l| extent(l).0).max().unwrap_or(0), extent(&[u16::from(b'X')]).1.max(1) * lines.len() as i32)
+    };
+    let shown = Shown { icon: task.icons.0 != 0, footer_icon: task.icons.1 != 0, open: task.open };
+    let plan = layout(config, shown, &measure);
+    let wrap = |text: &[u16], main: bool, rect: Option<Rect>| -> Vec<u16> {
+        font(main);
+        controls::wrap_text(|units| controls::label_extent(ctx, hdc, units).0, text, rect.map_or(i32::MAX, |r| r.width()))
+    };
+    let texts = [wrap(&config.content, false, plan.content), wrap(&config.expanded, false, plan.expanded), wrap(&config.footer, false, plan.footer), wrap(&config.main, true, plan.main)];
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    (plan, texts)
+}
+
+/// Make the controls of the dialog's page as its `Task` says (its
+/// configuration, whether it is expanded, what is chosen and turned off,
+/// its progress bar's state), the dialog as big as they need and where
+/// it is.
+fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
+    let Some(mut task) = with_task(ctx, dialog, |t| t.clone()) else { return };
+    let (plan, texts) = plan_of(ctx, &task);
+    let config = &task.config;
+    let (style, ex_style) = ctx.shared.borrow().gui.window(dialog).map_or((0, 0), |w| (w.style, w.ex_style));
+    let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
+    // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
+    user::set_window_pos(ctx, memory, dialog, 0, 0, 0, plan.client.0 + l + r, plan.client.1 + t + b, 0x2 | 0x4 | 0x10);
+    let named = |units: &[u16]| (unicode::ansi_per_unit(units), Some(units.to_vec()));
+    let child = |memory: &mut dyn GuestMemory, class: &str, label: &[u16], style: u32, rect: Rect, id: u32| -> u32 {
+        user::create_window(
+            ctx,
+            memory,
+            user::CreateParams {
+                class: class.into(),
+                title: named(label).0,
+                title_wide: named(label).1,
+                wide: true,
+                style: user::WS_CHILD | user::WS_VISIBLE | style,
+                x: rect.left,
+                y: rect.top,
+                width: rect.width(),
+                height: rect.height(),
+                parent: dialog,
+                menu: id,
+                ..user::CreateParams::default()
+            },
+        )
+    };
+    // SS_ICON; the footer's stretched into its 16 pixels
+    // (SS_REALSIZECONTROL).
+    for (rect, icon, style) in [(plan.icon, task.icons.0, 0x3), (plan.footer_icon, task.icons.1, 0x43)] {
+        if let Some(rect) = rect {
+            let control = child(memory, "Static", &[], style, rect, 20);
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+                window.control.check = icon;
+            }
+        }
+    }
+    // SS_NOPREFIX: the texts are shown as they are.
+    let mut elements = [0u32; 4];
+    for (index, rect) in [plan.content, plan.expanded, plan.footer, plan.main].into_iter().enumerate() {
+        if let Some(rect) = rect {
+            elements[index] = child(memory, "Static", &texts[index], 0x80, rect, 0xFFFF);
+        }
+    }
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(elements[3]) {
+        window.font = task.font;
+    }
+    // PBS_MARQUEE while it is one.
+    let bar = plan.progress.map_or(0, |rect| child(memory, "msctls_progress32", &[], if task.progress.marquee { 0x8 } else { 0 }, rect, 0));
+    let mut radios = Vec::new();
+    for (index, ((id, label), rect)) in config.radios.iter().zip(&plan.radios).enumerate() {
+        // BS_AUTORADIOBUTTON | BS_MULTILINE | BS_TOP (Windows' 2409),
+        // the first of its group.
+        let control = child(memory, "Button", label, 0x2409 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
+        radios.push((*id, control));
+    }
+    let default = config.default_button();
+    let mut buttons = Vec::new();
+    // The command links: BS_COMMANDLINK | BS_MULTILINE, BS_DEFCOMMANDLINK
+    // for the default one (Windows' 200E and 200F).
+    for (index, ((id, label), rect)) in config.buttons.iter().zip(&plan.links).enumerate() {
+        let control = child(memory, "Button", label, 0x200E | WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        buttons.push((*id, control));
+    }
+    for (index, ((id, label), rect)) in config.row_buttons().iter().zip(&plan.buttons).enumerate() {
+        // BS_DEFPUSHBUTTON for the default one.
+        let control = child(memory, "Button", label, WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        buttons.push((*id, control));
+    }
+    let (collapsed, expanded) = config.expander_labels();
+    let expander = plan.expander.map_or(0, |rect| child(memory, "Button", if task.open { &expanded } else { &collapsed }, WS_TABSTOP, rect, EXPANDER));
+    // BS_AUTOCHECKBOX.
+    let verification = plan.verification.map_or(0, |rect| child(memory, "Button", &config.verification, 0x3 | WS_TABSTOP, rect, VERIFICATION));
+    for &(id, control) in &radios {
+        set_check(ctx, control, id == task.radio);
+    }
+    set_check(ctx, verification, task.verified);
+    for &(radio, id) in &task.disabled {
+        let list = if radio { &radios } else { &buttons };
+        if let Some(&(_, control)) = list.iter().find(|c| c.0 == id) {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+                window.disabled = true;
+            }
+        }
+    }
+    if bar != 0 {
+        // PBM_SETRANGE32, PBM_SETPOS.
+        user::send(ctx, memory, bar, 0x406, task.progress.low as u32, task.progress.high as u32);
+        user::send(ctx, memory, bar, 0x402, task.progress.pos as u32, 0);
+    }
+    (task.buttons, task.radios, task.verification, task.expander, task.bar, task.elements, task.plan) = (buttons, radios, verification, expander, bar, elements, plan);
+    with_task(ctx, dialog, |t| *t = task);
+    controls::use_shell_font(ctx, dialog);
+}
+
+/// What of the dialog a window is, to find it again once the dialog's
+/// controls have been made anew.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Button(u32),
+    Radio(u32),
+    Verification,
+    Expander,
+}
+
+impl Task {
+    fn part_of(&self, hwnd: u32) -> Option<Part> {
+        if hwnd == 0 {
+            None
+        } else if hwnd == self.verification {
+            Some(Part::Verification)
+        } else if hwnd == self.expander {
+            Some(Part::Expander)
+        } else if let Some(button) = self.buttons.iter().find(|b| b.1 == hwnd) {
+            Some(Part::Button(button.0))
+        } else {
+            self.radios.iter().find(|r| r.1 == hwnd).map(|r| Part::Radio(r.0))
+        }
+    }
+
+    fn window_of(&self, part: Part) -> u32 {
+        match part {
+            Part::Verification => self.verification,
+            Part::Expander => self.expander,
+            Part::Button(id) => self.buttons.iter().find(|b| b.0 == id).map_or(0, |b| b.1),
+            Part::Radio(id) => self.radios.iter().find(|r| r.0 == id).map_or(0, |r| r.1),
+        }
+    }
+}
+
+/// The dialog's controls made anew where they go now, the dialog's top
+/// left where it was (as Windows keeps it when its expander is pressed,
+/// an element's text is set or its page changes), and the focus on what
+/// had it.
+fn rebuild(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    let part = with_task(ctx, dialog, |t| t.part_of(focus)).flatten();
+    let old = user::children(&ctx.shared.borrow().gui, dialog);
+    for control in old {
+        user::destroy_window(ctx, memory, control);
+    }
+    build(ctx, memory, dialog);
+    let again = part.and_then(|part| with_task(ctx, dialog, |t| t.window_of(part))).unwrap_or(0);
+    if again != 0 {
+        user::set_focus(ctx, memory, again);
+    }
+}
+
+/// TDF_CALLBACK_TIMER's timer of the dialog, started or taken away, and
+/// its count from now.
+fn set_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
+    let wanted = with_task(ctx, dialog, |t| t.config.flags & TDF_CALLBACK_TIMER != 0).unwrap_or(false);
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    let now = shared.ticks();
+    shared.gui.timers.retain(|t| !(t.hwnd == dialog && t.id == TIMER));
+    if wanted {
+        shared.gui.timers.push(crate::win32::GuestTimer { hwnd: dialog, thread, id: TIMER, interval: TIMER_MS, proc_va: 0, due: now + u64::from(TIMER_MS) });
+    }
+    if let Some(task) = shared.gui.ext.get_mut::<TaskDialogs>().0.get_mut(&dialog) {
+        task.started = now;
+    }
+}
+
+/// A task for a configuration as its dialog opens (or its page is
+/// shown): nothing chosen yet.
+fn task_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config, font: u32) -> Task {
+    let icons = (
+        icon_of(ctx, memory, &config, config.icon, config.flags & TDF_USE_HICON_MAIN != 0),
+        // (No footer, no icon of it.)
+        if config.footer.is_empty() { 0 } else { icon_of(ctx, memory, &config, config.footer_icon, config.flags & TDF_USE_HICON_FOOTER != 0) },
+    );
+    Task {
+        open: config.flags & TDF_EXPANDED_BY_DEFAULT != 0,
+        verified: config.flags & TDF_VERIFICATION_FLAG_CHECKED != 0,
+        progress: Progress { marquee: config.bar() == Some(true), ..Progress::default() },
+        icons,
+        font,
+        config,
+        ..Task::default()
+    }
+}
+
 /// Make the dialog's windows (not shown yet) and tell its callback it is
 /// there; its window, 0 if it could not be made.
 pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u32 {
-    let shell = controls::shell_dialog_font(ctx);
     let big = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(crate::win32::gdi::LogFont {
         height: -16,
         width: 0,
@@ -548,59 +1022,14 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
         quality: 0,
         face: b"MS Shell Dlg 2".to_vec(),
     }));
-    let hdc = ctx.shared.borrow_mut().gdi.new_dc(crate::win32::gdi::DcTarget::Memory);
-    let measure = |text: &[u16], main: bool, room: i32| -> (i32, i32) {
-        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
-            dc.attrs.font = if main { big } else { shell };
-        }
-        let extent = |units: &[u16]| controls::label_extent(ctx, hdc, units);
-        let wrapped = controls::wrap_text(|units| extent(units).0, text, room);
-        let lines: Vec<&[u16]> = wrapped.split(|&u| u == u16::from(b'\n')).collect();
-        (lines.iter().map(|l| extent(l).0).max().unwrap_or(0), extent(&[u16::from(b'X')]).1.max(1) * lines.len() as i32)
-    };
-    let icon = if config.flags & TDF_USE_HICON_MAIN != 0 {
-        config.icon
-    } else if let Some(id) = stock_icon(config.icon) {
-        user::load_icon(ctx, memory, 0, id)
-    } else if config.icon != 0 && config.instance != 0 {
-        user::load_icon(ctx, memory, config.instance, config.icon)
-    } else {
-        0
-    };
-    let plan = layout(&config, icon != 0, &measure);
-    // Each text wrapped as it was measured (a static breaks lines at
-    // line feeds).
-    let wrap = |text: &[u16], main: bool, rect: Option<Rect>| -> Vec<u16> {
-        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
-            dc.attrs.font = if main { big } else { shell };
-        }
-        controls::wrap_text(|units| controls::label_extent(ctx, hdc, units).0, text, rect.map_or(i32::MAX, |r| r.width()))
-    };
-    let texts = [wrap(&config.content, false, plan.content), wrap(&config.expanded, false, plan.expanded), wrap(&config.footer, false, plan.footer), wrap(&config.main, true, plan.main)];
-    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
-
-    // Windows' styles (96C00284 and 00010101 shown; `taskdlg.c`):
-    // DS_SETFOREGROUND | DS_MODALFRAME | DS_3DLOOK, WS_EX_CONTROLPARENT |
-    // WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME; a close box only where
-    // closing cancels.
-    let style = user::WS_POPUP | user::WS_CAPTION | user::WS_CLIPSIBLINGS | user::WS_CLIPCHILDREN | 0x284 | if config.cancellable() { user::WS_SYSMENU } else { 0 };
-    let ex_style = user::WS_EX_DLGMODALFRAME | 0x0001_0100;
-    let (l, t, r, b) = user::nc_insets_for(style, ex_style, false);
-    let (w, h) = (plan.client.0 + l + r, plan.client.1 + t + b);
+    let (style, ex_style) = styles(&config);
     let owner_top = {
         let shared = ctx.shared.borrow();
         if config.owner != 0 { shared.gui.top_level_for(config.owner).unwrap_or(config.owner) } else { 0 }
     };
-    let (sw, sh) = ctx.shared.borrow().gui.screen;
-    let (x, y) = place(Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT), None, (w, h), (l, t));
-    let title = if config.title.is_empty() {
-        let path = ctx.shared.borrow().program_path.clone();
-        let name = path.rsplit(|&c| c == b'\\').next().unwrap_or(&path).to_vec();
-        unicode::ansi_to_wide(&name)
-    } else {
-        config.title.clone()
-    };
+    let title = title_of(ctx, &config);
     let named = |units: &[u16]| (unicode::ansi_per_unit(units), Some(units.to_vec()));
+    // (Its size and its place once its parts are known.)
     let dialog = user::create_window(
         ctx,
         memory,
@@ -611,10 +1040,10 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
             title_wide: named(&title).1,
             wide: true,
             style,
-            x,
-            y,
-            width: w,
-            height: h,
+            x: 0,
+            y: 0,
+            width: CLIENT_WIDTH,
+            height: 100,
             parent: owner_top,
             ..user::CreateParams::default()
         },
@@ -640,64 +1069,21 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
             }
         }
     }
-    let child = |memory: &mut dyn GuestMemory, class: &str, label: &[u16], style: u32, rect: Rect, id: u32| -> u32 {
-        user::create_window(
-            ctx,
-            memory,
-            user::CreateParams {
-                class: class.into(),
-                title: named(label).0,
-                title_wide: named(label).1,
-                wide: true,
-                style: user::WS_CHILD | user::WS_VISIBLE | style,
-                x: rect.left,
-                y: rect.top,
-                width: rect.width(),
-                height: rect.height(),
-                parent: dialog,
-                menu: id,
-                ..user::CreateParams::default()
-            },
-        )
-    };
-    if let Some(rect) = plan.icon {
-        let control = child(memory, "Static", &[], 0x3, rect, 20); // SS_ICON
-        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
-            window.control.check = icon;
-        }
-    }
-    // SS_NOPREFIX: the texts are shown as they are.
-    let mut elements = [0u32; 4];
-    for (index, rect) in [plan.content, plan.expanded, plan.footer, plan.main].into_iter().enumerate() {
-        if let Some(rect) = rect {
-            elements[index] = child(memory, "Static", &texts[index], 0x80, rect, 0xFFFF);
-        }
-    }
-    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(elements[3]) {
-        window.font = big;
-    }
     let first_radio = config.first_radio();
-    let mut radios = Vec::new();
-    for (index, ((id, label), rect)) in config.radios.iter().zip(&plan.radios).enumerate() {
-        // BS_AUTORADIOBUTTON | BS_MULTILINE | BS_TOP (Windows' 2409),
-        // the first of its group.
-        let control = child(memory, "Button", label, 0x2409 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
-        radios.push((*id, control));
-    }
-    let default = config.default_button();
-    let mut buttons = Vec::new();
-    for (index, ((id, label), rect)) in config.all_buttons().iter().zip(&plan.buttons).enumerate() {
-        // BS_DEFPUSHBUTTON for the default one.
-        let control = child(memory, "Button", label, WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
-        buttons.push((*id, control));
-    }
-    // BS_AUTOCHECKBOX.
-    let verification = plan.verification.map_or(0, |rect| child(memory, "Button", &config.verification, 0x3 | WS_TABSTOP, rect, VERIFICATION));
-    let verified = config.flags & TDF_VERIFICATION_FLAG_CHECKED != 0;
-    let task = Task { config, buttons, radios, verification, elements, radio: 0, verified, font: big };
+    let over = (config.flags & TDF_POSITION_RELATIVE_TO_WINDOW != 0 && config.owner != 0).then(|| user::window_screen_rect(&ctx.shared.borrow().gui, config.owner));
+    let task = task_for(ctx, memory, config, big);
     ctx.shared.borrow_mut().gui.ext.get_mut::<TaskDialogs>().0.insert(dialog, task);
-    set_check(ctx, verification, verified);
-    controls::use_shell_font(ctx, dialog);
+    build(ctx, memory, dialog);
+    let (sw, sh, w, h) = {
+        let shared = ctx.shared.borrow();
+        let (w, h) = shared.gui.window(dialog).map_or((0, 0), |w| (w.width, w.height));
+        (shared.gui.screen.0, shared.gui.screen.1, w, h)
+    };
+    let (l, t, _, _) = user::nc_insets_for(style, ex_style, false);
+    let (x, y) = place(Rect::new(0, 0, sw, sh - user::TASKBAR_HEIGHT), over, (w, h), (l, t));
+    // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE.
+    user::set_window_pos(ctx, memory, dialog, 0, x, y, 0, 0, 0x1 | 0x4 | 0x10);
+    set_timer(ctx, memory, dialog);
     tell(ctx, memory, dialog, TDN_DIALOG_CONSTRUCTED, 0);
     tell(ctx, memory, dialog, TDN_CREATED, 0);
     if first_radio != 0 {
@@ -705,6 +1091,42 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
         tell(ctx, memory, dialog, TDN_RADIO_BUTTON_CLICKED, first_radio);
     }
     dialog
+}
+
+/// TDM_NAVIGATE_PAGE: the dialog shows another configuration's page, its
+/// top left where it was; its callback hears TDN_DIALOG_CONSTRUCTED now
+/// and TDN_NAVIGATED once the message has been answered (`taskdlg.c`:
+/// "7(0) 0(0) 6(200) 7(0)" as the message answers, then "1(0)"; no
+/// TDN_CREATED and no TDN_DESTROYED).
+fn navigate(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, config: Config) {
+    let Some(font) = with_task(ctx, dialog, |t| t.font) else { return };
+    let (style, ex_style) = styles(&config);
+    let title = String::from_utf16_lossy(&title_of(ctx, &config));
+    let old = user::children(&ctx.shared.borrow().gui, dialog);
+    for control in old {
+        user::destroy_window(ctx, memory, control);
+    }
+    let task = task_for(ctx, memory, config, font);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(window) = shared.gui.window_mut(dialog) {
+            (window.style, window.ex_style) = (style | (window.style & user::WS_VISIBLE), ex_style);
+            crate::win32::kobj::with(|k| k.set_top_level_title(dialog, &title));
+            window.title = title;
+            window.nc_dirty = true;
+        }
+        shared.gui.ext.get_mut::<TaskDialogs>().0.insert(dialog, task);
+    }
+    build(ctx, memory, dialog);
+    set_timer(ctx, memory, dialog);
+    tell(ctx, memory, dialog, TDN_DIALOG_CONSTRUCTED, 0);
+    let (default, radio) = with_task(ctx, dialog, |t| (t.config.default_button(), t.config.first_radio())).unwrap_or((0, 0));
+    choose_radio(ctx, dialog, radio);
+    let focus = with_task(ctx, dialog, |t| t.window_of(Part::Button(default))).unwrap_or(0);
+    if focus != 0 {
+        user::set_focus(ctx, memory, focus);
+    }
+    user::post(ctx, dialog, NAVIGATED, 0, 0);
 }
 
 fn set_check(ctx: &ApiContext, control: u32, checked: bool) {
@@ -738,9 +1160,87 @@ fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u32) {
     controls::end_dialog_with(ctx, hwnd, id);
 }
 
+/// The expander pressed: the expanded information shown or hidden, the
+/// dialog as big as it now needs; the callback hears
+/// TDN_EXPANDO_BUTTON_CLICKED with whether it is shown.
+fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some(open) = with_task(ctx, hwnd, |t| {
+        t.open = !t.open;
+        t.open
+    }) else {
+        return;
+    };
+    rebuild(ctx, memory, hwnd);
+    tell(ctx, memory, hwnd, TDN_EXPANDO_BUTTON_CLICKED, u32::from(open));
+}
+
+/// The progress bar's messages (`taskdlg.c`, dialogs 19 and 20): what
+/// each answers.
+fn progress(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, task: &Task, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    if task.bar == 0 {
+        return 0;
+    }
+    let (bar, mut now) = (task.bar, task.progress);
+    let answer = match msg {
+        // The range before, MAKELPARAM(low, high); the position stays
+        // in the new one.
+        TDM_SET_PROGRESS_BAR_RANGE => {
+            let before = (now.low as u32 & 0xFFFF) | (now.high as u32 & 0xFFFF) << 16;
+            (now.low, now.high) = ((lparam & 0xFFFF) as i32, (lparam >> 16) as i32);
+            now.pos = now.pos.clamp(now.low, now.high.max(now.low));
+            user::send(ctx, memory, bar, 0x406, now.low as u32, now.high as u32);
+            user::send(ctx, memory, bar, 0x402, now.pos as u32, 0);
+            before
+        }
+        // The position before; a marquee's stays.
+        TDM_SET_PROGRESS_BAR_POS => {
+            let before = now.pos as u32;
+            if !now.marquee {
+                now.pos = (wparam as i32).clamp(now.low, now.high.max(now.low));
+                user::send(ctx, memory, bar, 0x402, now.pos as u32, 0);
+            }
+            before
+        }
+        // The state before.
+        TDM_SET_PROGRESS_BAR_STATE => {
+            let before = now.state;
+            now.state = wparam;
+            user::send(ctx, memory, bar, 0x410, wparam, 0);
+            before
+        }
+        // PBS_MARQUEE on or off; one turned on starts at the range's
+        // low end.
+        TDM_SET_MARQUEE_PROGRESS_BAR => {
+            now.marquee = wparam != 0;
+            if now.marquee {
+                now.pos = now.low;
+                user::send(ctx, memory, bar, 0x402, now.pos as u32, 0);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(bar) {
+                window.style = (window.style & !0x8) | if now.marquee { 0x8 } else { 0 };
+            }
+            user::invalidate(&mut shared.gui, bar, None, true, false);
+            0
+        }
+        // PBM_SETMARQUEE.
+        _ => {
+            user::send(ctx, memory, bar, 0x40A, wparam, lparam);
+            1
+        }
+    };
+    with_task(ctx, hwnd, |t| t.progress = now);
+    answer
+}
+
 /// The task dialog's dialog procedure.
 pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let Some(task) = with_task(ctx, hwnd, |t| t.clone()) else { return 0 };
+    // What a message of the dialog's own answers (DWLP_MSGRESULT).
+    let answer = |value: u32| -> u32 {
+        controls::set_msg_result(ctx, hwnd, value);
+        1
+    };
     match msg {
         WM_COMMAND if wparam >> 16 == 0 => {
             let id = wparam & 0xFFFF;
@@ -751,6 +1251,8 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
                 let checked = is_checked(ctx, task.verification);
                 with_task(ctx, hwnd, |t| t.verified = checked);
                 tell(ctx, memory, hwnd, TDN_VERIFICATION_CLICKED, u32::from(checked));
+            } else if id == EXPANDER && task.expander != 0 {
+                expand(ctx, memory, hwnd);
             } else if task.buttons.iter().any(|b| b.0 == id) || id == IDCANCEL && task.config.cancellable() {
                 click(ctx, memory, hwnd, id);
             }
@@ -763,9 +1265,42 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             }
             1
         }
+        // TDF_CALLBACK_TIMER: the callback hears how long the dialog has
+        // been there, in milliseconds, about every 200 of them
+        // (`taskdlg.c`: 250, 407, 610, 813, 1016); S_FALSE starts the
+        // count again (then 203, 406).
+        WM_TIMER if u64::from(wparam) == TIMER && task.config.flags & TDF_CALLBACK_TIMER != 0 => {
+            let now = ctx.shared.borrow().ticks();
+            if tell(ctx, memory, hwnd, TDN_TIMER, now.wrapping_sub(task.started) as u32) == 1 {
+                let now = ctx.shared.borrow().ticks();
+                with_task(ctx, hwnd, |t| t.started = now);
+            }
+            1
+        }
+        // F1.
+        WM_HELP => {
+            tell(ctx, memory, hwnd, TDN_HELP, 0);
+            answer(0)
+        }
+        NAVIGATED => {
+            tell(ctx, memory, hwnd, TDN_NAVIGATED, 0);
+            // (As a dialog that opens tells of its radio button after
+            // TDN_CREATED; not measured for a page.)
+            if task.radio != 0 {
+                tell(ctx, memory, hwnd, TDN_RADIO_BUTTON_CLICKED, task.radio);
+            }
+            1
+        }
+        TDM_NAVIGATE_PAGE => {
+            if let Some(config) = read_config(ctx, memory, lparam) {
+                navigate(ctx, memory, hwnd, config);
+            }
+            answer(0)
+        }
+        // (A button turned off is clicked all the same.)
         TDM_CLICK_BUTTON => {
             click(ctx, memory, hwnd, wparam);
-            1
+            answer(0)
         }
         // (Windows tells of it twice.)
         TDM_CLICK_RADIO_BUTTON => {
@@ -773,7 +1308,7 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
                 tell(ctx, memory, hwnd, TDN_RADIO_BUTTON_CLICKED, wparam);
                 tell(ctx, memory, hwnd, TDN_RADIO_BUTTON_CLICKED, wparam);
             }
-            1
+            answer(0)
         }
         TDM_CLICK_VERIFICATION => {
             if task.verification != 0 {
@@ -784,31 +1319,77 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
                 }
                 tell(ctx, memory, hwnd, TDN_VERIFICATION_CLICKED, u32::from(wparam != 0));
             }
-            1
+            answer(0)
         }
         TDM_ENABLE_BUTTON | TDM_ENABLE_RADIO_BUTTON => {
-            let list = if msg == TDM_ENABLE_BUTTON { &task.buttons } else { &task.radios };
+            let radio = msg == TDM_ENABLE_RADIO_BUTTON;
+            let list = if radio { &task.radios } else { &task.buttons };
             if let Some(&(_, control)) = list.iter().find(|b| b.0 == wparam) {
                 let mut shared = ctx.shared.borrow_mut();
                 if let Some(window) = shared.gui.window_mut(control) {
                     window.disabled = lparam == 0;
                 }
                 user::invalidate(&mut shared.gui, control, None, true, false);
+                if let Some(task) = shared.gui.ext.get_mut::<TaskDialogs>().0.get_mut(&hwnd) {
+                    task.disabled.retain(|&d| d != (radio, wparam));
+                    if lparam == 0 {
+                        task.disabled.push((radio, wparam));
+                    }
+                }
             }
-            1
+            answer(0)
+        }
+        TDM_SET_PROGRESS_BAR_RANGE | TDM_SET_PROGRESS_BAR_POS | TDM_SET_PROGRESS_BAR_STATE | TDM_SET_MARQUEE_PROGRESS_BAR | TDM_SET_PROGRESS_BAR_MARQUEE => {
+            let value = progress(ctx, memory, hwnd, &task, msg, wparam, lparam);
+            answer(value)
         }
         // (TDE_CONTENT, TDE_EXPANDED_INFORMATION, TDE_FOOTER,
-        // TDE_MAIN_INSTRUCTION; the text in the room the element has.)
-        TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT => {
-            let control = task.elements.get(wparam as usize).copied().unwrap_or(0);
-            let units = text(ctx, memory, task.config.instance, u64::from(lparam));
-            let mut shared = ctx.shared.borrow_mut();
-            if let Some(window) = shared.gui.window_mut(control) {
-                window.title = String::from_utf16_lossy(&units);
+        // TDE_MAIN_INSTRUCTION.) TDM_SET_ELEMENT_TEXT lays the dialog out
+        // again for the new text, where it is; TDM_UPDATE_ELEMENT_TEXT
+        // puts the text in the room the element has.
+        TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT if wparam < 4 => {
+            let mut units = text(ctx, memory, task.config.instance, u64::from(lparam));
+            if task.config.flags & TDF_ENABLE_HYPERLINKS != 0 && wparam != 3 {
+                units = without_links(&units);
             }
-            user::invalidate(&mut shared.gui, control, None, true, false);
-            1
+            let changed = with_task(ctx, hwnd, |t| {
+                let element = [&mut t.config.content, &mut t.config.expanded, &mut t.config.footer, &mut t.config.main];
+                *element.into_iter().nth(wparam as usize).unwrap() = units.clone();
+                t.clone()
+            });
+            let Some(changed) = changed else { return answer(0) };
+            let (plan, texts) = plan_of(ctx, &changed);
+            if msg == TDM_SET_ELEMENT_TEXT && plan != task.plan {
+                rebuild(ctx, memory, hwnd);
+            } else {
+                let control = task.elements[wparam as usize];
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some(window) = shared.gui.window_mut(control) {
+                    window.title = String::from_utf16_lossy(&texts[wparam as usize]);
+                }
+                user::invalidate(&mut shared.gui, control, None, true, false);
+            }
+            answer(0)
         }
+        // TDIE_ICON_MAIN, TDIE_ICON_FOOTER: the icon as the dialog was
+        // given one, a handle if its was.
+        TDM_UPDATE_ICON => {
+            let main = wparam == 0;
+            let flag = if main { TDF_USE_HICON_MAIN } else { TDF_USE_HICON_FOOTER };
+            let handle = task.config.flags & flag != 0;
+            let icon = if !main && task.config.footer.is_empty() { 0 } else { icon_of(ctx, memory, &task.config, lparam, handle) };
+            with_task(ctx, hwnd, |t| {
+                if main {
+                    (t.config.icon, t.icons.0) = (lparam, icon);
+                } else {
+                    (t.config.footer_icon, t.icons.1) = (lparam, icon);
+                }
+            });
+            rebuild(ctx, memory, hwnd);
+            answer(0)
+        }
+        // (No shield on a button here.)
+        TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT | TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE => answer(0),
         _ => 0,
     }
 }
@@ -864,6 +1445,8 @@ mod tests {
         memory: Sparse,
         seen: Vec<(u32, u32)>,
         refuse: u32,
+        /// Answer TDN_TIMER with S_FALSE.
+        restart: bool,
     }
 
     impl GuestMemory for Program {
@@ -888,6 +1471,9 @@ mod tests {
                 self.refuse -= 1;
                 return Some(1);
             }
+            if args[1] as u32 == TDN_TIMER && self.restart {
+                return Some(1);
+            }
             Some(0)
         }
     }
@@ -905,7 +1491,7 @@ mod tests {
             shared.x64 = ptr_size == 8;
             shared.gui.screen = (1024, 768);
         }
-        (ctx, Program { memory: Sparse::new(ptr_size), seen: Vec::new(), refuse: 0 })
+        (ctx, Program { memory: Sparse::new(ptr_size), seen: Vec::new(), refuse: 0, restart: false })
     }
 
     fn units(text: &str) -> Vec<u16> {
@@ -1007,13 +1593,13 @@ mod tests {
                 (200, false),
                 (strings[3], true),
                 (0, true),
-                (0, true),
-                (0, true),
-                (0, true),
+                (strings[0], true),
+                (strings[1], true),
+                (0xFFFD, true),
                 (strings[4], true),
                 (CALLBACK, true),
                 (DATA, true),
-                (0, false),
+                (250, false),
             ];
             for (value, pointer) in fields {
                 put(&mut p, value, pointer);
@@ -1027,6 +1613,7 @@ mod tests {
             assert_eq!((config.default_button, config.default_radio), (101, 200));
             assert_eq!(config.radios, [(200, units("Radio"))]);
             assert_eq!(config.callback, CALLBACK);
+            assert_eq!((config.expanded_label, config.collapsed_label, config.footer_icon, config.width), (units("Title"), units("Main"), 0xFFFD, 250));
             assert_eq!(config.data, if ptr == 8 { DATA } else { DATA & 0xFFFF_FFFF }, "{ptr}: lpCallbackData pointer-sized");
             // Another cbSize, and no structure.
             p.write_u32(AT, config_size(ptr) - 4).unwrap();
@@ -1098,7 +1685,7 @@ mod tests {
     #[test]
     fn a_task_dialog_lays_its_parts_out_as_windows_does() {
         let at = |r: Rect| (r.left, r.top, r.width(), r.height());
-        let plan = layout(&guests(), true, &windows_measure);
+        let plan = layout(&guests(), Shown { icon: true, ..Shown::default() }, &windows_measure);
         assert_eq!(plan.client, (350, 171));
         assert_eq!(plan.icon.map(at), Some((10, 10, 32, 32)));
         assert_eq!(plan.main.map(at), Some((52, 10, 288, 21)));
@@ -1107,47 +1694,47 @@ mod tests {
         assert_eq!(plan.verification.map(at), Some((10, 140, 117, 20)));
         assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(158, 139, 79, 23), (243, 139, 97, 23)]);
         assert_eq!(plan.footer, None);
-        let plan = layout(&Config { common: 0x1, ..guests() }, true, &windows_measure);
+        let plan = layout(&Config { common: 0x1, ..guests() }, Shown { icon: true, ..Shown::default() }, &windows_measure);
         assert_eq!(plan.client, (426, 171), "10, the verification box 117, 22, the buttons 267, 10");
         assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(149, 139, 79, 23), (234, 139, 97, 23), (337, 139, 79, 23)]);
         assert_eq!(plan.radios[0].width(), 344);
         // A main instruction alone (dialog 0), with content (1), with a
         // long one over long content (2), and a footer (10).
         let plain = Config { main: units("The main instruction"), ..Config::default() };
-        let plan = layout(&plain, false, &windows_measure);
+        let plan = layout(&plain, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.main.map(at), plan.content), ((350, 102), Some((10, 10, 330, 21)), None));
         assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(272, 70, 68, 23)]);
         let content = Config { content: units("The content of the dialog."), ..plain.clone() };
-        let plan = layout(&content, false, &windows_measure);
+        let plan = layout(&content, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.content.map(at)), ((350, 117), Some((10, 46, 330, 15))));
         let long = Config { main: units("A main instruction that is long enough"), content: units(LONG), ..Config::default() };
-        let plan = layout(&long, false, &windows_measure);
+        let plan = layout(&long, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.main.map(at), plan.content.map(at)), ((350, 183), Some((10, 10, 330, 42)), Some((10, 67, 330, 60))));
         assert_eq!(plan.buttons[0].top, 151);
-        let plan = layout(&Config { footer: units("The footer of the dialog."), ..content.clone() }, false, &windows_measure);
+        let plan = layout(&Config { footer: units("The footer of the dialog."), ..content.clone() }, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.footer.map(at), plan.buttons[0].top), ((350, 152), Some((10, 128, 330, 15)), 85));
         // An icon beside long content (dialog 4), and beside content
         // that ends above its end (117: the panel ends 10 below it).
-        let plan = layout(&Config { content: units(LONG), ..plain.clone() }, true, &windows_measure);
+        let plan = layout(&Config { content: units(LONG), ..plain.clone() }, Shown { icon: true, ..Shown::default() }, &windows_measure);
         assert_eq!((plan.client, plan.content.map(at), plan.buttons[0].top), ((350, 162), Some((52, 46, 288, 60)), 130));
-        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, true, &windows_measure);
+        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, Shown { icon: true, ..Shown::default() }, &windows_measure);
         assert_eq!((plan.client, plan.content.map(at), plan.buttons[0].top), ((350, 93), Some((52, 15, 288, 15)), 61));
         // No main instruction (115), nothing at all (116).
-        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, false, &windows_measure);
+        let plan = layout(&Config { content: units("The content of the dialog."), ..Config::default() }, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.content.map(at)), ((350, 86), Some((10, 15, 330, 15))));
-        assert_eq!(layout(&Config::default(), false, &windows_measure).client, (350, 71));
+        assert_eq!(layout(&Config::default(), Shown::default(), &windows_measure).client, (350, 71));
         // Radio buttons without content (112), cxWidth 250 (12), the six
         // common buttons (6) and four of the program's own (5).
-        let plan = layout(&Config { radios: vec![(200, units("One")), (201, units("Two"))], ..plain.clone() }, false, &windows_measure);
+        let plan = layout(&Config { radios: vec![(200, units("One")), (201, units("Two"))], ..plain.clone() }, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.buttons[0].top), ((350, 156), 124));
         assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(20, 61, 310, 17), (20, 83, 310, 17)]);
-        let plan = layout(&Config { width: 250, content: units(LONG), ..plain.clone() }, false, &windows_measure);
+        let plan = layout(&Config { width: 250, content: units(LONG), ..plain.clone() }, Shown::default(), &windows_measure);
         assert_eq!((plan.client, plan.content.map(at), at(plan.buttons[0])), ((500, 147), Some((10, 46, 480, 45)), (422, 115, 68, 23)));
-        let plan = layout(&Config { common: 0x3F, content: units("The content of the dialog."), ..plain.clone() }, false, &windows_measure);
+        let plan = layout(&Config { common: 0x3F, content: units("The content of the dialog."), ..plain.clone() }, Shown::default(), &windows_measure);
         assert_eq!(plan.client, (504, 117));
         assert_eq!(plan.buttons.iter().map(|r| (r.left, r.width())).collect::<Vec<_>>(), [(32, 72), (110, 72), (188, 72), (266, 72), (344, 72), (422, 72)]);
         let own = vec![(100, units("A")), (101, units("The first")), (102, units("The second")), (103, units("A much longer label of a button"))];
-        let plan = layout(&Config { buttons: own, ..plain }, false, &windows_measure);
+        let plan = layout(&Config { buttons: own, ..plain }, Shown::default(), &windows_measure);
         assert_eq!(plan.client, (520, 102));
         assert_eq!(plan.buttons.iter().map(|r| (r.left, r.width())).collect::<Vec<_>>(), [(32, 79), (117, 79), (202, 97), (305, 205)]);
     }
@@ -1300,6 +1887,347 @@ mod tests {
         task_proc(&ctx, &mut p, dialog, TDM_ENABLE_BUTTON, 100, 1);
         assert!(!ctx.shared.borrow().gui.window(button).unwrap().disabled);
         finish(&ctx, &mut p, dialog);
+    }
+
+    const EXPANDED: &str = "The expanded information, which is long too";
+
+    /// #906: the expander, the progress bar, command links and the
+    /// footer's icon where Windows puts them (`taskdlg.c`, run
+    /// 50482663237, testdata/taskdialog-windows.txt: dialogs 11, 14, 15,
+    /// 17 to 20, 119, 120, 123 and 124; the texts as wide as Windows
+    /// measured them).
+    #[test]
+    fn a_task_dialogs_expander_progress_bar_links_and_footer_icon_are_where_windows_puts_them() {
+        let at = |r: Rect| (r.left, r.top, r.width(), r.height());
+        let open = Shown { open: true, ..Shown::default() };
+        let plain = Config { main: units("The main instruction"), content: units("The content of the dialog."), ..Config::default() };
+        // 14: expanded information, hidden and shown.
+        let expands = Config { expanded: units(EXPANDED), ..plain.clone() };
+        let plan = layout(&expands, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.expanded, plan.expander.map(at), at(plan.buttons[0])), ((350, 127), None, Some((10, 96, 91, 21)), (272, 95, 68, 23)));
+        let plan = layout(&expands, open, &windows_measure);
+        assert_eq!((plan.client, plan.expanded.map(at), plan.expander.map(at), at(plan.buttons[0])), ((350, 172), Some((10, 71, 330, 45)), Some((10, 141, 91, 21)), (272, 140, 68, 23)));
+        // 17: its own labels, the wider of them and 29.
+        let labelled = Config { collapsed_label: units("Open it"), expanded_label: units("Shut it"), ..expands.clone() };
+        assert_eq!(layout(&labelled, Shown::default(), &windows_measure).expander.map(at), Some((10, 96, 68, 21)));
+        assert_eq!(labelled.expander_labels(), (units("Open it"), units("Shut it")));
+        assert_eq!(expands.expander_labels(), (units("See details"), units("Hide details")));
+        // 15: TDF_EXPAND_FOOTER_AREA and a footer; 124: without one.
+        let below = Config { flags: TDF_EXPAND_FOOTER_AREA, footer: units("The footer of the dialog."), ..expands.clone() };
+        let plan = layout(&below, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.expanded, plan.expander.map(at), plan.footer.map(at), plan.buttons[0].top), ((350, 152), None, Some((10, 86, 91, 21)), Some((10, 128, 330, 15)), 85));
+        let plan = layout(&below, open, &windows_measure);
+        assert_eq!((plan.client, plan.expanded.map(at), plan.footer.map(at), plan.buttons[0].top), ((350, 217), Some((10, 163, 330, 45)), Some((10, 128, 330, 15)), 85));
+        let plan = layout(&Config { footer: Vec::new(), ..below }, open, &windows_measure);
+        assert_eq!((plan.client, plan.expanded.map(at), plan.expander.map(at)), ((350, 182), Some((10, 128, 330, 45)), Some((10, 86, 91, 21))));
+        // 18: an expander and a verification box, OK and Cancel.
+        let both = Config { verification: units("Do not ask again"), common: 0x9, ..expands.clone() };
+        let plan = layout(&both, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.expander.map(at), plan.verification.map(at)), ((350, 145), Some((10, 95, 91, 21)), Some((10, 116, 117, 20))));
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(190, 95, 72, 23), (268, 95, 72, 23)]);
+        let plan = layout(&both, open, &windows_measure);
+        assert_eq!((plan.client, plan.expander.map(at), plan.verification.map(at), plan.buttons[0].top), ((350, 190), Some((10, 140, 91, 21)), Some((10, 161, 117, 20)), 140));
+        // 123: shown as the dialog opens, above radio buttons.
+        let radios = vec![(200, units("One")), (201, units("Two"))];
+        let plan = layout(&Config { radios: radios.clone(), ..expands.clone() }, open, &windows_measure);
+        assert_eq!((plan.client, plan.expanded.map(at), plan.expander.map(at), plan.buttons[0].top), ((350, 226), Some((10, 71, 330, 45)), Some((10, 195, 91, 21)), 194));
+        assert_eq!(plan.radios.iter().map(|r| r.top).collect::<Vec<_>>(), [131, 153]);
+        // 19: a progress bar; 20: one without content; 119: above radio
+        // buttons.
+        let plan = layout(&Config { flags: TDF_SHOW_PROGRESS_BAR, ..plain.clone() }, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.progress.map(at), plan.buttons[0].top), ((350, 142), Some((10, 76, 330, 15)), 110));
+        let bare = Config { main: units("The main instruction"), ..Config::default() };
+        let plan = layout(&Config { flags: TDF_SHOW_MARQUEE_PROGRESS_BAR, ..bare.clone() }, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.progress.map(at)), ((350, 127), Some((10, 61, 330, 15))));
+        let plan = layout(&Config { flags: TDF_SHOW_PROGRESS_BAR, radios: radios.clone(), ..bare.clone() }, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.progress.map(at), plan.buttons[0].top), ((350, 181), Some((10, 61, 330, 15)), 149));
+        assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(20, 86, 310, 17), (20, 108, 310, 17)]);
+        // 120: an icon, a progress bar, radio buttons, two command links
+        // (the first with a note of a line) and Cancel: 289 high (and 410
+        // wide on Windows, which is not explained: 350 here).
+        let links = Config {
+            flags: TDF_SHOW_PROGRESS_BAR | TDF_USE_COMMAND_LINKS,
+            buttons: vec![(100, units("The first\nA note about the first.")), (101, units("The second"))],
+            radios,
+            common: 0x8,
+            ..bare.clone()
+        };
+        assert!(links.links());
+        assert_eq!(links.row_buttons().iter().map(|b| b.0).collect::<Vec<_>>(), [2], "the common buttons alone in the row");
+        let plan = layout(&links, Shown { icon: true, ..Shown::default() }, &windows_measure);
+        assert_eq!((plan.client, plan.progress.map(at)), ((350, 289), Some((52, 61, 288, 15))));
+        assert_eq!(plan.radios.iter().map(|r| r.top).collect::<Vec<_>>(), [86, 108]);
+        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(52, 140, 288, 57), (52, 197, 288, 41)]);
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(268, 257, 72, 23)]);
+        // 23: command links alone: no row of buttons below them.
+        let alone = Config { flags: TDF_USE_COMMAND_LINKS_NO_ICON, buttons: vec![(100, units("The second")), (101, units("A third"))], ..plain.clone() };
+        let plan = layout(&alone, Shown::default(), &windows_measure);
+        assert_eq!((plan.client, plan.buttons.len()), ((350, 168), 0));
+        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(10, 76, 330, 41), (10, 117, 330, 41)]);
+        // 11: a footer of four lines beside its icon.
+        let footed = Config { footer: units(LONG), ..plain };
+        let plan = layout(&footed, Shown { footer_icon: true, ..Shown::default() }, &windows_measure);
+        assert_eq!((plan.client, plan.footer_icon.map(at), plan.footer.map(at)), ((350, 197), Some((12, 128, 16, 16)), Some((35, 128, 305, 60))));
+    }
+
+    /// What a message of the dialog's answers (DWLP_MSGRESULT).
+    fn sent(ctx: &ApiContext, p: &mut Program, dialog: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+        assert_eq!(task_proc(ctx, p, dialog, msg, wparam, lparam), 1, "{msg:#x} is the dialog's");
+        controls::msg_result(ctx, dialog)
+    }
+
+    /// #906: the expander shows and hides the expanded information: the
+    /// dialog grows and shrinks where it is, its label changes and its
+    /// callback hears TDN_EXPANDO_BUTTON_CLICKED with 1 and then 0 (as
+    /// `taskdlg.c`'s dialog 14: "10(1) 10(0)"); TDF_EXPANDED_BY_DEFAULT
+    /// opens it shown.
+    #[test]
+    fn a_task_dialogs_expander_shows_and_hides_its_information() {
+        let (ctx, mut p) = program(8);
+        let config = Config { expanded: units(EXPANDED), ..guests() };
+        let dialog = open(&ctx, &mut p, config.clone());
+        let state = |ctx: &ApiContext| {
+            let shared = ctx.shared.borrow();
+            let task = &shared.gui.ext.get::<TaskDialogs>().0[&dialog];
+            let window = shared.gui.window(dialog).unwrap();
+            (task.elements[1] != 0, shared.gui.window(task.expander).unwrap().title.clone(), (window.x, window.y, window.width), window.height, user::children(&shared.gui, dialog).len())
+        };
+        let closed = state(&ctx);
+        assert_eq!((closed.0, closed.1.as_str()), (false, "See details"));
+        user::set_window_pos(&ctx, &mut p, dialog, 0, 40, 50, 0, 0, 0x1 | 0x4 | 0x10);
+        p.seen.clear();
+        let expander = with_task(&ctx, dialog, |t| t.expander).unwrap();
+        user::set_focus(&ctx, &mut p, expander);
+        task_proc(&ctx, &mut p, dialog, WM_COMMAND, EXPANDER, expander);
+        let shown = state(&ctx);
+        assert_eq!((shown.0, shown.1.as_str(), shown.2), (true, "Hide details", (40, 50, closed.2 .2)), "shown, where the dialog was");
+        assert!(shown.3 > closed.3, "{} > {}", shown.3, closed.3);
+        assert_eq!(shown.4, closed.4 + 1, "the old controls are gone");
+        let again = with_task(&ctx, dialog, |t| t.expander).unwrap();
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, again, "the focus stays on the expander");
+        // What was chosen is kept.
+        let (radio, marked) = with_task(&ctx, dialog, |t| (t.radio, t.radios[1].1)).unwrap();
+        assert_eq!((radio, is_checked(&ctx, marked)), (201, true));
+        task_proc(&ctx, &mut p, dialog, WM_COMMAND, EXPANDER, again);
+        let hidden = state(&ctx);
+        assert_eq!((hidden.0, hidden.1.as_str(), hidden.2, hidden.3), (false, "See details", (40, 50, closed.2 .2), closed.3));
+        assert_eq!(p.seen, [(TDN_EXPANDO_BUTTON_CLICKED, 1), (TDN_EXPANDO_BUTTON_CLICKED, 0)]);
+        finish(&ctx, &mut p, dialog);
+
+        let dialog = open(&ctx, &mut p, Config { flags: TDF_EXPANDED_BY_DEFAULT, collapsed_label: units("More"), expanded_label: units("Less"), ..config });
+        let (text, label) = with_task(&ctx, dialog, |t| (t.elements[1], t.expander)).unwrap();
+        assert_ne!(text, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(label).unwrap().title, "Less");
+        finish(&ctx, &mut p, dialog);
+    }
+
+    /// #906: the progress bar's messages answer what Windows' do
+    /// (`taskdlg.c`, run 50482663237, dialogs 19 and 20): the range, the
+    /// position and the state the ones before; a marquee turned on is
+    /// PBS_MARQUEE and starts at the range's low end, and its position
+    /// is not set.
+    #[test]
+    fn a_task_dialogs_progress_bar_answers_as_windows_does() {
+        let (ctx, mut p) = program(4);
+        let dialog = open(&ctx, &mut p, Config { flags: TDF_SHOW_PROGRESS_BAR, callback: 0, ..guests() });
+        let bar = with_task(&ctx, dialog, |t| t.bar).unwrap();
+        let style = |ctx: &ApiContext| ctx.shared.borrow().gui.window(bar).map(|w| (w.class.clone(), w.style & 0x8));
+        assert_eq!(style(&ctx), Some(("msctls_progress32".to_string(), 0)));
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_RANGE, 0, 60 << 16 | 10), 0x0064_0000, "0..100 before");
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 35, 0), 10, "the position came into the range");
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 20, 0), 35);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_STATE, 2, 0), 1, "PBST_NORMAL before PBST_ERROR");
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_STATE, 3, 0), 2);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_MARQUEE_PROGRESS_BAR, 1, 0), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_MARQUEE, 1, 0), 1);
+        assert_eq!(style(&ctx).unwrap().1, 0x8, "PBS_MARQUEE");
+        assert_eq!(with_task(&ctx, dialog, |t| t.progress), Some(Progress { low: 10, high: 60, pos: 10, state: 3, marquee: true }));
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_MARQUEE_PROGRESS_BAR, 0, 0), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 50, 0), 10);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_RANGE, 0, 200 << 16), 0x003C_000A);
+        assert_eq!(style(&ctx).unwrap().1, 0);
+        // PBM_GETPOS: the bar itself shows it.
+        assert_eq!(user::send(&ctx, &mut p, bar, 0x408, 0, 0), 50);
+        finish(&ctx, &mut p, dialog);
+
+        // A marquee from the start: its position is not set, while it
+        // is one and after.
+        let dialog = open(&ctx, &mut p, Config { flags: TDF_SHOW_MARQUEE_PROGRESS_BAR, callback: 0, ..guests() });
+        let bar = with_task(&ctx, dialog, |t| t.bar).unwrap();
+        assert_eq!(ctx.shared.borrow().gui.window(bar).unwrap().style & 0x8, 0x8);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 35, 0), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_MARQUEE, 1, 0), 1);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_MARQUEE_PROGRESS_BAR, 0, 0), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 35, 0), 0);
+        finish(&ctx, &mut p, dialog);
+
+        // No bar: nothing to answer with.
+        let dialog = open(&ctx, &mut p, Config { callback: 0, ..guests() });
+        assert_eq!(with_task(&ctx, dialog, |t| t.bar), Some(0));
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_PROGRESS_BAR_POS, 35, 0), 0);
+        finish(&ctx, &mut p, dialog);
+    }
+
+    /// #906: with TDF_CALLBACK_TIMER the dialog has a timer of 200
+    /// milliseconds whose ticks tell the callback TDN_TIMER with the
+    /// time since the dialog opened, or since the callback last answered
+    /// S_FALSE (`taskdlg.c`, dialog 22); without the flag there is none.
+    #[test]
+    fn a_task_dialogs_timer_tells_its_callback() {
+        let (ctx, mut p) = program(8);
+        let timers = |ctx: &ApiContext, dialog: u32| ctx.shared.borrow().gui.timers.iter().filter(|t| t.hwnd == dialog).map(|t| (t.id, t.interval, t.proc_va)).collect::<Vec<_>>();
+        let plain = open(&ctx, &mut p, guests());
+        assert!(timers(&ctx, plain).is_empty());
+        task_proc(&ctx, &mut p, plain, WM_TIMER, TIMER as u32, 0);
+        finish(&ctx, &mut p, plain);
+        p.seen.clear();
+        let dialog = open(&ctx, &mut p, Config { flags: TDF_CALLBACK_TIMER, radios: Vec::new(), ..guests() });
+        assert_eq!(timers(&ctx, dialog), [(TIMER, 200, 0)]);
+        // The dialog opened a second and a half ago.
+        let opened = with_task(&ctx, dialog, |t| {
+            t.started = t.started.wrapping_sub(1500);
+            t.started
+        })
+        .unwrap();
+        p.seen.clear();
+        assert_eq!(task_proc(&ctx, &mut p, dialog, WM_TIMER, TIMER as u32, 0), 1);
+        assert_eq!(p.seen.len(), 1);
+        assert_eq!(p.seen[0].0, TDN_TIMER);
+        assert!((1500..1600).contains(&p.seen[0].1), "{} milliseconds", p.seen[0].1);
+        assert_eq!(with_task(&ctx, dialog, |t| t.started), Some(opened), "the count goes on");
+        p.restart = true;
+        task_proc(&ctx, &mut p, dialog, WM_TIMER, TIMER as u32, 0);
+        p.restart = false;
+        task_proc(&ctx, &mut p, dialog, WM_TIMER, TIMER as u32, 0);
+        assert!(p.seen[2].1 < 100, "S_FALSE began the count again: {}", p.seen[2].1);
+        // Another timer's tick is not the dialog's.
+        assert_eq!(task_proc(&ctx, &mut p, dialog, WM_TIMER, 5, 0), 0);
+        assert_eq!(p.seen.len(), 3);
+        finish(&ctx, &mut p, dialog);
+    }
+
+    /// #906: TDM_NAVIGATE_PAGE shows another configuration's page in the
+    /// dialog, where it is; it answers 0, the callback hears
+    /// TDN_DIALOG_CONSTRUCTED before it answers and TDN_NAVIGATED after,
+    /// and neither TDN_CREATED nor TDN_DESTROYED (`taskdlg.c`, dialog 26:
+    /// "7(0) 0(0) 6(200) 7(0)" as the message answers, "1(0)" later). The
+    /// dialog then ends with the new page's buttons, and nothing of the
+    /// old page is left chosen.
+    #[test]
+    fn a_task_dialog_navigates_to_another_page() {
+        let (ctx, mut p) = program(8);
+        let dialog = open(&ctx, &mut p, Config { default_radio: 200, ..guests() });
+        user::set_window_pos(&ctx, &mut p, dialog, 0, 40, 50, 0, 0, 0x1 | 0x4 | 0x10);
+        task_proc(&ctx, &mut p, dialog, TDM_CLICK_VERIFICATION, 1, 0);
+        task_proc(&ctx, &mut p, dialog, TDM_ENABLE_BUTTON, 100, 0);
+        // The second page: a title, a main instruction, Close, a
+        // verification box, the same callback (the 64-bit layout).
+        const AT: u32 = 0x2_0000;
+        for (index, text) in ["Page two", "The second page", "Do not ask again"].into_iter().enumerate() {
+            unicode::write_wide(&mut p, 0x3_0000 + index as u32 * 0x100, &units(text), true);
+        }
+        p.write_bytes(AT, &[0; 160]).unwrap();
+        p.write_u32(AT, 160).unwrap();
+        p.write_u32(AT + 24, 0x20).unwrap();
+        for (offset, value) in [(28, 0x3_0000u64), (44, 0x3_0100), (92, 0x3_0200), (140, CALLBACK), (148, DATA)] {
+            p.write_bytes(AT + offset, &value.to_le_bytes()).unwrap();
+        }
+        let before = user::children(&ctx.shared.borrow().gui, dialog);
+        p.seen.clear();
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_NAVIGATE_PAGE, 0, AT), 0);
+        assert_eq!(p.seen, [(TDN_DIALOG_CONSTRUCTED, 0)]);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let posted: Vec<u32> = shared.gui.posted.iter().filter(|m| m.hwnd == dialog).map(|m| m.message).collect();
+            assert!(posted.contains(&NAVIGATED), "{posted:x?}");
+            shared.gui.posted.clear();
+            let window = shared.gui.window(dialog).unwrap();
+            assert_eq!((window.x, window.y, window.title.as_str()), (40, 50, "Page two"));
+            assert_eq!(window.style & user::WS_SYSMENU, 0, "Close alone does not cancel");
+            assert!(before.iter().all(|&old| shared.gui.window(old).is_none()), "the first page's controls are gone");
+            let task = &shared.gui.ext.get::<TaskDialogs>().0[&dialog];
+            assert_eq!(task.buttons.iter().map(|b| b.0).collect::<Vec<_>>(), [8]);
+            assert_eq!((task.radios.len(), task.radio, task.verified, task.disabled.len()), (0, 0, false, 0));
+            assert_ne!(task.verification, 0);
+        }
+        task_proc(&ctx, &mut p, dialog, NAVIGATED, 0, 0);
+        task_proc(&ctx, &mut p, dialog, WM_COMMAND, 100, 0);
+        assert_eq!(result(&ctx, dialog), None, "no button of this page");
+        task_proc(&ctx, &mut p, dialog, WM_COMMAND, 8, 0);
+        assert_eq!(result(&ctx, dialog), Some(8));
+        assert_eq!(finish(&ctx, &mut p, dialog), (0, false));
+        assert_eq!(p.seen, [(TDN_DIALOG_CONSTRUCTED, 0), (TDN_NAVIGATED, 0), (TDN_BUTTON_CLICKED, 8), (TDN_DESTROYED, 0)]);
+    }
+
+    /// #906, as `taskdlg.c` measured (run 50482663237): the dialog's
+    /// styles with TDF_CAN_BE_MINIMIZED (96CA0284) and TDF_RTL_LAYOUT
+    /// (extended 00410101); TDF_POSITION_RELATIVE_TO_WINDOW puts it over
+    /// its owner's window; WM_HELP tells the callback TDN_HELP and
+    /// answers 0; TDM_ENABLE_BUTTON, TDM_UPDATE_ICON,
+    /// TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE and TDM_SET_ELEMENT_TEXT
+    /// answer 0, of an element there is not too; a button turned off is
+    /// clicked by TDM_CLICK_BUTTON all the same; TDM_SET_ELEMENT_TEXT
+    /// with a longer text makes the dialog as high as it needs.
+    #[test]
+    fn a_task_dialogs_flags_and_messages_are_windows() {
+        assert_eq!(styles(&Config::default()), (0x96C0_0284 & !user::WS_VISIBLE, 0x0001_0101));
+        assert_eq!(styles(&Config { common: 0x8, ..Config::default() }).0, 0x96C8_0284 & !user::WS_VISIBLE);
+        assert_eq!(styles(&Config { flags: TDF_CAN_BE_MINIMIZED, ..Config::default() }).0, 0x96CA_0284 & !user::WS_VISIBLE);
+        assert_eq!(styles(&Config { flags: TDF_RTL_LAYOUT, ..Config::default() }).1, 0x0041_0101);
+
+        let (ctx, mut p) = program(4);
+        let owner = user::create_window(&ctx, &mut p, user::CreateParams { class: "Static".into(), style: user::WS_POPUP, x: 400, y: 300, width: 500, height: 400, ..user::CreateParams::default() });
+        let dialog = open(&ctx, &mut p, Config { owner, flags: TDF_POSITION_RELATIVE_TO_WINDOW | TDF_USE_HICON_MAIN | TDF_USE_HICON_FOOTER, icon: 0x1234, footer: units("The footer"), footer_icon: 0x5678, ..guests() });
+        {
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(dialog).unwrap();
+            let (l, t, _, _) = user::nc_insets_for(window.style, window.ex_style, false);
+            assert_eq!((window.x, window.y), (400 + (500 - window.width) / 2 - l, 300 + (400 - window.height) / 2 - t));
+            let task = &shared.gui.ext.get::<TaskDialogs>().0[&dialog];
+            assert_eq!(task.icons, (0x1234, 0x5678), "the icons' handles");
+            assert_eq!(task.plan.icon.map(|r| r.width()), Some(32));
+            assert!(task.plan.footer_icon.is_some());
+        }
+        p.seen.clear();
+        assert_eq!(sent(&ctx, &mut p, dialog, WM_HELP, 0, 0), 0);
+        assert_eq!(p.seen, [(TDN_HELP, 0)]);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_ENABLE_BUTTON, 100, 0), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE, 100, 1), 0);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_UPDATE_ICON, 0, 0), 0);
+        assert_eq!(with_task(&ctx, dialog, |t| (t.icons.0, t.plan.icon)), Some((0, None)), "the main icon taken away");
+        let button = with_task(&ctx, dialog, |t| t.buttons[0].1).unwrap();
+        assert!(ctx.shared.borrow().gui.window(button).unwrap().disabled, "still off in the dialog laid out again");
+        let height = |ctx: &ApiContext| ctx.shared.borrow().gui.window(dialog).unwrap().height;
+        let before = height(&ctx);
+        unicode::write_wide(&mut p, 0x2_0000, &units(&"A much longer content than the dialog had before. ".repeat(6)), true);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_ELEMENT_TEXT, 0, 0x2_0000), 0);
+        assert!(height(&ctx) > before, "{} > {before}", height(&ctx));
+        let grown = height(&ctx);
+        unicode::write_wide(&mut p, 0x2_0000, &units("Short"), true);
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_UPDATE_ELEMENT_TEXT, 0, 0x2_0000), 0);
+        assert_eq!(height(&ctx), grown, "TDM_UPDATE_ELEMENT_TEXT keeps the layout");
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_SET_ELEMENT_TEXT, 7, 0x2_0000), 0);
+        p.seen.clear();
+        assert_eq!(sent(&ctx, &mut p, dialog, TDM_CLICK_BUTTON, 100, 0), 0);
+        assert_eq!(p.seen, [(TDN_BUTTON_CLICKED, 100)]);
+        assert_eq!(result(&ctx, dialog), Some(100));
+        finish(&ctx, &mut p, dialog);
+    }
+
+    /// #906: TaskDialogIndirect leaves *pnRadioButton as it was when no
+    /// radio button is chosen (`taskdlg.c`, run 50482663237: 77 stays
+    /// with no radio buttons and with TDF_NO_DEFAULT_RADIO_BUTTON).
+    #[test]
+    fn no_radio_button_chosen_is_not_written() {
+        let (ctx, mut p) = program(8);
+        const AT: u32 = 0x2_0000;
+        p.write_bytes(AT, &[0; 160]).unwrap();
+        p.write_u32(AT, 160).unwrap();
+        for va in [0x5_0000, 0x5_0004, 0x5_0008] {
+            p.write_u32(va, 77).unwrap();
+        }
+        assert_eq!(dispatch(&ctx, &mut p, "TaskDialogIndirect", &[AT, 0x5_0000, 0x5_0004, 0x5_0008]).unwrap().value, S_OK);
+        assert_eq!((p.memory.read_u32(0x5_0000), p.memory.read_u32(0x5_0004), p.memory.read_u32(0x5_0008)), (Some(1), Some(77), Some(0)));
     }
 
     /// #887: where nobody can press a button, a task dialog is answered
