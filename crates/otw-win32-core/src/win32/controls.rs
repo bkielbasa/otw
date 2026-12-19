@@ -11594,7 +11594,7 @@ mod tests {
             let mut memory = Sparse::default();
             let font = font_handle(&ctx, face, -11);
             let combo = 0x31;
-            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, font, visible: true, ..Default::default() });
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, font, visible: true, control: crate::win32::ControlState { drop_height: 120, ..Default::default() }, ..Default::default() });
             let truetype = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font);
             assert_eq!(truetype.is_some(), face == "MS Shell Dlg 2");
             let height = combo_list_item_height(&ctx, combo);
@@ -11641,7 +11641,7 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
         let combo = 0x31;
-        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, visible: true, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, visible: true, control: crate::win32::ControlState { drop_height: 120, ..Default::default() }, ..Default::default() });
         let system = gfx::system_face();
         assert!(combo_list_font(&ctx, combo).is_none(), "the System font is raster");
         let height = combo_list_item_height(&ctx, combo);
