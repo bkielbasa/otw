@@ -3823,6 +3823,34 @@ static void r949(int count, char **files) {
     }
 }
 
+/* The round `r1002` (#949): fonts made by circle1002.py, each Tahoma,
+ * Arial, Segoe UI, DejaVu Sans or Liberation Sans with one thing changed and its
+ * family renamed, shaped as `fonts945` shapes the Windows fonts; `list`
+ * is a file of "FAMILY=PATH" lines. */
+static void r1002(const char *list) {
+    char line[MAX_PATH + 128];
+    FILE *f = fopen(list, "r");
+    if (!f) {
+        printf("r1002 cannot open %s\n", list);
+        return;
+    }
+    while (fgets(line, sizeof line, f)) {
+        char *end = line + strlen(line);
+        while (end > line && (end[-1] == '\n' || end[-1] == '\r'))
+            *--end = 0;
+        char *eq = strchr(line, '=');
+        if (!eq || eq - line >= 64)
+            continue;
+        *eq = 0;
+        printf("r1002 %s AddFontResourceExA: %d\n", line, AddFontResourceExA(eq + 1, FR_PRIVATE, 0));
+        WCHAR face[64];
+        MultiByteToWideChar(CP_ACP, 0, line, -1, face, 64);
+        fonts945(face);
+        fflush(stdout);
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv) {
     static const char *files[] = {"DejaVuSans.ttf", "Carlito-Regular.ttf", "Caladea-Regular.ttf", "LiberationSans-Regular.ttf"};
     OSVERSIONINFOW version = {sizeof version};
@@ -3861,6 +3889,10 @@ int main(int argc, char **argv) {
                                                    {tahoma_hebrew, "Tahoma HEBREW_CHARSET"}, {tahoma_ansi, "Tahoma ANSI_CHARSET"}, {liberation, "Liberation Sans"}};
     (void)version;
     printf("GetVersion %08lx\n", GetVersion());
+    if (argc > 3 && !strcmp(argv[2], "r1002")) {
+        r1002(argv[3]);
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "r949")) {
         r949(argc - 3, argv + 3);
         flagged945(argv[0], argv[1], LINES945, LINES945 + LINES945B);

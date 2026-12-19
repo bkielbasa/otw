@@ -2319,10 +2319,25 @@ fn hebrew_point_goes_before(earlier: u32, later: u32) -> bool {
     rank(later) < 3 && rank(later) < rank(earlier) || (matches!(earlier, 0x05AB | 0x05C4) && point(later))
 }
 
-/// Whether ScriptShape puts dotted circles into a run of this script
-/// (`shape_logical_how`).
-fn shapes_circles(s: u16) -> bool {
-    matches!(s, script::ARABIC | script::HEBREW | script::THAI)
+/// Whether ScriptShape puts dotted circles into a run of this script in
+/// a font with these GSUB and GPOS tables (`shape_logical_how`). A
+/// Hebrew run has them only in a font whose GSUB and GPOS both list the
+/// `hebr` script; with either table or the script missing from it
+/// Windows shapes a point with no letter on no circle (#949, Windows
+/// Server 2025, run 50509428693, `r1002` lines: DejaVu Sans and
+/// Liberation Sans with GSUB, GPOS, or the `hebr` script of either taken
+/// out, a sheva alone one glyph). Tahoma, Arial and Segoe UI show none
+/// for another reason: Uniscribe puts the circle in, and their own
+/// GSUB's `ccmp` lookups take it out again (run 50510770440: Tahoma with
+/// its ligatures that start with U+25CC taken out shapes a sheva on the
+/// circle; DejaVu Sans with a ligature of the circle and each point into
+/// the point alone added to its `hebr` `ccmp`, without) — which OTW's
+/// GSUB does as it applies the font's lookups to the circle's glyph.
+fn shapes_circles(s: u16, gsub: Option<&[u8]>, gpos: Option<&[u8]>) -> bool {
+    match s {
+        script::HEBREW => [opentype::Layout::gsub(gsub), opentype::Layout::gpos(gpos)].iter().all(|t| t.scripts().contains(&shaping::script_tag(s))),
+        _ => matches!(s, script::ARABIC | script::THAI),
+    }
 }
 
 /// `shape_logical_with`; `circles`: a mark of an Arabic or Hebrew item
@@ -2342,9 +2357,9 @@ fn shapes_circles(s: u16) -> bool {
 ///   point that stands on one, or a joiner after either): alone, after
 ///   other such points, after a space, after Hebrew punctuation, after
 ///   U+0301 and after a dotted circle of the text itself. That is
-///   DejaVu Sans and Liberation Sans; in Tahoma Windows shapes Hebrew
-///   another way (no circle under a point alone, a circle in place of a
-///   space before a point), which OTW does not do;
+///   DejaVu Sans and Liberation Sans; in Tahoma the font's own GSUB
+///   takes the circle out again, and a font without the `hebr` script in
+///   its GSUB and GPOS has none (`shapes_circles`, #949);
 /// - a mark of another script in such an item (U+0301 after a beh, a
 ///   fatha after an alef) has none.
 pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: Option<&dyn Fn(usize, u32) -> u16>, circles: bool, mut glyph_of: impl FnMut(usize, u32) -> LinkedGlyph) -> Logical {
@@ -3554,7 +3569,7 @@ fn shape_items(shaper: &Shaper, text: &[u16], items: &[Item], flags: u32, hidden
         let mut codes: Vec<u32> = Vec::new();
         let composed = |font: usize, code: u32| shaper.fonts.get(font).map_or(0, |f| f.glyph(code));
         let compose: Option<&dyn Fn(usize, u32) -> u16> = if shaper.raster.is_some() { None } else { Some(&composed) };
-        let circles = shaper.raster.is_none() && !item.analysis.no_glyph_index() && shapes_circles(item.analysis.script());
+        let circles = shaper.raster.is_none() && !item.analysis.no_glyph_index() && shapes_circles(item.analysis.script(), tables(base).gsub, tables(base).gpos);
         let logical = shape_logical_how(piece, item.analysis, blank, compose, circles, |at, code| {
             if shaper.raster.is_some() {
                 codes.push(code);
@@ -4395,7 +4410,7 @@ fn code_at(text: &[u16], at: usize) -> u32 {
 fn shape_run(font: &Font, text: &[u16], analysis: Analysis, tag: opentype::Tag, lang: opentype::Tag, ranges: &shaping::Ranges) -> Result<(Shaped, Vec<opentype::Glyph>), u32> {
     let composed = |_: usize, code: u32| font.glyph(code);
     let compose: Option<&dyn Fn(usize, u32) -> u16> = if analysis.no_glyph_index() { None } else { Some(&composed) };
-    let circles = !analysis.no_glyph_index() && shapes_circles(analysis.script());
+    let circles = !analysis.no_glyph_index() && shapes_circles(analysis.script(), tables(font).gsub, tables(font).gpos);
     let logical = shape_logical_how(text, analysis, font.glyph(0x20), compose, circles, |_, code| LinkedGlyph { font: 0, glyph: font.glyph(substituted(code, analysis)), visible: true });
     if analysis.no_glyph_index() {
         return Ok((display_zero_width(finish(logical.unclassed(), analysis), text, analysis, |c| c as u16), Vec::new()));

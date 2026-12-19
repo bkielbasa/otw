@@ -42,13 +42,18 @@ fn cov(glyphs: &[u16]) -> Vec<u8> {
 /// has every feature (tag, lookup indices); lookups (type, flag,
 /// subtables).
 fn table(features: &[(&[u8; 4], &[u16])], lookups: &[(u16, u16, Vec<Vec<u8>>)]) -> Vec<u8> {
+    table_of(b"latn", features, lookups)
+}
+
+/// `table` with the script `tag` in place of `latn`.
+fn table_of(tag: &[u8; 4], features: &[(&[u8; 4], &[u16])], lookups: &[(u16, u16, Vec<Vec<u8>>)]) -> Vec<u8> {
     let n = features.len() as u16;
     let mut langsys = words(&[0, 0xFFFF, n]);
     langsys.extend(words(&(0..n).collect::<Vec<u16>>()));
     let mut script = words(&[4, 0]);
     script.extend(langsys);
     let mut scripts = words(&[1]);
-    scripts.extend(b"latn");
+    scripts.extend(tag);
     be(&mut scripts, 8);
     scripts.extend(script);
     let mut list = words(&[n]);
@@ -565,6 +570,42 @@ fn substitution_rebuilds_clusters_and_visual_attributes() {
     // Right to left the cluster names its rightmost glyph.
     let shaped = finish(out, Analysis::new(script::ARABIC, true, 1));
     assert_eq!(shaped.clusters, [1, 1, 0]);
+}
+
+/// #949: a Hebrew point with no letter is shaped on a dotted circle only
+/// in a font whose GSUB and GPOS both list `hebr` (Windows Server 2025,
+/// run 50509428693, uspprobe's `r1002` lines: DejaVu Sans and Liberation
+/// Sans without GSUB, without GPOS or without the `hebr` script of
+/// either shape a sheva alone as one glyph); and the font's own GSUB may
+/// take the circle out again, as Tahoma's, Arial's and Segoe UI's do
+/// (run 50510770440: DejaVu Sans with a `ccmp` ligature of the circle
+/// and a point into the point alone shapes a sheva as one glyph; Tahoma
+/// with its ligatures that start with the circle taken out, as two).
+#[test]
+fn a_hebrew_point_is_put_on_a_circle_the_fonts_gsub_may_take_out() {
+    let (hebr, latn) = (table_of(b"hebr", &[], &[]), table_of(b"latn", &[], &[]));
+    assert!(shapes_circles(script::HEBREW, Some(&hebr), Some(&hebr)));
+    assert!(!shapes_circles(script::HEBREW, Some(&hebr), None));
+    assert!(!shapes_circles(script::HEBREW, None, Some(&hebr)));
+    assert!(!shapes_circles(script::HEBREW, Some(&hebr), Some(&latn)));
+    assert!(!shapes_circles(script::HEBREW, Some(&latn), Some(&hebr)));
+    // (Arabic and Thai as before: not measured.)
+    assert!(shapes_circles(script::ARABIC, None, None) && shapes_circles(script::THAI, None, None));
+    // A sheva alone: the circle, then the sheva, in logical order; the
+    // font's `ccmp` ligature of the two is the sheva's glyph alone.
+    let text = [0x05B0];
+    let analysis = Analysis::new(script::HEBREW, true, 1);
+    let run = shape_logical_how(&text, analysis, 3, None, true, |_, code| ttfont::LinkedGlyph { font: 0, glyph: code as u16, visible: true });
+    let ids: Vec<u16> = run.glyphs.iter().map(|g| g.glyph).collect();
+    assert_eq!(ids, [0x25CC, 0x05B0]);
+    let t = table_of(b"hebr", &[(b"ccmp", &[0])], &[(4, 0, vec![ligature(&[0x25CC], &[(&[0x05B0], 0x05B0)])])]);
+    let (out, _) = substitute(Tables { gsub: Some(&t), ..Default::default() }, *b"hebr", [0; 4], script::HEBREW, &text, &[], &run, &ids, 0);
+    assert_eq!(out.glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>(), [0x05B0]);
+    assert_eq!(out.cluster_of, [0]);
+    // Without the ligature the circle stays.
+    let t = table_of(b"hebr", &[(b"ccmp", &[])], &[]);
+    let (out, _) = substitute(Tables { gsub: Some(&t), ..Default::default() }, *b"hebr", [0; 4], script::HEBREW, &text, &[], &run, &ids, 0);
+    assert_eq!(out.glyphs.iter().map(|g| g.glyph).collect::<Vec<_>>(), [0x25CC, 0x05B0]);
 }
 
 // ── OTW's fonts through the calls ────────────────────────────────────────
