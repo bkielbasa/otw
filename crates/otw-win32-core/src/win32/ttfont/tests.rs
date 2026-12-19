@@ -930,10 +930,12 @@ fn text_by_character_is_drawn_where_it_is_measured() {
     let (x0, y0, x1, y1, gray) = inked(&ctx, &mut memory, hdc).expect("drawn");
     // Inside the cell: 'A' and 'V' are cap height (1493 units, 12 pixels)
     // under the 15-pixel ascent.
-    // From the origin to a pixel past the text's 22: smoothed, DejaVu
-    // Sans' V is 13 pixels of ink for its advance of 11, one before it
-    // and one after (Windows' box, testdata/fontink-windows.txt).
-    assert_eq!((width, x0, x1), (22, 2, 2 + 22), "drawn at {x0}..{x1} for {width}");
+    // From the origin to the text's 22: smoothed, DejaVu Sans' V has a
+    // box of 13 pixels for its advance of 11, one before it and one
+    // after (Windows' box, testdata/fontink-windows.txt), but the one
+    // after is a sixteenth covered, which TextOut leaves as it was
+    // (`smoothed_alpha`, #966).
+    assert_eq!((width, x0, x1), (22, 2, 2 + 21), "drawn at {x0}..{x1} for {width}");
     assert!(y0 >= 2 + 15 - 12 - 1 && y1 < 2 + 15, "rows {y0}..{y1}");
     assert!(gray > 0, "smoothed");
     // TextOutA, ExtTextOutA and ExtTextOutW draw the same pixels.

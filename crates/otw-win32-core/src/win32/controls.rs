@@ -9079,9 +9079,11 @@ mod tests {
         let shared = ctx.shared.borrow();
         let surface = shared.gdi.surfaces.get(&0x20).unwrap();
         // The rightmost dark (text) pixel in rows top..bottom, from `from`
-        // to the control's right (the combo's: left of its button).
+        // to the control's right (the combo's: left of its button): a
+        // smoothed pixel of level 12 or more (`ttfont::smoothed_alpha`),
+        // not the group box's grey frame.
         let right = |from: i32, top: i32, bottom: i32, to: i32| {
-            (from..to).rev().find(|&x| (top..bottom).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300)))
+            (from..to).rev().find(|&x| (top..bottom).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 430)))
         };
         // The check box's label starts 17 pixels in, the group box's 9, the
         // list's items 2, the combo's field 4 (inside its sunken frame).

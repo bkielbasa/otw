@@ -19,6 +19,10 @@
 //! - `a CODE X,Y,W,H ROWS`: GGO_GRAY4_BITMAP's levels in lfQuality 4, a
 //!   character 0..9, a..g per pixel.
 //!
+//! `testdata/fontpixels-windows.txt`: `x 4 CODE 4 ROWS`, TextOutW's
+//! pixels of each character of DejaVu Sans at -16 with standard
+//! smoothing (#966).
+//!
 //! OTW's interpreter leaves about one glyph in eight a 64th of a pixel
 //! or two away from Windows' outline (#904's follow-up), and with it some
 //! pixels: each test holds how many glyphs differ, so that none is lost
@@ -321,7 +325,9 @@ fn a_lines_ink_is_where_windows_puts_it() {
             }
         }
     }
-    hold(&[(&tallies[0], 17 * 16 * 2, 0), (&tallies[1], 17 * 16 * 2, 17)]);
+    // (With standard smoothing a pixel one part of sixteen covers is not
+    // drawn: `smoothed_alpha`, #966.)
+    hold(&[(&tallies[0], 17 * 16 * 2, 0), (&tallies[1], 17 * 16 * 2, 0)]);
 }
 
 /// #904's line: "AVATAR To office" in DejaVu Sans 16 is 136 wide and its
@@ -343,4 +349,49 @@ fn the_labels_guests_line_has_its_ink_inside_its_width() {
     let a = font.fitted(glyphs[0]).unwrap();
     assert_eq!(a.advance, font.advance(glyphs[0]));
     assert!(a.points.iter().filter(|p| p.1 == 0).count() >= 4, "A stands on the baseline: {:?}", a.points);
+}
+
+/// TextOut of one character with standard smoothing, black on white:
+/// how dark each pixel of its cell is on Windows (#966; run 50474580775,
+/// fontink.c's `x 4` lines of DejaVu Sans at -16, kept in
+/// `testdata/fontpixels-windows.txt`: two hex digits per pixel, 255 less
+/// the green, from column 4 of a surface the character was drawn on at
+/// (8, 8), each row of its cell). A pixel's darkness is its level's
+/// (`smoothed_alpha`), not the level's share of 255.
+#[test]
+fn smoothed_pixels_are_windows() {
+    let Some(font) = Font::realize(&State::default(), &logfont("DejaVu Sans", -16, 400, false, 4)).filter(|f| f.face.win_family == "DejaVu Sans") else { return };
+    let height = font.text_metrics().height;
+    let mut tally = Tally::default();
+    for line in include_str!("testdata/fontpixels-windows.txt").lines().filter(|line| line.starts_with("x 4 ")) {
+        let parts: Vec<&str> = line.split(' ').collect();
+        let code = u32::from_str_radix(parts[2], 16).unwrap();
+        let from: i32 = parts[3].parse().unwrap();
+        let windows: Vec<&str> = parts[4].split('/').collect();
+        assert_eq!(windows.len() as i32, height, "U+{code:04X}");
+        let glyph = font.glyph(code);
+        let run = layout(&font, &DcAttrs::default(), 8, 8, &[glyph], None, false);
+        let pixels = run.pixels.unwrap();
+        let ours: Vec<String> = (8..8 + height)
+            .map(|y| (from..from + windows[0].len() as i32 / 2).map(|x| format!("{:02x}", pixels.iter().find(|p| (p.0, p.1) == (x, y)).map_or(0, |p| p.2))).collect())
+            .collect();
+        tally.add(ours == windows, || format!("U+{code:04X}\n  {}\n  Windows {}", ours.join("/"), windows.join("/")));
+    }
+    // (Those whose levels differ by the interpreter's last 64ths, as in
+    // `smoothed_levels_are_windows`: a level up or down of a pixel or
+    // two.)
+    tally.holds(94, 22);
+}
+
+/// The darkness of each level of sixteen (#966).
+#[test]
+fn a_smoothed_level_darkens_as_windows_does() {
+    let darkness: Vec<u8> = (0..=16).map(|level| smoothed_alpha(level, 16)).collect();
+    assert_eq!(darkness, [0, 0, 15, 22, 30, 38, 47, 56, 66, 77, 88, 101, 115, 131, 151, 178, 255]);
+    // About 1 - (1 - level/16)^(1/2.3) of 255, from level 2.
+    for level in 2..=16u8 {
+        let about = 255.0 * (1.0 - (1.0 - f64::from(level) / 16.0).powf(1.0 / 2.3));
+        assert!((f64::from(darkness[usize::from(level)]) - about).abs() < 1.0, "{level}: {about}");
+    }
+    assert_eq!((smoothed_alpha(32, 64), smoothed_alpha(1, 4), smoothed_alpha(0, 0)), (128, 64, 0));
 }

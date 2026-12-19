@@ -1191,6 +1191,25 @@ fn world_up(attrs: &DcAttrs) -> Option<[f32; 4]> {
     })
 }
 
+/// How much of the text colour a smoothed pixel of `level` (of `full`)
+/// takes (0 to 255). TextOut with standard smoothing does not blend a
+/// pixel by its level but darkens it by about
+/// `1 - (1 - level/16)^(1/2.3)`, and a pixel one part of sixteen covers
+/// stays the background (#966; Windows Server 2025, run 50474580775,
+/// scripts/windows-oracle/fontink.c's `x 4` pixels of 846 glyphs of
+/// DejaVu Sans, Liberation Sans and Carlito against their GGO_GRAY4
+/// levels, black on white: each level is the one darkness, 0 15 22 30 38
+/// 47 56 66 77 88 101 115 131 151 178 255 for levels 1 to 16). Other
+/// part counts keep the plain share.
+pub fn smoothed_alpha(level: u8, full: u8) -> u8 {
+    const SIXTEENTHS: [u8; 17] = [0, 0, 15, 22, 30, 38, 47, 56, 66, 77, 88, 101, 115, 131, 151, 178, 255];
+    match full {
+        16 => SIXTEENTHS[usize::from(level.min(16))],
+        0 => 0,
+        full => ((u32::from(level) * 255 + u32::from(full) / 2) / u32::from(full)) as u8,
+    }
+}
+
 /// A run of glyphs laid out on a DC: their outlines in device units (y
 /// down, from the DC's origin) and the logical position after them.
 pub struct Run {
@@ -1490,8 +1509,8 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         if let Some(pixels) = pixels.as_mut() {
             let font = &fonts[g.font];
             if let Some(levels) = font.pixels(g.glyph, font.parts(), cells[g.font]) {
-                let full = levels.full as u32;
-                pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, ((level as u32 * 255 + full / 2) / full) as u8)));
+                let full = levels.full;
+                pixels.extend(levels.pixels().map(|(px, py, level)| (gx as i32 + px, gy as i32 + py, smoothed_alpha(level, full))).filter(|p| p.2 != 0));
             }
         }
         if fonts[g.font].bold {

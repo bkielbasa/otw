@@ -62,6 +62,15 @@
  *                                        dark, from column X0 of the
  *                                        surface; faces and heights of
  *                                        BITMAPS)
+ *
+ * With "cleartype" (#966, #967), for the faces and heights of BITMAPS:
+ *   o5 CODE ...                         (GGO_NATIVE in lfQuality 5,
+ *                                        CLEARTYPE_QUALITY, as `o`)
+ *   b5 CODE X,Y,W,H                     (GGO_METRICS in lfQuality 5)
+ *   c CODE X0 ROW/ROW/...               (TextOutW of one character at
+ *                                        (8, 8) in lfQuality 5: six hex
+ *                                        digits per pixel, its red, green
+ *                                        and blue, from column X0)
  */
 #include <windows.h>
 #include <stdio.h>
@@ -439,6 +448,37 @@ static void outlines(const FACE *face, int height) {
     }
 }
 
+/* ClearType's outlines, boxes and pixels (#966, #967). */
+static void cleartype(const FACE *face, int height) {
+    static char text[16384];
+    HFONT font = make(face, height, 5);
+    HGDIOBJ old = SelectObject(dc, font);
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    for (int i = 1; i < COUNT; i++) {
+        wchar_t ch = (wchar_t)(FIRST + i);
+        GLYPHMETRICS gm = {0};
+        GetGlyphOutlineW(dc, ch, GGO_METRICS, &gm, 0, NULL, &identity);
+        printf("b5 %x %ld,%ld,%u,%u\n", FIRST + i, gm.gmptGlyphOrigin.x, gm.gmptGlyphOrigin.y, gm.gmBlackBoxX, gm.gmBlackBoxY);
+        native(ch, text, sizeof text);
+        printf("o5 %x %s\n", FIRST + i, text);
+        int width = 0;
+        GetCharWidth32W(dc, ch, ch, &width);
+        clear();
+        TextOutW(dc, 8, 8, &ch, 1);
+        GdiFlush();
+        printf("c %x 4 ", FIRST + i);
+        for (int y = 8; y < 8 + tm.tmHeight; y++) {
+            for (int x = 4; x < 8 + width + 4; x++)
+                printf("%06lx", (unsigned long)(bits[y * W + x] & 0xFFFFFF));
+            printf("%s", y + 1 < 8 + tm.tmHeight ? "/" : "");
+        }
+        printf("\n");
+    }
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
 int main(int argc, char **argv) {
     for (int k = 0; k < (int)(sizeof FILES / sizeof FILES[0]) && argc > 1; k++) {
         char path[MAX_PATH];
@@ -463,6 +503,18 @@ int main(int argc, char **argv) {
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, 0);
 
+    if (argc > 2 && !strcmp(argv[2], "cleartype")) {
+        for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
+            if (!FACES[f].bitmaps)
+                continue;
+            printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
+            for (int h = 0; h < (int)(sizeof BITMAPS / sizeof BITMAPS[0]); h++) {
+                printf("h %d\n", BITMAPS[h]);
+                cleartype(&FACES[f], BITMAPS[h]);
+            }
+        }
+        return 0;
+    }
     if (argc > 2 && !strcmp(argv[2], "outlines")) {
         for (int f = 0; f < (int)(sizeof FACES / sizeof FACES[0]); f++) {
             printf("font \"%ls\" weight %d italic %d\n", FACES[f].face, FACES[f].weight, FACES[f].italic);
