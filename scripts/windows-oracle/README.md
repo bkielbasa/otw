@@ -1201,7 +1201,7 @@ SCRIPT_PROPERTIES of every script and the items of variation selectors
 a kashida letter (`sj945`, #943; 13203 lines, none hung). Kept in
 `crates/otw-win32-dwrite/src/win32/usp10/testdata/` as
 `hebrew948-windows.txt`, `vs950-windows.txt` and
-`bidi60d{,-open}-windows.txt`, and in
+`bidi60d-windows.txt`, and in
 `crates/otw-win32-core/src/win32/testdata/` as
 `nokashida946-windows.txt` and `justify943-windows.txt`.
 

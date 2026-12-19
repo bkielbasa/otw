@@ -585,6 +585,7 @@ pub fn resolve(text: &[u16], options: &Options) -> Resolved {
         direct_write_brackets(&sequences, &resolved, &live, &explicit, &mut types, &points);
     } else if options.brackets {
         uniscribe_brackets(&sequences, &resolved, &live, &explicit, (&opened, &parent), base, &mut natural, &points, &en_after_an);
+        pairs_across_collapsed_pdfs(&original, &explicit, (&opened, &parent), base, &mut natural, &points, &en_after_an);
         for &i in live.iter().filter(|&&i| !overridden[i]) {
             types[i] = natural[i];
         }
@@ -771,7 +772,12 @@ enum Piece {
 /// from: the paragraph's one embedding deep, the outer embedding's two
 /// and three deep ("a RLE LRE ( H ) PDF PDF a" in a left-to-right
 /// paragraph has its pair right to left; #974, run 50498365137, the
-/// `r945` round's `bidi60` lines). It is not Unicode's N0:
+/// `r945` round's `bidi60` lines) when the chain starts with an opening
+/// bracket, and the direction of the chain's own level when something
+/// is before its first bracket ("a RLE RLE LRE ! ( H ) ! PDF PDF PDF a"
+/// in a left-to-right paragraph has its pair left to right at level 2,
+/// where without the neutrals it is right to left at level 3; #990). It
+/// is not Unicode's N0:
 ///
 /// - An embedding between two characters of a chain, an empty one too,
 ///   counts as one strong character of its direction ("a(RLE PDF)a" in
@@ -789,7 +795,9 @@ enum Piece {
 ///   though the neutrals' rules read it as rule W7 leaves it.
 /// - Brackets pair only when every one of the chain nests properly: one
 ///   closing bracket with no partner, or one left open, and no pair is
-///   made at all ("a(H))H" resolves as with fUseStandardBidi); nor when
+///   made at all ("a(H))H" resolves as with fUseStandardBidi) — but
+///   brackets left open after the last pair of a chain inside an
+///   embedding leave the pairs before them be (#990); nor when
 ///   more than 100 are open at once (run 50484299033: 100 nested pairs
 ///   resolve, 101 do not). U+2329 and U+232A do not pair with U+3008 and
 ///   U+3009.
@@ -867,7 +875,14 @@ fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[u
         // The direction of the level the chain's embedding was opened
         // from (the paragraph's, one embedding deep).
         let first = pieces.iter().find_map(|p| if let Piece::Character(i) = *p { Some(i) } else { None }).unwrap_or(0);
-        let e = if chain.level == base { dir_of(base) } else { (0..first).rev().find(|&j| opened[j] && explicit[j] == chain.level).map_or(dir_of(base), |j| dir_of(parent[j])) };
+        let starts_with_bracket = bracket(points[first].1).is_some_and(|(_, opening)| opening);
+        let e = if chain.level == base {
+            dir_of(base)
+        } else if !starts_with_bracket {
+            dir_of(chain.level)
+        } else {
+            (0..first).rev().find(|&j| opened[j] && explicit[j] == chain.level).map_or(dir_of(base), |j| dir_of(parent[j]))
+        };
         let other = if e == L { R } else { L };
         let mut stack: Vec<(u32, usize)> = Vec::new();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -896,7 +911,11 @@ fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[u
                 None => {}
             }
         }
-        if !proper || !stack.is_empty() || pairs.is_empty() {
+        // (Brackets left open after the last pair of a chain inside an
+        // embedding leave its pairs be: "a RLE ( a ) ( PDF a" in a
+        // left-to-right paragraph is `0 0r 2 2 2 1r 1r 0`, #990.)
+        let left_open_after = chain.level != base && stack.iter().all(|&(_, open)| pairs.iter().all(|&(_, close)| close < open));
+        if !proper || (!stack.is_empty() && !left_open_after) || pairs.is_empty() {
             continue;
         }
         pairs.sort_unstable();
@@ -990,6 +1009,77 @@ fn uniscribe_brackets(sequences: &[Vec<usize>], resolved: &[Sequence], live: &[u
                     Piece::Character(mark) if original[mark] == NSM => types[mark] = direction,
                     _ => break,
                 }
+            }
+        }
+    }
+}
+
+/// A pair round two embedding codes whose PDFs Uniscribe takes as one
+/// (`resolve`: a run of PDFs is one PDF), so that the closing bracket is
+/// still inside the first code's embedding: "a ( RLE LRE a PDF PDF ) a".
+/// The brackets are at two levels and pair all the same, as they would
+/// if each PDF counted (Windows, #990, run 50498365137, the `r945`
+/// round's `bidi60` lines `x(CCxPP)x`, 256 of them; with one code,
+/// "a ( RLE a ) PDF a", they do not pair). `e` is the direction of the
+/// opening bracket's level as in `uniscribe_brackets`, and each code
+/// between the brackets counts as strong text of its direction inside
+/// the pair (the text inside them does not):
+/// - with a code of direction `e` both brackets take `e` (in a
+///   left-to-right paragraph "a(RLE LRE a PDF PDF)H" is `0 0 .. 2 1r`:
+///   the closing bracket left to right at level 1);
+/// - with codes of the other direction only, the opening bracket takes
+///   `e` when the strong text before it and after the closing one are
+///   both `e`, else the other direction, and the closing bracket takes
+///   the other direction ("a(RLE RLO a PDF PDF)a" is `0 0 .. 1r 2`, the
+///   same with H last `0 1r .. 1r 1r`).
+/// A bracket under an override keeps the override's direction.
+fn pairs_across_collapsed_pdfs(original: &[Class], explicit: &[u8], (opened, parent): (&[bool], &[u8]), base: u8, types: &mut [Class], points: &[(usize, u32, usize)], en_after_an: &[bool]) {
+    let n = types.len();
+    let strong = |types: &[Class], i: usize| if en_after_an[i] { Some(R) } else { direction(types[i]) };
+    let removed = |t: Class| matches!(t, RLE | LRE | RLO | LRO | PDF | BN);
+    for o in 0..n {
+        let Some((want, true)) = bracket(points[o].1).filter(|_| types[o] == ON) else { continue };
+        let p = explicit[o];
+        // The codes after it, each PDF counted: where they are all closed
+        // again, the closing bracket after them.
+        let (mut depth, mut collapsed, mut codes) = (0usize, false, Vec::new());
+        let mut c = None;
+        for j in o + 1..n {
+            match original[j] {
+                RLE | LRE | RLO | LRO if opened[j] => {
+                    depth += 1;
+                    codes.push(dir_of(explicit[j]));
+                }
+                PDF => {
+                    collapsed |= original[j - 1] == PDF;
+                    depth = depth.saturating_sub(1);
+                }
+                _ if removed(original[j]) => {}
+                _ if explicit[j] <= p => break,
+                _ if depth == 0 => {
+                    if collapsed && codes.len() >= 2 && types[j] == ON && points[j].1 == want {
+                        c = Some(j);
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(c) = c else { continue };
+        let e = if p == base { dir_of(base) } else { (0..o).rev().find(|&j| opened[j] && explicit[j] == p).map_or(dir_of(base), |j| dir_of(parent[j])) };
+        let other = if e == L { R } else { L };
+        let before = (0..o).rev().filter(|&j| !removed(original[j])).find_map(|j| strong(types, j)).unwrap_or(dir_of(p));
+        let after = (c + 1..n).filter(|&j| !removed(original[j])).find_map(|j| strong(types, j)).unwrap_or(e);
+        let inside_e = codes.contains(&e);
+        let opening = if inside_e || (before == e && after == e) { e } else { other };
+        let closing = if inside_e { e } else { other };
+        for (at, direction) in [(o, opening), (c, closing)] {
+            types[at] = direction;
+            for mark in at + 1..n {
+                if original[mark] != NSM {
+                    break;
+                }
+                types[mark] = direction;
             }
         }
     }

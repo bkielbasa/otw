@@ -108,14 +108,13 @@ fn neutrals_numbers_and_nested_pairs_beside_codes_are_windows() {
 
 /// Bracket pairs two and three embeddings deep, and pairs round an
 /// override or inside one (#974, run 50498365137, uspprobe's `r945`
-/// round, `testdata/bidi60d-windows.txt`).
+/// round, `testdata/bidi60d-windows.txt`), with the forms #990 added: a
+/// pair round two codes whose PDFs are one ("a(RLE LRE a PDF PDF)a"), a
+/// pair after a neutral three codes deep, and an opening bracket left
+/// open before a PDF.
 #[test]
 fn bracket_pairs_deep_in_embeddings_and_round_overrides_are_windows() {
-    // (The lines OTW does not give yet are in
-    // `bidi60d-open-windows.txt`, #990: a pair round two codes whose PDFs are one, "a(RLE LRE a PDF
-    // PDF)a"; a pair after a neutral three codes deep; an opening bracket
-    // left open after a PDF.)
     let (checked, wrong) = replay(include_str!("testdata/bidi60d-windows.txt"));
-    assert_eq!(checked, 2312);
+    assert_eq!(checked, 2432);
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
 }
