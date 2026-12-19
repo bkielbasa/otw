@@ -988,6 +988,20 @@ impl FaceData {
             .unwrap_or_else(|| (self.horizontal(glyph).0 as f32 * (ppem as f32 / f32::from(self.units_per_em.max(1)))).round() as i32)
     }
 
+    /// The glyph's width in pixels at `ppem` pixels per em as GDI's
+    /// CLEARTYPE_NATURAL_QUALITY measures it, and DirectWrite's
+    /// GDI_NATURAL (#903): the design width scaled to 64ths of a pixel,
+    /// which a font with instructions rounds up from 30 64ths and a font
+    /// without them (Selawik) from 32. Measured on Windows for the 17
+    /// faces OTW ships at 46 heights (`ttfont/testdata/
+    /// fontnatural-windows.txt`): all but one of 74290 widths, DejaVu
+    /// Sans' X at 24 pixels (17 for its 16.44).
+    pub fn natural_advance(&self, ppem: f32, glyph: u16) -> i32 {
+        let sixty_fourths = (f64::from(self.horizontal(glyph).0) * f64::from(ppem) * 64.0 / f64::from(self.units_per_em.max(1)) + 0.5).floor() as i64;
+        let instructed = self.table(b"fpgm").is_some_and(|t| !t.is_empty()) || self.table(b"prep").is_some_and(|t| !t.is_empty());
+        ((sixty_fourths + if instructed { 34 } else { 32 }) >> 6) as i32
+    }
+
     /// The glyph as the font's own instructions leave it at `ppem` pixels
     /// per em: its grid-fitted outline (what Windows' rasteriser draws),
     /// its advance and its dropout rule; None as for `hinted_advance`.

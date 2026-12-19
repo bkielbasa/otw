@@ -1199,15 +1199,20 @@ fn glyph_image_formats(data: &fonts::FaceData, glyph: u16) -> u32 {
 /// windows-oracle run 50471923468: `dwrite/testdata/dwgdi-windows.txt`).
 /// `design`: the advance the size-independent measuring has (a variable
 /// font's instance's, or a height), used scaled and rounded where
-/// `fitted` is false, and for GDI_NATURAL, which has the widths of GDI's
-/// CLEARTYPE_NATURAL_QUALITY.
+/// `fitted` is false. GDI_NATURAL has the widths of GDI's
+/// CLEARTYPE_NATURAL_QUALITY (`FaceData::natural_advance`, #903: all of
+/// Windows' for the fonts with instructions).
 pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem: f32, natural: bool, fitted: bool) -> i32 {
     let whole = (ppem + 0.5).floor();
     if ppem.is_nan() || !(1.0..=32767.0).contains(&whole) || data.units_per_em == 0 {
         return design;
     }
     let units = f32::from(data.units_per_em);
-    let pixels = if fitted && !natural { data.device_advance(whole as i32, glyph) } else { (design as f32 * whole / units).round() as i32 };
+    let pixels = match (fitted, natural) {
+        (true, false) => data.device_advance(whole as i32, glyph),
+        (true, true) => data.natural_advance(whole, glyph),
+        (false, _) => (design as f32 * whole / units).round() as i32,
+    };
     (pixels as f32 * units / whole + 0.5).floor() as i32
 }
 
@@ -4343,6 +4348,10 @@ mod tests {
         assert_eq!(gdi_advance(&data, t, 1251, 16.0, false, true), 1152);
         assert_eq!(gdi_advance(&data, t, 1251, 16.0, false, false), 1280);
         assert_eq!(gdi_advance(&data, t, 1251, 16.0, true, true), 1280);
+        // GDI natural rounds up from 30 64ths of a pixel: v's 9.46 px
+        // are 10 (9 by the instructions).
+        let v = data.glyph_index('v' as u32);
+        assert_eq!((gdi_advance(&data, v, 1211, 16.0, true, true), gdi_advance(&data, v, 1211, 16.0, false, true)), (1280, 1152));
         assert_eq!(gdi_advance(&data, m, 1995, 16.0, false, true), 15 * 128);
         // A size that is not whole: the pixels of the whole size nearest
         // (12.5: 13), in its design units.

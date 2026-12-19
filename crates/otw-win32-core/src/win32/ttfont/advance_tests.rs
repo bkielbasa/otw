@@ -160,13 +160,56 @@ fn the_labels_guests_lines_are_as_wide_as_on_windows() {
 }
 
 /// CLEARTYPE_NATURAL_QUALITY's widths are not the instructions' ones on
-/// Windows (the `q` lines); OTW gives it the design widths scaled, which
-/// is what they are for most glyphs.
+/// Windows (the `q` lines) but the design widths scaled, rounded up from
+/// 30 64ths of a pixel.
 #[test]
 fn natural_quality_keeps_the_scaled_design_widths() {
     let Some(font) = Font::realize(&State::default(), &logfont("DejaVu Sans", -16, 400, false, 6)).filter(|f| f.face.win_family == "DejaVu Sans") else { return };
     // 1251, 569 and 1995 units of 2048 at 16 pixels.
     assert_eq!(['T', 'i', 'm'].map(|c| font.char_advance(c as u32)), [10, 4, 16]);
+    // 1211 units are 9.46 pixels, 30 64ths past 9: 10 (the instructions
+    // leave 9, and so does every other quality).
+    assert_eq!(font.char_advance('v' as u32), 10);
+    assert_eq!(realized(&measured()[0], -16, 0).unwrap().char_advance('v' as u32), 9);
+    // A font without instructions rounds its 64ths to the nearest pixel:
+    // Selawik's G at 8 pixels, 5.488, is 5 (31 64ths), its U, 5.496, 6.
+    let Some(plain) = Font::realize(&State::default(), &logfont("Selawik", -8, 400, false, 6)).filter(|f| f.face.win_family == "Selawik") else { return };
+    assert_eq!(['G', 'U'].map(|c| plain.char_advance(c as u32)), [5, 6]);
+    // Its cell of 9 is 6.77 pixels per em, which the other qualities
+    // measure at; this one at 7: A is 5 pixels for their 4.
+    let cell = |quality: u8| Font::realize(&State::default(), &logfont("Selawik", 9, 400, false, quality)).unwrap().char_advance('A' as u32);
+    assert_eq!((cell(6), cell(0)), (5, 4));
+}
+
+/// GetCharWidth32W in CLEARTYPE_NATURAL_QUALITY of ASCII for the 17
+/// faces at 46 heights, ems and cells (scripts/windows-oracle/fontink.c,
+/// run 50471923468; `testdata/fontnatural-windows.txt`): all Windows'
+/// but DejaVu Sans' X at 24 pixels per em, 17 there for its 16.44 (in
+/// the em of 24 and the cell of 28, which is that size).
+#[test]
+fn natural_quality_widths_are_windows() {
+    let faces = measured();
+    let (mut face, mut font, mut checked, mut wrong) = (None, None, 0, Vec::new());
+    for line in include_str!("testdata/fontnatural-windows.txt").lines() {
+        if let Some(rest) = line.strip_prefix("font ") {
+            face = faces.iter().find(|f| rest == format!("\"{}\" weight {} italic {}", f.face, f.weight, f.italic as u8));
+            assert!(face.is_some(), "{line}");
+        } else if let Some(rest) = line.strip_prefix("h ") {
+            font = face.and_then(|f| realized(f, rest.parse().unwrap(), 6).map(|font| (font, rest)));
+        } else if let (Some(rest), Some((font, height))) = (line.strip_prefix("n "), &font) {
+            for (code, windows) in (0x20u32..).zip(numbers(rest)) {
+                checked += 1;
+                if font.char_advance(code) != windows {
+                    wrong.push(format!("{} at {height}: U+{code:04X} {}, Windows {windows}", font.face.win_family, font.char_advance(code)));
+                }
+            }
+        }
+    }
+    if checked == 0 {
+        return;
+    }
+    assert_eq!(checked, 17 * 46 * 95);
+    assert_eq!(wrong, ["DejaVu Sans at -24: U+0058 16, Windows 17", "DejaVu Sans at 28: U+0058 16, Windows 17"]);
 }
 
 /// A font without instructions (Selawik) has the design widths scaled,

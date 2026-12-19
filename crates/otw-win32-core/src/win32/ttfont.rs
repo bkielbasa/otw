@@ -383,17 +383,24 @@ impl Font {
     /// else the one the font's instructions leave (`tthint`: a hinted
     /// font's `T` at 16 pixels may be 9 where its design width scaled is
     /// 9.77), else the design width scaled and rounded — as for a font
-    /// without instructions, a stretched one, and
-    /// CLEARTYPE_NATURAL_QUALITY (#888).
+    /// without instructions and a stretched one (#888).
+    /// CLEARTYPE_NATURAL_QUALITY has widths of its own
+    /// (`FaceData::natural_advance`, #903).
     pub fn advance(&self, glyph: u16) -> i32 {
         let bold = i32::from(self.bold);
         if self.x_scale == 1.0 {
+            if self.natural {
+                // At a whole number of pixels per em, also where the
+                // other qualities measure a font at a fraction of one
+                // (Selawik's cell heights).
+                return self.data.natural_advance((self.ppem + 0.5).floor(), glyph) + bold;
+            }
             if !self.oblique {
                 if let Some(width) = self.hdmx(glyph) {
                     return width + bold;
                 }
             }
-            if !self.natural && self.ppem == self.ppem.round() {
+            if self.ppem == self.ppem.round() {
                 if let Some(width) = self.data.hinted_advance(self.ppem as i32, glyph) {
                     return width + bold;
                 }
