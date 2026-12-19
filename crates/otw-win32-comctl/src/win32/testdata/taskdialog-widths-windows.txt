@@ -1,0 +1,1288 @@
+taskdlg round 959 (Windows 10.0.26100): how wide a task dialog is made; run 50496667160 (dialog 950, each with its client size) and run 50497380981 (part W)
+r959 dialog 950, content of N words, N 1, the text 28 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 2, the text 59 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 4, the text 121 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 6, the text 183 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 8, the text 245 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 10, the text 307 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, N 12, the text 369 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, N 14, the text 431 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, N 16, the text 493 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, N 18, the text 555 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, N 20, the text 617 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, N 22, the text 679 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, N 24, the text 741 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, N 26, the text 803 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, N 28, the text 865 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, N 30, the text 927 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, N 34, the text 1051 wide (flags 00000000):
+ opened: client 350 x 162
+r959 dialog 950, content of N words, N 38, the text 1175 wide (flags 00000000):
+ opened: client 350 x 162
+r959 dialog 950, content of N words, N 42, the text 1299 wide (flags 00000000):
+ opened: client 350 x 177
+r959 dialog 950, content of N words, N 46, the text 1423 wide (flags 00000000):
+ opened: client 350 x 177
+r959 dialog 950, content of N words, N 50, the text 1547 wide (flags 00000000):
+ opened: client 350 x 177
+r959 dialog 950, content of N words, N 55, the text 1702 wide (flags 00000000):
+ opened: client 350 x 192
+r959 dialog 950, content of N words, N 60, the text 1857 wide (flags 00000000):
+ opened: client 350 x 192
+r959 dialog 950, content of N words, N 70, the text 2167 wide (flags 00000000):
+ opened: client 350 x 207
+r959 dialog 950, content of N words, N 80, the text 2477 wide (flags 00000000):
+ opened: client 350 x 222
+r959 dialog 950, content of N words, N 90, the text 2787 wide (flags 00000000):
+ opened: client 350 x 237
+r959 dialog 950, content of N words, N 100, the text 3097 wide (flags 00000000):
+ opened: client 350 x 252
+r959 dialog 950, content of N words, N 120, the text 3717 wide (flags 00000000):
+ opened: client 358 x 267
+r959 dialog 950, content of N words, an icon, N 1, the text 28 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, an icon, N 2, the text 59 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, an icon, N 4, the text 121 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, an icon, N 6, the text 183 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, an icon, N 8, the text 245 wide (flags 00000000):
+ opened: client 350 x 117
+r959 dialog 950, content of N words, an icon, N 10, the text 307 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, an icon, N 12, the text 369 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, an icon, N 14, the text 431 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, an icon, N 16, the text 493 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, an icon, N 18, the text 555 wide (flags 00000000):
+ opened: client 350 x 132
+r959 dialog 950, content of N words, an icon, N 20, the text 617 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, an icon, N 22, the text 679 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, an icon, N 24, the text 741 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, an icon, N 26, the text 803 wide (flags 00000000):
+ opened: client 350 x 147
+r959 dialog 950, content of N words, an icon, N 28, the text 865 wide (flags 00000000):
+ opened: client 350 x 162
+r959 dialog 950, content of N words, an icon, N 30, the text 927 wide (flags 00000000):
+ opened: client 350 x 162
+r959 dialog 950, content of N words, an icon, N 34, the text 1051 wide (flags 00000000):
+ opened: client 350 x 162
+r959 dialog 950, content of N words, an icon, N 38, the text 1175 wide (flags 00000000):
+ opened: client 350 x 177
+r959 dialog 950, content of N words, an icon, N 42, the text 1299 wide (flags 00000000):
+ opened: client 350 x 177
+r959 dialog 950, content of N words, an icon, N 46, the text 1423 wide (flags 00000000):
+ opened: client 350 x 192
+r959 dialog 950, content of N words, an icon, N 50, the text 1547 wide (flags 00000000):
+ opened: client 350 x 192
+r959 dialog 950, content of N words, an icon, N 55, the text 1702 wide (flags 00000000):
+ opened: client 350 x 207
+r959 dialog 950, content of N words, an icon, N 60, the text 1857 wide (flags 00000000):
+ opened: client 350 x 207
+r959 dialog 950, content of N words, an icon, N 70, the text 2167 wide (flags 00000000):
+ opened: client 350 x 222
+r959 dialog 950, content of N words, an icon, N 80, the text 2477 wide (flags 00000000):
+ opened: client 350 x 237
+r959 dialog 950, content of N words, an icon, N 90, the text 2787 wide (flags 00000000):
+ opened: client 350 x 252
+r959 dialog 950, content of N words, an icon, N 100, the text 3097 wide (flags 00000000):
+ opened: client 350 x 282
+r959 dialog 950, content of N words, an icon, N 120, the text 3717 wide (flags 00000000):
+ opened: client 358 x 312
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 1, the text 28 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 2, the text 59 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 4, the text 121 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 6, the text 183 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 8, the text 245 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 10, the text 307 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 12, the text 369 wide (flags 01000000):
+ opened: client 399 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 14, the text 431 wide (flags 01000000):
+ opened: client 461 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 16, the text 493 wide (flags 01000000):
+ opened: client 523 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 18, the text 555 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 20, the text 617 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 22, the text 679 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 24, the text 741 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 26, the text 803 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 28, the text 865 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 30, the text 927 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 34, the text 1051 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 38, the text 1175 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 42, the text 1299 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 46, the text 1423 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 50, the text 1547 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 55, the text 1702 wide (flags 01000000):
+ opened: client 556 x 162
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 60, the text 1857 wide (flags 01000000):
+ opened: client 556 x 162
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 70, the text 2167 wide (flags 01000000):
+ opened: client 556 x 177
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 80, the text 2477 wide (flags 01000000):
+ opened: client 556 x 177
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 90, the text 2787 wide (flags 01000000):
+ opened: client 556 x 192
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 100, the text 3097 wide (flags 01000000):
+ opened: client 556 x 192
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, N 120, the text 3717 wide (flags 01000000):
+ opened: client 556 x 222
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 1, the text 28 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 2, the text 59 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 4, the text 121 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 6, the text 183 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 8, the text 245 wide (flags 01000000):
+ opened: client 350 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 10, the text 307 wide (flags 01000000):
+ opened: client 379 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 12, the text 369 wide (flags 01000000):
+ opened: client 441 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 14, the text 431 wide (flags 01000000):
+ opened: client 503 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 16, the text 493 wide (flags 01000000):
+ opened: client 556 x 117
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 18, the text 555 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 20, the text 617 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 22, the text 679 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 24, the text 741 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 26, the text 803 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 28, the text 865 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 30, the text 927 wide (flags 01000000):
+ opened: client 556 x 132
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 34, the text 1051 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 38, the text 1175 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 42, the text 1299 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 46, the text 1423 wide (flags 01000000):
+ opened: client 556 x 147
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 50, the text 1547 wide (flags 01000000):
+ opened: client 556 x 162
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 55, the text 1702 wide (flags 01000000):
+ opened: client 556 x 162
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 60, the text 1857 wide (flags 01000000):
+ opened: client 556 x 162
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 70, the text 2167 wide (flags 01000000):
+ opened: client 556 x 177
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 80, the text 2477 wide (flags 01000000):
+ opened: client 556 x 177
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 90, the text 2787 wide (flags 01000000):
+ opened: client 556 x 192
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 100, the text 3097 wide (flags 01000000):
+ opened: client 556 x 207
+r959 dialog 950, TDF_SIZE_TO_CONTENT, content of N words, an icon, N 120, the text 3717 wide (flags 01000000):
+ opened: client 556 x 222
+r959 dialog 950, a main instruction of N words, N 1, the text 36 wide (flags 00000000):
+ opened: client 350 x 102
+r959 dialog 950, a main instruction of N words, N 2, the text 76 wide (flags 00000000):
+ opened: client 350 x 102
+r959 dialog 950, a main instruction of N words, N 4, the text 156 wide (flags 00000000):
+ opened: client 350 x 102
+r959 dialog 950, a main instruction of N words, N 6, the text 236 wide (flags 00000000):
+ opened: client 350 x 102
+r959 dialog 950, a main instruction of N words, N 8, the text 316 wide (flags 00000000):
+ opened: client 350 x 102
+r959 dialog 950, a main instruction of N words, N 10, the text 396 wide (flags 00000000):
+ opened: client 350 x 123
+r959 dialog 950, a main instruction of N words, N 12, the text 476 wide (flags 00000000):
+ opened: client 350 x 123
+r959 dialog 950, a main instruction of N words, N 14, the text 556 wide (flags 00000000):
+ opened: client 350 x 123
+r959 dialog 950, a main instruction of N words, N 16, the text 636 wide (flags 00000000):
+ opened: client 350 x 123
+r959 dialog 950, a main instruction of N words, N 18, the text 716 wide (flags 00000000):
+ opened: client 350 x 144
+r959 dialog 950, a main instruction of N words, N 20, the text 796 wide (flags 00000000):
+ opened: client 350 x 144
+r959 dialog 950, a main instruction of N words, N 22, the text 876 wide (flags 00000000):
+ opened: client 350 x 144
+r959 dialog 950, a main instruction of N words, N 24, the text 956 wide (flags 00000000):
+ opened: client 350 x 144
+r959 dialog 950, a main instruction of N words, N 26, the text 1036 wide (flags 00000000):
+ opened: client 350 x 165
+r959 dialog 950, a main instruction of N words, N 28, the text 1116 wide (flags 00000000):
+ opened: client 350 x 165
+r959 dialog 950, a main instruction of N words, N 30, the text 1196 wide (flags 00000000):
+ opened: client 350 x 165
+r959 dialog 950, a main instruction of N words, N 34, the text 1356 wide (flags 00000000):
+ opened: client 350 x 186
+r959 dialog 950, a main instruction of N words, N 38, the text 1516 wide (flags 00000000):
+ opened: client 350 x 186
+r959 dialog 950, a main instruction of N words, N 42, the text 1676 wide (flags 00000000):
+ opened: client 350 x 207
+r959 dialog 950, a main instruction of N words, N 46, the text 1836 wide (flags 00000000):
+ opened: client 350 x 207
+r959 dialog 950, a main instruction of N words, N 50, the text 1996 wide (flags 00000000):
+ opened: client 350 x 228
+r959 dialog 950, a main instruction of N words, N 55, the text 2196 wide (flags 00000000):
+ opened: client 350 x 228
+r959 dialog 950, a main instruction of N words, N 60, the text 2396 wide (flags 00000000):
+ opened: client 350 x 249
+r959 dialog 950, a main instruction of N words, N 70, the text 2796 wide (flags 00000000):
+ opened: client 350 x 270
+r959 dialog 950, a main instruction of N words, N 80, the text 3196 wide (flags 00000000):
+ opened: client 363 x 291
+r959 dialog 950, a main instruction of N words, N 90, the text 3596 wide (flags 00000000):
+ opened: client 363 x 333
+r959 dialog 950, a main instruction of N words, N 100, the text 3996 wide (flags 00000000):
+ opened: client 380 x 333
+r959 dialog 950, a main instruction of N words, N 120, the text 4796 wide (flags 00000000):
+ opened: client 411 x 375
+r959 dialog 950, command links, the first with a note of N words, N 1, the text 28 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, the first with a note of N words, N 2, the text 59 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, the first with a note of N words, N 4, the text 121 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, the first with a note of N words, N 6, the text 183 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, the first with a note of N words, N 8, the text 245 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, the first with a note of N words, N 10, the text 307 wide (flags 00000010):
+ opened: client 350 x 199
+r959 dialog 950, command links, the first with a note of N words, N 12, the text 369 wide (flags 00000010):
+ opened: client 409 x 199
+r959 dialog 950, command links, the first with a note of N words, N 14, the text 431 wide (flags 00000010):
+ opened: client 471 x 199
+r959 dialog 950, command links, the first with a note of N words, N 16, the text 493 wide (flags 00000010):
+ opened: client 533 x 199
+r959 dialog 950, command links, the first with a note of N words, N 18, the text 555 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 20, the text 617 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 22, the text 679 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 24, the text 741 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 26, the text 803 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 28, the text 865 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 30, the text 927 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, the first with a note of N words, N 34, the text 1051 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, the first with a note of N words, N 38, the text 1175 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, the first with a note of N words, N 42, the text 1299 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, the first with a note of N words, N 46, the text 1423 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, the first with a note of N words, N 50, the text 1547 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, the first with a note of N words, N 55, the text 1702 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, the first with a note of N words, N 60, the text 1857 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, the first with a note of N words, N 70, the text 2167 wide (flags 00000010):
+ opened: client 540 x 244
+r959 dialog 950, command links, the first with a note of N words, N 80, the text 2477 wide (flags 00000010):
+ opened: client 540 x 259
+r959 dialog 950, command links, the first with a note of N words, N 90, the text 2787 wide (flags 00000010):
+ opened: client 540 x 259
+r959 dialog 950, command links, the first with a note of N words, N 100, the text 3097 wide (flags 00000010):
+ opened: client 540 x 274
+r959 dialog 950, command links, the first with a note of N words, N 120, the text 3717 wide (flags 00000010):
+ opened: client 540 x 289
+r959 dialog 950, command links without icons, the first with a note of N words, N 1, the text 28 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 2, the text 59 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 4, the text 121 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 6, the text 183 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 8, the text 245 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 10, the text 307 wide (flags 00000020):
+ opened: client 350 x 184
+r959 dialog 950, command links without icons, the first with a note of N words, N 12, the text 369 wide (flags 00000020):
+ opened: client 383 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 14, the text 431 wide (flags 00000020):
+ opened: client 445 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 16, the text 493 wide (flags 00000020):
+ opened: client 507 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 18, the text 555 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 20, the text 617 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 22, the text 679 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 24, the text 741 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 26, the text 803 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 28, the text 865 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 30, the text 927 wide (flags 00000020):
+ opened: client 540 x 199
+r959 dialog 950, command links without icons, the first with a note of N words, N 34, the text 1051 wide (flags 00000020):
+ opened: client 540 x 214
+r959 dialog 950, command links without icons, the first with a note of N words, N 38, the text 1175 wide (flags 00000020):
+ opened: client 540 x 214
+r959 dialog 950, command links without icons, the first with a note of N words, N 42, the text 1299 wide (flags 00000020):
+ opened: client 540 x 214
+r959 dialog 950, command links without icons, the first with a note of N words, N 46, the text 1423 wide (flags 00000020):
+ opened: client 540 x 214
+r959 dialog 950, command links without icons, the first with a note of N words, N 50, the text 1547 wide (flags 00000020):
+ opened: client 540 x 229
+r959 dialog 950, command links without icons, the first with a note of N words, N 55, the text 1702 wide (flags 00000020):
+ opened: client 540 x 229
+r959 dialog 950, command links without icons, the first with a note of N words, N 60, the text 1857 wide (flags 00000020):
+ opened: client 540 x 229
+r959 dialog 950, command links without icons, the first with a note of N words, N 70, the text 2167 wide (flags 00000020):
+ opened: client 540 x 244
+r959 dialog 950, command links without icons, the first with a note of N words, N 80, the text 2477 wide (flags 00000020):
+ opened: client 540 x 244
+r959 dialog 950, command links without icons, the first with a note of N words, N 90, the text 2787 wide (flags 00000020):
+ opened: client 540 x 259
+r959 dialog 950, command links without icons, the first with a note of N words, N 100, the text 3097 wide (flags 00000020):
+ opened: client 540 x 274
+r959 dialog 950, command links without icons, the first with a note of N words, N 120, the text 3717 wide (flags 00000020):
+ opened: client 540 x 289
+r959 dialog 950, command links, the first's title N words, N 1, the text 36 wide (flags 00000010):
+ opened: client 350 x 168
+r959 dialog 950, command links, the first's title N words, N 2, the text 76 wide (flags 00000010):
+ opened: client 350 x 168
+r959 dialog 950, command links, the first's title N words, N 4, the text 156 wide (flags 00000010):
+ opened: client 350 x 168
+r959 dialog 950, command links, the first's title N words, N 6, the text 236 wide (flags 00000010):
+ opened: client 350 x 168
+r959 dialog 950, command links, the first's title N words, N 8, the text 316 wide (flags 00000010):
+ opened: client 356 x 189
+r959 dialog 950, command links, the first's title N words, N 10, the text 396 wide (flags 00000010):
+ opened: client 436 x 189
+r959 dialog 950, command links, the first's title N words, N 12, the text 476 wide (flags 00000010):
+ opened: client 516 x 189
+r959 dialog 950, command links, the first's title N words, N 14, the text 556 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 16, the text 636 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 18, the text 716 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 20, the text 796 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 22, the text 876 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 24, the text 956 wide (flags 00000010):
+ opened: client 540 x 189
+r959 dialog 950, command links, the first's title N words, N 26, the text 1036 wide (flags 00000010):
+ opened: client 540 x 210
+r959 dialog 950, command links, the first's title N words, N 28, the text 1116 wide (flags 00000010):
+ opened: client 540 x 210
+r959 dialog 950, command links, the first's title N words, N 30, the text 1196 wide (flags 00000010):
+ opened: client 540 x 210
+r959 dialog 950, command links, the first's title N words, N 34, the text 1356 wide (flags 00000010):
+ opened: client 540 x 210
+r959 dialog 950, command links, the first's title N words, N 38, the text 1516 wide (flags 00000010):
+ opened: client 540 x 231
+r959 dialog 950, command links, the first's title N words, N 42, the text 1676 wide (flags 00000010):
+ opened: client 540 x 231
+r959 dialog 950, command links, the first's title N words, N 46, the text 1836 wide (flags 00000010):
+ opened: client 540 x 231
+r959 dialog 950, command links, the first's title N words, N 50, the text 1996 wide (flags 00000010):
+ opened: client 540 x 252
+r959 dialog 950, command links, the first's title N words, N 55, the text 2196 wide (flags 00000010):
+ opened: client 540 x 252
+r959 dialog 950, command links, the first's title N words, N 60, the text 2396 wide (flags 00000010):
+ opened: client 540 x 252
+r959 dialog 950, command links, the first's title N words, N 70, the text 2796 wide (flags 00000010):
+ opened: client 540 x 273
+r959 dialog 950, command links, the first's title N words, N 80, the text 3196 wide (flags 00000010):
+ opened: client 540 x 294
+r959 dialog 950, command links, the first's title N words, N 90, the text 3596 wide (flags 00000010):
+ opened: client 540 x 315
+r959 dialog 950, command links, the first's title N words, N 100, the text 3996 wide (flags 00000010):
+ opened: client 540 x 336
+r959 dialog 950, command links, the first's title N words, N 120, the text 4796 wide (flags 00000010):
+ opened: client 540 x 357
+r959 dialog 950, command links, an icon, the first with a note of N words, N 1, the text 28 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, an icon, the first with a note of N words, N 2, the text 59 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, an icon, the first with a note of N words, N 4, the text 121 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, an icon, the first with a note of N words, N 6, the text 183 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, an icon, the first with a note of N words, N 8, the text 245 wide (flags 00000010):
+ opened: client 350 x 184
+r959 dialog 950, command links, an icon, the first with a note of N words, N 10, the text 307 wide (flags 00000010):
+ opened: client 350 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 12, the text 369 wide (flags 00000010):
+ opened: client 409 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 14, the text 431 wide (flags 00000010):
+ opened: client 471 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 16, the text 493 wide (flags 00000010):
+ opened: client 533 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 18, the text 555 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 20, the text 617 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 22, the text 679 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 24, the text 741 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 26, the text 803 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 28, the text 865 wide (flags 00000010):
+ opened: client 540 x 199
+r959 dialog 950, command links, an icon, the first with a note of N words, N 30, the text 927 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, an icon, the first with a note of N words, N 34, the text 1051 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, an icon, the first with a note of N words, N 38, the text 1175 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, an icon, the first with a note of N words, N 42, the text 1299 wide (flags 00000010):
+ opened: client 540 x 214
+r959 dialog 950, command links, an icon, the first with a note of N words, N 46, the text 1423 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, an icon, the first with a note of N words, N 50, the text 1547 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, an icon, the first with a note of N words, N 55, the text 1702 wide (flags 00000010):
+ opened: client 540 x 229
+r959 dialog 950, command links, an icon, the first with a note of N words, N 60, the text 1857 wide (flags 00000010):
+ opened: client 540 x 244
+r959 dialog 950, command links, an icon, the first with a note of N words, N 70, the text 2167 wide (flags 00000010):
+ opened: client 540 x 244
+r959 dialog 950, command links, an icon, the first with a note of N words, N 80, the text 2477 wide (flags 00000010):
+ opened: client 540 x 259
+r959 dialog 950, command links, an icon, the first with a note of N words, N 90, the text 2787 wide (flags 00000010):
+ opened: client 540 x 274
+r959 dialog 950, command links, an icon, the first with a note of N words, N 100, the text 3097 wide (flags 00000010):
+ opened: client 540 x 289
+r959 dialog 950, command links, an icon, the first with a note of N words, N 120, the text 3717 wide (flags 00000010):
+ opened: client 540 x 304
+r959 dialog 950, expanded by default, expanded information of N words, N 1, the text 28 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 2, the text 59 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 4, the text 121 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 6, the text 183 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 8, the text 245 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 10, the text 307 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, expanded information of N words, N 12, the text 369 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, expanded information of N words, N 14, the text 431 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, expanded information of N words, N 16, the text 493 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, expanded information of N words, N 18, the text 555 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, expanded information of N words, N 20, the text 617 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, expanded information of N words, N 22, the text 679 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, expanded information of N words, N 24, the text 741 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, expanded information of N words, N 26, the text 803 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, expanded information of N words, N 28, the text 865 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, expanded information of N words, N 30, the text 927 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, expanded information of N words, N 34, the text 1051 wide (flags 00000080):
+ opened: client 350 x 187
+r959 dialog 950, expanded by default, expanded information of N words, N 38, the text 1175 wide (flags 00000080):
+ opened: client 350 x 187
+r959 dialog 950, expanded by default, expanded information of N words, N 42, the text 1299 wide (flags 00000080):
+ opened: client 350 x 202
+r959 dialog 950, expanded by default, expanded information of N words, N 46, the text 1423 wide (flags 00000080):
+ opened: client 350 x 202
+r959 dialog 950, expanded by default, expanded information of N words, N 50, the text 1547 wide (flags 00000080):
+ opened: client 350 x 202
+r959 dialog 950, expanded by default, expanded information of N words, N 55, the text 1702 wide (flags 00000080):
+ opened: client 350 x 217
+r959 dialog 950, expanded by default, expanded information of N words, N 60, the text 1857 wide (flags 00000080):
+ opened: client 350 x 217
+r959 dialog 950, expanded by default, expanded information of N words, N 70, the text 2167 wide (flags 00000080):
+ opened: client 350 x 232
+r959 dialog 950, expanded by default, expanded information of N words, N 80, the text 2477 wide (flags 00000080):
+ opened: client 350 x 247
+r959 dialog 950, expanded by default, expanded information of N words, N 90, the text 2787 wide (flags 00000080):
+ opened: client 355 x 262
+r959 dialog 950, expanded by default, expanded information of N words, N 100, the text 3097 wide (flags 00000080):
+ opened: client 355 x 277
+r959 dialog 950, expanded by default, expanded information of N words, N 120, the text 3717 wide (flags 00000080):
+ opened: client 378 x 292
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 1, the text 28 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 2, the text 59 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 4, the text 121 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 6, the text 183 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 8, the text 245 wide (flags 00000080):
+ opened: client 350 x 142
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 10, the text 307 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 12, the text 369 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 14, the text 431 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 16, the text 493 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 18, the text 555 wide (flags 00000080):
+ opened: client 350 x 157
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 20, the text 617 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 22, the text 679 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 24, the text 741 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 26, the text 803 wide (flags 00000080):
+ opened: client 350 x 172
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 28, the text 865 wide (flags 00000080):
+ opened: client 350 x 187
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 30, the text 927 wide (flags 00000080):
+ opened: client 350 x 187
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 34, the text 1051 wide (flags 00000080):
+ opened: client 350 x 187
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 38, the text 1175 wide (flags 00000080):
+ opened: client 350 x 202
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 42, the text 1299 wide (flags 00000080):
+ opened: client 350 x 202
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 46, the text 1423 wide (flags 00000080):
+ opened: client 350 x 217
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 50, the text 1547 wide (flags 00000080):
+ opened: client 350 x 217
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 55, the text 1702 wide (flags 00000080):
+ opened: client 350 x 232
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 60, the text 1857 wide (flags 00000080):
+ opened: client 350 x 232
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 70, the text 2167 wide (flags 00000080):
+ opened: client 350 x 247
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 80, the text 2477 wide (flags 00000080):
+ opened: client 350 x 262
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 90, the text 2787 wide (flags 00000080):
+ opened: client 355 x 277
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 100, the text 3097 wide (flags 00000080):
+ opened: client 366 x 307
+r959 dialog 950, expanded by default, an icon, expanded information of N words, N 120, the text 3717 wide (flags 00000080):
+ opened: client 378 x 307
+r959 dialog 950, N radio buttons, N 1, the text -1 wide (flags 00000000):
+ opened: client 350 x 134
+r959 dialog 950, N radio buttons, N 2, the text -1 wide (flags 00000000):
+ opened: client 350 x 156
+r959 dialog 950, N radio buttons, N 3, the text -1 wide (flags 00000000):
+ opened: client 350 x 178
+r959 dialog 950, N radio buttons, N 4, the text -1 wide (flags 00000000):
+ opened: client 350 x 200
+r959 dialog 950, N radio buttons, N 5, the text -1 wide (flags 00000000):
+ opened: client 358 x 222
+r959 dialog 950, N radio buttons, N 6, the text -1 wide (flags 00000000):
+ opened: client 376 x 244
+r959 dialog 950, N radio buttons, N 7, the text -1 wide (flags 00000000):
+ opened: client 393 x 266
+r959 dialog 950, N radio buttons, N 8, the text -1 wide (flags 00000000):
+ opened: client 408 x 288
+r959 dialog 950, N radio buttons, N 9, the text -1 wide (flags 00000000):
+ opened: client 425 x 310
+r959 dialog 950, N radio buttons, N 10, the text -1 wide (flags 00000000):
+ opened: client 440 x 332
+r959 dialog 950, N radio buttons, N 11, the text -1 wide (flags 00000000):
+ opened: client 453 x 354
+r959 dialog 950, N radio buttons, N 12, the text -1 wide (flags 00000000):
+ opened: client 466 x 376
+r959 dialog 950, N radio buttons, an icon, N 1, the text -1 wide (flags 00000000):
+ opened: client 350 x 134
+r959 dialog 950, N radio buttons, an icon, N 2, the text -1 wide (flags 00000000):
+ opened: client 350 x 156
+r959 dialog 950, N radio buttons, an icon, N 3, the text -1 wide (flags 00000000):
+ opened: client 350 x 178
+r959 dialog 950, N radio buttons, an icon, N 4, the text -1 wide (flags 00000000):
+ opened: client 350 x 200
+r959 dialog 950, N radio buttons, an icon, N 5, the text -1 wide (flags 00000000):
+ opened: client 358 x 222
+r959 dialog 950, N radio buttons, an icon, N 6, the text -1 wide (flags 00000000):
+ opened: client 376 x 244
+r959 dialog 950, N radio buttons, an icon, N 7, the text -1 wide (flags 00000000):
+ opened: client 393 x 266
+r959 dialog 950, N radio buttons, an icon, N 8, the text -1 wide (flags 00000000):
+ opened: client 408 x 288
+r959 dialog 950, N radio buttons, an icon, N 9, the text -1 wide (flags 00000000):
+ opened: client 425 x 310
+r959 dialog 950, N radio buttons, an icon, N 10, the text -1 wide (flags 00000000):
+ opened: client 440 x 332
+r959 dialog 950, N radio buttons, an icon, N 11, the text -1 wide (flags 00000000):
+ opened: client 453 x 354
+r959 dialog 950, N radio buttons, an icon, N 12, the text -1 wide (flags 00000000):
+ opened: client 466 x 376
+r959 dialog 950, N command links, no notes, N 1, the text -1 wide (flags 00000010):
+ opened: client 350 x 112
+r959 dialog 950, N command links, no notes, N 2, the text -1 wide (flags 00000010):
+ opened: client 350 x 153
+r959 dialog 950, N command links, no notes, N 3, the text -1 wide (flags 00000010):
+ opened: client 350 x 194
+r959 dialog 950, N command links, no notes, N 4, the text -1 wide (flags 00000010):
+ opened: client 370 x 235
+r959 dialog 950, N command links, no notes, N 6, the text -1 wide (flags 00000010):
+ opened: client 430 x 317
+r959 dialog 950, N command links, no notes, N 8, the text -1 wide (flags 00000010):
+ opened: client 481 x 399
+r959 dialog 950, N command links, no notes, N 10, the text -1 wide (flags 00000010):
+ opened: client 528 x 481
+r959 dialog 950, N command links, no notes, N 12, the text -1 wide (flags 00000010):
+ opened: client 540 x 563
+r959 dialog 950, N command links, no notes, N 16, the text -1 wide (flags 00000010):
+ opened: client 540 x 681
+r959 dialog 950, N command links, no notes, N 20, the text -1 wide (flags 00000010):
+ opened: client 540 x 681
+r959 dialog 950, N command links, no notes, N 30, the text -1 wide (flags 00000010):
+ opened: client 540 x 681
+r959 w N radio buttons, N 1: client 350 x 134
+r959 w N radio buttons, N 2: client 350 x 156
+r959 w N radio buttons, N 3: client 350 x 178
+r959 w N radio buttons, N 4: client 350 x 200
+r959 w N radio buttons, N 5: client 358 x 222
+r959 w N radio buttons, N 6: client 376 x 244
+r959 w N radio buttons, N 7: client 393 x 266
+r959 w N radio buttons, N 8: client 408 x 288
+r959 w N radio buttons, N 9: client 425 x 310
+r959 w N radio buttons, N 10: client 440 x 332
+r959 w N radio buttons, N 11: client 453 x 354
+r959 w N radio buttons, N 12: client 466 x 376
+r959 w N radio buttons, N 13: client 481 x 398
+r959 w N radio buttons, N 14: client 493 x 420
+r959 w N radio buttons, N 15: client 506 x 442
+r959 w N radio buttons, N 16: client 520 x 464
+r959 w N radio buttons, N 17: client 531 x 486
+r959 w N radio buttons, N 18: client 543 x 508
+r959 w N radio buttons, N 19: client 555 x 530
+r959 w N radio buttons, N 20: client 566 x 552
+r959 w N radio buttons, N 21: client 578 x 574
+r959 w N radio buttons, N 22: client 588 x 596
+r959 w N radio buttons, N 23: client 600 x 618
+r959 w N radio buttons, N 24: client 610 x 640
+r959 w N radio buttons, N 25: client 620 x 662
+r959 w N radio buttons, N 26: client 630 x 681
+r959 w N radio buttons, N 27: client 641 x 681
+r959 w N radio buttons, N 28: client 650 x 681
+r959 w N radio buttons, N 29: client 660 x 681
+r959 w N radio buttons, N 30: client 670 x 681
+r959 w content of N lines of one letter, N 1: client 350 x 117
+r959 w content of N lines of one letter, N 2: client 350 x 132
+r959 w content of N lines of one letter, N 3: client 350 x 147
+r959 w content of N lines of one letter, N 4: client 350 x 162
+r959 w content of N lines of one letter, N 5: client 350 x 177
+r959 w content of N lines of one letter, N 6: client 350 x 192
+r959 w content of N lines of one letter, N 7: client 350 x 207
+r959 w content of N lines of one letter, N 8: client 358 x 222
+r959 w content of N lines of one letter, N 9: client 371 x 237
+r959 w content of N lines of one letter, N 10: client 383 x 252
+r959 w content of N lines of one letter, N 11: client 393 x 267
+r959 w content of N lines of one letter, N 12: client 405 x 282
+r959 w content of N lines of one letter, N 13: client 415 x 297
+r959 w content of N lines of one letter, N 14: client 425 x 312
+r959 w content of N lines of one letter, N 15: client 436 x 327
+r959 w content of N lines of one letter, N 16: client 445 x 342
+r959 w content of N lines of one letter, N 17: client 455 x 357
+r959 w content of N lines of one letter, N 18: client 465 x 372
+r959 w content of N lines of one letter, N 19: client 475 x 387
+r959 w content of N lines of one letter, N 20: client 483 x 402
+r959 w content of N lines of one letter, N 21: client 491 x 417
+r959 w content of N lines of one letter, N 22: client 501 x 432
+r959 w content of N lines of one letter, N 23: client 510 x 447
+r959 w content of N lines of one letter, N 24: client 518 x 462
+r959 w content of N lines of one letter, N 25: client 526 x 477
+r959 w content of N lines of one letter, N 26: client 535 x 492
+r959 w content of N lines of one letter, N 27: client 543 x 507
+r959 w content of N lines of one letter, N 28: client 551 x 522
+r959 w content of N lines of one letter, N 29: client 558 x 537
+r959 w content of N lines of one letter, N 30: client 566 x 552
+r959 w content of N lines of one letter, N 31: client 575 x 567
+r959 w content of N lines of one letter, N 32: client 581 x 582
+r959 w content of N lines of one letter, N 33: client 590 x 597
+r959 w content of N lines of one letter, N 34: client 596 x 612
+r959 w content of N lines of one letter, N 35: client 603 x 627
+r959 w content of N lines of one letter, N 36: client 611 x 642
+r959 w content of N lines of one letter, N 37: client 618 x 657
+r959 w content of N lines of one letter, N 38: client 625 x 672
+r959 w content of N lines of one letter, N 39: client 631 x 681
+r959 w content of N lines of one letter, N 40: client 638 x 681
+r959 w content of N lines of one letter, N 41: client 646 x 681
+r959 w content of N lines of one letter, N 42: client 653 x 681
+r959 w content of N lines of one letter, N 43: client 660 x 681
+r959 w content of N lines of one letter, N 44: client 666 x 681
+r959 w content of N lines of one letter, an icon, N 1: client 350 x 117
+r959 w content of N lines of one letter, an icon, N 2: client 350 x 132
+r959 w content of N lines of one letter, an icon, N 3: client 350 x 147
+r959 w content of N lines of one letter, an icon, N 4: client 350 x 162
+r959 w content of N lines of one letter, an icon, N 5: client 350 x 177
+r959 w content of N lines of one letter, an icon, N 6: client 350 x 192
+r959 w content of N lines of one letter, an icon, N 7: client 350 x 207
+r959 w content of N lines of one letter, an icon, N 8: client 358 x 222
+r959 w content of N lines of one letter, an icon, N 9: client 371 x 237
+r959 w content of N lines of one letter, an icon, N 10: client 383 x 252
+r959 w content of N lines of one letter, an icon, N 11: client 393 x 267
+r959 w content of N lines of one letter, an icon, N 12: client 405 x 282
+r959 w content of N lines of one letter, an icon, N 13: client 415 x 297
+r959 w content of N lines of one letter, an icon, N 14: client 425 x 312
+r959 w content of N lines of one letter, an icon, N 15: client 436 x 327
+r959 w content of N lines of one letter, an icon, N 16: client 445 x 342
+r959 w content of N lines of one letter, an icon, N 17: client 455 x 357
+r959 w content of N lines of one letter, an icon, N 18: client 465 x 372
+r959 w content of N lines of one letter, an icon, N 19: client 475 x 387
+r959 w content of N lines of one letter, an icon, N 20: client 483 x 402
+r959 w content of N lines of one letter, an icon, N 21: client 491 x 417
+r959 w content of N lines of one letter, an icon, N 22: client 501 x 432
+r959 w content of N lines of one letter, an icon, N 23: client 510 x 447
+r959 w content of N lines of one letter, an icon, N 24: client 518 x 462
+r959 w content of N lines of one letter, an icon, N 25: client 526 x 477
+r959 w content of N lines of one letter, an icon, N 26: client 535 x 492
+r959 w content of N lines of one letter, an icon, N 27: client 543 x 507
+r959 w content of N lines of one letter, an icon, N 28: client 551 x 522
+r959 w content of N lines of one letter, an icon, N 29: client 558 x 537
+r959 w content of N lines of one letter, an icon, N 30: client 566 x 552
+r959 w content of N lines of one letter, an icon, N 31: client 575 x 567
+r959 w content of N lines of one letter, an icon, N 32: client 581 x 582
+r959 w content of N lines of one letter, an icon, N 33: client 590 x 597
+r959 w content of N lines of one letter, an icon, N 34: client 596 x 612
+r959 w content of N lines of one letter, an icon, N 35: client 603 x 627
+r959 w content of N lines of one letter, an icon, N 36: client 611 x 642
+r959 w content of N lines of one letter, an icon, N 37: client 618 x 657
+r959 w content of N lines of one letter, an icon, N 38: client 625 x 672
+r959 w content of N lines of one letter, an icon, N 39: client 631 x 681
+r959 w content of N lines of one letter, an icon, N 40: client 638 x 681
+r959 w content of N lines of one letter, an icon, N 41: client 646 x 681
+r959 w content of N lines of one letter, an icon, N 42: client 653 x 681
+r959 w content of N lines of one letter, an icon, N 43: client 660 x 681
+r959 w content of N lines of one letter, an icon, N 44: client 666 x 681
+r959 w a main instruction of N lines of one letter, N 1: client 350 x 102
+r959 w a main instruction of N lines of one letter, N 2: client 350 x 123
+r959 w a main instruction of N lines of one letter, N 3: client 350 x 144
+r959 w a main instruction of N lines of one letter, N 4: client 350 x 165
+r959 w a main instruction of N lines of one letter, N 5: client 350 x 186
+r959 w a main instruction of N lines of one letter, N 6: client 350 x 207
+r959 w a main instruction of N lines of one letter, N 7: client 363 x 228
+r959 w a main instruction of N lines of one letter, N 8: client 380 x 249
+r959 w a main instruction of N lines of one letter, N 9: client 396 x 270
+r959 w a main instruction of N lines of one letter, N 10: client 411 x 291
+r959 w a main instruction of N lines of one letter, N 11: client 425 x 312
+r959 w a main instruction of N lines of one letter, N 12: client 440 x 333
+r959 w a main instruction of N lines of one letter, N 13: client 453 x 354
+r959 w a main instruction of N lines of one letter, N 14: client 466 x 375
+r959 w a main instruction of N lines of one letter, N 15: client 480 x 396
+r959 w a main instruction of N lines of one letter, N 16: client 491 x 417
+r959 w a main instruction of N lines of one letter, N 17: client 505 x 438
+r959 w a main instruction of N lines of one letter, N 18: client 516 x 459
+r959 w a main instruction of N lines of one letter, N 19: client 528 x 480
+r959 w a main instruction of N lines of one letter, N 20: client 540 x 501
+r959 w a main instruction of N lines of one letter, N 21: client 551 x 522
+r959 w a main instruction of N lines of one letter, N 22: client 561 x 543
+r959 w a main instruction of N lines of one letter, N 23: client 573 x 564
+r959 w a main instruction of N lines of one letter, N 24: client 583 x 585
+r959 w a main instruction of N lines of one letter, N 25: client 593 x 606
+r959 w a main instruction of N lines of one letter, N 26: client 603 x 627
+r959 w a main instruction of N lines of one letter, N 27: client 613 x 648
+r959 w a main instruction of N lines of one letter, N 28: client 623 x 669
+r959 w a main instruction of N lines of one letter, N 29: client 633 x 681
+r959 w a main instruction of N lines of one letter, N 30: client 643 x 681
+r959 w N command links, N 1: client 350 x 112
+r959 w N command links, N 2: client 350 x 153
+r959 w N command links, N 3: client 350 x 194
+r959 w N command links, N 4: client 370 x 235
+r959 w N command links, N 5: client 400 x 276
+r959 w N command links, N 6: client 430 x 317
+r959 w N command links, N 7: client 456 x 358
+r959 w N command links, N 8: client 481 x 399
+r959 w N command links, N 9: client 505 x 440
+r959 w N command links, N 10: client 528 x 481
+r959 w N command links, N 11: client 540 x 522
+r959 w N command links, N 12: client 540 x 563
+r959 w N command links, N 13: client 540 x 604
+r959 w N command links, N 14: client 540 x 645
+r959 w N command links, N 15: client 540 x 681
+r959 w content of N lines of 30 n, N 1: client 350 x 117
+r959 w content of N lines of 30 n, N 2: client 350 x 132
+r959 w content of N lines of 30 n, N 3: client 350 x 147
+r959 w content of N lines of 30 n, N 4: client 350 x 162
+r959 w content of N lines of 30 n, N 5: client 350 x 177
+r959 w content of N lines of 30 n, N 6: client 350 x 192
+r959 w content of N lines of 30 n, N 7: client 350 x 207
+r959 w content of N lines of 30 n, N 8: client 358 x 222
+r959 w content of N lines of 30 n, N 9: client 371 x 237
+r959 w content of N lines of 30 n, N 10: client 383 x 252
+r959 w content of N lines of 30 n, N 11: client 393 x 267
+r959 w content of N lines of 30 n, N 12: client 405 x 282
+r959 w content of N lines of 30 n, N 13: client 415 x 297
+r959 w content of N lines of 30 n, N 14: client 425 x 312
+r959 w content of N lines of 30 n, N 15: client 436 x 327
+r959 w content of N lines of 30 n, N 16: client 445 x 342
+r959 w content of N lines of 30 n, N 17: client 455 x 357
+r959 w content of N lines of 30 n, N 18: client 465 x 372
+r959 w content of N lines of 30 n, N 19: client 475 x 387
+r959 w content of N lines of 30 n, N 20: client 483 x 402
+r959 w content of N lines of 30 n, N 21: client 491 x 417
+r959 w content of N lines of 30 n, N 22: client 501 x 432
+r959 w content of N lines of 30 n, N 23: client 510 x 447
+r959 w content of N lines of 30 n, N 24: client 518 x 462
+r959 w content of N lines of 30 n, N 25: client 526 x 477
+r959 w content of N lines of 30 n, N 26: client 535 x 492
+r959 w content of N lines of 30 n, N 27: client 543 x 507
+r959 w content of N lines of 30 n, N 28: client 551 x 522
+r959 w content of N lines of 30 n, N 29: client 558 x 537
+r959 w content of N lines of 30 n, N 30: client 566 x 552
+r959 w content of N lines of 30 n, an icon, N 1: client 350 x 117
+r959 w content of N lines of 30 n, an icon, N 2: client 350 x 132
+r959 w content of N lines of 30 n, an icon, N 3: client 350 x 147
+r959 w content of N lines of 30 n, an icon, N 4: client 350 x 162
+r959 w content of N lines of 30 n, an icon, N 5: client 350 x 177
+r959 w content of N lines of 30 n, an icon, N 6: client 350 x 192
+r959 w content of N lines of 30 n, an icon, N 7: client 350 x 207
+r959 w content of N lines of 30 n, an icon, N 8: client 358 x 222
+r959 w content of N lines of 30 n, an icon, N 9: client 371 x 237
+r959 w content of N lines of 30 n, an icon, N 10: client 383 x 252
+r959 w content of N lines of 30 n, an icon, N 11: client 393 x 267
+r959 w content of N lines of 30 n, an icon, N 12: client 405 x 282
+r959 w content of N lines of 30 n, an icon, N 13: client 415 x 297
+r959 w content of N lines of 30 n, an icon, N 14: client 425 x 312
+r959 w content of N lines of 30 n, an icon, N 15: client 436 x 327
+r959 w content of N lines of 30 n, an icon, N 16: client 445 x 342
+r959 w content of N lines of 30 n, an icon, N 17: client 455 x 357
+r959 w content of N lines of 30 n, an icon, N 18: client 465 x 372
+r959 w content of N lines of 30 n, an icon, N 19: client 475 x 387
+r959 w content of N lines of 30 n, an icon, N 20: client 483 x 402
+r959 w content of N lines of 30 n, an icon, N 21: client 491 x 417
+r959 w content of N lines of 30 n, an icon, N 22: client 501 x 432
+r959 w content of N lines of 30 n, an icon, N 23: client 510 x 447
+r959 w content of N lines of 30 n, an icon, N 24: client 518 x 462
+r959 w content of N lines of 30 n, an icon, N 25: client 526 x 477
+r959 w content of N lines of 30 n, an icon, N 26: client 535 x 492
+r959 w content of N lines of 30 n, an icon, N 27: client 543 x 507
+r959 w content of N lines of 30 n, an icon, N 28: client 551 x 522
+r959 w content of N lines of 30 n, an icon, N 29: client 558 x 537
+r959 w content of N lines of 30 n, an icon, N 30: client 566 x 552
+r959 w content of N words, N 40: client 350 x 162
+r959 w content of N words, N 42: client 350 x 177
+r959 w content of N words, N 44: client 350 x 177
+r959 w content of N words, N 46: client 350 x 177
+r959 w content of N words, N 48: client 350 x 177
+r959 w content of N words, N 50: client 350 x 177
+r959 w content of N words, N 52: client 350 x 192
+r959 w content of N words, N 54: client 350 x 192
+r959 w content of N words, N 56: client 350 x 192
+r959 w content of N words, N 58: client 350 x 192
+r959 w content of N words, N 60: client 350 x 192
+r959 w content of N words, N 62: client 350 x 207
+r959 w content of N words, N 64: client 350 x 207
+r959 w content of N words, N 66: client 350 x 207
+r959 w content of N words, N 68: client 350 x 207
+r959 w content of N words, N 70: client 350 x 207
+r959 w content of N words, N 72: client 350 x 222
+r959 w content of N words, N 74: client 350 x 222
+r959 w content of N words, N 76: client 350 x 222
+r959 w content of N words, N 78: client 350 x 222
+r959 w content of N words, N 80: client 350 x 222
+r959 w content of N words, N 82: client 350 x 237
+r959 w content of N words, N 84: client 350 x 237
+r959 w content of N words, N 86: client 350 x 237
+r959 w content of N words, N 88: client 350 x 237
+r959 w content of N words, N 90: client 350 x 237
+r959 w content of N words, N 92: client 350 x 252
+r959 w content of N words, N 94: client 350 x 252
+r959 w content of N words, N 96: client 350 x 252
+r959 w content of N words, N 98: client 350 x 252
+r959 w content of N words, N 100: client 350 x 252
+r959 w content of N words, N 102: client 350 x 267
+r959 w content of N words, N 104: client 350 x 267
+r959 w content of N words, N 106: client 350 x 267
+r959 w content of N words, N 108: client 350 x 267
+r959 w content of N words, N 110: client 350 x 267
+r959 w content of N words, N 112: client 350 x 282
+r959 w content of N words, N 114: client 350 x 282
+r959 w content of N words, N 116: client 350 x 282
+r959 w content of N words, N 118: client 350 x 282
+r959 w content of N words, N 120: client 358 x 267
+r959 w content of N words, N 122: client 358 x 282
+r959 w content of N words, N 124: client 358 x 282
+r959 w content of N words, N 126: client 358 x 282
+r959 w content of N words, N 128: client 358 x 282
+r959 w content of N words, N 130: client 358 x 282
+r959 w content of N words, N 132: client 358 x 282
+r959 w content of N words, N 134: client 358 x 297
+r959 w content of N words, N 136: client 358 x 297
+r959 w content of N words, N 138: client 371 x 297
+r959 w content of N words, N 140: client 371 x 297
+r959 w content of N words, N 142: client 371 x 297
+r959 w content of N words, N 144: client 371 x 312
+r959 w content of N words, N 146: client 371 x 312
+r959 w content of N words, N 148: client 371 x 312
+r959 w content of N words, N 150: client 371 x 312
+r959 w content of N words, N 152: client 371 x 312
+r959 w content of N words, N 154: client 383 x 312
+r959 w content of N words, N 156: client 383 x 327
+r959 w content of N words, N 158: client 383 x 327
+r959 w content of N words, N 160: client 383 x 327
+r959 w content of N words, an icon, N 40: client 350 x 177
+r959 w content of N words, an icon, N 42: client 350 x 177
+r959 w content of N words, an icon, N 44: client 350 x 177
+r959 w content of N words, an icon, N 46: client 350 x 192
+r959 w content of N words, an icon, N 48: client 350 x 192
+r959 w content of N words, an icon, N 50: client 350 x 192
+r959 w content of N words, an icon, N 52: client 350 x 192
+r959 w content of N words, an icon, N 54: client 350 x 192
+r959 w content of N words, an icon, N 56: client 350 x 207
+r959 w content of N words, an icon, N 58: client 350 x 207
+r959 w content of N words, an icon, N 60: client 350 x 207
+r959 w content of N words, an icon, N 62: client 350 x 207
+r959 w content of N words, an icon, N 64: client 350 x 222
+r959 w content of N words, an icon, N 66: client 350 x 222
+r959 w content of N words, an icon, N 68: client 350 x 222
+r959 w content of N words, an icon, N 70: client 350 x 222
+r959 w content of N words, an icon, N 72: client 350 x 222
+r959 w content of N words, an icon, N 74: client 350 x 237
+r959 w content of N words, an icon, N 76: client 350 x 237
+r959 w content of N words, an icon, N 78: client 350 x 237
+r959 w content of N words, an icon, N 80: client 350 x 237
+r959 w content of N words, an icon, N 82: client 350 x 252
+r959 w content of N words, an icon, N 84: client 350 x 252
+r959 w content of N words, an icon, N 86: client 350 x 252
+r959 w content of N words, an icon, N 88: client 350 x 252
+r959 w content of N words, an icon, N 90: client 350 x 252
+r959 w content of N words, an icon, N 92: client 350 x 267
+r959 w content of N words, an icon, N 94: client 350 x 267
+r959 w content of N words, an icon, N 96: client 350 x 267
+r959 w content of N words, an icon, N 98: client 350 x 267
+r959 w content of N words, an icon, N 100: client 350 x 282
+r959 w content of N words, an icon, N 102: client 350 x 282
+r959 w content of N words, an icon, N 104: client 350 x 282
+r959 w content of N words, an icon, N 106: client 350 x 282
+r959 w content of N words, an icon, N 108: client 350 x 282
+r959 w content of N words, an icon, N 110: client 350 x 297
+r959 w content of N words, an icon, N 112: client 350 x 297
+r959 w content of N words, an icon, N 114: client 358 x 297
+r959 w content of N words, an icon, N 116: client 358 x 297
+r959 w content of N words, an icon, N 118: client 358 x 312
+r959 w content of N words, an icon, N 120: client 358 x 312
+r959 w content of N words, an icon, N 122: client 358 x 312
+r959 w content of N words, an icon, N 124: client 358 x 312
+r959 w content of N words, an icon, N 126: client 358 x 312
+r959 w content of N words, an icon, N 128: client 358 x 327
+r959 w content of N words, an icon, N 130: client 371 x 297
+r959 w content of N words, an icon, N 132: client 371 x 312
+r959 w content of N words, an icon, N 134: client 371 x 312
+r959 w content of N words, an icon, N 136: client 371 x 312
+r959 w content of N words, an icon, N 138: client 371 x 312
+r959 w content of N words, an icon, N 140: client 371 x 312
+r959 w content of N words, an icon, N 142: client 371 x 327
+r959 w content of N words, an icon, N 144: client 371 x 327
+r959 w content of N words, an icon, N 146: client 383 x 327
+r959 w content of N words, an icon, N 148: client 383 x 327
+r959 w content of N words, an icon, N 150: client 383 x 327
+r959 w content of N words, an icon, N 152: client 383 x 342
+r959 w content of N words, an icon, N 154: client 383 x 342
+r959 w content of N words, an icon, N 156: client 383 x 342
+r959 w content of N words, an icon, N 158: client 383 x 342
+r959 w content of N words, an icon, N 160: client 383 x 342
+r959 w a main instruction of N words, N 40: client 350 x 186
+r959 w a main instruction of N words, N 42: client 350 x 207
+r959 w a main instruction of N words, N 44: client 350 x 207
+r959 w a main instruction of N words, N 46: client 350 x 207
+r959 w a main instruction of N words, N 48: client 350 x 207
+r959 w a main instruction of N words, N 50: client 350 x 228
+r959 w a main instruction of N words, N 52: client 350 x 228
+r959 w a main instruction of N words, N 54: client 350 x 228
+r959 w a main instruction of N words, N 56: client 350 x 228
+r959 w a main instruction of N words, N 58: client 350 x 249
+r959 w a main instruction of N words, N 60: client 350 x 249
+r959 w a main instruction of N words, N 62: client 350 x 249
+r959 w a main instruction of N words, N 64: client 350 x 249
+r959 w a main instruction of N words, N 66: client 350 x 270
+r959 w a main instruction of N words, N 68: client 350 x 270
+r959 w a main instruction of N words, N 70: client 350 x 270
+r959 w a main instruction of N words, N 72: client 350 x 270
+r959 w a main instruction of N words, N 74: client 350 x 291
+r959 w a main instruction of N words, N 76: client 350 x 291
+r959 w a main instruction of N words, N 78: client 350 x 291
+r959 w a main instruction of N words, N 80: client 363 x 291
+r959 w a main instruction of N words, N 82: client 363 x 312
+r959 w a main instruction of N words, N 84: client 363 x 312
+r959 w a main instruction of N words, N 86: client 363 x 312
+r959 w a main instruction of N words, N 88: client 363 x 312
+r959 w a main instruction of N words, N 90: client 363 x 333
+r959 w a main instruction of N words, N 92: client 380 x 312
+r959 w a main instruction of N words, N 94: client 380 x 312
+r959 w a main instruction of N words, N 96: client 380 x 312
+r959 w a main instruction of N words, N 98: client 380 x 312
+r959 w a main instruction of N words, N 100: client 380 x 333
+r959 w a main instruction of N words, N 102: client 380 x 333
+r959 w a main instruction of N words, N 104: client 380 x 333
+r959 w a main instruction of N words, N 106: client 396 x 333
+r959 w a main instruction of N words, N 108: client 396 x 333
+r959 w a main instruction of N words, N 110: client 396 x 354
+r959 w a main instruction of N words, N 112: client 396 x 354
+r959 w a main instruction of N words, N 114: client 396 x 354
+r959 w a main instruction of N words, N 116: client 396 x 354
+r959 w a main instruction of N words, N 118: client 411 x 375
+r959 w a main instruction of N words, N 120: client 411 x 375
+r959 w a main instruction of N words, N 122: client 411 x 375
+r959 w a main instruction of N words, N 124: client 411 x 375
+r959 w a main instruction of N words, N 126: client 411 x 375
+r959 w a main instruction of N words, N 128: client 411 x 396
+r959 w a main instruction of N words, N 130: client 411 x 396
+r959 w a main instruction of N words, N 132: client 425 x 375
+r959 w a main instruction of N words, N 134: client 425 x 375
+r959 w a main instruction of N words, N 136: client 425 x 375
+r959 w a main instruction of N words, N 138: client 425 x 375
+r959 w a main instruction of N words, N 140: client 425 x 375
+r959 w a main instruction of N words, N 142: client 425 x 396
+r959 w a main instruction of N words, N 144: client 440 x 396
+r959 w a main instruction of N words, N 146: client 440 x 396
+r959 w a main instruction of N words, N 148: client 440 x 396
+r959 w a main instruction of N words, N 150: client 440 x 396
+r959 w a main instruction of N words, N 152: client 440 x 417
+r959 w a main instruction of N words, N 154: client 440 x 417
+r959 w a main instruction of N words, N 156: client 440 x 417
+r959 w a main instruction of N words, N 158: client 453 x 417
+r959 w a main instruction of N words, N 160: client 453 x 417
+r959 w expanded by default, N words, N 40: client 350 x 187
+r959 w expanded by default, N words, N 42: client 350 x 202
+r959 w expanded by default, N words, N 44: client 350 x 202
+r959 w expanded by default, N words, N 46: client 350 x 202
+r959 w expanded by default, N words, N 48: client 350 x 202
+r959 w expanded by default, N words, N 50: client 350 x 202
+r959 w expanded by default, N words, N 52: client 350 x 217
+r959 w expanded by default, N words, N 54: client 350 x 217
+r959 w expanded by default, N words, N 56: client 350 x 217
+r959 w expanded by default, N words, N 58: client 350 x 217
+r959 w expanded by default, N words, N 60: client 350 x 217
+r959 w expanded by default, N words, N 62: client 350 x 232
+r959 w expanded by default, N words, N 64: client 350 x 232
+r959 w expanded by default, N words, N 66: client 350 x 232
+r959 w expanded by default, N words, N 68: client 350 x 232
+r959 w expanded by default, N words, N 70: client 350 x 232
+r959 w expanded by default, N words, N 72: client 350 x 247
+r959 w expanded by default, N words, N 74: client 350 x 247
+r959 w expanded by default, N words, N 76: client 350 x 247
+r959 w expanded by default, N words, N 78: client 350 x 247
+r959 w expanded by default, N words, N 80: client 350 x 247
+r959 w expanded by default, N words, N 82: client 350 x 262
+r959 w expanded by default, N words, N 84: client 350 x 262
+r959 w expanded by default, N words, N 86: client 355 x 262
+r959 w expanded by default, N words, N 88: client 355 x 262
+r959 w expanded by default, N words, N 90: client 355 x 262
+r959 w expanded by default, N words, N 92: client 355 x 277
+r959 w expanded by default, N words, N 94: client 355 x 277
+r959 w expanded by default, N words, N 96: client 355 x 277
+r959 w expanded by default, N words, N 98: client 355 x 277
+r959 w expanded by default, N words, N 100: client 355 x 277
+r959 w expanded by default, N words, N 102: client 355 x 292
+r959 w expanded by default, N words, N 104: client 366 x 277
+r959 w expanded by default, N words, N 106: client 366 x 277
+r959 w expanded by default, N words, N 108: client 366 x 277
+r959 w expanded by default, N words, N 110: client 366 x 277
+r959 w expanded by default, N words, N 112: client 366 x 292
+r959 w expanded by default, N words, N 114: client 366 x 292
+r959 w expanded by default, N words, N 116: client 366 x 292
+r959 w expanded by default, N words, N 118: client 366 x 292
+r959 w expanded by default, N words, N 120: client 378 x 292
+r959 w expanded by default, N words, N 122: client 378 x 307
+r959 w expanded by default, N words, N 124: client 378 x 307
+r959 w expanded by default, N words, N 126: client 378 x 307
+r959 w expanded by default, N words, N 128: client 378 x 307
+r959 w expanded by default, N words, N 130: client 378 x 307
+r959 w expanded by default, N words, N 132: client 378 x 307
+r959 w expanded by default, N words, N 134: client 378 x 322
+r959 w expanded by default, N words, N 136: client 378 x 322
+r959 w expanded by default, N words, N 138: client 390 x 307
+r959 w expanded by default, N words, N 140: client 390 x 307
+r959 w expanded by default, N words, N 142: client 390 x 307
+r959 w expanded by default, N words, N 144: client 390 x 307
+r959 w expanded by default, N words, N 146: client 390 x 322
+r959 w expanded by default, N words, N 148: client 390 x 322
+r959 w expanded by default, N words, N 150: client 390 x 322
+r959 w expanded by default, N words, N 152: client 390 x 322
+r959 w expanded by default, N words, N 154: client 401 x 322
+r959 w expanded by default, N words, N 156: client 401 x 322
+r959 w expanded by default, N words, N 158: client 401 x 337
+r959 w expanded by default, N words, N 160: client 401 x 337
+r959 w content of N lines of 12 n, N 1: client 350 x 117
+r959 w content of N lines of 12 n, N 2: client 350 x 132
+r959 w content of N lines of 12 n, N 3: client 350 x 147
+r959 w content of N lines of 12 n, N 4: client 350 x 162
+r959 w content of N lines of 12 n, N 5: client 350 x 177
+r959 w content of N lines of 12 n, N 6: client 350 x 192
+r959 w content of N lines of 12 n, N 7: client 350 x 207
+r959 w content of N lines of 12 n, N 8: client 358 x 222
+r959 w content of N lines of 12 n, N 9: client 371 x 237
+r959 w content of N lines of 12 n, N 10: client 383 x 252
+r959 w content of N lines of 12 n, N 11: client 393 x 267
+r959 w content of N lines of 12 n, N 12: client 405 x 282
+r959 w content of N lines of 12 n, N 13: client 415 x 297
+r959 w content of N lines of 12 n, N 14: client 425 x 312
+r959 w content of N lines of 12 n, N 15: client 436 x 327
+r959 w content of N lines of 12 n, N 16: client 445 x 342
+r959 w content of N lines of 12 n, N 17: client 455 x 357
+r959 w content of N lines of 12 n, N 18: client 465 x 372
+r959 w content of N lines of 12 n, N 19: client 475 x 387
+r959 w content of N lines of 12 n, N 20: client 483 x 402
+r959 w content of N lines of 12 n, N 21: client 491 x 417
+r959 w content of N lines of 12 n, N 22: client 501 x 432
+r959 w content of N lines of 12 n, N 23: client 510 x 447
+r959 w content of N lines of 12 n, N 24: client 518 x 462
+r959 w content of N lines of 12 n, N 25: client 526 x 477
+r959 w content of N lines of 12 n, N 26: client 535 x 492
+r959 w content of N lines of 12 n, N 27: client 543 x 507
+r959 w content of N lines of 12 n, N 28: client 551 x 522
+r959 w content of N lines of 12 n, N 29: client 558 x 537
+r959 w content of N lines of 12 n, N 30: client 566 x 552
+r959 w a footer of N lines of one letter, N 1: client 350 x 137
+r959 w a footer of N lines of one letter, N 2: client 350 x 152
+r959 w a footer of N lines of one letter, N 3: client 350 x 167
+r959 w a footer of N lines of one letter, N 4: client 350 x 182
+r959 w a footer of N lines of one letter, N 5: client 350 x 197
+r959 w a footer of N lines of one letter, N 6: client 350 x 212
+r959 w a footer of N lines of one letter, N 7: client 363 x 227
+r959 w a footer of N lines of one letter, N 8: client 375 x 242
+r959 w a footer of N lines of one letter, N 9: client 386 x 257
+r959 w a footer of N lines of one letter, N 10: client 396 x 272
+r959 w a footer of N lines of one letter, N 11: client 408 x 287
+r959 w a footer of N lines of one letter, N 12: client 418 x 302
+r959 w a footer of N lines of one letter, N 13: client 430 x 317
+r959 w a footer of N lines of one letter, N 14: client 440 x 332
+r959 w a footer of N lines of one letter, N 15: client 448 x 347
+r959 w a footer of N lines of one letter, N 16: client 458 x 362
+r959 w a footer of N lines of one letter, N 17: client 468 x 377
+r959 w a footer of N lines of one letter, N 18: client 476 x 392
+r959 w a footer of N lines of one letter, N 19: client 486 x 407
+r959 w a footer of N lines of one letter, N 20: client 495 x 422
+r959 w a footer of N lines of one letter, N 21: client 503 x 437
+r959 w a footer of N lines of one letter, N 22: client 513 x 452
+r959 w a footer of N lines of one letter, N 23: client 521 x 467
+r959 w a footer of N lines of one letter, N 24: client 530 x 482
+r959 w a footer of N lines of one letter, N 25: client 538 x 497
+r959 w a footer of N lines of one letter, N 26: client 545 x 512
+r959 w a footer of N lines of one letter, N 27: client 553 x 527
+r959 w a footer of N lines of one letter, N 28: client 561 x 542
+r959 w a footer of N lines of one letter, N 29: client 570 x 557
+r959 w a footer of N lines of one letter, N 30: client 576 x 572
+r959 w content of N lines of one letter, no main instruction, N 1: client 350 x 86
+r959 w content of N lines of one letter, no main instruction, N 2: client 350 x 101
+r959 w content of N lines of one letter, no main instruction, N 3: client 350 x 116
+r959 w content of N lines of one letter, no main instruction, N 4: client 350 x 131
+r959 w content of N lines of one letter, no main instruction, N 5: client 350 x 146
+r959 w content of N lines of one letter, no main instruction, N 6: client 350 x 161
+r959 w content of N lines of one letter, no main instruction, N 7: client 350 x 176
+r959 w content of N lines of one letter, no main instruction, N 8: client 350 x 191
+r959 w content of N lines of one letter, no main instruction, N 9: client 350 x 206
+r959 w content of N lines of one letter, no main instruction, N 10: client 358 x 221
+r959 w content of N lines of one letter, no main instruction, N 11: client 370 x 236
+r959 w content of N lines of one letter, no main instruction, N 12: client 381 x 251
+r959 w content of N lines of one letter, no main instruction, N 13: client 393 x 266
+r959 w content of N lines of one letter, no main instruction, N 14: client 403 x 281
+r959 w content of N lines of one letter, no main instruction, N 15: client 415 x 296
+r959 w content of N lines of one letter, no main instruction, N 16: client 425 x 311
+r959 w content of N lines of one letter, no main instruction, N 17: client 435 x 326
+r959 w content of N lines of one letter, no main instruction, N 18: client 445 x 341
+r959 w content of N lines of one letter, no main instruction, N 19: client 455 x 356
+r959 w content of N lines of one letter, no main instruction, N 20: client 465 x 371
+r959 w content of N lines of one letter, no main instruction, N 21: client 473 x 386
+r959 w content of N lines of one letter, no main instruction, N 22: client 483 x 401
+r959 w content of N lines of one letter, no main instruction, N 23: client 491 x 416
+r959 w content of N lines of one letter, no main instruction, N 24: client 500 x 431
+r959 w content of N lines of one letter, no main instruction, N 25: client 510 x 446
+r959 w content of N lines of one letter, no main instruction, N 26: client 518 x 461
+r959 w content of N lines of one letter, no main instruction, N 27: client 526 x 476
+r959 w content of N lines of one letter, no main instruction, N 28: client 535 x 491
+r959 w content of N lines of one letter, no main instruction, N 29: client 541 x 506
+r959 w content of N lines of one letter, no main instruction, N 30: client 550 x 521
+r959 w content of N lines of one letter, no main instruction, N 31: client 558 x 536
+r959 w content of N lines of one letter, no main instruction, N 32: client 566 x 551
+r959 w content of N lines of one letter, no main instruction, N 33: client 573 x 566
+r959 w content of N lines of one letter, no main instruction, N 34: client 581 x 581
+r959 w content of N lines of one letter, no main instruction, N 35: client 588 x 596
+r959 w content of N lines of one letter, no main instruction, N 36: client 596 x 611
+r959 w content of N lines of one letter, no main instruction, N 37: client 603 x 626
+r959 w content of N lines of one letter, no main instruction, N 38: client 610 x 641
+r959 w content of N lines of one letter, no main instruction, N 39: client 618 x 656
+r959 w content of N lines of one letter, no main instruction, N 40: client 625 x 671
+r959 w content of N lines of one letter, no main instruction, N 41: client 631 x 681
+r959 w content of N lines of one letter, no main instruction, N 42: client 638 x 681
+r959 w content of N lines of one letter, no main instruction, N 43: client 645 x 681
+r959 w content of N lines of one letter, no main instruction, N 44: client 651 x 681
+r959 w N radio buttons, content of 40 words, N 1: client 350 x 194
+r959 w N radio buttons, content of 40 words, N 2: client 350 x 216
+r959 w N radio buttons, content of 40 words, N 3: client 360 x 238
+r959 w N radio buttons, content of 40 words, N 4: client 376 x 260
+r959 w N radio buttons, content of 40 words, N 5: client 393 x 282
+r959 w N radio buttons, content of 40 words, N 6: client 410 x 304
+r959 w N radio buttons, content of 40 words, N 7: client 425 x 326
+r959 w N radio buttons, content of 40 words, N 8: client 440 x 348
+r959 w N radio buttons, content of 40 words, N 9: client 455 x 355
+r959 w N radio buttons, content of 40 words, N 10: client 468 x 377
+r959 w N radio buttons, content of 40 words, N 11: client 481 x 399
+r959 w N radio buttons, content of 40 words, N 12: client 495 x 421
+r959 w N radio buttons, content of 40 words, N 13: client 508 x 443
+r959 w N radio buttons, content of 40 words, N 14: client 520 x 465
+r959 w N radio buttons, content of 40 words, N 15: client 531 x 487
+r959 w N radio buttons, content of 40 words, N 16: client 543 x 509
+r959 w N radio buttons, content of 40 words, N 17: client 555 x 531
+r959 w N radio buttons, content of 40 words, N 18: client 566 x 553
+r959 w N radio buttons, content of 40 words, N 19: client 578 x 575
+r959 w N radio buttons, content of 40 words, N 20: client 590 x 597
+r959 w N radio buttons, content of 40 words, N 21: client 600 x 619
+r959 w N radio buttons, content of 40 words, N 22: client 610 x 641
+r959 w N radio buttons, content of 40 words, N 23: client 621 x 663
+r959 w N radio buttons, content of 40 words, N 24: client 631 x 681
+r959 w N radio buttons, content of 40 words, N 25: client 641 x 681
+r959 w N radio buttons, content of 40 words, N 26: client 651 x 681
+r959 w N radio buttons, content of 40 words, N 27: client 661 x 681
+r959 w N radio buttons, content of 40 words, N 28: client 670 x 681
+r959 w N radio buttons, content of 40 words, N 29: client 680 x 681
+r959 w N radio buttons, content of 40 words, N 30: client 690 x 681

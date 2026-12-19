@@ -26,8 +26,7 @@
 //! - the dialog's messages answer 0, but the progress bar's: the range,
 //!   the position and the state answer the ones before.
 //!
-//! Not here (follow-ups): hyperlinks that can be clicked, a command
-//! link's look, the shield of TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE.
+//! Not here (follow-ups): hyperlinks that can be clicked.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,6 +58,7 @@ pub const TDF_RTL_LAYOUT: u32 = 0x2000;
 pub const TDF_CAN_BE_MINIMIZED: u32 = 0x8000;
 const TDF_VERIFICATION_FLAG_CHECKED: u32 = 0x100;
 const TDF_NO_DEFAULT_RADIO_BUTTON: u32 = 0x4000;
+pub const TDF_SIZE_TO_CONTENT: u32 = 0x0100_0000;
 
 const TDCBF_CANCEL_BUTTON: u32 = 0x8;
 
@@ -167,6 +167,12 @@ impl Config {
         self.flags & (TDF_USE_COMMAND_LINKS | TDF_USE_COMMAND_LINKS_NO_ICON) != 0 && !self.buttons.is_empty()
     }
 
+    /// Whether the command links have no arrows
+    /// (TDF_USE_COMMAND_LINKS_NO_ICON alone).
+    pub fn links_without_glyph(&self) -> bool {
+        self.flags & (TDF_USE_COMMAND_LINKS | TDF_USE_COMMAND_LINKS_NO_ICON) == TDF_USE_COMMAND_LINKS_NO_ICON
+    }
+
     /// The buttons of the row at the dialog's foot: all of them, or the
     /// common ones under command links.
     pub fn row_buttons(&self) -> Vec<(u32, Vec<u16>)> {
@@ -194,7 +200,9 @@ impl Config {
     /// Whether the dialog has a progress bar, and whether that is a
     /// marquee as the dialog opens.
     pub fn bar(&self) -> Option<bool> {
-        (self.flags & (TDF_SHOW_PROGRESS_BAR | TDF_SHOW_MARQUEE_PROGRESS_BAR) != 0).then_some(self.flags & TDF_SHOW_PROGRESS_BAR == 0)
+        // (Both flags: a marquee, #961; `taskdlg.c` round 959, run
+        // 50496667160, dialog 903: PBS_MARQUEE.)
+        (self.flags & (TDF_SHOW_PROGRESS_BAR | TDF_SHOW_MARQUEE_PROGRESS_BAR) != 0).then_some(self.flags & TDF_SHOW_MARQUEE_PROGRESS_BAR != 0)
     }
 
     /// The button Enter presses: nDefaultButton when it names one, else
@@ -257,6 +265,9 @@ pub struct Task {
     pub verified: bool,
     /// The buttons and radio buttons (true) TDM_ENABLE_* turned off.
     pub disabled: Vec<(bool, u32)>,
+    /// The buttons TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE gave the
+    /// shield.
+    pub shields: Vec<u32>,
     /// Where its parts are.
     pub plan: Layout,
     /// The main and the footer's icon (0: none).
@@ -521,9 +532,6 @@ const CHECK_HEIGHT: i32 = 20;
 /// high.
 const EXPANDER_HEIGHT: i32 = 21;
 const BAR_HEIGHT: i32 = 15;
-/// A command link without a note; with one it is a pixel and the note's
-/// lines higher (57 with a line, 72 with two).
-const LINK_HEIGHT: i32 = 41;
 /// The footer's icon, 2 further in than the texts, and where the
 /// footer's text begins beside it.
 const FOOTER_ICON: i32 = 16;
@@ -583,10 +591,11 @@ pub fn button_widths(labels: &[i32]) -> Vec<i32> {
 ///   program gives one, or what the row needs: 10, the wider of the
 ///   verification box and the expander, 22, the buttons, 10.
 ///
-/// Windows makes some dialogs wider for reasons not found (with command
-/// links 540, 531 and 410, with TDF_SIZE_TO_CONTENT, and the run's
-/// dialog 118, 383): those are 350 here. A command link's note is
-/// wrapped here into the link's width less 40, which is not measured.
+/// Without cxWidth, Windows makes a dialog wider (#961; `taskdlg.c`
+/// round 959, runs 50496667160 and 50497380981): see `client_width`.
+/// A command link is as high as its BCM_GETIDEALSIZE for its width
+/// (`controls::command_link_ideal`, its title in the main
+/// instruction's font and its note in the content's).
 pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32)) -> Layout {
     let single = |text: &[u16]| measure(text, false, i32::MAX).0;
     let labels: Vec<i32> = config.row_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
@@ -599,9 +608,83 @@ pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32)
         let (collapsed, expanded) = config.expander_labels();
         single(&label_shown(&collapsed)).max(single(&label_shown(&expanded))) + CHECK_PADDING
     };
-    let below = config.flags & TDF_EXPAND_FOOTER_AREA != 0;
     let wanted = if config.width != 0 { config.width as i32 * 2 } else { CLIENT_WIDTH };
-    let client_w = wanted.max(MARGIN + check.max(expander) + ROW_GAP + row + MARGIN);
+    let least = wanted.max(MARGIN + check.max(expander) + ROW_GAP + row + MARGIN);
+    if config.width != 0 {
+        return layout_at(config, shown, measure, least);
+    }
+    let left = if shown.icon { MARGIN + ICON + MARGIN } else { MARGIN };
+    let mut width = least;
+    if config.flags & TDF_SIZE_TO_CONTENT != 0 {
+        let text = measure(&config.main, true, i32::MAX).0.max(single(&config.content));
+        width = width.max((text + left + 2 * MARGIN).min(WIDEST_TO_CONTENT));
+    }
+    if config.links() {
+        let widest = config.buttons.iter().map(|(_, label)| {
+            let (title, note) = link_parts(label);
+            controls::command_link_ideal(&title, &note, controls::command_link_padding(false, !config.links_without_glyph()), i32::MAX, &|t| measure(t, true, i32::MAX).0, &|t| single(t)).0
+        });
+        width = width.max(widest.max().unwrap_or(0).min(WIDEST_LINKS));
+    }
+    let high = layout_at(config, shown, measure, width.max(WIDEST_TO_CONTENT)).client.1;
+    width = width.max(width_for_height(high));
+    if config.links() {
+        width = width.min(WIDEST_LINKS).max(least);
+    }
+    layout_at(config, shown, measure, width)
+}
+
+/// TDF_SIZE_TO_CONTENT's widest: the text's width, 20 and where it
+/// begins (10, 52 beside the icon), no wider than this (#961; `taskdlg.c`
+/// round 959, run 50496667160: content 369 wide, 399; 493, 523; 555
+/// and more, 556; beside the icon 307, 379).
+const WIDEST_TO_CONTENT: i32 = 556;
+/// With command links: as wide as the widest link's ideal width (its
+/// title or note on a line and what surrounds it: a note 369 wide is
+/// 409, without the arrows 383), and as high as the rule of
+/// `width_for_height` asks, but no wider than this (run 50496667160).
+const WIDEST_LINKS: i32 = 540;
+
+/// The width Windows gives a dialog as high as `height` (#961;
+/// `taskdlg.c` round 959, run 50497380981: a dialog laid out first
+/// 556 wide, then made as wide as its height there asks, its texts
+/// wrapped again in that width; 150 heights from 221 to 672 of radio
+/// buttons, command links and lines of one letter in the content, the
+/// main instruction and the footer, 350 to 625 wide): about the square
+/// root of 576.8 times the height less 4, and 4. The rule found is
+/// that close: one in four of the widths measured is a pixel off it.
+pub fn width_for_height(height: i32) -> i32 {
+    if height <= 4 {
+        return 0;
+    }
+    // round(sqrt(576.8 (h - 4)) + 4), in whole numbers.
+    let hundredths = (5768 * (height as u64 - 4) * 1000).isqrt();
+    ((hundredths + 50) / 100) as i32 + 4
+}
+
+/// A command link's title and its note: a button's text up to its first
+/// line feed, and after it.
+pub fn link_parts(label: &[u16]) -> (Vec<u16>, Vec<u16>) {
+    match label.iter().position(|&u| u == u16::from(b'\n')) {
+        Some(at) => (label[..at].to_vec(), label[at + 1..].to_vec()),
+        None => (label.to_vec(), Vec::new()),
+    }
+}
+
+/// The dialog's parts laid out `client_w` wide.
+fn layout_at(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32) -> (i32, i32), client_w: i32) -> Layout {
+    let single = |text: &[u16]| measure(text, false, i32::MAX).0;
+    let labels: Vec<i32> = config.row_buttons().iter().map(|(_, label)| single(&label_shown(label))).collect();
+    let widths = button_widths(&labels);
+    let row: i32 = widths.iter().sum::<i32>() + BUTTON_GAP * (widths.len() as i32 - 1).max(0);
+    let check = if config.verification.is_empty() { 0 } else { single(&label_shown(&config.verification)) + CHECK_PADDING };
+    let expander = if config.expanded.is_empty() {
+        0
+    } else {
+        let (collapsed, expanded) = config.expander_labels();
+        single(&label_shown(&collapsed)).max(single(&label_shown(&expanded))) + CHECK_PADDING
+    };
+    let below = config.flags & TDF_EXPAND_FOOTER_AREA != 0;
     let left = if shown.icon { MARGIN + ICON + MARGIN } else { MARGIN };
     let room = client_w - left - MARGIN;
     let mut out = Layout { icon: shown.icon.then(|| Rect::sized(MARGIN, MARGIN, ICON, ICON)), ..Layout::default() };
@@ -649,9 +732,10 @@ pub fn layout(config: &Config, shown: Shown, measure: &dyn Fn(&[u16], bool, i32)
     }
     if config.links() {
         y += gap;
+        let padding = controls::command_link_padding(false, !config.links_without_glyph());
         for (_, label) in &config.buttons {
-            let note = label.iter().position(|&u| u == u16::from(b'\n')).map(|at| &label[at + 1..]).filter(|note| !note.is_empty());
-            let height = LINK_HEIGHT + note.map_or(0, |note| 1 + measure(note, false, room - 40).1);
+            let (title, note) = link_parts(label);
+            let height = controls::command_link_ideal(&title, &note, padding, room, &|t| measure(t, true, i32::MAX).0, &|t| single(t)).1;
             out.links.push(Rect::sized(left, y, room, height));
             y += height;
         }
@@ -883,8 +967,14 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
     let mut buttons = Vec::new();
     // The command links: BS_COMMANDLINK | BS_MULTILINE, BS_DEFCOMMANDLINK
     // for the default one (Windows' 200E and 200F).
+    // The title is the label, the note BCM_SETNOTE's (#959).
     for (index, ((id, label), rect)) in config.buttons.iter().zip(&plan.links).enumerate() {
-        let control = child(memory, "Button", label, 0x200E | WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        let (title, note) = link_parts(label);
+        let control = child(memory, "Button", &title, 0x200E | WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+            window.control.button.note = note;
+            window.control.button.no_glyph = config.links_without_glyph();
+        }
         buttons.push((*id, control));
     }
     for (index, ((id, label), rect)) in config.row_buttons().iter().zip(&plan.buttons).enumerate() {
@@ -900,6 +990,13 @@ fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
         set_check(ctx, control, id == task.radio);
     }
     set_check(ctx, verification, task.verified);
+    for &id in &task.shields {
+        if let Some(&(_, control)) = buttons.iter().find(|c| c.0 == id) {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+                window.control.button.shield = true;
+            }
+        }
+    }
     for &(radio, id) in &task.disabled {
         let list = if radio { &radios } else { &buttons };
         if let Some(&(_, control)) = list.iter().find(|c| c.0 == id) {
@@ -1283,12 +1380,11 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             answer(0)
         }
         NAVIGATED => {
+            // (Not the default radio button's TDN_RADIO_BUTTON_CLICKED,
+            // as a dialog that opens tells after TDN_CREATED: #961;
+            // `taskdlg.c` round 959, run 50496667160, dialog 901: 7, 1,
+            // the radio button chosen all the same.)
             tell(ctx, memory, hwnd, TDN_NAVIGATED, 0);
-            // (As a dialog that opens tells of its radio button after
-            // TDN_CREATED; not measured for a page.)
-            if task.radio != 0 {
-                tell(ctx, memory, hwnd, TDN_RADIO_BUTTON_CLICKED, task.radio);
-            }
             1
         }
         TDM_NAVIGATE_PAGE => {
@@ -1388,8 +1484,21 @@ pub fn task_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg:
             rebuild(ctx, memory, hwnd);
             answer(0)
         }
-        // (No shield on a button here.)
-        TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT | TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE => answer(0),
+        // The button's shield (BCM_SETSHIELD, #959), kept for when the
+        // dialog's controls are made again; answers 0.
+        TDM_SET_BUTTON_ELEVATION_REQUIRED_STATE => {
+            if let Some(&(_, control)) = task.buttons.iter().find(|b| b.0 == wparam) {
+                user::send(ctx, memory, control, 0x160C, 0, u32::from(lparam != 0));
+                with_task(ctx, hwnd, |t| {
+                    t.shields.retain(|&id| id != wparam);
+                    if lparam != 0 {
+                        t.shields.push(wparam);
+                    }
+                });
+            }
+            answer(0)
+        }
+        TDM_SET_ELEMENT_TEXT | TDM_UPDATE_ELEMENT_TEXT => answer(0),
         _ => 0,
     }
 }
@@ -1943,8 +2052,8 @@ mod tests {
         assert_eq!((plan.client, plan.progress.map(at), plan.buttons[0].top), ((350, 181), Some((10, 61, 330, 15)), 149));
         assert_eq!(plan.radios.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(20, 86, 310, 17), (20, 108, 310, 17)]);
         // 120: an icon, a progress bar, radio buttons, two command links
-        // (the first with a note of a line) and Cancel: 289 high (and 410
-        // wide on Windows, which is not explained: 350 here).
+        // (the first with a note of a line) and Cancel: 289 high, and so
+        // 410 wide on Windows, 409 here (`width_for_height`, #961).
         let links = Config {
             flags: TDF_SHOW_PROGRESS_BAR | TDF_USE_COMMAND_LINKS,
             buttons: vec![(100, units("The first\nA note about the first.")), (101, units("The second"))],
@@ -1955,10 +2064,10 @@ mod tests {
         assert!(links.links());
         assert_eq!(links.row_buttons().iter().map(|b| b.0).collect::<Vec<_>>(), [2], "the common buttons alone in the row");
         let plan = layout(&links, Shown { icon: true, ..Shown::default() }, &windows_measure);
-        assert_eq!((plan.client, plan.progress.map(at)), ((350, 289), Some((52, 61, 288, 15))));
+        assert_eq!((plan.client, plan.progress.map(at)), ((409, 289), Some((52, 61, 347, 15))));
         assert_eq!(plan.radios.iter().map(|r| r.top).collect::<Vec<_>>(), [86, 108]);
-        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(52, 140, 288, 57), (52, 197, 288, 41)]);
-        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(268, 257, 72, 23)]);
+        assert_eq!(plan.links.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(52, 140, 347, 57), (52, 197, 347, 41)]);
+        assert_eq!(plan.buttons.iter().map(|r| at(*r)).collect::<Vec<_>>(), [(327, 257, 72, 23)]);
         // 23: command links alone: no row of buttons below them.
         let alone = Config { flags: TDF_USE_COMMAND_LINKS_NO_ICON, buttons: vec![(100, units("The second")), (101, units("A third"))], ..plain.clone() };
         let plan = layout(&alone, Shown::default(), &windows_measure);
@@ -2168,6 +2277,154 @@ mod tests {
     /// answer 0, of an element there is not too; a button turned off is
     /// clicked by TDM_CLICK_BUTTON all the same; TDM_SET_ELEMENT_TEXT
     /// with a longer text makes the dialog as high as it needs.
+    /// A text's size in the task dialog's fonts as Windows measured the
+    /// probe's texts (`taskdlg.c` round 959, run 50496667160: "n" 9
+    /// pixels at 16, 7 at 12; the blank 4 and 3; lines 21 and 15),
+    /// broken at blanks into `room` as DrawText breaks them.
+    fn round959_measure(text: &[u16], main: bool, room: i32) -> (i32, i32) {
+        let known = |text: &str| -> Option<i32> {
+            Some(match (text, main) {
+                ("The main instruction", true) => 142,
+                ("The content of the dialog.", false) => 137,
+                ("The first", true) => 56,
+                ("The second", true) => 78,
+                ("OK", false) => 16,
+                ("See details", false) => 55,
+                ("Hide details", false) => 62,
+                _ => return None,
+            })
+        };
+        let width = |piece: &[u16]| -> i32 {
+            let piece = String::from_utf16_lossy(piece);
+            known(&piece).unwrap_or_else(|| piece.chars().map(|c| match (c, main) { ('n', true) => 9, ('n', false) => 7, (' ', true) => 4, (' ', false) => 3, (_, true) => 9, (_, false) => 7 }).sum())
+        };
+        let (widest, lines) = controls::wrapped_extent(&width, text, room);
+        (widest, lines * if main { 21 } else { 15 })
+    }
+
+    /// #961: how wide Windows makes a dialog without cxWidth (`taskdlg.c`
+    /// round 959, runs 50496667160 and 50497380981,
+    /// testdata/taskdialog-widths-windows.txt): with TDF_SIZE_TO_CONTENT
+    /// as its text, with command links as the widest link, and as its
+    /// height laid out 556 wide asks (`width_for_height`, a pixel off
+    /// Windows' at most), its texts broken again into the width that
+    /// gives; replayed for every dialog of the runs.
+    #[test]
+    fn a_task_dialog_is_as_wide_as_windows_makes_it() {
+        let words = |n: usize| -> Vec<u16> { units(&vec!["nnnn"; n].join(" ")) };
+        let lines = |n: usize, unit: &str| -> Vec<u16> { units(&vec![unit; n].join("\n")) };
+        let named = |n: usize, name: &dyn Fn(usize) -> String, first: u32| -> Vec<(u32, Vec<u16>)> { (0..n).map(|k| (first + k as u32, units(&name(k)))).collect() };
+        let config_of = |series: &str, n: usize| -> Option<(Config, Shown)> {
+            let mut config = Config { main: units("The main instruction"), ..Config::default() };
+            let mut shown = Shown { icon: series.contains("an icon"), ..Shown::default() };
+            let radio_names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+            let link_pair = |first: Vec<u16>| vec![(100, first), (101, units("The second"))];
+            match series.trim_end_matches(", an icon").replace(", an icon,", ",").as_str() {
+                // Run 50496667160 (dialog 950).
+                "content of N words" | "TDF_SIZE_TO_CONTENT, content of N words" => {
+                    config.content = words(n);
+                    if series.starts_with("TDF_SIZE_TO_CONTENT") {
+                        config.flags = TDF_SIZE_TO_CONTENT;
+                    }
+                }
+                "a main instruction of N words" => config.main = words(n),
+                "command links, the first with a note of N words" | "command links without icons, the first with a note of N words" => {
+                    config.buttons = link_pair([units("The first\n"), words(n)].concat());
+                    config.content = units("The content of the dialog.");
+                    config.flags = if series.contains("without icons") { TDF_USE_COMMAND_LINKS_NO_ICON } else { TDF_USE_COMMAND_LINKS };
+                }
+                "command links, the first's title N words" => {
+                    config.buttons = link_pair(words(n));
+                    config.content = units("The content of the dialog.");
+                    config.flags = TDF_USE_COMMAND_LINKS;
+                }
+                "expanded by default, expanded information of N words" | "expanded by default, N words" => {
+                    config.content = units("The content of the dialog.");
+                    config.expanded = words(n);
+                    config.flags = TDF_EXPANDED_BY_DEFAULT;
+                    shown.open = true;
+                }
+                "N command links, no notes" => {
+                    config.buttons = named(n, &|k| format!("Link {}", k & 3), 100);
+                    config.flags = TDF_USE_COMMAND_LINKS;
+                }
+                // Run 50497380981 (part W).
+                "N radio buttons" => config.radios = named(n, &|k| if n <= 12 && k < 12 { radio_names[k].to_string() } else { format!("R{k}") }, 200),
+                "content of N lines of one letter" => config.content = lines(n, "n"),
+                "a main instruction of N lines of one letter" => config.main = lines(n, "n"),
+                "N command links" => {
+                    config.buttons = named(n, &|k| format!("R{k}"), 100);
+                    config.flags = TDF_USE_COMMAND_LINKS;
+                }
+                "content of N lines of 30 n" => config.content = lines(n, &"n".repeat(30)),
+                "content of N lines of 12 n" => config.content = lines(n, &"n".repeat(12)),
+                "a footer of N lines of one letter" => config.footer = lines(n, "n"),
+                "content of N lines of one letter, no main instruction" => (config.main, config.content) = (Vec::new(), lines(n, "n")),
+                "N radio buttons, content of 40 words" => (config.content, config.radios) = (words(40), named(n, &|k| format!("R{k}"), 200)),
+                _ => return None,
+            }
+            Some((config, shown))
+        };
+        let (mut checked, mut exact, mut high, mut header) = (0, 0, 0, None::<(String, usize)>);
+        for line in include_str!("testdata/taskdialog-widths-windows.txt").lines() {
+            // "r959 dialog 950, SERIES, N n, the text W wide (flags F):" then " opened: client W x H";
+            // "r959 w SERIES, N n: client W x H".
+            let (series, n, client) = if let Some(rest) = line.strip_prefix("r959 dialog 950, ") {
+                let (series, rest) = rest.split_once(", N ").unwrap();
+                header = Some((series.to_string(), rest.split(',').next().unwrap().parse().unwrap()));
+                continue;
+            } else if let Some(client) = line.strip_prefix(" opened: client ") {
+                let Some((series, n)) = header.take() else { continue };
+                (series, n, client.to_string())
+            } else if let Some(rest) = line.strip_prefix("r959 w ") {
+                let (head, client) = rest.split_once(": client ").unwrap();
+                let (series, n) = head.rsplit_once(", N ").unwrap();
+                (series.to_string(), n.parse().unwrap(), client.to_string())
+            } else {
+                continue;
+            };
+            let (w, h) = client.split_once(" x ").unwrap();
+            let (w, h): (i32, i32) = (w.parse().unwrap(), h.parse().unwrap());
+            // (Windows makes no dialog higher than 681: not here.)
+            if h >= 681 {
+                continue;
+            }
+            let Some((config, shown)) = config_of(&series, n) else { panic!("no dialog for {series:?}") };
+            let plan = layout(&config, shown, &round959_measure);
+            assert!((plan.client.0 - w).abs() <= 1, "{series}, N {n}: {:?}, Windows {w} x {h}", plan.client);
+            exact += usize::from(plan.client.0 == w);
+            high += usize::from(plan.client.1 == h);
+            checked += 1;
+        }
+        assert_eq!((checked, exact, high), (910, 769, 910), "the dialogs replayed, as wide as Windows', as high");
+    }
+
+    /// #961: a page navigated to with a default radio button has it
+    /// chosen, but its callback is not told so (`taskdlg.c` round 959,
+    /// run 50496667160, dialog 901: TDN_DIALOG_CONSTRUCTED, TDN_NAVIGATED
+    /// and nothing of the radio button, which the dialog returns).
+    #[test]
+    fn a_page_navigated_to_does_not_tell_of_its_default_radio_button() {
+        let (ctx, mut p) = program(8);
+        let dialog = open(&ctx, &mut p, guests());
+        let radios = vec![(201, units("One")), (202, units("Two")), (203, units("Three"))];
+        p.seen.clear();
+        navigate(&ctx, &mut p, dialog, Config { radios, default_radio: 203, callback: CALLBACK, data: DATA, ..Config::default() });
+        task_proc(&ctx, &mut p, dialog, NAVIGATED, 0, 0);
+        assert_eq!(p.seen, [(TDN_DIALOG_CONSTRUCTED, 0), (TDN_NAVIGATED, 0)]);
+        assert_eq!(with_task(&ctx, dialog, |t| t.radio), Some(203));
+    }
+
+    /// #961: both progress bar flags make a marquee (dialog 903:
+    /// PBS_MARQUEE).
+    #[test]
+    fn both_progress_bar_flags_make_a_marquee() {
+        let both = Config { flags: TDF_SHOW_PROGRESS_BAR | TDF_SHOW_MARQUEE_PROGRESS_BAR, ..Config::default() };
+        assert_eq!(both.bar(), Some(true));
+        assert_eq!(Config { flags: TDF_SHOW_PROGRESS_BAR, ..Config::default() }.bar(), Some(false));
+        assert_eq!(Config { flags: TDF_SHOW_MARQUEE_PROGRESS_BAR, ..Config::default() }.bar(), Some(true));
+    }
+
     #[test]
     fn a_task_dialogs_flags_and_messages_are_windows() {
         assert_eq!(styles(&Config::default()), (0x96C0_0284 & !user::WS_VISIBLE, 0x0001_0101));
