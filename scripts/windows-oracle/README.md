@@ -42,6 +42,7 @@ compare with it.
 | `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) and `trackbar916v6-windows.txt` (version 6) |
 | `tabs917.c` | a tab control whose tabs do not fit in one row (#917): when its up-down comes and goes, its place, style, id and range, the tabs' rectangles after a click on its buttons (and what the control and its parent are told), TCM_SETCURSEL, the keys, a click on a tab it cuts off, TCM_SETCURFOCUS, WM_HSCROLL from the program, tabs deleted and the control resized while scrolled, TCM_HITTEST along the tabs; and the hit tests and places of #918: HDM_HITTEST along headers of eleven sets of widths, a tree view's label rectangles and TVM_HITTEST along its rows with eleven sets of styles and image lists of several sizes, TB_HITTEST over ten toolbars, tracking tooltips' windows, where a date picker's calendar drops (DTS_RIGHTALIGN, borders); all in an unmirrored and a WS_EX_LAYOUTRTL window | `crates/otw-win32-comctl/src/win32/testdata/tabs917-windows.txt` (replayed by the tests of `tabs.rs`, `header.rs`, `treeview.rs`, `commctrl.rs`, `datetime.rs` and `tooltips.rs` there) |
 | `tabs968.c` (and built with `/DTABS_V6`) | a tab control's default tab sizes (#968): tabs labelled from 8 to 128 pixels wide in the default font, under TCM_SETMINTABWIDTH and TCM_SETPADDING (after and before the tabs), WM_SETFONT of six fonts, image lists of four sizes, TCS_BUTTONS, TCS_FLATBUTTONS, TCS_BOTTOM, TCS_FIXEDWIDTH and TCS_FORCELABELLEFT, with TCM_HITTEST along them (an image's TCHT_ONITEMICON, #969); TCM_SETMINTABWIDTH's answers; and a tracking balloon tooltip's size by its text, title and margin, TTM_ADJUSTRECT, put past the screen's bottom (#971) | `crates/otw-win32-comctl/src/win32/testdata/tabs968-windows.txt` and `tabs968v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
+| `tabs980.c` (and built with `/DTABS_V6`) | what tabs968.c left open: a tab control's tabs under TCM_SETPADDING (#980) sent after the tabs (alone, after TCM_SETMINTABWIDTH, then a tab inserted, a label changed, a resize, WM_SETFONT, an image list) and before them (twenty paddings, then WM_SETFONT of three fonts, with an image list, TCS_BUTTONS, TCS_FIXEDWIDTH and owner-drawn tabs), with TCM_HITTEST along them; and a tracking balloon tooltip's size (#981) by its lines, its font, a title with and without an icon and TTM_SETMARGIN, beside the text's DT_CALCRECT and the title's extent in bold | `crates/otw-win32-comctl/src/win32/testdata/tabs980-windows.txt` and `tabs980v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
 | `lv977.c` | a list view's icon views past lvicon927.c (#977, #975, #978), comctl32 version 5, the system font: when items added take their places (a batch, one at a time after LVM_GETITEMRECT, LVM_GETITEMCOUNT, LVM_GETVIEWRECT, LVM_GETORIGIN, UpdateWindow or the message loop), LVM_GETITEMPOSITION in each view by image list, LVM_SETITEMPOSITION and LVM_SETITEMPOSITION32 in six styles and LVM_ARRANGE after them, items added after one was moved, large icons' labels that break into lines at three spacings (focused and not, with LVS_NOLABELWRAP), and LVM_ENSUREVISIBLE | `crates/otw-win32-comctl/src/win32/testdata/lv977-windows.txt` |
 | `bars985.c` | what the MIRROR guest's "leftovers" left unexplained (#985), comctl32 version 5: the font a toolbar, a status bar and a rebar have before WM_SETFONT and its metrics, TBSTYLE_LIST and other toolbars' TB_GETITEMRECT and TB_GETBUTTONSIZE without and with images and DEFAULT_GUI_FONT, status bars' heights and SB_GETRECT in several parents and fonts, RB_HITTEST along every row of rebars with and without grippers, labels, RBBS_CHILDEDGE and RBS_BANDBORDERS (and RB_GETBANDBORDERS, the children's places), the WM_MEASUREITEM owner-drawn list boxes send, SendInput's absolute moves | `crates/otw-win32-comctl/src/win32/testdata/bars985-windows.txt` (the rebar lines replayed in `rebar.rs`; the others in the tests of `commctrl.rs` and `crates/otw-win32-core/src/win32/controls.rs` that cite its run) |
@@ -1107,6 +1108,29 @@ gdi32.lib comctl32.lib`; both printed the same): #989. What it settled:
   there or further on goes to the cell after it, past the client area
   too; with LVS_ALIGNLEFT the order is by columns but the push still
   across, so two may share a cell; LVS_AUTOARRANGE changes nothing.
+
+Run 50504304986 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022 10.0.20348, a workflow of its own on branch `ci-980`: `cl /nologo
+/W3 tabs980.c user32.lib gdi32.lib comctl32.lib` and the same with
+`/DTABS_V6 /Fetabs980v6.exe`): #980 and #981. Its Server 2025 output of
+both builds is kept (Server 2022's differs in one wrapped balloon's text
+width). What it settled:
+
+* TCM_SETPADDING only keeps the padding. Inserting (or deleting) a tab
+  lays the tabs out again with its horizontal padding, each its label
+  and twice the padding (an image and one more padding), but leaves the
+  least width and the height; a new label (TCM_SETITEM), font (not the
+  one it has: WM_SETFONT of SYSTEM_FONT to a control in it changes
+  nothing) or image list works both out again too: six average widths
+  and twice the padding, and the font's height and twice the vertical
+  padding less 1 (no less than 2: 16 in DEFAULT_GUI_FONT for 0, 1 or
+  2, 36 for 12), an image's and twice it less 3. TCM_SETMINTABWIDTH
+  does so as well, at once in version 6, in version 5 when the tabs are
+  next asked for (so tabs968's TCM_SETMINTABWIDTH -1 then
+  TCM_SETPADDING 0, 0 left tabs without padding, 42 wide, 19 high). The
+  label (and image) starts the padding in, no less than 2. Version 5 and
+  6 agree but for TCM_SETMINTABWIDTH. Owner-drawn tabs are sized the
+  same; TCM_HITTEST says TCHT_ONITEM all over them.
 
 Run 50496805347 (2026-12-19, Windows Server 2025, a workflow of its own
 on branch `ci-977`: `cl /nologo /W3 lv977.c user32.lib gdi32.lib
