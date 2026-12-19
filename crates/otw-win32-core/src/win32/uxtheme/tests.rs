@@ -529,3 +529,20 @@ fn allow_dark_mode_for_window_answers_as_windows() {
     }
     assert_eq!(rows, 20);
 }
+
+/// DwmGetColorizationColor: the colour WM_DWMCOLORIZATIONCOLORCHANGED
+/// carries, blended opaquely (#1030).
+#[test]
+fn dwm_get_colorization_color_is_the_accents() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(1);
+    for mode in [theme::Mode::Dark, theme::Mode::Light] {
+        theme::set_mode(mode);
+        assert_eq!(api(&ctx, &mut memory, "dwmapi.dll", "DwmGetColorizationColor", &[0x100, 0x104]), S_OK);
+        assert_eq!(memory.read_u32(0x100), Some(theme::colorization_color()));
+        assert_eq!(memory.read_u32(0x104), Some(1));
+        let (pid, m) = &theme::change_messages(&[(0x1_0010, 3)])[1];
+        assert_eq!((*pid, m.wparam, m.lparam), (3, memory.read_u32(0x100).unwrap(), 1));
+    }
+    theme::set_mode(theme::Mode::Dark);
+}

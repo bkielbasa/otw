@@ -830,7 +830,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // ── Buffered painting, the DWM (visual styles: uxtheme.rs) ──
         "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => ok(S_OK),
         "BeginBufferedAnimation" | "BeginBufferedPaint" | "BufferedPaintRenderAnimation" | "EndBufferedPaint" => ok(0),
-        "DwmGetColorizationColor" | "DwmSetWindowAttribute" => ok(E_FAIL),
+        "DwmSetWindowAttribute" => ok(E_FAIL),
+        // (&colour, &opaque blend): the accent's colorization colour, as
+        // WM_DWMCOLORIZATIONCOLORCHANGED tells it (#1030), blended
+        // opaquely as Windows' is.
+        "DwmGetColorizationColor" => {
+            for (at, value) in [(args[0], crate::win32::theme::colorization_color()), (args[1], 1)] {
+                if at != 0 {
+                    let _ = memory.write_u32(at, value);
+                }
+            }
+            ok(S_OK)
+        }
         // (window, attribute, buffer, size): nothing set (not cloaked, no
         // special colours); the frame bounds are the window's rectangle.
         // (Firefox takes a window it reads as cloaked for hidden, and then

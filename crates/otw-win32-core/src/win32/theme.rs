@@ -344,17 +344,42 @@ pub fn save(hkcu: &str, mode: Mode) {
 
 const REG_DWORD: u32 = 4;
 
+/// The DWM's colorization colour (0xAARRGGBB, what
+/// DwmGetColorizationColor answers and WM_DWMCOLORIZATIONCOLORCHANGED
+/// carries) for the accent in use. Windows derives it from the user's
+/// `ColorizationColor`: on Server 2022 and 2025 (scripts/windows-oracle/
+/// theme488.c) accents 0078D7 and 0078D4 gave E3006FC7 and E3006FC4,
+/// each channel scaled by 237/256 under an alpha of E3, as here.
+pub fn colorization_color() -> u32 {
+    colorization_of(accent())
+}
+
+/// The colorization colour of an accent.
+pub fn colorization_of(accent: Rgb) -> u32 {
+    let scale = |shift: u32| ((accent >> shift) & 0xFF) * 237 / 256;
+    COLORIZATION_ALPHA << 24 | scale(16) << 16 | scale(8) << 8 | scale(0)
+}
+
+const COLORIZATION_ALPHA: u32 = 0xE3;
+
+pub const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
+
 /// The messages that tell `targets` (top-level windows, each with its
-/// process) the look changed: WM_SETTINGCHANGE, wParam 0, lParam the
+/// process) the look changed, as Windows tells them (theme552.c and
+/// theme488.c on Server 2022): WM_SETTINGCHANGE, wParam 0, lParam the
 /// Unicode text "ImmersiveColorSet" (copied into each receiver; an ANSI
-/// window gets it converted), as notifications (nobody is waited for).
+/// window gets it converted), then WM_DWMCOLORIZATIONCOLORCHANGED,
+/// wParam the [`colorization_color`], lParam 1 (opaque blend), all as
+/// notifications (nobody is waited for). (Windows sends each pair two or
+/// three times; once tells as much.)
 pub fn change_messages(targets: &[(u32, u32)]) -> Vec<(u32, crate::win32::xmsg::Message)> {
     use crate::win32::xmsg;
     let mut text: Vec<u8> = IMMERSIVE_COLOR_SET.encode_utf16().flat_map(u16::to_le_bytes).collect();
     text.extend_from_slice(&[0, 0]);
+    let colorization = colorization_color();
     targets
         .iter()
-        .map(|&(hwnd, pid)| {
+        .flat_map(|&(hwnd, pid)| {
             let message = xmsg::Message {
                 id: 0,
                 high: (0, 0),
@@ -369,7 +394,14 @@ pub fn change_messages(targets: &[(u32, u32)]) -> Vec<(u32, crate::win32::xmsg::
                 kind: xmsg::Kind::Notify,
                 data: Some(text.clone()),
             };
-            (pid, message)
+            let colour = xmsg::Message {
+                message: WM_DWMCOLORIZATIONCOLORCHANGED,
+                wparam: colorization,
+                lparam: 1,
+                data: None,
+                ..message.clone()
+            };
+            [(pid, message), (pid, colour)]
         })
         .collect()
 }
@@ -852,7 +884,9 @@ mod tests {
     #[test]
     fn programs_are_told_with_immersive_color_set() {
         use crate::win32::xmsg;
-        let messages = change_messages(&[(0x1_0010, 7), (0x1_0020, 7), (0x2_0010, 9)]);
+        let all = change_messages(&[(0x1_0010, 7), (0x1_0020, 7), (0x2_0010, 9)]);
+        assert_eq!(all.len(), 6, "two messages for each window");
+        let messages: Vec<_> = all.iter().filter(|(_, m)| m.message == WM_SETTINGCHANGE).cloned().collect();
         assert_eq!(messages.len(), 3);
         for ((pid, m), (hwnd, want_pid)) in messages.iter().zip([(0x1_0010, 7), (0x1_0020, 7), (0x2_0010, 9)]) {
             assert_eq!((*pid, m.hwnd, m.message, m.wparam), (want_pid, hwnd, 0x001A, 0));
@@ -876,6 +910,59 @@ mod tests {
         // Laid out in the receiver as it is: lParam points at the text.
         let data = messages[0].1.data.clone().unwrap();
         assert_eq!(xmsg::unmarshal(0x001A, &data, 0x5000, false), (data.clone(), 0x5000));
+    }
+
+    /// After each WM_SETTINGCHANGE "ImmersiveColorSet" a window gets
+    /// WM_DWMCOLORIZATIONCOLORCHANGED: wParam the colorization colour
+    /// DwmGetColorizationColor answers, lParam its opaque-blend flag (1),
+    /// as Windows Server 2022 sends it (theme552.c, theme488.c).
+    #[test]
+    fn the_colorization_colour_follows_the_settings_change() {
+        let windows = include_str!("testdata/theme488-windows.txt");
+        let dwm = windows.lines().find(|l| l.starts_with("DwmGetColorizationColor ")).unwrap();
+        assert!(dwm.ends_with(" opaque=1"), "{dwm}");
+        let colour = dwm.split_whitespace().find_map(|w| w.strip_prefix("color=0x")).unwrap();
+        let colour = u32::from_str_radix(colour, 16).unwrap();
+        // Each change: the setting, then the colour (sent again and
+        // again, in that order).
+        let told: Vec<&str> = windows.lines().filter(|l| l.contains("[dwm write AppsUseLightTheme]")).collect();
+        assert!(told[0].contains("WM_SETTINGCHANGE") && told[1].contains("message 0x320"), "{told:?}");
+        for line in told.iter().filter(|l| l.contains("message 0x320")) {
+            assert!(line.ends_with(&alloc::format!("wp={colour:#x} lp=0x1")), "{line}");
+        }
+        for line in include_str!("testdata/theme552-windows.txt").lines().filter(|l| l.contains("message 0x320")) {
+            assert!(line.ends_with(&alloc::format!("wp={colour:#x} lp=0x1")), "{line}");
+        }
+        // The colour of the user's accent (the DWM key's ColorizationColor
+        // and AccentColor name it), on both Windows versions.
+        for windows in [windows, include_str!("testdata/theme488-windows2025.txt")] {
+            let value = |name: &str| {
+                let line = windows.lines().find(|l| l.starts_with(&alloc::format!("value {name} type=4 "))).unwrap();
+                u32::from_str_radix(line.rsplit("dword=0x").next().unwrap(), 16).unwrap()
+            };
+            let dwm = windows.lines().find(|l| l.starts_with("DwmGetColorizationColor ")).unwrap();
+            let colour = u32::from_str_radix(dwm.split_whitespace().find_map(|w| w.strip_prefix("color=0x")).unwrap(), 16).unwrap();
+            let accent = value("ColorizationColor") & 0xFF_FFFF;
+            // (AccentColor is the same accent as a COLORREF.)
+            assert_eq!(gfx_colorref(value("AccentColor") & 0xFF_FFFF), accent);
+            assert_eq!(colorization_of(accent), colour, "{accent:06x}");
+        }
+        // OTW's: the accent in use, in both looks.
+        for mode in [Mode::Dark, Mode::Light] {
+            set_mode(mode);
+            let all = change_messages(&[(0x1_0010, 7)]);
+            let (pid, m) = &all[1];
+            assert_eq!((*pid, m.hwnd, m.message, m.wparam, m.lparam), (7, 0x1_0010, WM_DWMCOLORIZATIONCOLORCHANGED, colorization_of(accent()), 1));
+            assert!(m.data.is_none() && m.kind == crate::win32::xmsg::Kind::Notify && m.from == 0);
+            assert_eq!(m.wparam >> 24, 0xE3);
+            assert!(!is_change(m), "frames follow the settings change, once");
+        }
+        set_mode(Mode::Dark);
+    }
+
+    /// A COLORREF (0x00BBGGRR) as 0xRRGGBB.
+    fn gfx_colorref(value: u32) -> u32 {
+        (value & 0xFF) << 16 | (value & 0xFF00) | (value >> 16 & 0xFF)
     }
 
     #[test]
