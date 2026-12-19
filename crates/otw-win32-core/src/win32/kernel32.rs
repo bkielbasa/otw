@@ -4304,6 +4304,10 @@ mod tests {
         let is_own = |name: &str| ::std::fs::symlink_metadata(own(name)).is_ok_and(|m| !m.file_type().is_symlink());
 
         let ctx = crate::win32::ApiContext::default();
+        // (A process of its own: the open files' sharing table is one
+        // for every test, and another test ending process 1, or closing
+        // its handle of the same number, let go of this test's.)
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         let mut m = crate::win32::nt6::testing::Sparse::new(4);
         let api = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, strings: &[&str], rest: &[u32]| -> (u32, u32) {
             let mut args = Vec::new();
