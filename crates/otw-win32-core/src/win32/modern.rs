@@ -28,19 +28,19 @@ const INVALID: u32 = u32::MAX;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsOS" => 1,
-        "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "UnregisterApplicationRestart" => 0,
+        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
-        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
+        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" => 2,
         "SendInput" => 3,
         "keybd_event" => 4,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
-        "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
+        "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
         "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
-        "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
+        "ReadDirectoryChangesW" => 8,
         "CompareStringEx" | "LCMapStringEx" => 9,
         "AlphaBlend" | "TransparentBlt" => 11,
         "GradientFill" => 6,
@@ -827,9 +827,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let l = if args[2] != 0 { (l as i32 + delta * 240 / 1000).clamp(0, 240) } else { (l as i32 + delta).clamp(0, 240) };
             ok(hls_to_rgb(h as u16, l as u16, s as u16))
         }
-        // ── Buffered painting, the DWM (visual styles: uxtheme.rs) ──
-        "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => ok(S_OK),
-        "BeginBufferedAnimation" | "BeginBufferedPaint" | "BufferedPaintRenderAnimation" | "EndBufferedPaint" => ok(0),
+        // ── The DWM (buffered painting and visual styles: uxtheme.rs) ──
         "DwmSetWindowAttribute" => ok(E_FAIL),
         // (&colour, &opaque blend): the accent's colorization colour, as
         // WM_DWMCOLORIZATIONCOLORCHANGED tells it (#1030), blended

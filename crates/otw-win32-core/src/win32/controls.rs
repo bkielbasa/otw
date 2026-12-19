@@ -4924,6 +4924,31 @@ fn set_progress_state(ctx: &ApiContext, hwnd: u32, state: [i32; 4]) {
     redraw(ctx, hwnd);
 }
 
+const PBS_VERTICAL: u32 = 0x04;
+
+/// A progress bar's PBM_SETSTATE state: PBST_NORMAL (1), PBST_ERROR (2),
+/// PBST_PAUSED (3).
+fn progress_bar_state(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let shared = ctx.shared.borrow();
+    let state = shared.gui.window(hwnd).and_then(|w| w.extra.get(16..20).map(|b| u32::from_le_bytes(b.try_into().unwrap()))).unwrap_or(0);
+    if (1..=3).contains(&state) { state } else { 1 }
+}
+
+/// The filled part of a themed progress bar's content rectangle `inner`
+/// for `pos` in `min..max`: from the left, or from the bottom when
+/// vertical.
+pub fn progress_fill(inner: Rect, vertical: bool, (min, max, pos): (i32, i32, i32)) -> Rect {
+    let span = (max - min).max(1) as i64;
+    let done = (pos - min).clamp(0, (max - min).max(0)) as i64;
+    if vertical {
+        let filled = (done * inner.height().max(0) as i64 / span) as i32;
+        Rect::new(inner.left, inner.bottom - filled, inner.right, inner.bottom)
+    } else {
+        let filled = (done * inner.width().max(0) as i64 / span) as i32;
+        Rect::new(inner.left, inner.top, inner.left + filled, inner.bottom)
+    }
+}
+
 /// The progress bar (`msctls_progress32`): a range, a position in it, drawn
 /// as the filled part of a sunken bar.
 pub fn progress_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
@@ -4963,15 +4988,45 @@ pub fn progress_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             (if wparam != 0 { min } else { max }) as u32
         }
         0x0408 => pos as u32,
-        // PBM_SETBARCOLOR, PBM_SETBKCOLOR, PBM_SETMARQUEE, PBM_SETSTATE:
-        // accepted (the bar keeps the system's colours).
-        0x0409 | 0x2001 | 0x040A | 0x0410 => 0,
-        0x0411 => 1, // PBM_GETSTATE: PBST_NORMAL
+        // PBM_SETBARCOLOR, PBM_SETBKCOLOR, PBM_SETMARQUEE: accepted (the
+        // bar keeps the system's colours).
+        0x0409 | 0x2001 | 0x040A => 0,
+        // PBM_SETSTATE (normal, error, paused: the old state), PBM_GETSTATE.
+        0x0410 => {
+            let old = progress_bar_state(ctx, hwnd);
+            if (1..=3).contains(&wparam) {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.extra.resize(20.max(w.extra.len()), 0);
+                    w.extra[16..20].copy_from_slice(&wparam.to_le_bytes());
+                }
+                redraw(ctx, hwnd);
+            }
+            old
+        }
+        0x0411 => progress_bar_state(ctx, hwnd),
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
             let window = ctx.shared.borrow().gui.window(hwnd).cloned();
-            if let Some(window) = window {
+            if let (Some(window), true) = (&window, crate::win32::uxtheme::draws_themed(ctx, hwnd)) {
+                // In a themed program the theme's bar (PP_BAR, PP_BARVERT
+                // for PBS_VERTICAL) and, inside its content margins, the
+                // filled part (PP_FILL, PP_FILLVERT from the bottom) in its
+                // state: normal, error, paused (#488).
+                let (width, height) = client_size(window);
+                let vertical = window.style & PBS_VERTICAL != 0;
+                let state = progress_bar_state(ctx, hwnd) as i32;
+                with_client(ctx, hwnd, |p| {
+                    use crate::win32::uxtheme::{draw, look::Class};
+                    let bar = Rect::new(0, 0, width, height);
+                    draw::part(p, Class::Progress, if vertical { 2 } else { 1 }, 1, bar);
+                    let inner = crate::win32::uxtheme::content_rect(Class::Progress, if vertical { 2 } else { 1 }, 1, bar);
+                    let fill = progress_fill(inner, vertical, (min, max, pos));
+                    if fill.width() > 0 && fill.height() > 0 {
+                        draw::part(p, Class::Progress, if vertical { 6 } else { 5 }, state, fill);
+                    }
+                });
+            } else if let Some(window) = window {
                 let (width, height) = client_size(&window);
                 let span = (max - min).max(1) as i64;
                 let filled = ((pos - min).max(0) as i64 * (width - 4).max(0) as i64 / span) as i32;
@@ -5544,6 +5599,18 @@ fn combo_select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     result
 }
 
+/// A themed combo box's states: its CP_BORDER (CBB_NORMAL, CBB_FOCUSED,
+/// CBB_DISABLED), its CP_READONLY face and its drop-down button (normal,
+/// pressed while the list is down, disabled).
+pub fn combo_theme_states(disabled: bool, focused: bool, dropped: bool) -> (i32, i32, i32) {
+    if disabled {
+        (4, 4, 4)
+    } else {
+        let pressed = if dropped { 3 } else { 1 };
+        (if focused { 3 } else { 1 }, pressed, pressed)
+    }
+}
+
 fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
@@ -5560,18 +5627,37 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let highlighted = kind == 3 && focused;
     // (A combo with an edit draws its frame and button only, #861.)
     let has_edit = window.control.combo_edit != 0;
+    // In a themed program the frame is the theme's (CP_BORDER; a drop-down
+    // list's whole field the CP_READONLY face) and the button its
+    // CP_DROPDOWNBUTTONRIGHT, pressed while the list is down, in the same
+    // places as the classic ones (#488).
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
+    let dropped = window.control.dropped;
     with_client(ctx, hwnd, |p| {
         let field = Rect::new(0, 0, cw, height);
-        p.fill(
-            field,
-            if window.disabled {
-                sys_color(15)
+        if themed {
+            use crate::win32::uxtheme::{draw, look::Class};
+            let (border, readonly, button) = combo_theme_states(window.disabled, focused, dropped);
+            if kind == 3 {
+                draw::part(p, Class::ComboBox, 5, readonly, field);
             } else {
-                sys_color(5)
-            },
-        );
-        p.sunken(field);
-        if kind != 1 {
+                draw::part(p, Class::ComboBox, 4, border, field);
+            }
+            if kind != 1 {
+                draw::part(p, Class::ComboBox, 6, button, Rect::new(cw - 1 - user::SCROLL_SIZE, 1, cw - 1, height - 1));
+            }
+        } else {
+            p.fill(
+                field,
+                if window.disabled {
+                    sys_color(15)
+                } else {
+                    sys_color(5)
+                },
+            );
+            p.sunken(field);
+        }
+        if kind != 1 && !themed {
             // (As wide as a scroll bar is thick: 17, #859.)
             let button = Rect::new(cw - 2 - user::SCROLL_SIZE, 2, cw - 2, height - 2);
             p.fill(button, sys_color(15));
@@ -10872,6 +10958,93 @@ mod tests {
         assert_eq!(send(0x0408, 0, 0), 1000);
         assert_eq!(send(0x0407, 0, 0), 1000); // PBM_GETRANGE: the maximum
         assert_eq!(send(0x0407, 1, 0), 0); // and the minimum
+    }
+
+    /// #488: a themed program's progress bar is the theme's PP_BAR with
+    /// PP_FILL inside its content margins (1 each side), as long as the
+    /// position says, in the colour of its PBM_SETSTATE state (normal,
+    /// error, paused); PBS_VERTICAL's PP_BARVERT fills from the bottom.
+    /// PBM_SETSTATE answers the state before. Unthemed: the classic
+    /// blocks in COLOR_HIGHLIGHT in a sunken bar.
+    #[test]
+    fn a_themed_progress_bar_draws_the_themes_bar_and_fill_in_its_state() {
+        use crate::win32::uxtheme::look::{self, Class};
+        let make = |themed: bool, style: u32, (width, height): (i32, i32)| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x300, class: "msctls_progress32".into(), style, width, height, visible: true, extra: vec![0; 16], ..Default::default() });
+            ctx
+        };
+        let at = |ctx: &ApiContext, x: i32, y: i32| ctx.shared.borrow().gdi.surfaces[&0x300].get(x, y).unwrap() & 0xFF_FFFF;
+        let mut memory = Sparse::default();
+        let ctx = make(true, 0, (200, 16));
+        progress_proc(&ctx, &mut memory, 0x300, 0x0402, 50, 0); // PBM_SETPOS: half
+        progress_proc(&ctx, &mut memory, 0x300, WM_PAINT, 0, 0);
+        let bar = look::look(Class::Progress, 1, 1).unwrap();
+        assert_eq!(at(&ctx, 0, 8), bar.border.unwrap(), "the bar's outline");
+        assert_eq!(at(&ctx, 150, 8), bar.fill.unwrap(), "the track");
+        assert_eq!(at(&ctx, 1, 8), look::look(Class::Progress, 5, 1).unwrap().fill.unwrap(), "the fill inside the outline");
+        assert_eq!(at(&ctx, 98, 8), look::look(Class::Progress, 5, 1).unwrap().fill.unwrap(), "half of the 198 inside");
+        assert_eq!(at(&ctx, 100, 8), bar.fill.unwrap());
+        assert_eq!(progress_proc(&ctx, &mut memory, 0x300, 0x0411, 0, 0), 1, "PBST_NORMAL");
+        assert_eq!(progress_proc(&ctx, &mut memory, 0x300, 0x0410, 2, 0), 1, "PBM_SETSTATE error: the state before");
+        assert_eq!(progress_proc(&ctx, &mut memory, 0x300, 0x0411, 0, 0), 2);
+        progress_proc(&ctx, &mut memory, 0x300, WM_PAINT, 0, 0);
+        assert_eq!(at(&ctx, 50, 8), look::PROGRESS_ERROR, "an error's fill");
+        progress_proc(&ctx, &mut memory, 0x300, 0x0410, 3, 0);
+        progress_proc(&ctx, &mut memory, 0x300, WM_PAINT, 0, 0);
+        assert_eq!(at(&ctx, 50, 8), look::PROGRESS_PAUSED, "paused");
+        assert_eq!(progress_proc(&ctx, &mut memory, 0x300, 0x0410, 7, 0), 3, "no such state: kept");
+        assert_eq!(progress_proc(&ctx, &mut memory, 0x300, 0x0411, 0, 0), 3);
+        // Vertical: from the bottom.
+        let ctx = make(true, PBS_VERTICAL, (16, 102));
+        progress_proc(&ctx, &mut memory, 0x300, 0x0402, 50, 0);
+        progress_proc(&ctx, &mut memory, 0x300, WM_PAINT, 0, 0);
+        let fill = look::look(Class::Progress, 6, 1).unwrap().fill.unwrap();
+        assert_eq!((at(&ctx, 8, 100), at(&ctx, 8, 52), at(&ctx, 8, 49)), (fill, fill, look::look(Class::Progress, 2, 1).unwrap().fill.unwrap()));
+        assert_eq!(progress_fill(Rect::new(1, 1, 199, 15), false, (0, 100, 150)), Rect::new(1, 1, 199, 15), "no further than full");
+        // Unthemed: blocks in the highlight colour in a sunken bar.
+        let ctx = make(false, 0, (200, 16));
+        progress_proc(&ctx, &mut memory, 0x300, 0x0402, 50, 0);
+        progress_proc(&ctx, &mut memory, 0x300, WM_PAINT, 0, 0);
+        assert_eq!((at(&ctx, 0, 8), at(&ctx, 3, 8), at(&ctx, 150, 8)), (0x7A7A7A, sys_color(13), sys_color(15)));
+    }
+
+    /// #488: a themed program's combo box draws the theme's frame
+    /// (CP_BORDER: the accent while focused) and drop-down button
+    /// (CP_DROPDOWNBUTTONRIGHT, pressed while its list is down); a
+    /// drop-down list's field is the CP_READONLY face. Unthemed: the
+    /// classic sunken field and raised button, in the same places.
+    #[test]
+    fn a_themed_combo_box_draws_the_themes_frame_and_button() {
+        use crate::win32::uxtheme::look::{self, Class};
+        assert_eq!(combo_theme_states(false, false, false), (1, 1, 1));
+        assert_eq!(combo_theme_states(false, true, true), (3, 3, 3));
+        assert_eq!(combo_theme_states(true, true, true), (4, 4, 4));
+        let paint_with = |themed: bool, kind: u32, dropped: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = Sparse::default();
+            let mut window = crate::win32::GuestWindow { hwnd: 0x300, class: "ComboBox".into(), style: kind, width: 150, height: 21, visible: true, ..Default::default() };
+            window.control.dropped = dropped;
+            ctx.shared.borrow_mut().gui.windows.push(window);
+            let hdc = crate::win32::user::dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[0x300], 0).unwrap().value;
+            combo_paint(&ctx, &mut memory, 0x300, hdc);
+            let surface = ctx.shared.borrow().gdi.surfaces[&0x300].clone();
+            surface
+        };
+        let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let button_x = 150 - 1 - crate::win32::user::SCROLL_SIZE + 3;
+        let s = paint_with(true, 2, false);
+        assert_eq!(at(&s, 0, 10), look::look(Class::ComboBox, 4, 1).unwrap().border.unwrap(), "CP_BORDER's outline");
+        assert_eq!(at(&s, 10, 3), look::FIELD, "the field");
+        assert_eq!(at(&s, button_x, 3), at(&s, 10, 3), "a normal drop-down button: flat on the field");
+        let s = paint_with(true, 2, true);
+        assert_eq!(at(&s, button_x, 3), look::look(Class::ComboBox, 6, 3).unwrap().fill.unwrap(), "pressed while dropped");
+        let s = paint_with(true, 3, false);
+        assert_eq!(at(&s, 10, 3), look::look(Class::ComboBox, 5, 1).unwrap().fill.unwrap(), "a drop-down list's face");
+        let s = paint_with(false, 2, false);
+        assert_eq!((at(&s, 0, 10), at(&s, button_x - 4, 10)), (0x7A7A7A, sys_color(16)), "unthemed: sunken field, the button's outline");
     }
 
     #[test]

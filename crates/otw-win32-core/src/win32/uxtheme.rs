@@ -16,6 +16,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod buffered;
 pub mod draw;
 pub mod look;
 pub mod metrics;
@@ -31,6 +32,12 @@ use crate::{
 
 const S_OK: u32 = 0;
 const E_INVALIDARG: u32 = 0x8007_0057;
+const E_FAIL: u32 = 0x8000_4005;
+/// DTTOPTS's dwFlags.
+const DTT_TEXTCOLOR: u32 = 0x1;
+const DTT_BORDERCOLOR: u32 = 0x2;
+const DTT_BORDERSIZE: u32 = 0x20;
+const DTT_COLORPROP: u32 = 0x80;
 const E_POINTER: u32 = 0x8000_4003;
 const E_HANDLE: u32 = 0x8007_0006;
 /// HRESULT_FROM_WIN32(ERROR_NOT_FOUND): no such property.
@@ -72,6 +79,8 @@ pub struct State {
     /// and sub-id list (None: NULL). A sub-id list stands for the class
     /// list the window's control opens its theme with.
     pub window_names: BTreeMap<u32, (Option<String>, Option<String>)>,
+    /// The buffered paints under way (`BeginBufferedPaint`, #488).
+    pub buffered: BTreeMap<u32, buffered::Buffer>,
     /// The theme-changed notices sent (hwnd, message, wParam, lParam), for
     /// the unit tests.
     #[cfg(test)]
@@ -372,8 +381,14 @@ pub fn dispatch_ordinal(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<Ap
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "IsThemeActive" | "IsAppThemed" | "IsCompositionActive" | "GetThemeAppProperties" => 0,
-        "CloseThemeData" | "GetWindowTheme" | "SetThemeAppProperties" | "EnableTheming" | "IsThemeDialogTextureEnabled" => 1,
+        "IsThemeActive" | "IsAppThemed" | "IsCompositionActive" | "GetThemeAppProperties" | "BufferedPaintInit"
+        | "BufferedPaintUnInit" => 0,
+        "CloseThemeData" | "GetWindowTheme" | "SetThemeAppProperties" | "EnableTheming" | "IsThemeDialogTextureEnabled"
+        | "GetBufferedPaintDC" | "GetBufferedPaintTargetDC" | "BufferedPaintStopAllAnimations" => 1,
+        "EndBufferedPaint" | "GetBufferedPaintTargetRect" | "BufferedPaintClear" | "BufferedPaintRenderAnimation" => 2,
+        "GetBufferedPaintBits" | "BufferedPaintSetAlpha" => 3,
+        "BeginBufferedPaint" => 5,
+        "BeginBufferedAnimation" => 8,
         "OpenThemeData" | "EnableThemeDialogTexture" | "GetThemeSysColor" | "GetThemeSysColorBrush" | "GetThemeSysSize"
         | "GetThemeSysBool" => 2,
         "OpenThemeDataEx" | "OpenThemeDataForDpi" | "SetWindowTheme" | "IsThemePartDefined"
@@ -383,7 +398,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetThemeIntList" | "GetThemePropertyOrigin" | "GetThemeTextMetrics" => 5,
         "DrawThemeBackground" | "DrawThemeBackgroundEx" | "GetThemeBackgroundContentRect" | "GetThemeBackgroundExtent"
         | "GetThemeBackgroundRegion" | "GetThemeMetric" | "GetThemeFont" | "GetThemeString" | "GetThemeFilename"
-        | "GetThemeTransitionDuration" | "GetCurrentThemeName" => 6,
+        | "GetThemeTransitionDuration" | "GetCurrentThemeName" | "GetThemeBitmap" => 6,
+        "GetThemeStream" => 7,
         "GetThemePartSize" | "GetThemeMargins" | "DrawThemeIcon" => 7,
         "DrawThemeEdge" => 8,
         "DrawThemeText" | "DrawThemeTextEx" | "GetThemeTextExtent" => 9,
@@ -711,6 +727,26 @@ fn sys_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, out: u32) -
     S_OK
 }
 
+/// The positions the style has (GetThemePosition): Windows' answers
+/// (theme488b's props, run 50533952270, the same on Server 2022 and
+/// 2025), for every state of the parts: TMT_MINSIZE (3403), the scroll
+/// bar's TMT_MINSIZE1..3 (3404..3406) and the window's
+/// TMT_TEXTSHADOWOFFSET (3402).
+const POSITIONS: &[(&str, &[i32], u32, (i32, i32))] = &[
+    ("BUTTON", &[1, 6], 3403, (10, 5)),
+    ("COMBOBOX", &[5], 3403, (10, 5)),
+    ("PROGRESS", &[1, 2, 5, 11, 12], 3403, (10, 10)),
+    ("PROGRESS", &[8], 3403, (127, 18)),
+    ("SCROLLBAR", &[1], 3404, (17, 17)),
+    ("SCROLLBAR", &[1], 3405, (21, 21)),
+    ("SCROLLBAR", &[1], 3406, (26, 26)),
+    ("WINDOW", &[0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 29, 30, 31, 39], 3402, (0, 0)),
+];
+
+fn theme_position(class: Class, part: i32, property: u32) -> Option<(i32, i32)> {
+    POSITIONS.iter().find(|(name, parts, id, _)| *name == class.name() && parts.contains(&part) && *id == property).map(|row| row.3)
+}
+
 fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
     gdi::read_rect(memory, va)
 }
@@ -727,6 +763,14 @@ pub fn themed(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().uxtheme.themed
 }
 
+/// Whether window `hwnd`, one of OTW's own controls, draws through the
+/// theme's parts (#488): the program is themed and the window was not
+/// themed off (`SetWindowTheme(hwnd, L"", L"")`). Its layout is comctl32
+/// 6's either way.
+pub fn draws_themed(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().uxtheme.window_themed(hwnd)
+}
+
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
@@ -738,7 +782,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let class = || class_of(args[0]);
     let value = match name {
         "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx)),
-        "IsCompositionActive" => 0,
+        // (Desktop composition is always on, as since Windows 8.)
+        "IsCompositionActive" => 1,
+        "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => S_OK,
+        "BeginBufferedPaint" => buffered::begin(ctx, memory, args),
+        "EndBufferedPaint" => buffered::end(ctx, memory, args[0], args[1] != 0),
+        "GetBufferedPaintDC" => buffered::dc(ctx, args[0], false),
+        "GetBufferedPaintTargetDC" => buffered::dc(ctx, args[0], true),
+        "GetBufferedPaintTargetRect" => buffered::target_rect(ctx, memory, args[0], args[1]),
+        "GetBufferedPaintBits" => buffered::bits(ctx, memory, args[0], args[1], args[2]),
+        "BufferedPaintClear" => buffered::set_pixels(ctx, memory, args[0], args[1], None),
+        "BufferedPaintSetAlpha" => buffered::set_pixels(ctx, memory, args[0], args[1], Some(args[2] as u8)),
+        // No animations: none begun, none to draw (the program paints
+        // the end state itself).
+        "BeginBufferedAnimation" | "BufferedPaintRenderAnimation" => 0,
         "GetThemeAppProperties" => ctx.shared.borrow().uxtheme.app_properties(),
         "SetThemeAppProperties" => {
             ctx.shared.borrow_mut().uxtheme.app_properties = Some(args[0] & STAP_ALL);
@@ -821,32 +878,82 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "DrawThemeText" | "DrawThemeTextEx" => {
             // DrawThemeText(theme, hdc, part, state, text, count, flags,
             // flags2, rect); DrawThemeTextEx(theme, hdc, part, state, text,
-            // count, flags, rect, DTTOPTS*).
+            // count, flags, rect, DTTOPTS*). As Windows does it (theme488b's
+            // textex, run 50533952270): in the part's text colour and, a
+            // part with a font of its own (TEXTSTYLE's), that font;
+            // DrawThemeText's DTT_GRAYED changes nothing.
             let Some(class) = class() else { return ok(E_HANDLE) };
-            let look = part_look(class, int(2), int(3));
+            let (part, state) = (int(2), int(3));
+            let look = part_look(class, part, state);
             let mut color = look.map_or(look::INK, |look| look.text);
             let rect = if name == "DrawThemeText" { args[8] } else { args[7] };
-            let mut flags = args[6];
-            if name == "DrawThemeText" {
-                // DTT_GRAYED.
-                if args[7] & 1 != 0 {
-                    color = look::INK_DISABLED;
+            let mut border = None;
+            if name == "DrawThemeTextEx" && args[8] != 0 {
+                // DTTOPTS { dwSize, dwFlags, crText, crBorder, crShadow,
+                // iTextShadowType, ptShadowOffset, iBorderSize, iFontPropId,
+                // iColorPropId, ... }: a wrong size is E_FAIL, nothing drawn.
+                let at = args[8];
+                let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+                if field(memory, 0) < 64 {
+                    return ok(E_FAIL);
                 }
-            } else if args[8] != 0 {
-                // DTTOPTS { dwSize, dwFlags, crText, ... }: DTT_TEXTCOLOR,
-                // DTT_CALCRECT.
-                let options = memory.read_u32(args[8] + 4).unwrap_or(0);
-                if options & 1 != 0 {
-                    color = gfx::colorref_to_rgb(memory.read_u32(args[8] + 8).unwrap_or(0));
+                let options = field(memory, 4);
+                // DTT_COLORPROP: the part's text colour property. (Windows'
+                // push button has no fill colour, and asked for
+                // TMT_FILLCOLOR draws in its text colour; OTW's parts
+                // answer GetThemeColor's fill for every part, so only text
+                // colours are taken.)
+                if options & DTT_COLORPROP != 0 {
+                    let property = field(memory, 40);
+                    if matches!(property, tmt::TEXTCOLOR | tmt::TEXTCOLORHINT | tmt::GLYPHTEXTCOLOR) {
+                        if let Some(c) = theme_color(class, part, state, property) {
+                            color = c;
+                        }
+                    }
                 }
-                if options & 0x200 != 0 {
-                    flags |= 0x400; // DT_CALCRECT
+                if options & DTT_TEXTCOLOR != 0 {
+                    color = gfx::colorref_to_rgb(field(memory, 8));
                 }
+                // DTT_BORDERSIZE: an outline a pixel round the text, in
+                // crBorder (DTT_BORDERCOLOR; black without).
+                if options & DTT_BORDERSIZE != 0 && field(memory, 32) as i32 > 0 {
+                    border = Some(if options & DTT_BORDERCOLOR != 0 { gfx::colorref_to_rgb(field(memory, 12)) } else { 0 });
+                }
+                // (DTT_CALCRECT draws as without it, and the rectangle is
+                // left as it was; a shadow, a glow, DTT_COMPOSITED's alpha
+                // are not drawn; DTT_STATEID, DTT_APPLYOVERLAY and
+                // DTT_CALLBACK change nothing on Windows.)
             }
             if rect == 0 {
                 return ok(E_POINTER);
             }
-            draw_text(ctx, memory, args[1], color, args[4], args[5], flags, rect);
+            // DT_CALCRECT: nothing drawn, the rectangle left as it was.
+            if args[6] & 0x400 != 0 {
+                return ok(S_OK);
+            }
+            let font = parts::find(class.name(), part, state).and_then(|row| row.font).map(|_| {
+                let lf = crate::win32::user::scratch(ctx, 92);
+                theme_font(ctx, memory, class, part, state, tmt::FONT, lf);
+                let font = call(ctx, memory, "GDI32.dll", "CreateFontIndirectW", &[lf]);
+                crate::win32::user::free_scratch(ctx, lf);
+                let old = call(ctx, memory, "GDI32.dll", "SelectObject", &[args[1], font]);
+                (font, old)
+            });
+            if let Some(border) = border {
+                // The text at the eight places a pixel round, then itself.
+                let Some(at) = read_rect(memory, rect) else { return ok(E_POINTER) };
+                let moved = crate::win32::user::scratch(ctx, 16);
+                for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                    let _ = gdi::write_rect(memory, moved, Rect::new(at.left + dx, at.top + dy, at.right + dx, at.bottom + dy));
+                    draw_text(ctx, memory, args[1], border, args[4], args[5], args[6], moved);
+                }
+                crate::win32::user::free_scratch(ctx, moved);
+            }
+            draw_text(ctx, memory, args[1], color, args[4], args[5], args[6], rect);
+            if let Some((font, old)) = font {
+                call(ctx, memory, "GDI32.dll", "SelectObject", &[args[1], old]);
+                call(ctx, memory, "GDI32.dll", "DeleteObject", &[font]);
+            }
             S_OK
         }
         "GetThemeTextExtent" => {
@@ -965,8 +1072,53 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(class) = class() else { return ok(E_HANDLE) };
             theme_font(ctx, memory, class, int(2), int(3), args[4], args[5])
         }
-        "GetThemePosition" | "GetThemeRect" | "GetThemeIntList" | "GetThemeString" | "GetThemeFilename"
-        | "GetThemeSysInt" | "GetThemeSysString" => E_PROP_ID_UNSUPPORTED,
+        // (theme, part, state, property, &POINT): the sizes the style
+        // gives as positions (#488).
+        "GetThemePosition" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            match theme_position(class, int(1), args[3]) {
+                Some((x, y)) => {
+                    if args[4] == 0 || memory.write_bytes(args[4], &[x.to_le_bytes(), y.to_le_bytes()].concat()).is_none() {
+                        return ok(E_POINTER);
+                    }
+                    S_OK
+                }
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        // Windows answers these for any property, reading whatever is
+        // stored as the type asked for; OTW's style has none of these
+        // types. Its parts are drawn, not bitmaps: GetThemeBitmap is
+        // E_INVALIDARG, as Windows' for a part drawn without one.
+        "GetThemeRect" | "GetThemeIntList" | "GetThemeString" | "GetThemeFilename" | "GetThemeStream" => {
+            if class().is_none() {
+                return ok(E_HANDLE);
+            }
+            E_PROP_ID_UNSUPPORTED
+        }
+        "GetThemeBitmap" => {
+            if class().is_none() {
+                return ok(E_HANDLE);
+            }
+            E_INVALIDARG
+        }
+        // (theme, TMT_MINCOLORDEPTH, &value): 15 as Windows'.
+        "GetThemeSysInt" => match args[1] {
+            1301 => write_int(memory, args[2], 15),
+            _ => E_INVALIDARG,
+        },
+        // (theme, TMT_CSSNAME..TMT_ALIAS, buffer, length): OTW's style
+        // names no files: empty.
+        "GetThemeSysString" => match args[1] {
+            1401..=1404 => {
+                if args[2] == 0 || args[3] == 0 {
+                    return ok(E_INVALIDARG);
+                }
+                let _ = memory.write_bytes(args[2], &[0, 0]);
+                S_OK
+            }
+            _ => E_INVALIDARG,
+        },
         "GetThemeTransitionDuration" => {
             // (theme, part, from, to, property, &duration): no animation.
             write_int(memory, args[5], 0)

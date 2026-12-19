@@ -802,3 +802,346 @@ fn new_classes_draw_in_otws_colours() {
     assert_eq!(pixel(&mut memory, bits, 10, 15), look::FIELD);
     assert_eq!(pixel(&mut memory, bits, 30, 15), 0);
 }
+
+// ── Buffered painting, theme text options, typed properties (#488) ──────
+
+/// A 200 x 100 top-down 32-bit DIB in a memory DC, as theme488b's target:
+/// (dc, bits).
+fn probe_target(ctx: &ApiContext, memory: &mut Sparse) -> (u32, u32) {
+    let header: Vec<u8> = [40u32, 200, (-100i32) as u32]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes()))
+        .chain([0u8; 24])
+        .collect();
+    memory.write_bytes(0x1000, &header).unwrap();
+    let dc = api(ctx, memory, "GDI32.dll", "CreateCompatibleDC", &[0]);
+    let section = api(ctx, memory, "GDI32.dll", "CreateDIBSection", &[dc, 0x1000, 0, 0x1100, 0, 0]);
+    api(ctx, memory, "GDI32.dll", "SelectObject", &[dc, section]);
+    (dc, memory.read_u32(0x1100).unwrap())
+}
+
+fn fill_target(memory: &mut Sparse, bits: u32, value: u32) {
+    let bytes: Vec<u8> = (0..200 * 100).flat_map(|_| value.to_le_bytes()).collect();
+    memory.write_bytes(bits, &bytes).unwrap();
+}
+
+fn tpx(memory: &mut Sparse, bits: u32, x: u32, y: u32) -> u32 {
+    memory.read_u32(bits + (y * 200 + x) * 4).unwrap()
+}
+
+/// C's `%#lx`.
+fn hex(value: u32) -> String {
+    if value == 0 { "0".into() } else { format!("{value:#x}") }
+}
+
+/// theme488b's `begin_case`, the same calls, its lines as it prints them.
+fn begin_case(ctx: &ApiContext, memory: &mut Sparse, (dc, bits): (u32, u32), what: &str, format: u32, flags: u32, update: bool, clip: bool) -> Vec<String> {
+    const FORMATS: [&str; 4] = ["COMPATIBLEBITMAP", "DIB", "TOPDOWNDIB", "TOPDOWNMONODIB"];
+    let gdi32 = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| api(ctx, memory, "GDI32.dll", name, args);
+    let mut lines = Vec::new();
+    fill_target(memory, bits, 0x0011_2233);
+    gdi32(ctx, memory, "SaveDC", &[dc]);
+    if clip {
+        gdi32(ctx, memory, "IntersectClipRect", &[dc, 0, 0, 50, 50]);
+    }
+    gdi32(ctx, memory, "SetTextColor", &[dc, 0xFF_0000]);
+    gdi32(ctx, memory, "SetBkMode", &[dc, 1]);
+    gdi::write_rect(memory, 0x2000, Rect::new(10, 20, 110, 70));
+    // BP_PAINTPARAMS { cbSize, dwFlags, prcExclude, pBlendFunction }.
+    for (at, value) in [(0x2100, 16), (0x2104, flags), (0x2108, 0), (0x210C, 0)] {
+        memory.write_u32(at, value).unwrap();
+    }
+    memory.write_u32(0x2200, 0).unwrap();
+    let h = ux(ctx, memory, "BeginBufferedPaint", &[dc, 0x2000, format, if flags != 0 { 0x2100 } else { 0 }, 0x2200]);
+    let mem = memory.read_u32(0x2200).unwrap();
+    lines.push(format!("buffered {what} {} flags={} clip={}: handle={} mem={}", FORMATS[format as usize], hex(flags), u8::from(clip), u8::from(h != 0), u8::from(mem != 0)));
+    let hr = ux(ctx, memory, "GetBufferedPaintTargetRect", &[h, 0x2300]);
+    let tr = gdi::read_rect(memory, 0x2300).unwrap();
+    let same = ux(ctx, memory, "GetBufferedPaintDC", &[h]) == mem;
+    let target_same = ux(ctx, memory, "GetBufferedPaintTargetDC", &[h]) == dc;
+    lines.push(format!("  target rect hr={} {},{},{},{} dc same={} target dc same={}", hex(hr), tr.left, tr.top, tr.right, tr.bottom, u8::from(same), u8::from(target_same)));
+    memory.write_u32(0x2400, 0).unwrap();
+    memory.write_u32(0x2408, 0).unwrap();
+    let hr = ux(ctx, memory, "GetBufferedPaintBits", &[h, 0x2400, 0x2408]);
+    let (buffer, row) = (memory.read_u32(0x2400).unwrap(), memory.read_u32(0x2408).unwrap());
+    let mut line = format!("  bits hr={} row={row}", hex(hr));
+    if hr == 0 && buffer != 0 {
+        line += &format!(" first={:08X}", memory.read_u32(buffer).unwrap());
+    }
+    lines.push(line);
+    gdi32(ctx, memory, "GetViewportOrgEx", &[mem, 0x2500]);
+    gdi32(ctx, memory, "GetWindowOrgEx", &[mem, 0x2508]);
+    let kind = gdi32(ctx, memory, "GetClipBox", &[mem, 0x2510]);
+    let n = |memory: &mut Sparse, at: u32| memory.read_u32(at).unwrap() as i32;
+    let bitmap = gdi32(ctx, memory, "GetCurrentObject", &[mem, 7]);
+    memory.write_bytes(0x2600, &[0; 32]).unwrap();
+    gdi32(ctx, memory, "GetObjectW", &[bitmap, 24, 0x2600]);
+    let bpp = memory.read_bytes(0x2612, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap();
+    lines.push(format!(
+        "  viewport {},{} window {},{} clip {kind} {},{},{},{} bitmap {}x{} bpp={bpp}",
+        n(memory, 0x2500),
+        n(memory, 0x2504),
+        n(memory, 0x2508),
+        n(memory, 0x250C),
+        n(memory, 0x2510),
+        n(memory, 0x2514),
+        n(memory, 0x2518),
+        n(memory, 0x251C),
+        n(memory, 0x2604),
+        n(memory, 0x2608)
+    ));
+    let text = gdi32(ctx, memory, "GetTextColor", &[mem]);
+    let font = |ctx: &ApiContext, memory: &mut Sparse, kind: u32| gdi32(ctx, memory, "GetCurrentObject", &[mem, kind]) == gdi32(ctx, memory, "GetCurrentObject", &[dc, kind]);
+    let (font_same, brush_same) = (font(ctx, memory, 6), font(ctx, memory, 2));
+    let mode = gdi32(ctx, memory, "GetBkMode", &[mem]);
+    lines.push(format!("  text color {} (target's {}) bk mode {mode} font same={} brush same={}", hex(text), u8::from(text == 0xFF_0000), u8::from(font_same), u8::from(brush_same)));
+    let px: Vec<String> = [(10, 20), (60, 45), (109, 69)].iter().map(|&(x, y)| hex(gdi32(ctx, memory, "GetPixel", &[mem, x, y]))).collect();
+    lines.push(format!("  first pixels {}", px.join(" ")));
+    let red = gdi32(ctx, memory, "CreateSolidBrush", &[0x0000FF]);
+    gdi::write_rect(memory, 0x2700, Rect::new(30, 30, 50, 50));
+    api(ctx, memory, "USER32.dll", "FillRect", &[mem, 0x2700, red]);
+    gdi32(ctx, memory, "SetPixelV", &[mem, 5, 5, 0x00FF00]);
+    gdi32(ctx, memory, "SetPixelV", &[mem, 105, 65, 0x00FF00]);
+    gdi32(ctx, memory, "DeleteObject", &[red]);
+    lines.push(format!("  before end: target {:08X}", tpx(memory, bits, 35, 35)));
+    let hr = ux(ctx, memory, "EndBufferedPaint", &[h, u32::from(update)]);
+    let at: Vec<String> = [(35, 35), (5, 5), (105, 65), (100, 60), (150, 90), (80, 40)].iter().map(|&(x, y)| format!("{:08X}", tpx(memory, bits, x, y))).collect();
+    lines.push(format!("  end({}) hr={} target: drawn {} outside {} corner {} undrawn {} far {} clipped {}", u8::from(update), hex(hr), at[0], at[1], at[2], at[3], at[4], at[5]));
+    gdi32(ctx, memory, "RestoreDC", &[dc, (-1i32) as u32]);
+    lines
+}
+
+/// #488: buffered painting replayed call by call from Windows
+/// (theme488b's "buffered", Server 2022; 2025 the same): the buffer's
+/// rectangle, DCs, bits and their row, its window origin and clipping,
+/// what it starts as and takes from the target, and what EndBufferedPaint
+/// copies: the whole rectangle (undrawn pixels too) within the target's
+/// clipping, or nothing; then BufferedPaintClear, BufferedPaintSetAlpha,
+/// nested buffers, an empty rectangle, no DC and no handle.
+#[test]
+fn buffered_painting_replays_windows() {
+    const WINDOWS: &str = include_str!("../testdata/theme488b-buffered-windows.txt");
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let target = probe_target(&ctx, &mut memory);
+    let (dc, bits) = target;
+    let mut lines = vec![format!("BufferedPaintInit {}", hex(ux(&ctx, &mut memory, "BufferedPaintInit", &[])))];
+    for format in 0..4 {
+        lines.extend(begin_case(&ctx, &mut memory, target, "plain", format, 0, true, false));
+    }
+    lines.extend(begin_case(&ctx, &mut memory, target, "no update", 0, 0, false, false));
+    lines.extend(begin_case(&ctx, &mut memory, target, "erase", 0, 1, true, false));
+    lines.extend(begin_case(&ctx, &mut memory, target, "erase", 2, 1, true, false));
+    lines.extend(begin_case(&ctx, &mut memory, target, "clipped", 0, 0, true, true));
+    lines.extend(begin_case(&ctx, &mut memory, target, "noclip", 0, 2, true, true));
+    // (An exclude rectangle: no difference, as the plain case's lines.)
+    // Clear and alpha.
+    fill_target(&mut memory, bits, 0x0011_2233);
+    gdi::write_rect(&mut memory, 0x2000, Rect::new(10, 20, 110, 70));
+    let h = ux(&ctx, &mut memory, "BeginBufferedPaint", &[dc, 0x2000, 2, 0, 0x2200]);
+    let mem = memory.read_u32(0x2200).unwrap();
+    assert_eq!(ux(&ctx, &mut memory, "GetBufferedPaintBits", &[h, 0x2400, 0x2408]), S_OK);
+    let buffer = memory.read_u32(0x2400).unwrap();
+    let whiteness = |ctx: &ApiContext, memory: &mut Sparse| api(ctx, memory, "GDI32.dll", "PatBlt", &[mem, 10, 20, 100, 50, 0x00FF_0062]);
+    whiteness(&ctx, &mut memory);
+    lines.push(format!("whiteness bits {:08X}", memory.read_u32(buffer).unwrap()));
+    let hr = ux(&ctx, &mut memory, "BufferedPaintClear", &[h, 0]);
+    lines.push(format!("clear hr={} bits {:08X}", hex(hr), memory.read_u32(buffer).unwrap()));
+    whiteness(&ctx, &mut memory);
+    gdi::write_rect(&mut memory, 0x2300, Rect::new(10, 20, 60, 70));
+    let hr = ux(&ctx, &mut memory, "BufferedPaintSetAlpha", &[h, 0x2300, 128]);
+    lines.push(format!("setalpha hr={} bits {:08X} {:08X}", hex(hr), memory.read_u32(buffer).unwrap(), memory.read_u32(buffer + 60 * 4).unwrap()));
+    ux(&ctx, &mut memory, "EndBufferedPaint", &[h, 1]);
+    lines.push(format!("after setalpha target {:08X} {:08X}", tpx(&mut memory, bits, 10, 20), tpx(&mut memory, bits, 70, 20)));
+    // Nested, empty, NULL.
+    let a = ux(&ctx, &mut memory, "BeginBufferedPaint", &[dc, 0x2000, 0, 0, 0x2200]);
+    let m1 = memory.read_u32(0x2200).unwrap();
+    let b = ux(&ctx, &mut memory, "BeginBufferedPaint", &[dc, 0x2000, 0, 0, 0x2200]);
+    let m2 = memory.read_u32(0x2200).unwrap();
+    lines.push(format!("nested: {} {} different={} dcs different={}", u8::from(a != 0), u8::from(b != 0), u8::from(a != b), u8::from(m1 != m2)));
+    let (inner, outer) = (ux(&ctx, &mut memory, "EndBufferedPaint", &[b, 1]), ux(&ctx, &mut memory, "EndBufferedPaint", &[a, 1]));
+    lines.push(format!("  end inner {} outer {}", hex(inner), hex(outer)));
+    gdi::write_rect(&mut memory, 0x2300, Rect::new(10, 10, 10, 10));
+    for (what, target, rect) in [("empty rect", dc, 0x2300), ("null dc", 0, 0x2000)] {
+        memory.write_u32(0x2200, 1).unwrap();
+        ctx.shared.borrow_mut().last_error = 0;
+        let e = ux(&ctx, &mut memory, "BeginBufferedPaint", &[target, rect, 0, 0, 0x2200]);
+        lines.push(format!("{what}: handle={} mem={:016X} err={}", u8::from(e != 0), memory.read_u32(0x2200).unwrap(), ctx.shared.borrow().last_error));
+    }
+    lines.push(format!("end null {}", hex(ux(&ctx, &mut memory, "EndBufferedPaint", &[0, 1]))));
+    lines.push(format!("BufferedPaintUnInit {}", hex(ux(&ctx, &mut memory, "BufferedPaintUnInit", &[]))));
+    assert!(ctx.shared.borrow().uxtheme.buffered.is_empty(), "every buffer ended");
+
+    // (The exclude case's eight lines, the plain one's again, left out.)
+    let mut expected: Vec<&str> = WINDOWS.lines().skip_while(|l| !l.starts_with("BufferedPaintInit")).collect();
+    let exclude = expected.iter().position(|l| l.starts_with("buffered exclude")).unwrap();
+    expected.drain(exclude..exclude + 8);
+    for (at, (ours, theirs)) in lines.iter().zip(&expected).enumerate() {
+        assert_eq!(ours, theirs, "line {at}");
+    }
+    assert_eq!(lines.len(), expected.len());
+}
+
+/// The target's pixels (RGB) after a draw on white, and the box of the
+/// ones not white.
+fn drawn(memory: &mut Sparse, bits: u32) -> (Vec<u32>, Option<Rect>) {
+    let pixels: Vec<u32> = (0..100).flat_map(|y| (0..200).map(move |x| (x, y))).map(|(x, y)| tpx(memory, bits, x, y) & 0xFF_FFFF).collect();
+    let mut b: Option<Rect> = None;
+    for (i, &p) in pixels.iter().enumerate() {
+        if p != 0xFF_FFFF {
+            let (x, y) = ((i % 200) as i32, (i / 200) as i32);
+            b = Some(b.map_or(Rect::new(x, y, x + 1, y + 1), |r| Rect::new(r.left.min(x), r.top.min(y), r.right.max(x + 1), r.bottom.max(y + 1))));
+        }
+    }
+    (pixels, b)
+}
+
+/// #488: DrawThemeTextEx's options as Windows takes them (theme488b's
+/// "textex", Server 2022 and 2025), its results replayed: the part's text
+/// colour, DTT_TEXTCOLOR's over it; DTT_CALCRECT draws as without it and
+/// leaves the rectangle, DT_CALCRECT draws nothing; DTT_BORDERSIZE an
+/// outline a pixel round in crBorder; DTT_COLORPROP of a colour the part
+/// has not (a push button's fill) the text colour; a TEXTSTYLE part in its
+/// own font; DTT_STATEID, DTT_APPLYOVERLAY, DTT_CALLBACK nothing (the
+/// callback never called); a wrong dwSize E_FAIL, nothing drawn; no theme
+/// E_HANDLE; DrawThemeText's DTT_GRAYED nothing.
+#[test]
+fn draw_theme_text_ex_takes_its_options_as_windows_does() {
+    const WINDOWS: &str = include_str!("../testdata/theme488b-textex-windows.txt");
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let (dc, bits) = probe_target(&ctx, &mut memory);
+    api(&ctx, &mut memory, "GDI32.dll", "SetTextColor", &[dc, 0x00_8000]);
+    let text = wide(&mut memory, 0x3000, "Hello OTW");
+    let (button, style) = (handle(Class::Button), handle(Class::TextStyle));
+    // DT_SINGLELINE | DT_LEFT | DT_TOP
+    let single = 0x20;
+    // Draw a case as the probe does; its result, rectangle after and what
+    // it drew.
+    let case = |memory: &mut Sparse, theme: u32, part: u32, state: u32, flags: u32, options: Option<(u32, &[(u32, u32)])>| {
+        fill_target(memory, bits, 0x00FF_FFFF);
+        gdi::write_rect(memory, 0x2000, Rect::new(10, 10, 190, 90));
+        let opts = match options {
+            Some((dw_flags, fields)) => {
+                memory.write_bytes(0x2100, &[0; 64]).unwrap();
+                memory.write_u32(0x2100, 64).unwrap();
+                memory.write_u32(0x2104, dw_flags).unwrap();
+                for &(offset, value) in fields {
+                    memory.write_u32(0x2100 + offset, value).unwrap();
+                }
+                0x2100
+            }
+            None => 0,
+        };
+        let hr = ux(&ctx, memory, "DrawThemeTextEx", &[theme, dc, part, state, text, u32::MAX, flags, 0x2000, opts]);
+        let rect = gdi::read_rect(memory, 0x2000).unwrap();
+        let (pixels, ink) = drawn(memory, bits);
+        (hr, rect, pixels, ink)
+    };
+    let windows = |name: &str| -> u32 {
+        let line = WINDOWS.lines().find(|l| l.starts_with(&format!("textex {name} part="))).unwrap_or_else(|| panic!("{name}"));
+        let hr = line.split("hr=").nth(1).unwrap().split_whitespace().next().unwrap();
+        assert!(line.contains("rect=10,10,190,90"), "Windows left the rectangle: {line}");
+        number(hr) as u32
+    };
+    let whole = Rect::new(10, 10, 190, 90);
+    let (hr, rect, plain, plain_box) = case(&mut memory, button, 1, 1, single, None);
+    assert_eq!((hr, rect), (windows("none"), whole));
+    let plain_box = plain_box.expect("drawn");
+    let ink = look::look(Class::Button, 1, 1).unwrap().text;
+    assert!(plain.contains(&ink) && !plain.contains(&0x00_8000), "the part's text colour, not the DC's");
+    for (name, dw, fields) in [("zero opts", 0, &[][..]), ("calcrect", 0x200, &[][..]), ("stateid", 0x100, &[(44, 4)][..]), ("applyoverlay", 0x400, &[][..]), ("callback", 0x1000, &[(56, 0x40_0000), (60, 0x1234)][..]), ("colorprop fill", 0x80, &[(40, 3802)][..]), ("glow", 0x800, &[(52, 8)][..])] {
+        let (hr, rect, pixels, _) = case(&mut memory, button, 1, 1, single, Some((dw, fields)));
+        assert_eq!((hr, rect), (windows(name), whole), "{name}");
+        assert!(pixels == plain, "{name}: drawn as without it");
+    }
+    let (hr, _, pixels, _) = case(&mut memory, button, 1, 4, single, Some((0, &[])));
+    assert_eq!(hr, windows("disabled state"));
+    assert!(pixels.contains(&look::INK_DISABLED), "the disabled text colour (OTW's)");
+    let (hr, _, pixels, _) = case(&mut memory, button, 1, 1, single, Some((1, &[(8, 0x0000FF)])));
+    assert_eq!(hr, windows("textcolor"));
+    assert!(pixels.contains(&0xFF0000) && !pixels.contains(&ink), "DTT_TEXTCOLOR's red");
+    let (hr, rect, _, ink_box) = case(&mut memory, button, 1, 1, single | 0x400, Some((0, &[])));
+    assert_eq!((hr, rect, ink_box), (windows("dt_calcrect"), whole, None), "DT_CALCRECT: nothing drawn");
+    for (name, dw) in [("border", 0x22), ("border calcrect", 0x222)] {
+        let (hr, rect, pixels, ink_box) = case(&mut memory, button, 1, 1, single, Some((dw, &[(32, 2), (12, 0xFF_0000)])));
+        assert_eq!((hr, rect), (windows(name), whole));
+        assert_eq!(ink_box, Some(plain_box.inflate(1, 1)), "{name}: a pixel round");
+        assert!(pixels.contains(&0x0000FF), "in crBorder's blue");
+    }
+    let (hr, _, _, ink_box) = case(&mut memory, button, 1, 1, single, Some((1, &[(0, 8), (8, 0xFF)])));
+    assert_eq!((hr, ink_box), (windows("bad size"), None));
+    let (hr, _, _, ink_box) = case(&mut memory, 0, 1, 1, single, Some((0, &[])));
+    assert_eq!((hr, ink_box), (windows("null theme"), None));
+    // TEXTSTYLE's main instruction: in its own font, the DC's put back.
+    let dc_font = api(&ctx, &mut memory, "GDI32.dll", "GetCurrentObject", &[dc, 6]);
+    let (hr, _, main, _) = case(&mut memory, style, 1, 0, single, Some((0x80, &[(40, 3803)])));
+    assert_eq!(hr, windows("colorprop"));
+    assert_eq!(api(&ctx, &mut memory, "GDI32.dll", "GetCurrentObject", &[dc, 6]), dc_font);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeFont", &[style, dc, 1, 0, 210, 0x4000]), S_OK);
+    let font = api(&ctx, &mut memory, "GDI32.dll", "CreateFontIndirectW", &[0x4000]);
+    let old = api(&ctx, &mut memory, "GDI32.dll", "SelectObject", &[dc, font]);
+    fill_target(&mut memory, bits, 0x00FF_FFFF);
+    gdi::write_rect(&mut memory, 0x2000, whole);
+    api(&ctx, &mut memory, "GDI32.dll", "SetTextColor", &[dc, gfx::rgb_to_colorref(look::look(Class::TextStyle, 1, 0).unwrap().text)]);
+    api(&ctx, &mut memory, "GDI32.dll", "SetBkMode", &[dc, 1]);
+    api(&ctx, &mut memory, "USER32.dll", "DrawTextW", &[dc, text, u32::MAX, 0x2000, single]);
+    api(&ctx, &mut memory, "GDI32.dll", "SelectObject", &[dc, old]);
+    assert!(drawn(&mut memory, bits).0 == main, "drawn as DrawText in the part's font and colour");
+    // DrawThemeText's DTT_GRAYED.
+    fill_target(&mut memory, bits, 0x00FF_FFFF);
+    gdi::write_rect(&mut memory, 0x2000, whole);
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeText", &[button, dc, 1, 1, text, u32::MAX, single, 1, 0x2000]), S_OK);
+    assert!(drawn(&mut memory, bits).0 == plain, "DTT_GRAYED: as plain");
+}
+
+/// #488: GetThemePosition answers the positions Windows' style has
+/// (theme488b's props, replayed), and nothing else; the other typed
+/// getters have nothing (GetThemeBitmap E_INVALIDARG, as Windows' for a
+/// part with no image); every getter is E_HANDLE without a theme;
+/// GetThemeSysInt's TMT_MINCOLORDEPTH 15, GetThemeSysString's file names
+/// empty; composition is on.
+#[test]
+fn typed_theme_properties_answer_as_windows_does() {
+    const WINDOWS: &str = include_str!("../testdata/theme488b-positions-windows.txt");
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let mut seen = 0;
+    for line in WINDOWS.lines().filter(|l| l.starts_with("position ")) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let class = Class::named(words[1]).unwrap();
+        let (part, state, property) = (words[2].parse::<u32>().unwrap(), words[3].parse::<u32>().unwrap(), words[4].parse::<u32>().unwrap());
+        let (x, y) = words[5].split_once(',').unwrap();
+        assert_eq!(ux(&ctx, &mut memory, "GetThemePosition", &[handle(class), part, state, property, 0x500]), S_OK, "{line}");
+        assert_eq!((memory.read_u32(0x500).unwrap() as i32, memory.read_u32(0x504).unwrap() as i32), (x.parse().unwrap(), y.parse().unwrap()), "{line}");
+        seen += 1;
+    }
+    assert_eq!(seen, 72);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePosition", &[handle(Class::Button), 2, 1, 3403, 0x500]), E_PROP_ID_UNSUPPORTED);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePosition", &[handle(Class::Button), 1, 1, 3403, 0]), E_POINTER);
+    let button = handle(Class::Button);
+    for (name, args) in [
+        ("GetThemeString", [button, 1, 1, 201, 0x500, 64, 0]),
+        ("GetThemeFilename", [button, 1, 1, 3001, 0x500, 64, 0]),
+        ("GetThemeRect", [button, 1, 1, 3601, 0x500, 0, 0]),
+        ("GetThemeIntList", [button, 1, 1, 6000, 0x500, 0, 0]),
+        ("GetThemeStream", [button, 1, 1, 213, 0x500, 0x508, 0]),
+    ] {
+        assert_eq!(ux(&ctx, &mut memory, name, &args), E_PROP_ID_UNSUPPORTED, "{name}");
+        let mut none = args;
+        none[0] = 0;
+        assert_eq!(ux(&ctx, &mut memory, name, &none), E_HANDLE, "{name} without a theme");
+    }
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBitmap", &[button, 1, 1, 2, 0, 0x500]), E_INVALIDARG);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBitmap", &[0, 1, 1, 2, 0, 0x500]), E_HANDLE);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePosition", &[0, 1, 1, 3403, 0x500]), E_HANDLE);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysInt", &[button, 1301, 0x500]), S_OK);
+    assert_eq!(memory.read_u32(0x500), Some(15));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysInt", &[button, 1302, 0x500]), E_INVALIDARG);
+    memory.write_u32(0x600, 0x41).unwrap();
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysString", &[button, 1401, 0x600, 32]), S_OK);
+    assert_eq!(memory.read_u32(0x600).map(|v| v & 0xFFFF), Some(0), "empty");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysString", &[button, 1405, 0x600, 32]), E_INVALIDARG);
+    assert_eq!(ux(&ctx, &mut memory, "IsCompositionActive", &[]), 1);
+}

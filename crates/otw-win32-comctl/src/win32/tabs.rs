@@ -39,6 +39,7 @@ const TCIF_STATE: u32 = 0x10;
 const TCS_FLATBUTTONS: u32 = 0x0008;
 const TCS_BOTTOM: u32 = 0x0002;
 const TCS_BUTTONS: u32 = 0x0100;
+const TCS_VERTICAL: u32 = 0x0080;
 const TCS_MULTILINE: u32 = 0x0200;
 const TCS_FIXEDWIDTH: u32 = 0x0400;
 const TCS_FORCELABELLEFT: u32 = 0x0020;
@@ -134,11 +135,13 @@ pub struct Tabs {
     /// it is shown: it is hidden, not destroyed, when the tabs fit again.
     updown: u32,
     scrolling: bool,
+    /// The tab under the pointer, in a themed program (TIS_HOT, #488).
+    hot: Option<usize>,
 }
 
 impl Default for Tabs {
     fn default() -> Self {
-        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false }
+        Self { tabs: Vec::new(), current: -1, focus: -1, image_list: 0, item_size: (0, 0), min_width: None, min_default: true, extended: 0, padding: (PADDING, PADDING_Y), laid_pad: PADDING, recalc_pad: (PADDING, PADDING_Y), recalc_pending: false, first: 0, laid_first: 0, updown: 0, scrolling: false, hot: None }
     }
 }
 
@@ -586,23 +589,48 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         (true, true) => Rect::new(rect.left - 2, rect.top - 1, rect.right + 2, rect.bottom + 2),
     };
     let body = if bottom { Rect::new(0, 0, width, (height - strip).max(2)) } else { Rect::new(0, strip, width, height.max(strip + 2)) };
+    // In a themed program the tabs and the page are the theme's
+    // (TABP_TOPTABITEM, TABP_PANE, #488): the tab in its state, the
+    // label in its colour. Tabs at the bottom, at the side or as buttons
+    // keep the classic look.
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd) && style & (TCS_BUTTONS | TCS_VERTICAL) == 0 && !bottom;
+    let disabled = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.disabled);
+    let tab_state = |index: usize| theme_tab_state(index as i32 == tabs.current, disabled, tabs.hot == Some(index));
+    let label_colours: Vec<u32> = (0..tabs.tabs.len())
+        .map(|index| if themed { crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Tab, TABP_TOPTABITEM, tab_state(index)).map_or(sys_color(18), |l| l.text) } else { sys_color(18) })
+        .collect();
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
+            use crate::win32::uxtheme::{draw, look::Class};
             p.fill(Rect::new(0, 0, width, height), sys_color(15));
-            // The body's raised edge, open under the selected tab.
-            p.raised_button(body);
-            for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
+            if themed {
+                draw::part(p, Class::Tab, TABP_PANE, 1, body);
+            } else {
+                // The body's raised edge, open under the selected tab.
+                p.raised_button(body);
+            }
+            // (Themed, the selected tab last: over its neighbours.)
+            let mut order: Vec<usize> = (0..tabs.tabs.len()).collect();
+            if themed {
+                order.sort_by_key(|&index| index as i32 == tabs.current);
+            }
+            for index in order {
+                let (tab, rect) = (&tabs.tabs[index], &rects[index]);
                 let r = tab_rect(index, rect);
-                p.fill(r, sys_color(15));
-                p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
-                p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
-                p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
+                if themed {
+                    draw::part(p, Class::Tab, TABP_TOPTABITEM, tab_state(index), r);
+                } else {
+                    p.fill(r, sys_color(15));
+                    p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
+                    p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
+                    p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
+                }
                 if let (false, Some(image)) = (owner_drawn, &images[index]) {
                     crate::win32::comctl32::paint_image(p, image_start(&tabs, &r), r.top + (r.height() - image.height) / 2, image);
                 }
                 if !owner_drawn && truetype.is_none() && !crate::win32::ttfont::beyond_bitmap(&tab.text) {
-                    p.text(label_x(index, tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), sys_color(18), false);
+                    p.text(label_x(index, tab, &r), r.top + 3, &unicode::wide_to_ansi(&tab.text), label_colours[index], false);
                 }
             }
         });
@@ -619,7 +647,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
             let r = tab_rect(index, rect);
             let y = r.top + (r.height() - height) / 2;
-            let colour = crate::win32::gfx::rgb_to_colorref(sys_color(18));
+            let colour = crate::win32::gfx::rgb_to_colorref(label_colours[index]);
             if draw_text {
                 crate::win32::gdi::draw_text_line(ctx, memory, hdc, label_x(index, tab, &r), y, &tab.text, colour, None);
             } else {
@@ -635,7 +663,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
             if crate::win32::ttfont::beyond_bitmap(&tab.text) {
                 let r = tab_rect(index, rect);
-                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+                crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(index, tab, &r), r.top + 3, &tab.text, crate::win32::gfx::rgb_to_colorref(label_colours[index]));
             }
         }
     }
@@ -658,6 +686,24 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// TABP_TOPTABITEM and TABP_PANE (vssym32.h).
+const TABP_TOPTABITEM: i32 = 5;
+const TABP_PANE: i32 = 9;
+
+/// A tab's state in the theme: TIS_SELECTED, TIS_DISABLED, TIS_HOT or
+/// TIS_NORMAL.
+fn theme_tab_state(selected: bool, disabled: bool, hot: bool) -> i32 {
+    if selected {
+        3
+    } else if disabled {
+        4
+    } else if hot {
+        2
+    } else {
+        1
+    }
 }
 
 /// The image a tab shows: its iImage of the control's image list.
@@ -1082,6 +1128,22 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             let covered = with_tabs(ctx, hwnd, |t| t.scrolling) && x >= client_width(ctx, hwnd) - SCROLL_WIDTH;
             if index >= 0 && !covered {
                 click(ctx, memory, hwnd, index);
+            }
+            0
+        }
+        // WM_MOUSEMOVE, WM_MOUSELEAVE: in a themed program the tab under
+        // the pointer is hot (#488).
+        0x0200 | 0x02A3 => {
+            if crate::win32::uxtheme::draws_themed(ctx, hwnd) {
+                let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+                let index = if msg == 0x0200 { hit(ctx, hwnd, x, y) } else { -1 };
+                let hot = usize::try_from(index).ok();
+                if with_tabs(ctx, hwnd, |t| core::mem::replace(&mut t.hot, hot)) != hot {
+                    invalidate(ctx, hwnd);
+                }
+                if hot.is_some() {
+                    ctx.shared.borrow_mut().gui.mouse_leave = hwnd;
+                }
             }
             0
         }
@@ -2307,6 +2369,70 @@ mod tests {
             let _ = host.write_u32(BLOCK + 4, y as u32);
             let item = user::send(&ctx, &mut host, tabs, 0x130D, 0, BLOCK) as i32;
             assert_eq!((item, host.read_u32(BLOCK + 8).unwrap()), expected, "y {y}");
+        }
+    }
+
+    // ── Themed (#488) ──
+
+    /// #488: in a themed program the tabs and the page are the theme's
+    /// parts: the selected tab the white TABP_TOPTABITEM with its accent
+    /// line along the top, the one under the pointer hot, the others
+    /// normal; the page TABP_PANE's frame. SetWindowTheme(hwnd, "", "")
+    /// and an unthemed program keep the classic raised edges, at the
+    /// same places.
+    #[test]
+    fn a_themed_tab_control_draws_the_themes_tabs_and_page() {
+        use crate::win32::uxtheme::look::{self, Class};
+        let paint_with = |themed: bool, off: bool, hot_at: Option<usize>| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let hwnd = 0x400;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), width: 300, height: 120, visible: true, ..Default::default() });
+            if off {
+                ctx.shared.borrow_mut().uxtheme.unthemed_windows.insert(hwnd);
+            }
+            for at in 0..3 {
+                insert_tab(&ctx, hwnd, at, "Tab".encode_utf16().collect());
+            }
+            let now = with_tabs(&ctx, hwnd, |t| t.clone());
+            let rects = super::rects(&ctx, hwnd, &now);
+            if let Some(index) = hot_at {
+                let r = rects[index];
+                let at = (r.left + 2) as u32 | ((r.top + 4) as u32) << 16;
+                tab_proc(&ctx, &mut memory, hwnd, 0x0200, 0, at);
+                assert_eq!(ctx.shared.borrow().gui.mouse_leave, if themed && !off { hwnd } else { 0 }, "WM_MOUSELEAVE asked for");
+            }
+            tab_proc(&ctx, &mut memory, hwnd, user::WM_PAINT, 0, 0);
+            let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+            (surface, rects, ctx, memory)
+        };
+        let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let (s, rects, ctx, mut memory) = paint_with(true, false, Some(1));
+        let selected = look::look(Class::Tab, TABP_TOPTABITEM, 3).unwrap();
+        // The selected tab: grown 2 each side, its top line the accent.
+        let r = rects[0];
+        assert_eq!(at(&s, r.left + 1, r.top - 1), selected.glyph_color, "the accent line along its top");
+        assert_eq!(at(&s, r.left + 1, r.bottom - 2), selected.fill.unwrap(), "its face");
+        assert_eq!(at(&s, r.left - 2, r.bottom - 2), selected.border.unwrap(), "its side");
+        // The hot one and the normal one.
+        let (hot, normal) = (rects[1], rects[2]);
+        assert_eq!(at(&s, hot.left + 3, hot.bottom - 2), look::FACE_HOT, "hot");
+        assert_eq!(at(&s, normal.left + 3, normal.bottom - 2), look::TAB, "normal");
+        assert_eq!(at(&s, normal.left + 3, normal.top), look::LINE, "outlined");
+        // The page's frame, and its field inside.
+        assert_eq!(at(&s, 0, 100), look::LINE, "the pane's left side");
+        assert_eq!(at(&s, 5, 100), look::FIELD, "the pane's inside");
+        // The pointer leaving: no tab hot.
+        tab_proc(&ctx, &mut memory, 0x400, 0x02A3, 0, 0);
+        assert_eq!(with_tabs(&ctx, 0x400, |t| t.hot), None);
+        // Themed off, and unthemed: the classic look in the same places.
+        for (themed, off) in [(true, true), (false, false)] {
+            let (s, classic, ..) = paint_with(themed, off, Some(1));
+            assert_eq!(classic, rects, "the same layout");
+            assert_eq!(at(&s, hot.left + 3, hot.bottom - 2), sys_color(15), "themed {themed}, off {off}: the face");
+            assert_eq!(at(&s, hot.left, hot.bottom - 2), sys_color(20), "the classic tab's light left side");
+            assert_eq!(at(&s, 0, 100), sys_color(16), "the classic page's outline");
         }
     }
 }

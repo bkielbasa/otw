@@ -773,8 +773,27 @@ fn track_hot(ctx: &ApiContext, hwnd: u32, at: Option<(i32, i32)>) {
     if new.is_some() {
         ctx.shared.borrow_mut().gui.mouse_leave = hwnd;
     }
-    if old != new && split {
+    // (Themed, the hot item looks hot: drawn again, #488.)
+    if old != new && (split || crate::win32::uxtheme::draws_themed(ctx, hwnd)) {
         invalidate(ctx, hwnd);
+    }
+}
+
+/// An item's state in the theme's HP_HEADERITEM: HIS_NORMAL, HIS_HOT,
+/// HIS_PRESSED, or HIS_SORTEDNORMAL/HOT/PRESSED for a sorted one
+/// (HDF_SORTUP, HDF_SORTDOWN).
+fn theme_item_state(fmt: u32, pressed: bool, hot: bool) -> i32 {
+    let base = if pressed {
+        3
+    } else if hot {
+        2
+    } else {
+        1
+    };
+    if fmt & (HDF_SORTUP | HDF_SORTDOWN) != 0 {
+        base + 3
+    } else {
+        base
     }
 }
 
@@ -2020,12 +2039,20 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         return;
     }
     let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
+    // In a themed program each item is the theme's HP_HEADERITEM in its
+    // state (normal, hot, pressed, sorted), the space after them too, the
+    // titles in its colour and not pushed when pressed (#488).
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
             p.fill(client, sys_color(15));
             if right < width {
-                p.raised_button(Rect::new(right, 0, width, title_height));
+                if themed {
+                    crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Header, 1, 1, Rect::new(right, 0, width, title_height));
+                } else {
+                    p.raised_button(Rect::new(right, 0, width, title_height));
+                }
             }
         });
     }
@@ -2042,10 +2069,23 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         if item_flags & CDRF_SKIPDEFAULT != 0 {
             continue;
         }
-        {
+        let item_state = theme_item_state(item.fmt, down, header.hot == Some(index));
+        let themed_ink = {
             let mut shared = ctx.shared.borrow_mut();
-            user::with_painter(&mut shared, hwnd, true, |p| if down { p.sunken(rect) } else { p.raised_button(rect) });
-        }
+            user::with_painter(&mut shared, hwnd, true, |p| {
+                if themed {
+                    crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Header, 1, item_state, rect).map(|l| l.text)
+                } else {
+                    if down {
+                        p.sunken(rect)
+                    } else {
+                        p.raised_button(rect)
+                    }
+                    None
+                }
+            })
+            .flatten()
+        };
         // HDS_CHECKBOXES: an HDF_CHECKBOX item's checkbox before its
         // title (#608).
         let checkbox = style & HDS_CHECKBOXES != 0 && item.fmt & HDF_CHECKBOX != 0;
@@ -2077,9 +2117,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let (handle, colour) = dc_font_colour(ctx, hdc, None);
                 (ListFont::of_handle(ctx, handle).like(&ListFont::of(ctx, hwnd)), colour)
             } else {
-                (ListFont::of(ctx, hwnd), sys_color(18))
+                (ListFont::of(ctx, hwnd), themed_ink.unwrap_or(sys_color(18)))
             };
-            draw_title(ctx, memory, hwnd, hdc, &item_font, item, title, colour, i32::from(down), (header.images, image_size, margin));
+            draw_title(ctx, memory, hwnd, hdc, &item_font, item, title, colour, i32::from(down && !themed), (header.images, image_size, margin));
         }
         if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
             custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPOSTPAINT, rect, (index as u32, 0, item.lparam));
@@ -2333,5 +2373,47 @@ mod tests {
         let arrow = arrow.unwrap();
         assert_eq!((arrow.left, arrow.width()), (105 + 30 + 10, ARROW));
         assert_eq!(title_layout(rect, HDF_LEFT, 30, Some(16), 6).0, 100 + 6 + 16 + 3, "an image first");
+    }
+
+    /// #488: a themed program's header draws each item as the theme's
+    /// HP_HEADERITEM in its state (the hot one hot), the space after
+    /// them as a normal item; unthemed (or themed off) the classic
+    /// outlines in the same places. Pressed and sorted items take the
+    /// pressed and sorted states.
+    #[test]
+    fn a_themed_header_draws_the_themes_items() {
+        use crate::win32::uxtheme::look::{self, Class};
+        assert_eq!((theme_item_state(0, false, false), theme_item_state(0, false, true), theme_item_state(0, true, true)), (1, 2, 3));
+        assert_eq!((theme_item_state(HDF_SORTUP, false, false), theme_item_state(HDF_SORTDOWN, false, true), theme_item_state(HDF_SORTUP, true, false)), (4, 5, 6));
+        let paint_with = |themed: bool, off: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let hwnd = 0x400;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysHeader32".into(), width: 300, height: 24, visible: true, ..Default::default() });
+            if off {
+                ctx.shared.borrow_mut().uxtheme.unthemed_windows.insert(hwnd);
+            }
+            with_header(&ctx, hwnd, |h| {
+                *h = header_of(&[100, 60, 80]);
+                h.hot = Some(1);
+            });
+            header_proc(&ctx, &mut memory, hwnd, 0x000F, 0, 0);
+            let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+            surface
+        };
+        let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let s = paint_with(true, false);
+        let (normal, hot) = (look::look(Class::Header, 1, 1).unwrap(), look::look(Class::Header, 1, 2).unwrap());
+        assert_eq!(at(&s, 1, 2), normal.fill.unwrap(), "a normal item's face");
+        assert_eq!(at(&s, 99, 2), normal.border.unwrap(), "its line on the right");
+        assert_eq!(at(&s, 50, 23), normal.border.unwrap(), "and below");
+        assert_eq!(at(&s, 101, 2), hot.fill.unwrap(), "the hot item");
+        assert_eq!(at(&s, 290, 2), normal.fill.unwrap(), "the space after the items");
+        for (themed, off) in [(false, false), (true, true)] {
+            let s = paint_with(themed, off);
+            assert_eq!(at(&s, 0, 2), crate::win32::gdi::sys_color(16), "themed {themed}, off {off}: the classic outline");
+            assert_eq!(at(&s, 101, 2), crate::win32::gdi::sys_color(15), "no hot face");
+        }
     }
 }

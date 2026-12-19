@@ -2681,12 +2681,26 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let font = status_font(ctx, hwnd);
     let parts = status_texts(ctx, &status, &font, &rects);
     let mut on_dc: Vec<(i32, i32, Vec<u16>, Rect)> = Vec::new();
+    // In a themed program the bar, its panes and its grip are the
+    // theme's (the STATUS class's background, SP_PANE and SP_GRIPPER,
+    // the grip its true 16 x 16 in the bottom-right corner, #488), the
+    // text in the bar's colour.
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
+    let ink = if themed { crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Status, 0, 1).map_or(sys_color(18), |l| l.text) } else { sys_color(18) };
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
+        use crate::win32::uxtheme::{draw, look::Class};
         p.fill(Rect::new(0, 0, width, height), sys_color(15));
+        if themed {
+            draw::part(p, Class::Status, 0, 1, Rect::new(0, 0, width, height));
+        }
         for (rect, part) in rects.iter().zip(&parts) {
             let flags = part.flags;
-            if flags & SBT_NOBORDERS == 0 {
+            if themed {
+                if flags & SBT_NOBORDERS == 0 {
+                    draw::part(p, Class::Status, 1, 1, *rect);
+                }
+            } else if flags & SBT_NOBORDERS == 0 {
                 p.hline(rect.left, rect.right, rect.top, sys_color(16));
                 p.vline(rect.left, rect.top, rect.bottom, sys_color(16));
                 p.hline(rect.left, rect.right, rect.bottom - 1, sys_color(20));
@@ -2700,13 +2714,15 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 (LabelFont::Face(face), Some(line)) => {
                     let saved = p.clip.clone();
                     p.clip = p.clip.intersect_rect(&p.device(rect.inflate(-1, -1)));
-                    p.line_in(face, x, y, line, sys_color(18));
+                    p.line_in(face, x, y, line, ink);
                     p.clip = saved;
                 }
                 _ => on_dc.push((x, y, part.units.clone(), rect.inflate(-1, -1))),
             }
         }
-        if grip {
+        if grip && themed {
+            draw::part(p, Class::Status, 3, 1, Rect::new(width - 16, height - 16, width, height));
+        } else if grip {
             for i in 0..3 {
                 let offset = 3 + i * 4;
                 for d in 0..2 {
@@ -2721,7 +2737,7 @@ fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     });
     drop(shared);
     for (x, y, units, clip) in on_dc {
-        font.draw_on_dc(ctx, memory, hdc, x, y, &units, sys_color(18), clip);
+        font.draw_on_dc(ctx, memory, hdc, x, y, &units, ink, clip);
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
@@ -5392,5 +5408,34 @@ mod tests {
         let line = ORACLE.lines().find(|l| l.contains("made without WS_THICKFRAME, the parent sizable afterwards")).unwrap();
         assert!(line.ends_with("SB_GETRECT 0 0 2 404 22"), "{line}");
         assert_eq!((grip_room(0, false), grip_room(SBARS_SIZEGRIP, false), grip_room(0, true)), (0, 18, 18));
+    }
+
+    /// #488: a themed program's status bar is the theme's: the STATUS
+    /// class's face with its line along the top, the panes framed by
+    /// nothing (SP_PANE), the size grip SP_GRIPPER's 16 x 16 in the
+    /// bottom-right corner; unthemed the classic sunken panes.
+    #[test]
+    fn a_themed_status_bar_draws_the_themes_bar_and_grip() {
+        use crate::win32::uxtheme::look::{self, Class};
+        let paint_with = |themed: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let hwnd = 0x400;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_statusbar32".into(), style: SBARS_SIZEGRIP, width: 200, height: 22, visible: true, ..Default::default() });
+            paint_status(&ctx, &mut memory, hwnd);
+            let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+            surface
+        };
+        let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let s = paint_with(true);
+        let bar = look::look(Class::Status, 0, 1).unwrap();
+        assert_eq!(at(&s, 50, 0), bar.border.unwrap(), "the line along the top");
+        assert_eq!(at(&s, 0, 10), bar.fill.unwrap(), "no pane frame");
+        let grip = look::look(Class::Status, 3, 1).unwrap();
+        assert_eq!(at(&s, 200 - 3, 22 - 3), grip.glyph_color, "the grip's corner dot");
+        let s = paint_with(false);
+        assert_eq!(at(&s, 0, 10), sys_color(16), "unthemed: the pane's sunken side");
+        assert_eq!(at(&s, 50, 0), sys_color(15));
     }
 }

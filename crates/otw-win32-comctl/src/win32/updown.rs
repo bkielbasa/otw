@@ -937,6 +937,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ud = with_updown(ctx, hwnd, |u| u.clone());
     let buddy = exists(ctx, ud.buddy);
     let disabled = !enabled(ctx, hwnd);
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
     {
         let mut shared = ctx.shared.borrow_mut();
         let (edge, field) = user::client_edge_colours(&shared, ud.buddy);
@@ -960,6 +961,29 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             for arrow in [INCR, DECR] {
                 let r = arrow_rect(&ud, buddy, size, arrow);
                 let pressed = ud.flags & PRESSED != 0 && ud.flags & arrow != 0;
+                if themed {
+                    // The theme's SPNP_UP/DOWN (SPNP_UPHORZ/DOWNHORZ) in
+                    // UPS_NORMAL, HOT, PRESSED or DISABLED: hot under the
+                    // pointer whatever the style (#488).
+                    let horz = ud.style & UDS_HORZ != 0;
+                    let part = match (horz, arrow & INCR != 0) {
+                        (false, true) => 1,
+                        (false, false) => 2,
+                        (true, true) => 3,
+                        (true, false) => 4,
+                    };
+                    let state = if disabled {
+                        4
+                    } else if pressed {
+                        3
+                    } else if ud.flags & MOUSEIN != 0 && ud.flags & arrow != 0 {
+                        2
+                    } else {
+                        1
+                    };
+                    crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Spin, part, state, r);
+                    continue;
+                }
                 let hot = ud.style & UDS_HOTTRACK != 0 && ud.flags & MOUSEIN != 0 && ud.flags & arrow != 0;
                 if hot && !pressed {
                     p.fill(r, HOT);
@@ -1073,5 +1097,39 @@ mod tests {
     #[test]
     fn nmupdown_is_laid_out_as_windows_does() {
         assert_eq!((NMUPDOWN.size(false), NMUPDOWN.size(true)), (20, 32));
+    }
+
+    /// #488: in a themed program each arrow is the theme's SPNP_UP /
+    /// SPNP_DOWN in its state: the one under the pointer hot (whatever
+    /// UDS_HOTTRACK), a pressed one pressed, all disabled with the
+    /// control; unthemed the classic buttons.
+    #[test]
+    fn a_themed_up_down_draws_the_themes_arrows() {
+        use crate::win32::uxtheme::look::{self, Class};
+        let paint_with = |themed: bool, flags: u32, disabled: bool| {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let hwnd = 0x400;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_updown32".into(), width: 17, height: 40, visible: true, disabled, ..Default::default() });
+            with_updown(&ctx, hwnd, |u| u.flags = flags);
+            updown_proc(&ctx, &mut memory, hwnd, 0x000F, 0, 0);
+            let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+            let rects = with_updown(&ctx, hwnd, |u| u.clone());
+            (surface, [arrow_rect(&rects, false, (17, 40), INCR), arrow_rect(&rects, false, (17, 40), DECR)])
+        };
+        let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+        let face = |state: i32| look::look(Class::Spin, 1, state).unwrap();
+        let (s, [up, down]) = paint_with(true, MOUSEIN | INCR, false);
+        assert_eq!(at(&s, up.left + 2, up.top + 2), face(2).fill.unwrap(), "the up arrow under the pointer: hot");
+        assert_eq!(at(&s, up.left, up.top + 3), face(2).border.unwrap());
+        assert_eq!(at(&s, down.left + 2, down.top + 2), face(1).fill.unwrap(), "the other: normal");
+        assert_eq!(at(&s, down.left, down.top + 3), face(1).border.unwrap());
+        let (s, [_, down]) = paint_with(true, PRESSED | DECR, false);
+        assert_eq!(at(&s, down.left + 2, down.top + 2), face(3).fill.unwrap(), "pressed");
+        let (s, [up, _]) = paint_with(true, 0, true);
+        assert_eq!(at(&s, up.left + 2, up.top + 2), face(4).fill.unwrap(), "disabled");
+        let (s, [up, _]) = paint_with(false, MOUSEIN | INCR, false);
+        assert_eq!(at(&s, up.left, up.top + 3), crate::win32::gdi::sys_color(16), "unthemed: the classic outline");
     }
 }

@@ -1,0 +1,95 @@
+windows 10.0.20348
+IsThemeActive 1 IsAppThemed 1 IsCompositionActive 1
+DwmIsCompositionEnabled hr=0 1
+== buffered
+BufferedPaintInit 0
+buffered plain COMPATIBLEBITMAP flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+buffered plain DIB flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0 row=100 first=00000000
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+buffered plain TOPDOWNDIB flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0 row=100 first=00000000
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+buffered plain TOPDOWNMONODIB flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0 row=128 first=00000000
+  viewport 0,0 window 10,20 clip 2 10,20,138,70 bitmap 128x50 bpp=1
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0xffffff 0xffffff 0xffffff
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00000000 outside 00112233 corner 00000000 undrawn 00FFFFFF far 00112233 clipped 00FFFFFF
+buffered no update COMPATIBLEBITMAP flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(0) hr=0 target: drawn 00112233 outside 00112233 corner 00112233 undrawn 00112233 far 00112233 clipped 00112233
+buffered erase COMPATIBLEBITMAP flags=0x1 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+buffered erase TOPDOWNDIB flags=0x1 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0 row=100 first=00000000
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+buffered clipped COMPATIBLEBITMAP flags=0 clip=1: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 00112233 undrawn 00112233 far 00112233 clipped 00112233
+buffered noclip COMPATIBLEBITMAP flags=0x2 clip=1: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 00112233 undrawn 00112233 far 00112233 clipped 00112233
+buffered exclude COMPATIBLEBITMAP flags=0 clip=0: handle=1 mem=1
+  target rect hr=0 10,20,110,70 dc same=1 target dc same=1
+  bits hr=0x80004005 row=0
+  viewport 0,0 window 10,20 clip 2 10,20,110,70 bitmap 100x50 bpp=32
+  text color 0 (target's 0) bk mode 2 font same=1 brush same=1
+  first pixels 0 0 0
+  before end: target 00112233
+  end(1) hr=0 target: drawn 00FF0000 outside 00112233 corner 0000FF00 undrawn 00000000 far 00112233 clipped 00000000
+whiteness bits FFFFFFFF
+clear hr=0 bits 00000000
+setalpha hr=0 bits 80FFFFFF FFFFFFFF
+after setalpha target 80FFFFFF FFFFFFFF
+nested: 1 1 different=1 dcs different=1
+  end inner 0 outer 0
+empty rect: handle=0 mem=0000000000000000 err=0
+null dc: handle=0 mem=0000000000000000 err=0
+end null 0x80070057
+BufferedPaintUnInit 0

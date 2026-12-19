@@ -1,0 +1,62 @@
+windows 10.0.20348
+IsThemeActive 1 IsAppThemed 1 IsCompositionActive 1
+DwmIsCompositionEnabled hr=0 1
+== textex
+textex none part=1 state=1 dtflags=0x20 opts=0: hr=0 rect=10,10,190,90 calls=0
+  none: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex zero opts part=1 state=1 dtflags=0x20 opts=0: hr=0 rect=10,10,190,90 calls=0
+  zero opts: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex disabled state part=1 state=4 dtflags=0x20 opts=0: hr=0 rect=10,10,190,90 calls=0
+  disabled state: ink pixels=190 box=11,13,85,25 most=838383 darkest=838383 alpha ink=0 bg=0
+textex textcolor part=1 state=1 dtflags=0x20 opts=0x1: hr=0 rect=10,10,190,90 calls=0
+  textcolor: ink pixels=190 box=11,13,85,25 most=FF0000 darkest=FF0000 alpha ink=0 bg=0
+textex calcrect part=1 state=1 dtflags=0x20 opts=0x200: hr=0 rect=10,10,190,90 calls=0
+  calcrect: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex calcrect wrap part=1 state=1 dtflags=0x10 opts=0x200: hr=0 rect=10,10,190,90 calls=0
+  calcrect wrap: ink pixels=902 box=10,13,169,64 most=000000 darkest=000000 alpha ink=0 bg=0
+textex dt_calcrect part=1 state=1 dtflags=0x420 opts=0: hr=0 rect=10,10,190,90 calls=0
+  dt_calcrect: ink pixels=0 box=200,100,0,0 most=000000 darkest=FFFFFF alpha ink=-1 bg=0
+textex border part=1 state=1 dtflags=0x20 opts=0x22: hr=0 rect=10,10,190,90 calls=0
+  border: ink pixels=604 box=10,12,86,26 most=0000FF darkest=000000 alpha ink=0 bg=0
+textex border calcrect part=1 state=1 dtflags=0x20 opts=0x222: hr=0 rect=10,10,190,90 calls=0
+  border calcrect: ink pixels=604 box=10,12,86,26 most=0000FF darkest=000000 alpha ink=0 bg=0
+textex shadow single part=1 state=1 dtflags=0x20 opts=0x1c: hr=0 rect=10,10,190,90 calls=0
+  shadow single: ink pixels=338 box=11,13,88,28 most=000000 darkest=000000 alpha ink=0 bg=0
+textex shadow continuous part=1 state=1 dtflags=0x20 opts=0x1c: hr=0 rect=10,10,190,90 calls=0
+  shadow continuous: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex shadow calcrect part=1 state=1 dtflags=0x20 opts=0x21c: hr=0 rect=10,10,190,90 calls=0
+  shadow calcrect: ink pixels=338 box=11,13,88,28 most=000000 darkest=000000 alpha ink=0 bg=0
+textex glow part=1 state=1 dtflags=0x20 opts=0x800: hr=0 rect=10,10,190,90 calls=0
+  glow: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex glow composited part=1 state=1 dtflags=0x20 opts=0x2800: hr=0 rect=10,10,190,90 calls=0
+  glow composited: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=255 bg=0
+textex glow calcrect part=1 state=1 dtflags=0x20 opts=0xa00: hr=0 rect=10,10,190,90 calls=0
+  glow calcrect: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex composited part=1 state=1 dtflags=0x20 opts=0x2000: hr=0 rect=10,10,190,90 calls=0
+  composited: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=255 bg=0
+textex colorprop part=1 state=0 dtflags=0x20 opts=0x80: hr=0 rect=10,10,190,90 calls=0
+  colorprop: ink pixels=399 box=11,15,84,27 most=B67F99 darkest=003399 alpha ink=0 bg=0
+textex main no opts part=1 state=0 dtflags=0x20 opts=0: hr=0 rect=10,10,190,90 calls=0
+  main no opts: ink pixels=399 box=11,15,84,27 most=B67F99 darkest=003399 alpha ink=0 bg=0
+textex colorprop fill part=1 state=1 dtflags=0x20 opts=0x80: hr=0 rect=10,10,190,90 calls=0
+  colorprop fill: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex fontprop part=1 state=0 dtflags=0x20 opts=0x40: hr=0 rect=10,10,190,90 calls=0
+  fontprop: ink pixels=399 box=11,15,84,27 most=B67F99 darkest=003399 alpha ink=0 bg=0
+textex fontprop calcrect part=1 state=0 dtflags=0x20 opts=0x240: hr=0 rect=10,10,190,90 calls=0
+  fontprop calcrect: ink pixels=399 box=11,15,84,27 most=B67F99 darkest=003399 alpha ink=0 bg=0
+textex fontprop button part=1 state=1 dtflags=0x20 opts=0x40: hr=0 rect=10,10,190,90 calls=0
+  fontprop button: ink pixels=160 box=11,13,77,23 most=000000 darkest=000000 alpha ink=0 bg=0
+textex stateid part=1 state=1 dtflags=0x20 opts=0x100: hr=0 rect=10,10,190,90 calls=0
+  stateid: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex callback part=1 state=1 dtflags=0x20 opts=0x1000: hr=0 rect=10,10,190,90 calls=0
+  callback: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex applyoverlay part=1 state=1 dtflags=0x20 opts=0x400: hr=0 rect=10,10,190,90 calls=0
+  applyoverlay: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+textex bad size part=1 state=1 dtflags=0x20 opts=0x1: hr=0x80004005 rect=10,10,190,90 calls=0
+  bad size: ink pixels=0 box=200,100,0,0 most=000000 darkest=FFFFFF alpha ink=-1 bg=0
+textex null theme part=1 state=1 dtflags=0x20 opts=0: hr=0x80070006 rect=10,10,190,90 calls=0
+  null theme: ink pixels=0 box=200,100,0,0 most=000000 darkest=FFFFFF alpha ink=-1 bg=0
+text grayed hr=0
+  grayed: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0
+text plain hr=0
+  plain: ink pixels=190 box=11,13,85,25 most=000000 darkest=000000 alpha ink=0 bg=0

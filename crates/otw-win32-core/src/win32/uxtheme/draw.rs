@@ -13,6 +13,15 @@ use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
+/// Draw part `part` of `class` in `state` into `rect`, if the style has
+/// it: what OTW's own controls draw in a themed program (#488). The look
+/// drawn, for its text colour.
+pub fn part(p: &mut Painter<'_>, class: super::look::Class, part: i32, state: i32, rect: Rect) -> Option<Look> {
+    let look = super::look::look(class, part, state.max(1))?;
+    draw(p, &look, rect);
+    Some(look)
+}
+
 /// Draw `look` into `rect` (device coordinates of `p`).
 pub fn draw(p: &mut Painter<'_>, look: &Look, rect: Rect) {
     if rect.width() <= 0 || rect.height() <= 0 {
