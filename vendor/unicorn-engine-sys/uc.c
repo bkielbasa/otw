@@ -664,6 +664,71 @@ void otw_arm64_seh_closure(uint8_t *out, void *uc, void *handler)
     }
 }
 
+/* OTW (#498): a batch of memory changes. Every uc_mem_map*, uc_mem_unmap
+ * and uc_mem_protect ends in a commit that renders the whole memory map
+ * anew (flatviews_reset: every region, the dispatch tree of every page
+ * range), so a change costs time in proportion to the regions mapped, and
+ * a change that splits a region costs three of them. Between otw_mem_begin
+ * and the matching otw_mem_commit the commits are skipped and one is made
+ * at the end. Batches nest. Nothing may read or run guest memory inside a
+ * batch (uc_mem_read/write, uc_emu_start): the view is the one from before
+ * it. The lists the calls themselves use (mapped_blocks, the RAM blocks)
+ * are kept up to date throughout. */
+UNICORN_EXPORT
+uc_err otw_mem_begin(uc_engine *uc)
+{
+    UC_INIT(uc);
+    uc->mem_batch++;
+    restore_jit_state(uc);
+    return UC_ERR_OK;
+}
+
+UNICORN_EXPORT
+uc_err otw_mem_commit(uc_engine *uc)
+{
+    UC_INIT(uc);
+    if (uc->mem_batch == 0) {
+        restore_jit_state(uc);
+        return UC_ERR_ARG;
+    }
+    if (--uc->mem_batch == 0) {
+        uc->mem_batch_commit(uc);
+    }
+    restore_jit_state(uc);
+    return UC_ERR_OK;
+}
+
+/* OTW (#498), for tests: how many times the engine rebuilt its flat view
+ * in full, and how many RAM blocks its searches for a free RAM offset
+ * looked at. */
+UNICORN_EXPORT
+void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps)
+{
+    if (rebuilds) {
+        *rebuilds = uc->mem_rebuilds;
+    }
+    if (offset_steps) {
+        *offset_steps = uc->mem_offset_steps;
+    }
+}
+
+/* OTW (#498), for tests: the RAM offset of the region mapped at
+ * `address` (where its translations are filed), UINT64_MAX if none is. */
+UNICORN_EXPORT
+uint64_t otw_ram_offset(uc_engine *uc, uint64_t address)
+{
+    uint32_t i;
+
+    for (i = 0; i < uc->mapped_block_count; i++) {
+        MemoryRegion *mr = uc->mapped_blocks[i];
+
+        if (address >= mr->addr && address < mr->end && mr->ram_block) {
+            return mr->ram_block->offset;
+        }
+    }
+    return UINT64_MAX;
+}
+
 /* OTW: how many guest stores went through notdirty_write (see cputlb.c). */
 UNICORN_EXPORT
 uint64_t otw_slow_writes(uc_engine *uc)
@@ -743,6 +808,7 @@ uc_err uc_close(uc_engine *uc)
     }
 
     free(uc->mapped_blocks);
+    free(uc->mem_batch_dead);
 
     g_tree_destroy(uc->ctl_exits);
 

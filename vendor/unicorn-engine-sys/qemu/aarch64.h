@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_aarch64
 #define memory_cow memory_cow_aarch64
 #define memory_unmap memory_unmap_aarch64
+#define memory_batch_commit memory_batch_commit_aarch64
 #define memory_moveout memory_moveout_aarch64
 #define memory_movein memory_movein_aarch64
 #define memory_free memory_free_aarch64

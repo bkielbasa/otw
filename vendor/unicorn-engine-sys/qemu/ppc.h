@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_ppc
 #define memory_cow memory_cow_ppc
 #define memory_unmap memory_unmap_ppc
+#define memory_batch_commit memory_batch_commit_ppc
 #define memory_moveout memory_moveout_ppc
 #define memory_movein memory_movein_ppc
 #define memory_free memory_free_ppc

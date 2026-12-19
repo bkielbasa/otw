@@ -958,14 +958,33 @@ void flatview_add_to_dispatch(struct uc_struct *uc, FlatView *fv, MemoryRegionSe
 static ram_addr_t find_ram_offset_last(struct uc_struct *uc, ram_addr_t size)
 {
     ram_addr_t result = 0;
-    RAMBlock *block = uc->ram_list.last_block;
 
-    result = block->offset + block->max_length;
+    /* OTW (#498): after the highest offset given out, not after the last
+     * block of the list. The list is sorted by size (ram_block_add puts a
+     * block larger than a page before the first smaller one), so its last
+     * block is not the one mapped last: with a small region mapped, then a
+     * large one, the list still ends in the small one, and every region
+     * mapped after them was given the offsets right after it, those of
+     * the large one. */
+    result = uc->ram_top;
 
     if (result + size > RAM_ADDR_MAX) {
         abort();
     }
     return result;
+}
+
+/* OTW (#498): a RAM block's place in the RAM offsets. */
+typedef struct OtwRamSpan {
+    ram_addr_t start;
+    ram_addr_t end;
+} OtwRamSpan;
+
+static int otw_ram_span_cmp(const void *a, const void *b)
+{
+    const OtwRamSpan *x = a, *y = b;
+
+    return x->start < y->start ? -1 : x->start > y->start;
 }
 
 /* Allocate space within the ram_addr_t space that governs the
@@ -974,7 +993,9 @@ static ram_addr_t find_ram_offset_last(struct uc_struct *uc, ram_addr_t size)
  */
 static ram_addr_t find_ram_offset(struct uc_struct *uc, ram_addr_t size)
 {
-    RAMBlock *block, *next_block;
+    RAMBlock *block;
+    OtwRamSpan *spans;
+    size_t count, i;
     ram_addr_t offset = RAM_ADDR_MAX, mingap = RAM_ADDR_MAX;
 
     assert(size != 0); /* it would hand out same offset multiple times */
@@ -987,22 +1008,52 @@ static ram_addr_t find_ram_offset(struct uc_struct *uc, ram_addr_t size)
         return find_ram_offset_last(uc, size);
     }
 
+    /* OTW (#498): the blocks sorted by offset, so the block that follows
+     * each is the next in the array, and the space between the two is all
+     * there is to give. QEMU looked for the following block through the
+     * whole list, for every block: with a thousand blocks (regions mapped)
+     * a million steps, 0.7 ms, for every region mapped once any had been
+     * unmapped; three quarters of what mapping a view cost.
+     *
+     * And it took for the following block the first one starting at or
+     * after the candidate, the end of this block rounded up: right while
+     * every block starts at such a rounded offset, as in QEMU. Unicorn's
+     * blocks made before the first unmap are packed end to end
+     * (find_ram_offset_last), so one may start before the candidate and
+     * reach past it: the "gap" from the candidate to the block after that
+     * one lay inside it, and a new block was given RAM offsets another
+     * block had. Translations are filed under RAM offsets: stores to the
+     * one region then dropped the other's translated code, which was
+     * translated again and again. */
+    count = 0;
     RAMBLOCK_FOREACH(block) {
+        count++;
+    }
+    spans = g_new(OtwRamSpan, count);
+    i = 0;
+    RAMBLOCK_FOREACH(block) {
+        spans[i].start = block->offset;
+        spans[i].end = block->offset + block->max_length;
+        i++;
+    }
+    qsort(spans, count, sizeof(OtwRamSpan), otw_ram_span_cmp);
+    uc->mem_offset_steps += count;
+    for (i = 0; i < count; i++) {
         ram_addr_t candidate, next = RAM_ADDR_MAX;
 
         /* Align blocks to start on a 'long' in the bitmap
          * which makes the bitmap sync'ing take the fast path.
          */
-        candidate = block->offset + block->max_length;
+        candidate = spans[i].end;
         candidate = ROUND_UP(candidate, BITS_PER_LONG << TARGET_PAGE_BITS);
 
-        /* Search for the closest following block
-         * and find the gap.
-         */
-        RAMBLOCK_FOREACH(next_block) {
-            if (next_block->offset >= candidate) {
-                next = MIN(next, next_block->offset);
-            }
+        /* The following block, and the gap up to it (none where that
+         * block starts before the candidate). */
+        if (i + 1 < count) {
+            next = spans[i + 1].start;
+        }
+        if (next < candidate) {
+            continue;
         }
 
         /* If it fits remember our place and remember the size
@@ -1014,6 +1065,7 @@ static ram_addr_t find_ram_offset(struct uc_struct *uc, ram_addr_t size)
             mingap = next - candidate;
         }
     }
+    g_free(spans);
 
     if (offset == RAM_ADDR_MAX) {
         fprintf(stderr, "Failed to find gap of requested size: %" PRIu64 "\n",
@@ -1055,6 +1107,9 @@ static void ram_block_add(struct uc_struct *uc, RAMBlock *new_block)
     RAMBlock *last_block = NULL;
 
     new_block->offset = find_ram_offset(uc, new_block->max_length);
+    if (new_block->offset + new_block->max_length > uc->ram_top) {
+        uc->ram_top = new_block->offset + new_block->max_length;
+    }
 
     if (!new_block->host) {
         new_block->host = phys_mem_alloc(uc, new_block->max_length,

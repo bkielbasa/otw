@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_sparc
 #define memory_cow memory_cow_sparc
 #define memory_unmap memory_unmap_sparc
+#define memory_batch_commit memory_batch_commit_sparc
 #define memory_moveout memory_moveout_sparc
 #define memory_movein memory_movein_sparc
 #define memory_free memory_free_sparc

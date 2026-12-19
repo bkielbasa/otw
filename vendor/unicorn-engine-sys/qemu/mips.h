@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_mips
 #define memory_cow memory_cow_mips
 #define memory_unmap memory_unmap_mips
+#define memory_batch_commit memory_batch_commit_mips
 #define memory_moveout memory_moveout_mips
 #define memory_movein memory_movein_mips
 #define memory_free memory_free_mips

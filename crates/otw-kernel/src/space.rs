@@ -110,6 +110,69 @@ fn pool_regions(start: u64, end: u64) -> impl Iterator<Item = (u64, u64)> {
     })
 }
 
+/// Changes to one CPU's memory map made as a batch (#498): the CPU
+/// renders its map once, as the batch ends, however many regions were
+/// mapped and unmapped in it.
+///
+/// Unicorn renders the whole map anew after every region mapped or
+/// unmapped (QEMU's memory transactions, which it commits one by one),
+/// at a cost that grows with the regions mapped, and cuts a view out of
+/// a region as three changes (the region unmapped, what is left of it
+/// mapped again on either side). With a thousand regions a view mapped
+/// in the pool and unmapped again was six renderings on the CPU doing
+/// it, and as many on each CPU catching up.
+///
+/// The CPU's memory must not be read, written or run inside a batch:
+/// it sees the map from before it.
+pub struct Batch(*mut std::ffi::c_void);
+
+unsafe extern "C" {
+    fn otw_mem_begin(uc: *mut std::ffi::c_void) -> i32;
+    fn otw_mem_commit(uc: *mut std::ffi::c_void) -> i32;
+    fn otw_mem_counts(uc: *mut std::ffi::c_void, rebuilds: *mut u64, offset_steps: *mut u64);
+    fn otw_ram_offset(uc: *mut std::ffi::c_void, address: u64) -> u64;
+}
+
+impl Batch {
+    /// Begin a batch on `uc` (batches nest); it ends when dropped.
+    pub fn begin<D>(uc: &mut Unicorn<'_, D>) -> Self {
+        let handle = uc.get_handle() as *mut std::ffi::c_void;
+        // SAFETY: the engine is open, and outlives the batch (callers keep
+        // the batch in a scope the engine's borrow covers).
+        if unsafe { otw_mem_begin(handle) } != 0 {
+            return Batch(std::ptr::null_mut());
+        }
+        Batch(handle)
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: as in `begin`.
+            unsafe { otw_mem_commit(self.0) };
+        }
+    }
+}
+
+/// How much work a CPU's memory map has cost so far (tests): the times
+/// it was rendered in full, and the RAM blocks looked at to place new
+/// regions.
+pub fn map_work<D>(uc: &Unicorn<'_, D>) -> (u64, u64) {
+    let (mut rebuilds, mut steps) = (0u64, 0u64);
+    // SAFETY: the engine is open; the counts are plain fields.
+    unsafe { otw_mem_counts(uc.get_handle() as *mut std::ffi::c_void, &mut rebuilds, &mut steps) };
+    (rebuilds, steps)
+}
+
+/// Where the CPU files the translations of the region mapped at
+/// `address` (tests): its RAM offset, None where nothing is mapped.
+pub fn ram_offset<D>(uc: &Unicorn<'_, D>, address: u64) -> Option<u64> {
+    // SAFETY: the engine is open; a lookup in its list of regions.
+    let offset = unsafe { otw_ram_offset(uc.get_handle() as *mut std::ffi::c_void, address) };
+    (offset != u64::MAX).then_some(offset)
+}
+
 impl Pool {
     fn covers(&self, start: u64, size: u64) -> bool {
         start >= self.start && start + size <= self.end
@@ -445,6 +508,7 @@ impl AddressSpace {
         };
         let pool = Pool { start, end, memory };
         let prot = self.lock().prot();
+        let _batch = Batch::begin(uc);
         if !pool.map_into(uc, start, end, prot) {
             let _ = uc.mem_unmap(start, end - start);
             return false;
@@ -497,8 +561,10 @@ impl AddressSpace {
         if inner.taken(start, size) {
             return false;
         }
-        // Inside the pool: cut a hole in it first, in every CPU.
+        // Inside the pool: cut a hole in it first, in every CPU. The cut
+        // and the view are one change to this CPU's map.
         let hole = inner.pool.as_ref().is_some_and(|pool| pool.covers(start, size));
+        let batch = Batch::begin(uc);
         if hole {
             let _ = uc.mem_unmap(start, size);
             inner.holes.insert(start, size);
@@ -509,6 +575,7 @@ impl AddressSpace {
         if unsafe { uc.mem_map_ptr(start, size, inner.prot(), pointer) }.is_err() {
             return false;
         }
+        drop(batch);
         let mapping = Mapping { size, memory, offset };
         inner.mappings.insert(start, mapping.clone());
         inner.push(cursor.0, Change::Map { start, mapping });
@@ -577,6 +644,9 @@ impl AddressSpace {
             }
             return true;
         }
+        // The range unmapped and its holes filled: one change to this
+        // CPU's map.
+        let batch = Batch::begin(uc);
         let _ = uc.mem_unmap(start, size);
         inner.push(cursor.0, Change::Unmap { start, size, _keep: keep });
         // Holes this range covers are filled with the pool again.
@@ -595,6 +665,7 @@ impl AddressSpace {
                 inner.push(cursor.0, Change::Map { start: at, mapping });
             }
         }
+        drop(batch);
         drop(inner);
         // No CPU may go on with the old memory there: the range may be
         // given out again at once.
@@ -629,6 +700,9 @@ impl AddressSpace {
             (inner.log.iter().skip(first).cloned().collect::<Vec<Change>>(), inner.end(), inner.prot())
         };
         let mut flush = false;
+        // However many changes the CPU is behind by, its map is rendered
+        // once (#498).
+        let batch = Batch::begin(uc);
         for (index, change) in changes.iter().enumerate() {
             #[cfg(test)]
             if index == 1 {
@@ -651,6 +725,7 @@ impl AddressSpace {
                 Change::Code { start, end } => remove_translations(uc, *start, *end),
             }
         }
+        drop(batch);
         let mut inner = self.lock();
         if inner.cpus.contains_key(&cursor.0) {
             inner.cpus.insert(cursor.0, end);
@@ -739,6 +814,10 @@ impl AddressSpace {
         let mut inner = self.lock();
         let pool_memory = inner.pool.as_ref().map(|pool| pool.memory.clone());
         let prot = inner.prot();
+        // Everything mapped in one batch (#498): a map rendered per region
+        // made a thread's start cost 0.1 s in a process of a thousand
+        // regions.
+        let batch = Batch::begin(uc);
         if let Some(pool) = &inner.pool {
             // The pool, around its holes.
             let mut cursor = pool.start;
@@ -757,6 +836,7 @@ impl AddressSpace {
             // SAFETY: as in `sync`.
             let _ = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) };
         }
+        drop(batch);
         inner.next_cpu += 1;
         let id = inner.next_cpu;
         let end = inner.end();
@@ -1493,5 +1573,304 @@ mod tests {
         let mut seen = [0u8; 1];
         second.mem_read(0x42_0000, &mut seen).unwrap();
         assert!(!space.overlaps(0x50_0000, 0x1000));
+    }
+    /// #498: what a view mapped in the pool and unmapped again costs each
+    /// CPU does not grow with the regions mapped: one rendering of its
+    /// memory map for the view mapped and one for it unmapped on the CPU
+    /// doing it, one for a CPU catching up, however far behind it is, and
+    /// one for a CPU joining, whatever is mapped. Unicorn rendered its map
+    /// after every region added or removed (six times for such a view),
+    /// and looked for a free RAM offset in the square of the regions: with
+    /// the 950 regions of ILSpy that was 10 ms a view on each CPU and
+    /// 0.1 s for each thread started, and with a CPU per thread
+    /// (OTW_PARALLEL_THREADS=1) ILSpy ran five times slower than with its
+    /// threads taking turns. The times are printed (`--nocapture`); what
+    /// is pinned is the work counted.
+    #[test]
+    fn a_view_costs_each_cpu_the_same_work_however_many_regions_are_mapped() {
+        use unicorn_engine::{Arch, Mode};
+        const START: u64 = 0x4000_0000;
+        const END: u64 = 0x5000_0000;
+        const VIEWS: u64 = 20;
+        let view = |i: u64| START + 0x100_0000 + (i % 8) * 0x4_0000;
+        let mut counted = Vec::new();
+        for regions in [50u64, 950] {
+            let space = AddressSpace::new();
+            let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            let mut second = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+            let mut cursor = space.attach(&mut first);
+            assert!(space.set_pool(&mut first, START, END));
+            for i in 0..regions {
+                let memory = SharedMemory::new(0x1_0000).unwrap();
+                assert!(space.map_memory(&mut first, &mut cursor, 0x1_0000_0000 + i * 0x2_0000, 0x1_0000, memory, 0));
+            }
+            let before = map_work(&second).0;
+            let started = std::time::Instant::now();
+            let mut other = space.attach(&mut second);
+            let attach = started.elapsed();
+            let joining = map_work(&second).0 - before;
+            let mapped = second.mem_regions().unwrap().len() as u64;
+            // One view at a time, the other CPU catching up after each.
+            let (mine, theirs) = (map_work(&first), map_work(&second));
+            let (mut own_time, mut other_time) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+            for i in 0..VIEWS {
+                let memory = SharedMemory::new(0x1_0000).unwrap();
+                let started = std::time::Instant::now();
+                assert!(space.map_memory(&mut first, &mut cursor, view(i), 0x1_0000, memory, 0));
+                assert!(space.unmap(&mut first, &mut cursor, view(i), 0x1_0000));
+                own_time += started.elapsed();
+                let started = std::time::Instant::now();
+                space.sync(&mut second, &mut other);
+                other_time += started.elapsed();
+            }
+            let own = ((map_work(&first).0 - mine.0) / VIEWS, (map_work(&first).1 - mine.1) / VIEWS);
+            let each = ((map_work(&second).0 - theirs.0) / VIEWS, (map_work(&second).1 - theirs.1) / VIEWS);
+            // And the other CPU behind by all of them.
+            for i in 0..VIEWS {
+                let memory = SharedMemory::new(0x1_0000).unwrap();
+                assert!(space.map_memory(&mut first, &mut cursor, view(i), 0x1_0000, memory, 0));
+                assert!(space.unmap(&mut first, &mut cursor, view(i), 0x1_0000));
+            }
+            let theirs = map_work(&second).0;
+            let started = std::time::Instant::now();
+            space.sync(&mut second, &mut other);
+            let backlog_time = started.elapsed();
+            let backlog = map_work(&second).0 - theirs;
+            eprintln!(
+                "{regions} regions ({mapped} in a CPU): a CPU joining {attach:?}; a view on its own CPU {:?}, on another one at a time {:?}, {VIEWS} at once {:?} each",
+                own_time / VIEWS as u32,
+                other_time / VIEWS as u32,
+                backlog_time / VIEWS as u32
+            );
+            assert_eq!(joining, 1, "a CPU joining renders its map once ({regions} regions)");
+            assert_eq!(own.0, 2, "the view mapped, the view unmapped ({regions} regions)");
+            assert_eq!(each.0, 1, "a CPU catching up on a view renders once ({regions} regions)");
+            assert_eq!(backlog, 1, "and once for {VIEWS} views ({regions} regions)");
+            // Placing a region looks at each RAM block once: four regions a
+            // view (the pool on either side of it, the view, the pool again).
+            for steps in [own.1, each.1] {
+                assert!(steps <= 4 * (mapped + 32), "{steps} RAM blocks looked at for a view with {mapped} regions");
+            }
+            counted.push((own.0, each.0, backlog));
+            // The pool is whole again in both.
+            for uc in [&first, &second] {
+                let (largest, covered) = regions_in(uc, START, END);
+                assert!(largest <= POOL_REGION);
+                assert_eq!(covered, END - START);
+            }
+        }
+        assert_eq!(counted[0], counted[1], "the same renderings with 50 regions as with 950");
+    }
+
+    /// #498: inside a batch the CPU's map is not rendered, and the changes
+    /// take effect together as it ends: regions unmapped are gone, regions
+    /// mapped hold their own memory, also where one took another's place,
+    /// where a region was cut more than once, and in a batch inside another.
+    #[test]
+    fn a_batch_of_changes_renders_the_map_once_and_leaves_what_each_change_alone_would() {
+        use unicorn_engine::{Arch, Mode};
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let memory = |fill: u8| {
+            let memory = SharedMemory::new(0x10_0000).unwrap();
+            // SAFETY: the memory's own bytes, nobody else has it yet.
+            unsafe { std::ptr::write_bytes(memory.pointer(0), fill, 0x10_0000) };
+            memory
+        };
+        let map = |uc: &mut Unicorn<'_, ()>, at: u64, size: u64, memory: &Arc<SharedMemory>, offset: usize| {
+            // SAFETY: the memory outlives the engine (dropped after it below).
+            unsafe { uc.mem_map_ptr(at, size, Prot::ALL, memory.pointer(offset) as *mut std::ffi::c_void) }.unwrap();
+        };
+        let byte = |uc: &Unicorn<'_, ()>, at: u64| {
+            let mut seen = [0u8; 1];
+            uc.mem_read(at, &mut seen).ok().map(|()| seen[0])
+        };
+        let (a, b, c, d) = (memory(0xA1), memory(0xB2), memory(0xC3), memory(0xD4));
+        map(&mut uc, 0x10_0000, 0x10_0000, &a, 0);
+        map(&mut uc, 0x30_0000, 0x10_0000, &b, 0);
+        assert_eq!(byte(&uc, 0x10_0000), Some(0xA1));
+        let before = map_work(&uc).0;
+        {
+            let _batch = Batch::begin(&mut uc);
+            // A region cut twice (each cut unmaps what is left and maps
+            // the parts again), a view put in one of the cuts...
+            uc.mem_unmap(0x14_0000, 0x1_0000).unwrap();
+            uc.mem_unmap(0x18_0000, 0x2_0000).unwrap();
+            map(&mut uc, 0x18_0000, 0x1_0000, &c, 0);
+            {
+                // ...a region replaced by another, in a batch of its own...
+                let _inner = Batch::begin(&mut uc);
+                uc.mem_unmap(0x30_0000, 0x10_0000).unwrap();
+                map(&mut uc, 0x30_0000, 0x8_0000, &d, 0);
+            }
+            assert_eq!(map_work(&uc).0, before, "the batch inside ends without a rendering");
+            // ...and a region mapped and unmapped again within the batch.
+            map(&mut uc, 0x50_0000, 0x1_0000, &c, 0);
+            uc.mem_unmap(0x50_0000, 0x1_0000).unwrap();
+            assert_eq!(map_work(&uc).0, before, "nothing is rendered inside a batch");
+        }
+        assert_eq!(map_work(&uc).0, before + 1, "one rendering for all of it");
+        for (at, expected) in [
+            (0x10_0000, Some(0xA1)),
+            (0x13_FFFF, Some(0xA1)),
+            (0x14_0000, None),
+            (0x14_FFFF, None),
+            (0x15_0000, Some(0xA1)),
+            (0x17_FFFF, Some(0xA1)),
+            (0x18_0000, Some(0xC3)),
+            (0x18_FFFF, Some(0xC3)),
+            (0x19_0000, None),
+            (0x1A_0000, Some(0xA1)),
+            (0x1F_FFFF, Some(0xA1)),
+            (0x30_0000, Some(0xD4)),
+            (0x37_FFFF, Some(0xD4)),
+            (0x38_0000, None),
+            (0x50_0000, None),
+        ] {
+            assert_eq!(byte(&uc, at), expected, "at {at:#x}");
+        }
+        // What the engine writes goes to the memory mapped there now.
+        uc.mem_write(0x18_0000, &[7]).unwrap();
+        uc.mem_write(0x1A_0000, &[8]).unwrap();
+        // SAFETY: the memories' own bytes.
+        unsafe {
+            assert_eq!(*c.pointer(0), 7);
+            assert_eq!(*a.pointer(0xA_0000), 8);
+        }
+        // Outside a batch each change renders as before.
+        uc.mem_unmap(0x30_0000, 0x8_0000).unwrap();
+        assert_eq!(map_work(&uc).0, before + 2);
+        assert_eq!(byte(&uc, 0x30_0000), None);
+        drop(uc);
+    }
+
+    /// #498: regions mapped once others were unmapped get RAM offsets of
+    /// their own (Unicorn files a region's translations under its offset):
+    /// each runs its own code, also where it took the offset of a region
+    /// unmapped before, in the same batch or not.
+    #[test]
+    fn regions_mapped_after_others_were_unmapped_run_their_own_code() {
+        use unicorn_engine::{Arch, Mode};
+        const BASE: u64 = 0x100_0000;
+        const STEP: u64 = 0x4_0000;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        // Regions of three sizes, each `mov eax, n` and a jump to its end.
+        let size = |i: u64| [0x2000u64, 0x3000, 0x4000][(i % 3) as usize];
+        let mut memories = Vec::new();
+        let place = |uc: &mut Unicorn<'_, ()>, i: u64, value: u8, memories: &mut Vec<Arc<SharedMemory>>| {
+            let memory = SharedMemory::new(size(i) as usize).unwrap();
+            // SAFETY: the memory is kept until the engine is gone.
+            unsafe { uc.mem_map_ptr(BASE + i * STEP, size(i), Prot::ALL, memory.pointer(0) as *mut std::ffi::c_void) }.unwrap();
+            uc.mem_write(BASE + i * STEP, &mov_eax(value)).unwrap();
+            memories.push(memory);
+        };
+        for i in 0..40 {
+            place(&mut uc, i, i as u8, &mut memories);
+        }
+        for i in 0..40 {
+            assert_eq!(run_eax(&mut uc, BASE + i * STEP), i);
+        }
+        // Every third goes, one by one and then in a batch; new regions of
+        // other sizes take their places and more are added.
+        for i in (0..20).step_by(3) {
+            uc.mem_unmap(BASE + i * STEP, size(i)).unwrap();
+        }
+        {
+            let _batch = Batch::begin(&mut uc);
+            for i in (21..40).step_by(3) {
+                uc.mem_unmap(BASE + i * STEP, size(i)).unwrap();
+            }
+            for i in (0..40).step_by(3).chain(40..50) {
+                let memory = SharedMemory::new(size(i + 1) as usize).unwrap();
+                // SAFETY: as above.
+                unsafe { uc.mem_map_ptr(BASE + i * STEP, size(i + 1), Prot::ALL, memory.pointer(0) as *mut std::ffi::c_void) }.unwrap();
+                memories.push(memory);
+            }
+        }
+        for i in (0..40).step_by(3).chain(40..50) {
+            uc.mem_write(BASE + i * STEP, &mov_eax(100 + i as u8)).unwrap();
+        }
+        for i in 0..50 {
+            let expected = if i % 3 == 0 || i >= 40 { 100 + i } else { i };
+            assert_eq!(run_eax(&mut uc, BASE + i * STEP), expected, "region {i}");
+        }
+        drop(uc);
+        drop(memories);
+    }
+
+    /// #498: no two regions of a CPU share RAM offsets. Unicorn files a
+    /// region's translations under its offsets, and a store drops the
+    /// translations filed where it lands: two regions at the same offsets
+    /// drop each other's translated code with every store. Unicorn packs
+    /// the regions mapped before the first unmap end to end, and its
+    /// search for a free offset afterwards took the space from an offset
+    /// rounded up to 256 KiB to the next region starting at or after it
+    /// for free, also where a region that started before it reached past
+    /// it. ILSpy's views of the code it compiles got the offsets of DLLs
+    /// so, and each method written had the DLL's code translated anew.
+    #[test]
+    fn no_two_regions_share_ram_offsets() {
+        use unicorn_engine::{Arch, Mode};
+        const BASE: u64 = 0x100_0000;
+        const STEP: u64 = 0x20_0000;
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut memories = Vec::new();
+        let place = |uc: &mut Unicorn<'_, ()>, slot: u64, size: u64, memories: &mut Vec<Arc<SharedMemory>>| {
+            let memory = SharedMemory::new(size as usize).unwrap();
+            // SAFETY: the memory is kept until the engine is gone.
+            unsafe { uc.mem_map_ptr(BASE + slot * STEP, size, Prot::ALL, memory.pointer(0) as *mut std::ffi::c_void) }.unwrap();
+            memories.push(memory);
+        };
+        let disjoint = |uc: &Unicorn<'_, ()>, when: &str| {
+            let mut blocks: Vec<(u64, u64, u64)> = uc
+                .mem_regions()
+                .unwrap()
+                .iter()
+                .map(|r| (ram_offset(uc, r.begin).expect("a mapped region has an offset"), r.end + 1 - r.begin, r.begin))
+                .collect();
+            blocks.sort();
+            for pair in blocks.windows(2) {
+                let ((offset, size, at), (next, _, other)) = (pair[0], pair[1]);
+                assert!(offset + size <= next, "{when}: the region at {at:#x} has RAM offsets {offset:#x}..{:#x}, the one at {other:#x} starts at {next:#x}", offset + size);
+            }
+            blocks.len()
+        };
+        // Packed end to end: 256 KiB boundaries fall inside the second,
+        // the fourth and the sixth.
+        let sizes = [0x5000u64, 0x8_B000, 0x3000, 0x7_D000, 0x1000, 0x10_0000, 0x2000];
+        for (slot, &size) in sizes.iter().enumerate() {
+            place(&mut uc, slot as u64, size, &mut memories);
+        }
+        assert_eq!(ram_offset(&uc, BASE + STEP), Some(0x5000), "packed after the first");
+        assert_eq!(ram_offset(&uc, BASE + 0x7000_0000), None);
+        disjoint(&uc, "at first");
+        // One goes: from now on offsets are searched for.
+        uc.mem_unmap(BASE + 4 * STEP, 0x1000).unwrap();
+        for (slot, size) in (10..22).zip([0x1000u64, 0x4000, 0x1_0000, 0x4_0000, 0x5_0000].into_iter().cycle()) {
+            place(&mut uc, slot, size, &mut memories);
+            disjoint(&uc, "one more mapped");
+        }
+        // In a batch, where the regions unmapped keep their offsets until
+        // it ends.
+        {
+            let _batch = Batch::begin(&mut uc);
+            uc.mem_unmap(BASE + 2 * STEP, 0x3000).unwrap();
+            uc.mem_unmap(BASE + 11 * STEP, 0x4000).unwrap();
+            for (slot, size) in (30..36).zip([0x3000u64, 0x4000, 0x1000].into_iter().cycle()) {
+                place(&mut uc, slot, size, &mut memories);
+            }
+        }
+        assert_eq!(disjoint(&uc, "after a batch"), 6 + 12 - 2 + 6);
+        // The offsets freed are given out again (no end to them otherwise).
+        let highest = |uc: &Unicorn<'_, ()>| uc.mem_regions().unwrap().iter().map(|r| ram_offset(uc, r.begin).unwrap() + r.end + 1 - r.begin).max().unwrap();
+        let before = highest(&uc);
+        for round in 0..40u64 {
+            place(&mut uc, 40, 0x3000 + (round % 2) * 0x1000, &mut memories);
+            uc.mem_unmap(BASE + 40 * STEP, 0x3000 + (round % 2) * 0x1000).unwrap();
+        }
+        place(&mut uc, 40, 0x3000, &mut memories);
+        disjoint(&uc, "after many");
+        assert!(highest(&uc) <= before + 0x8_0000, "offsets freed are used again: {:#x} from {before:#x}", highest(&uc));
+        drop(uc);
+        drop(memories);
     }
 }

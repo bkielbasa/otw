@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_m68k
 #define memory_cow memory_cow_m68k
 #define memory_unmap memory_unmap_m68k
+#define memory_batch_commit memory_batch_commit_m68k
 #define memory_moveout memory_moveout_m68k
 #define memory_movein memory_movein_m68k
 #define memory_free memory_free_m68k

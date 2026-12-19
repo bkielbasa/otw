@@ -458,6 +458,23 @@ struct uc_struct {
     // OTW (#410), tests only: called as vm_start begins (otw_before_start).
     void (*before_start)(void *data);
     void *before_start_data;
+
+    // OTW (#498): memory changes made in a batch (otw_mem_begin ..
+    // otw_mem_commit, which nest: mem_batch is the depth) rebuild the flat
+    // view of the memory map once, at the outermost commit, instead of
+    // once per region added or removed. Regions unmapped meanwhile are
+    // kept (mem_batch_dead) until the view that names them is gone.
+    uint32_t mem_batch;
+    struct MemoryRegion **mem_batch_dead;
+    uint32_t mem_batch_dead_count;
+    void (*mem_batch_commit)(struct uc_struct *uc);
+    // How many times the flat view was rebuilt in full, and how many RAM
+    // blocks the searches for a free RAM offset looked at
+    // (otw_mem_counts; for tests).
+    uint64_t mem_rebuilds;
+    uint64_t mem_offset_steps;
+    /* OTW (#498): the end of the highest RAM offsets given to a block. */
+    uint64_t ram_top;
 };
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()
@@ -602,6 +619,16 @@ void trace_end(uc_tracer *tracer, trace_loc loc, const char *fmt, ...);
 #define UC_TRACE_START(loc)
 #define UC_TRACE_END(loc, fmt, ...)
 #endif
+
+/* OTW (#498): see uc.c. */
+UNICORN_EXPORT
+uc_err otw_mem_begin(uc_engine *uc);
+UNICORN_EXPORT
+uc_err otw_mem_commit(uc_engine *uc);
+UNICORN_EXPORT
+void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps);
+UNICORN_EXPORT
+uint64_t otw_ram_offset(uc_engine *uc, uint64_t address);
 
 /* OTW (#297): see uc.c. */
 UNICORN_EXPORT

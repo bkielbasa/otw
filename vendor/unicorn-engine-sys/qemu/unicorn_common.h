@@ -176,6 +176,27 @@ MemoryRegion *find_memory_mapping(struct uc_struct *uc, hwaddr address)
 {
     hwaddr xlat = 0;
     hwaddr len = 1;
+
+    /* OTW (#498): in a batch of memory changes (otw_mem_begin) the flat
+     * view is the one from before the batch; the list of mapped regions,
+     * sorted by address, is current. */
+    if (uc->mem_batch) {
+        int left = 0, right = uc->mapped_block_count;
+
+        while (left < right) {
+            int mid = left + (right - left) / 2;
+            MemoryRegion *block = uc->mapped_blocks[mid];
+
+            if (block->end - 1 < address) {
+                left = mid + 1;
+            } else if (block->addr > address) {
+                right = mid;
+            } else {
+                return block;
+            }
+        }
+        return NULL;
+    }
     MemoryRegion *mr = address_space_translate(&uc->address_space_memory, address, &xlat, &len, false, MEMTXATTRS_UNSPECIFIED);
 
     if (mr == &uc->io_mem_unassigned) {
@@ -197,6 +218,7 @@ static inline void uc_common_init(struct uc_struct* uc)
     uc->memory_map = memory_map;
     uc->memory_map_ptr = memory_map_ptr;
     uc->memory_unmap = memory_unmap;
+    uc->mem_batch_commit = memory_batch_commit;
     uc->memory_moveout = memory_moveout;
     uc->memory_movein = memory_movein;
     uc->readonly_mem = memory_region_set_readonly;

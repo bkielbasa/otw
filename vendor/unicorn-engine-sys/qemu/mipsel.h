@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_mipsel
 #define memory_cow memory_cow_mipsel
 #define memory_unmap memory_unmap_mipsel
+#define memory_batch_commit memory_batch_commit_mipsel
 #define memory_moveout memory_moveout_mipsel
 #define memory_movein memory_movein_mipsel
 #define memory_free memory_free_mipsel

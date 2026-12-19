@@ -106,6 +106,7 @@ address_space_map \
 address_space_unmap \
 cpu_physical_memory_map \
 cpu_physical_memory_unmap \
+memory_batch_commit \
 cpu_memory_rw_debug \
 qemu_target_page_size \
 qemu_target_page_bits \

@@ -133,6 +133,47 @@ shared host memory, and so that hooks can run guest code:
   looks only at each page's slot in the direct-mapped TLB and at the
   victim TLB, not at every entry.
 
+- `uc.c`, `include/uc_priv.h`, `qemu/softmmu/memory.c`, `qemu/exec.c`,
+  `qemu/unicorn_common.h`, `qemu/include/exec/memory.h`, `symbols.sh` and
+  the per-target symbol headers (#498): memory changes cost time in
+  proportion to the regions mapped, several times over.
+  - `otw_mem_begin(uc)` / `otw_mem_commit(uc)` make a batch (they nest):
+    Unicorn commits a QEMU memory transaction after every region added or
+    removed, and each commit renders the whole flat view and its dispatch
+    tree anew (`flatviews_reset`); `uc_mem_unmap` of part of a region is
+    three of them (`split_region`: the region unmapped, the parts on either
+    side mapped again). In a batch the commits are skipped and one is made
+    at the end (`memory_batch_commit`). Inside a batch
+    `find_memory_mapping` looks in `mapped_blocks` (it asked the flat view,
+    which is the one from before the batch), and regions unmapped are freed
+    only after the commit (the old view's sections name them, and
+    `phys_sections_free` reads them). No guest memory may be read, written
+    or run inside a batch.
+  - `find_ram_offset` sorts the RAM blocks by offset and walks them once;
+    QEMU looked through the whole list for the block following each block,
+    so once any region had been unmapped (`ram_list.freed`) placing a new
+    one took the square of the regions: 0.7 ms with 950, three quarters of
+    what a map cost.
+  - No two regions get the same RAM offsets (translations are filed under
+    them, and a store drops the translations filed where it lands, so two
+    regions sharing offsets drop each other's translated code).
+    `find_ram_offset_last`, used until the first unmap, put a new block
+    after the last block of the list, but the list is sorted by size: after
+    a small region and then a larger one it still ends in the small one,
+    and every later region got the larger one's offsets. It now puts it
+    after the highest offset given out (`uc->ram_top`). And the search took
+    the space from a block's end rounded up to 256 KiB to the next block
+    starting at or after that for free, also when a block packed in before
+    the rounded offset reached past it; it now takes the block that
+    follows in offset order. `otw_ram_offset(uc, address)` tells a
+    region's offset (for tests).
+  - `render_memory_region` finds where a region goes in the view by
+    halving; it walked the view from its start for every region.
+  - `memory_free` (closing an engine) empties the view in one rebuild
+    instead of one per region (0.1 s with 950 regions).
+  - `otw_mem_counts(uc, &rebuilds, &offset_steps)` counts the full
+    rebuilds and the RAM blocks the offset searches looked at (for tests).
+
 - `build.rs` watches the sources in this crate (upstream looks three levels
   up, where it lives in its own repository): watching missing paths made
   cargo rebuild Unicorn on every run. `msvc/` is watched too (#331): a

@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_s390x
 #define memory_cow memory_cow_s390x
 #define memory_unmap memory_unmap_s390x
+#define memory_batch_commit memory_batch_commit_s390x
 #define memory_moveout memory_moveout_s390x
 #define memory_movein memory_movein_s390x
 #define memory_free memory_free_s390x

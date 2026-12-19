@@ -28,6 +28,8 @@
 
 void memory_region_transaction_begin(void);
 static void memory_region_transaction_commit(MemoryRegion *mr);
+static void memory_batch_commit_now(struct uc_struct *uc);
+static void memory_batch_free_dead(struct uc_struct *uc);
 static void memory_region_destructor_container(MemoryRegion *mr);
 
 typedef struct AddrRange AddrRange;
@@ -234,6 +236,21 @@ static void memory_region_remove_mapped_block(struct uc_struct *uc, MemoryRegion
             uc->mapped_block_count--;
             //shift remainder of array down over deleted pointer
             memmove(&uc->mapped_blocks[i], &uc->mapped_blocks[i + 1], sizeof(MemoryRegion*) * (uc->mapped_block_count - i));
+            if (free && uc->mem_batch) {
+                /* OTW (#498): the flat view from before the batch still
+                 * names the region (its sections are looked at when the
+                 * view is destroyed): it is freed after the batch's
+                 * commit (memory_batch_commit). */
+                if ((uc->mem_batch_dead_count & 63) == 0) {
+                    uc->mem_batch_dead = realloc(uc->mem_batch_dead,
+                        sizeof(MemoryRegion *) * (uc->mem_batch_dead_count + 64));
+                    if (!uc->mem_batch_dead) {
+                        abort();
+                    }
+                }
+                uc->mem_batch_dead[uc->mem_batch_dead_count++] = mr;
+                break;
+            }
             if (free) {
                 mr->destructor(mr);
                 g_free(mr);
@@ -310,13 +327,30 @@ int memory_free(struct uc_struct *uc)
     MemoryRegion *subregion, *subregion_next;
     MemoryRegion *mr = uc->system_memory;
 
+    /* OTW (#498): every region leaves the flat view in one rebuild (all
+     * disabled, the view is empty), then the regions are deleted with no
+     * rebuild each. One per region made closing an engine with a thousand
+     * regions cost 0.1 s. */
+    uc->mem_batch++;
+    if (!QTAILQ_EMPTY(&mr->subregions)) {
+        QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
+            subregion->enabled = false;
+        }
+        uc->memory_region_update_pending = true;
+        memory_batch_commit_now(uc);
+    }
     QTAILQ_FOREACH_SAFE(subregion, &mr->subregions, subregions_link, subregion_next) {
-        subregion->enabled = false;
         memory_region_del_subregion(uc->system_memory, subregion);
         subregion->destructor(subregion);
         /* destroy subregion */
         g_free(subregion);
     }
+    /* Regions unmapped in a batch that was never committed. */
+    memory_batch_free_dead(uc);
+    uc->mem_batch--;
+    /* The view is empty already (address_space_destroy, next, commits
+     * with no root: nothing may be pending then). */
+    uc->memory_region_update_pending = false;
 
     return 0;
 }
@@ -748,8 +782,27 @@ static void render_memory_region(FlatView *view,
     fr.mr = mr;
     fr.readonly = readonly;
 
+    /* OTW (#498): the ranges are sorted and disjoint, so the first one
+     * ending after the region's start is found by halving; QEMU walked
+     * the view from its start for every region, which made rendering a
+     * thousand regions a million comparisons. */
+    {
+        unsigned low = 0, high = view->nr;
+
+        while (low < high) {
+            unsigned mid = low + (high - low) / 2;
+
+            if (int128_ge(base, addrrange_end(view->ranges[mid].addr))) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        i = low;
+    }
+
     /* Render the region itself into any gaps left by the current view. */
-    for (i = 0; i < view->nr && int128_nz(remain); ++i) {
+    for (; i < view->nr && int128_nz(remain); ++i) {
         if (int128_ge(base, addrrange_end(view->ranges[i].addr))) {
             continue;
         }
@@ -1061,10 +1114,53 @@ void memory_region_transaction_begin(void)
 {
 }
 
+/* OTW (#498): the flat view rebuilt in full, whatever changed. */
+static void memory_batch_commit_now(struct uc_struct *uc)
+{
+    AddressSpace *as;
+
+    if (uc->memory_region_update_pending) {
+        MEMORY_LISTENER_CALL_GLOBAL(uc, begin, Forward);
+        uc->mem_rebuilds++;
+        flatviews_reset(uc);
+        QTAILQ_FOREACH(as, &uc->address_spaces, address_spaces_link) {
+            address_space_set_flatview(as);
+        }
+        uc->memory_region_update_pending = false;
+        MEMORY_LISTENER_CALL_GLOBAL(uc, commit, Forward);
+    }
+}
+
+/* OTW (#498): the regions unmapped in a batch, once no view names them. */
+static void memory_batch_free_dead(struct uc_struct *uc)
+{
+    uint32_t i;
+
+    for (i = 0; i < uc->mem_batch_dead_count; i++) {
+        MemoryRegion *mr = uc->mem_batch_dead[i];
+        mr->destructor(mr);
+        g_free(mr);
+    }
+    uc->mem_batch_dead_count = 0;
+}
+
+/* OTW (#498): the end of the outermost batch (otw_mem_commit). */
+void memory_batch_commit(struct uc_struct *uc)
+{
+    memory_batch_commit_now(uc);
+    memory_batch_free_dead(uc);
+}
+
 static void memory_region_transaction_commit(MemoryRegion *mr)
 {
-    AddressSpace *as = memory_region_to_address_space(mr);
+    AddressSpace *as;
     FlatView *fv = NULL;
+
+    /* OTW (#498): in a batch the changes add up; its end commits them. */
+    if (mr->uc->mem_batch) {
+        return;
+    }
+    as = memory_region_to_address_space(mr);
     if (as)
         fv = address_space_to_flatview(as);
 
@@ -1072,6 +1168,7 @@ static void memory_region_transaction_commit(MemoryRegion *mr)
         MEMORY_LISTENER_CALL_GLOBAL(mr->uc, begin, Forward);
 
         if (!fv || !flatview_update(fv, mr)) {
+            mr->uc->mem_rebuilds++;
             flatviews_reset(mr->uc);
             QTAILQ_FOREACH(as, &mr->uc->address_spaces, address_spaces_link) {
                 address_space_set_flatview(as);

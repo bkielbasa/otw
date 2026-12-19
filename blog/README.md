@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A thousand regions in Unicorn: the cost everyone blamed was a quarter of it, the rest was a search in squares](2026-12-19-a-thousand-regions-in-unicorn.md) (#498)
 - [Calling ftell changes what fgetc reads next: Ctrl+Z, a 4096-byte buffer and Windows' C run-time](2026-12-19-ftell-changes-what-fgetc-reads.md) (#999)
 - [A 64th off on one glyph in ten: measuring the arithmetic of Windows' TrueType interpreter, one instruction at a time](2026-12-19-windows-truetype-interpreter-arithmetic.md) (#966)
 - [GDI's character widths are computed by the font's own bytecode, and Windows reads DELTA instructions differently from FreeType](2026-12-18-gdi-advances-come-from-the-fonts-bytecode.md) (#888)

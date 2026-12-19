@@ -128,6 +128,7 @@
 #define memory_map_ptr memory_map_ptr_tricore
 #define memory_cow memory_cow_tricore
 #define memory_unmap memory_unmap_tricore
+#define memory_batch_commit memory_batch_commit_tricore
 #define memory_moveout memory_moveout_tricore
 #define memory_movein memory_movein_tricore
 #define memory_free memory_free_tricore
