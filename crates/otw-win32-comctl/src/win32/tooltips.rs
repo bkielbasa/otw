@@ -669,12 +669,13 @@ pub fn tip_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     text
 }
 
-/// The lines DrawText makes of a tip (DT_EXTERNALLEADING, DT_WORDBREAK
-/// with a width): broken at each line feed (a carriage return before it
-/// dropped), and with `max_width` between words where a line would be
-/// wider (a word wider alone stays whole); '&' prefixes taken out unless
-/// `no_prefix` ("&&" is one '&').
-pub fn tip_lines(text: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max_width: Option<i32>, no_prefix: bool) -> Vec<Vec<u16>> {
+/// The lines of a tip: broken at each line feed (a carriage return before
+/// it dropped), and with `max_width` where a line would be wider; '&'
+/// prefixes taken out unless `no_prefix` ("&&" is one '&'). Version 5
+/// breaks as DrawText (DT_EXTERNALLEADING, DT_WORDBREAK with a width):
+/// between words, a word wider alone whole. Version 6 (`cut`) cuts its
+/// own lines (`cut_line`).
+pub fn tip_lines(text: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max_width: Option<i32>, no_prefix: bool, cut: bool) -> Vec<Vec<u16>> {
     let amp = u16::from(b'&');
     let mut shown = Vec::with_capacity(text.len());
     let mut i = 0;
@@ -699,6 +700,22 @@ pub fn tip_lines(text: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max_widt
             lines.push(paragraph.to_vec());
             continue;
         };
+        if cut {
+            let mut rest = paragraph;
+            loop {
+                let end = cut_line(rest, width_of, max);
+                lines.push(rest[..end].to_vec());
+                rest = &rest[end..];
+                // (The space it broke at starts no line.)
+                if rest.first() == Some(&u16::from(b' ')) {
+                    rest = &rest[1..];
+                }
+                if rest.is_empty() {
+                    break;
+                }
+            }
+            continue;
+        }
         let mut line: Vec<u16> = Vec::new();
         for word in paragraph.split(|&u| u == u16::from(b' ')) {
             if line.is_empty() {
@@ -718,6 +735,25 @@ pub fn tip_lines(text: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max_widt
         lines.push(line);
     }
     lines
+}
+
+/// How much of `rest` version 6's next line takes (#1003). comctl32 6
+/// measures the whole rest on one line (DT_CALCRECT | DT_SINGLELINE) and,
+/// while it is wider than `max`, drops its last word (up to the last
+/// space), and when one word is left its last character, one at a time:
+/// "A long tip that the maximum ..." at 100 is "A long tip that the"
+/// (96), and at 40 "maximum" (54) is cut to "maxim" (36) and "um" starts
+/// the next line (`scripts/windows-oracle/tips1003.c`, run 50509662092;
+/// DrawText's DT_WORDBREAK makes other lines, up to 99 wide at 100).
+fn cut_line(rest: &[u16], width_of: &mut dyn FnMut(&[u16]) -> i32, max: i32) -> usize {
+    let mut end = rest.len();
+    while end > 1 && width_of(&rest[..end]) > max {
+        end = match rest[..end].iter().rposition(|&u| u == u16::from(b' ')) {
+            Some(space) if space > 0 => space,
+            _ => end - 1,
+        };
+    }
+    end.max(1).min(rest.len())
 }
 
 /// The face a tip is drawn in (the status font's size) and its title's.
@@ -763,8 +799,27 @@ fn layout_text(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<Vec<u16>>, i32
     let font = tip_font(ctx, hwnd);
     let (max_width, no_prefix) = (with_tip(ctx, hwnd, |t| t.max_width), style_of(ctx, hwnd) & TTS_NOPREFIX != 0);
     let mut width_of = |units: &[u16]| font.width(ctx, units);
-    let lines = tip_lines(text, &mut width_of, (max_width > -1).then_some(max_width), no_prefix);
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    let lines = tip_lines(text, &mut width_of, (max_width > -1).then_some(max_width), no_prefix, themed);
     let width = lines.iter().map(|l| font.width(ctx, l)).max().unwrap_or(0);
+    let height = lines.len() as i32 * font.height();
+    (lines, width, height)
+}
+
+/// The lines a tip draws. Version 6 cuts them again as it draws them,
+/// at its widest line and 2 (#1003: "The quick brown fox ..." at 60 is
+/// sized for eight lines, "fence" and "again" two, and drawn in seven,
+/// "fence again" 64 wide in the text's 62: `tips1003.c`, run
+/// 50510467198, its DrawTextW calls while painting).
+fn drawn_lines(ctx: &ApiContext, hwnd: u32, text: &[u16]) -> (Vec<Vec<u16>>, i32, i32) {
+    let (lines, width, height) = layout_text(ctx, hwnd, text);
+    let max_width = with_tip(ctx, hwnd, |t| t.max_width);
+    if !ctx.shared.borrow().uxtheme.themed || max_width < 0 {
+        return (lines, width, height);
+    }
+    let font = tip_font(ctx, hwnd);
+    let mut width_of = |units: &[u16]| font.width(ctx, units);
+    let lines = tip_lines(text, &mut width_of, Some(width + 2), style_of(ctx, hwnd) & TTS_NOPREFIX != 0, true);
     let height = lines.len() as i32 * font.height();
     (lines, width, height)
 }
@@ -1649,7 +1704,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let tip = with_tip(ctx, hwnd, |t| t.clone());
     let balloon = style_of(ctx, hwnd) & TTS_BALLOON != 0;
-    let (lines, _, _) = layout_text(ctx, hwnd, &tip.text);
+    let (lines, _, _) = drawn_lines(ctx, hwnd, &tip.text);
     let (_, bold) = faces();
     let font = tip_font(ctx, hwnd);
     let laid: Vec<Option<FaceLine>> = lines.iter().map(|l| font.line(ctx, l)).collect();
@@ -2726,9 +2781,9 @@ mod tests {
             for line in oracle.lines().skip_while(|l| !l.starts_with("  balloons")).skip(1).take_while(|l| l.starts_with("    ")) {
                 // "A tip, title Title, TTI_INFO: font 15 high (leading 3 0), DT_CALCRECT 25 x 15, title bold 25 x 15 (font 15 high), icon 1, margin 0 0 0 0; window 75 x 76 at ..."
                 let (note, rest) = line.trim_start().split_once(": font ").unwrap();
-                // (Version 6 breaks this text at 100 into lines 96 wide
-                // at most where DrawText's are 99: where its lines break
-                // is not this rule's.)
+                // (Version 6 cuts this text at 100 into lines 96 wide at
+                // most where DrawText's are 99: its own lines, #1003,
+                // `a_version_6_tip_cuts_its_lines_as_on_windows`.)
                 if themed && note == "wrapped at 100" {
                     continue;
                 }
@@ -2801,6 +2856,81 @@ mod tests {
         }
     }
 
+    /// #1003: version 6 cuts a tip's lines itself, as `tips1003.c` saw
+    /// comctl32 6 do on Windows (Server 2025, run 50510467198): for two
+    /// texts, balloon and standard tips, fourteen maximum widths, the
+    /// strings it measured one by one (every DrawTextW at 0,y: the rest,
+    /// a word or character shorter each time), sized for; measured again
+    /// as it paints, cut at the widest line and 2, and the lines it drew;
+    /// the window as wide and high as the first lines and the margins.
+    #[test]
+    fn a_version_6_tip_cuts_its_lines_as_on_windows() {
+        let oracle = include_str!("testdata/tips1003v6-windows.txt");
+        let quoted = |l: &str| l.split_once(" \"").unwrap().1.trim_end_matches('"').to_string();
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+        let mut checked = 0;
+        let mut lines = oracle.lines().skip_while(|l| !l.starts_with("lines")).take_while(|l| !l.starts_with("tree"));
+        while let Some(line) = lines.next() {
+            let Some((kind, max)) = line.trim_start().strip_suffix(':').and_then(|l| l.split_once(", TTM_SETMAXTIPWIDTH ")) else { continue };
+            let max: i32 = max.parse().unwrap();
+            // The calls up to the window's size.
+            let mut measured: Vec<(String, i32)> = Vec::new();
+            let mut painted: Vec<(String, i32)> = Vec::new();
+            let mut drawn: Vec<String> = Vec::new();
+            let mut window = (0, 0);
+            for l in lines.by_ref() {
+                let l = l.trim_start();
+                if let Some(w) = l.strip_prefix("window ") {
+                    let n = numbers(w);
+                    window = (n[0], n[1]);
+                    break;
+                }
+                let Some(call) = l.strip_prefix("DrawTextW flags ") else { continue };
+                let rect = numbers(call.split_once(" rect ").unwrap().1);
+                if call.starts_with("0xa70") {
+                    drawn.push(quoted(l));
+                } else if rect[0] == 0 {
+                    measured.push((quoted(l), rect[6] - rect[4]));
+                } else {
+                    painted.push((quoted(l), rect[6] - rect[4]));
+                }
+            }
+            // (The first string measured is the whole text.)
+            let text = measured[0].0.clone();
+            let widths: std::collections::HashMap<String, i32> = measured.iter().chain(&painted).cloned().collect();
+            let cut = |max: i32| {
+                let mut asked = Vec::new();
+                let mut width_of = |u: &[u16]| {
+                    let t = String::from_utf16_lossy(u);
+                    asked.push(t.clone());
+                    *widths.get(&t).unwrap_or_else(|| panic!("{kind} at {max}: {t:?} was not measured on Windows"))
+                };
+                let lines: Vec<String> = tip_lines(&text.encode_utf16().collect::<Vec<_>>(), &mut width_of, Some(max), true, true).iter().map(|l| String::from_utf16_lossy(l)).collect();
+                (lines, asked)
+            };
+            let names = |calls: &[(String, i32)]| calls.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
+            let (ours, asked) = cut(max);
+            assert_eq!(asked, names(&measured), "{kind} at {max}: what is measured");
+            let widest = ours.iter().map(|l| widths[l]).max().unwrap();
+            // Drawn: cut again at the widest and 2.
+            let (again, asked) = cut(widest + 2);
+            assert_eq!(asked, names(&painted), "{kind} at {max}: what is measured as it is drawn");
+            assert_eq!(again, drawn, "{kind} at {max}: the lines drawn");
+            let height = ours.len() as i32 * 15;
+            let size = if kind == "balloon" { balloon_size(true, (widest, height), 15, None, 0, Rect::default()) } else { (widest + 13, height + 5) };
+            assert_eq!(size, window, "{kind} at {max}: the window");
+            checked += 1;
+        }
+        assert_eq!(checked, 56);
+        // A word wider alone is cut between its characters; a line feed
+        // still ends a line.
+        let mut ten = |u: &[u16]| u.len() as i32 * 10;
+        let cut = |t: &str, max: i32, width: &mut dyn FnMut(&[u16]) -> i32| -> Vec<String> { tip_lines(&t.encode_utf16().collect::<Vec<_>>(), width, Some(max), true, true).iter().map(|l| String::from_utf16_lossy(l)).collect() };
+        assert_eq!(cut("unbreakable a", 50, &mut ten), ["unbre", "akabl", "e a"]);
+        assert_eq!(cut("one\ntwo three", 50, &mut ten), ["one", "two", "three"]);
+        assert_eq!(cut("", 50, &mut ten), [""]);
+    }
+
     /// #729: DrawText's lines: at line feeds always, between words where
     /// a maximum width says (a long word whole), '&' prefixes out unless
     /// TTS_NOPREFIX.
@@ -2808,7 +2938,7 @@ mod tests {
     fn a_tip_breaks_into_lines() {
         let mut width = |u: &[u16]| u.len() as i32 * 10;
         let lines = |t: &str, max: Option<i32>, no_prefix: bool, width: &mut dyn FnMut(&[u16]) -> i32| -> Vec<String> {
-            tip_lines(&t.encode_utf16().collect::<Vec<_>>(), width, max, no_prefix).iter().map(|l| String::from_utf16_lossy(l)).collect()
+            tip_lines(&t.encode_utf16().collect::<Vec<_>>(), width, max, no_prefix, false).iter().map(|l| String::from_utf16_lossy(l)).collect()
         };
         assert_eq!(lines("one two three", None, false, &mut width), ["one two three"]);
         assert_eq!(lines("one\r\ntwo", None, false, &mut width), ["one", "two"]);

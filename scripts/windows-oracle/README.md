@@ -44,6 +44,7 @@ compare with it.
 | `tabs917.c` | a tab control whose tabs do not fit in one row (#917): when its up-down comes and goes, its place, style, id and range, the tabs' rectangles after a click on its buttons (and what the control and its parent are told), TCM_SETCURSEL, the keys, a click on a tab it cuts off, TCM_SETCURFOCUS, WM_HSCROLL from the program, tabs deleted and the control resized while scrolled, TCM_HITTEST along the tabs; and the hit tests and places of #918: HDM_HITTEST along headers of eleven sets of widths, a tree view's label rectangles and TVM_HITTEST along its rows with eleven sets of styles and image lists of several sizes, TB_HITTEST over ten toolbars, tracking tooltips' windows, where a date picker's calendar drops (DTS_RIGHTALIGN, borders); all in an unmirrored and a WS_EX_LAYOUTRTL window | `crates/otw-win32-comctl/src/win32/testdata/tabs917-windows.txt` (replayed by the tests of `tabs.rs`, `header.rs`, `treeview.rs`, `commctrl.rs`, `datetime.rs` and `tooltips.rs` there) |
 | `tabs968.c` (and built with `/DTABS_V6`) | a tab control's default tab sizes (#968): tabs labelled from 8 to 128 pixels wide in the default font, under TCM_SETMINTABWIDTH and TCM_SETPADDING (after and before the tabs), WM_SETFONT of six fonts, image lists of four sizes, TCS_BUTTONS, TCS_FLATBUTTONS, TCS_BOTTOM, TCS_FIXEDWIDTH and TCS_FORCELABELLEFT, with TCM_HITTEST along them (an image's TCHT_ONITEMICON, #969); TCM_SETMINTABWIDTH's answers; and a tracking balloon tooltip's size by its text, title and margin, TTM_ADJUSTRECT, put past the screen's bottom (#971) | `crates/otw-win32-comctl/src/win32/testdata/tabs968-windows.txt` and `tabs968v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `tabs980.c` (and built with `/DTABS_V6`) | what tabs968.c left open: a tab control's tabs under TCM_SETPADDING (#980) sent after the tabs (alone, after TCM_SETMINTABWIDTH, then a tab inserted, a label changed, a resize, WM_SETFONT, an image list) and before them (twenty paddings, then WM_SETFONT of three fonts, with an image list, TCS_BUTTONS, TCS_FIXEDWIDTH and owner-drawn tabs), with TCM_HITTEST along them; and a tracking balloon tooltip's size (#981) by its lines, its font, a title with and without an icon and TTM_SETMARGIN, beside the text's DT_CALCRECT and the title's extent in bold, and in version 6 the TOOLTIP theme's parts' fonts and content margins | `crates/otw-win32-comctl/src/win32/testdata/tabs980-windows.txt` and `tabs980v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
+| `tips1003.c` (and built with `/DTIPS_V6`) | what a tooltip does that #981 and #985 left open: every DrawText, DrawTextEx, DrawThemeText(Ex) and GetThemeTextExtent comctl32 calls while it sizes and paints balloon and standard tips at fourteen TTM_SETMAXTIPWIDTHs (its import tables patched), with the words' widths (#1003); where a tip shows from the pointer under system cursors and made ones, with their hot spots and rows (#1009); a tree view's NM_CUSTOMDRAW for eleven sets of answers, items, selections and styles and a one-row repaint, with the labels' colours (#1007) | `crates/otw-win32-comctl/src/win32/testdata/tips1003-windows.txt` and `tips1003v6-windows.txt` (replayed by the tests of `tooltips.rs` and `treeview.rs`) |
 | `tree984.c` (and built with `/DTREE_V6`) | a TVS_CHECKBOXES tree view's check boxes (#984): when its own state image list is made, its images (pixels, size, count), the items' states after insertion, after a click on a box (posted and SendInput), the space bar, Enter and TVM_SETITEM, what the parent is told (NM_CLICK, NM_TVSTATEIMAGECHANGING, TVN_ITEMCHANGING and TVN_ITEMCHANGED, the selection's) and how its answers change it, TVM_HITTEST along the rows, row 0's pixels unchecked and checked, where the box lies in rows 16 to 40 high, TVS_CHECKBOXES added and taken off with SetWindowLong, a program's state list, and a tree without the style | `crates/otw-win32-comctl/src/win32/testdata/tree984-windows.txt` and `tree984v6-windows.txt` (replayed by the tests of `treeview.rs`) |
 | `toast584.cpp` (`cl /EHsc toast584.cpp runtimeobject.lib shell32.lib`; run plain and as `toast584.exe aumid`) with `vtbl584.py` (the vtable order of the WinRT interfaces, from the SDK's C declarations) | WinRT toasts of an unpackaged program (#584): the IIDs of Windows.UI.Notifications' and Windows.Data.Xml.Dom's interfaces and delegates; what each factory and object answers and its runtime class name; `LoadXml` of good and bad XML and `GetXml`; `GetTemplateContent` of the eight legacy templates; `CreateToastNotifier()` with and without an explicit AppUserModelID, `...WithId` of an empty or null id; a notifier's `Setting`; `Show`, `Hide` (again, never shown) and the events they raise, on which thread; a tag too long; a toast of the same tag shown after another; an expired one; the history's methods with and without an id. Runs 50509517109, 50509656945, 50509897042 and 50510075904 (2026-12-19, Server 2025 and 2022, the same but for the 2022 SDK's lack of IToastActivatedEventArgs2; a workflow of its own on branch `ci-584`) | inline, in `crates/otw-win32-com/src/win32/toast/tests.rs` and `toast.rs`'s notes |
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
@@ -1551,3 +1552,48 @@ taker (the first diacritic before a KASHIDA, SEEN or SEEN_M, that the
 word before them gives its width to as well): the second is no point
 at all when it is in the line's last word, and a point whose share is
 lost when another word follows.
+
+Runs 50509662092, 50510136646 and 50510467198 (2026-12-19, Windows
+Server 2025 10.0.26100 and Server 2022 10.0.20348, a workflow of its own
+on branch `ci-1003`: `cl /nologo /W3 tips1003.c user32.lib gdi32.lib
+comctl32.lib uxtheme.lib` and the same with `/DTIPS_V6
+/Fetips1003v6.exe`): #1003, #1009 and #1007. The first run's version 5
+tips never showed (a TTTOOLINFOW of Windows 10's size; the probe uses
+TTTOOLINFOW_V1_SIZE since); the third added the sizing cursors. Server
+2025's output of the third is kept; Server 2022's differs only in Segoe
+UI's widths (one wider for "maximum"). What it settled:
+
+* comctl32 6 does not break a tip's lines with DrawText's DT_WORDBREAK.
+  It measures the whole rest of the text on one line (DT_CALCRECT |
+  DT_SINGLELINE | DT_NOPREFIX | DT_EXTERNALLEADING | DT_EXPANDTABS) and,
+  while that is wider than TTM_SETMAXTIPWIDTH, drops its last word, and
+  when one word is left its last character, one at a time; the next line
+  starts after the space it broke at (or inside the word). Balloon and
+  standard tips alike. The window is sized for those lines; as it paints
+  it cuts them again the same way at the widest line and 2, so a tip may
+  draw fewer lines than it is high for ("fence" and "again" at 60 drawn
+  as "fence again"). Version 5 makes one DrawText DT_WORDBREAK call.
+* A tip shown for the pointer has its window's corner at the pointer's
+  x and as far below it as the cursor reaches below its hot spot (the
+  lowest row its AND or XOR mask draws, less the hot spot's y): IDC_ARROW
+  +18, IDC_IBEAM +8, IDC_HAND +23, IDC_SIZEWE +5; versions 5 and 6 alike.
+  (IDC_CROSS, IDC_WAIT and IDC_HELP come out one lower than their masks
+  say, made cursors of 16 x 16 one lower and of 64 x 64 at +31; a cursor
+  reaching no lower than its hot spot gives +1 in version 6, while in
+  version 5 the tip shows at +0 or hides.) A balloon shows above the
+  pointer, its window's bottom at it and its left 16 to its left.
+* A tree view sends its parent NM_CUSTOMDRAW (an NMTVCUSTOMDRAW):
+  CDDS_PREPAINT with the part being painted; with CDRF_NOTIFYITEMDRAW
+  CDDS_ITEMPREPAINT for each row from the top one to the last that
+  starts above that part's bottom (the row's rectangle the client's
+  width, dwItemSpec the HTREEITEM, CDIS_SELECTED | CDIS_FOCUS for a
+  selection shown in a focused tree, CDIS_SELECTED unfocused with
+  TVS_SHOWSELALWAYS, lItemlParam, the label's text and background
+  colours, iLevel its depth); CDRF_SKIPDEFAULT there leaves the row out
+  (at CDDS_PREPAINT everything, no CDDS_POSTPAINT either), the colours
+  the parent leaves are the label's (CDRF_NEWFONT too), and
+  CDRF_NOTIFYPOSTPAINT asks CDDS_ITEMPOSTPAINT and CDDS_POSTPAINT. The
+  fields the stages without an item do not set hold what was there
+  before. Version 6 sends the same, and when an item's text changes it
+  first sends a series with an empty rectangle for that item (to measure
+  it) before painting.

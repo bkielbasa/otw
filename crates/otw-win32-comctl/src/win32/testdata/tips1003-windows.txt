@@ -1,0 +1,457 @@
+tips1003 (comctl32 version 5): Windows 6.2.9200
+  SM_CXCURSOR 32, SM_CYCURSOR 32, the screen 1024 x 768
+  comctl32: C:\Windows\WinSxS\amd64_microsoft.windows.common-controls_6595b64144ccf1df_5.82.26100.32860_none_7573b06a63bfff31\COMCTL32.dll
+  comctl32's imports patched: 2
+lines (#1003): tracked at 300,250
+    font Segoe UI -12, 15 high; words: space 3; A 8 long 24 tip 14 that 21 the 17 maximum 54 width 30 breaks 34 into 21 lines 24 between 45 its 12 words 32
+    balloon, TTM_SETMAXTIPWIDTH 40:
+      DrawTextW flags 0xe50 rect 0,0..40,0 -> 0,0..54,120 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..69,172 -> 12,29..69,172 = 120 "A long tip that the maximum width breaks into lines between its words"
+      window 80 x 160, client 80 x 160
+    balloon, TTM_SETMAXTIPWIDTH 60:
+      DrawTextW flags 0xe50 rect 0,0..60,0 -> 0,0..60,120 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..75,172 -> 12,29..75,172 = 120 "A long tip that the maximum width breaks into lines between its words"
+      window 86 x 160, client 86 x 160
+    balloon, TTM_SETMAXTIPWIDTH 80:
+      DrawTextW flags 0xe50 rect 0,0..80,0 -> 0,0..79,90 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..94,142 -> 12,29..94,142 = 90 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 130, client 105 x 130
+    balloon, TTM_SETMAXTIPWIDTH 90:
+      DrawTextW flags 0xe50 rect 0,0..90,0 -> 0,0..79,90 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..94,142 -> 12,29..94,142 = 90 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 130, client 105 x 130
+    balloon, TTM_SETMAXTIPWIDTH 94:
+      DrawTextW flags 0xe50 rect 0,0..94,0 -> 0,0..94,75 = 75 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..109,127 -> 12,29..109,127 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 120 x 115, client 120 x 115
+    balloon, TTM_SETMAXTIPWIDTH 96:
+      DrawTextW flags 0xe50 rect 0,0..96,0 -> 0,0..96,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..111,112 -> 12,29..111,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 122 x 100, client 122 x 100
+    balloon, TTM_SETMAXTIPWIDTH 98:
+      DrawTextW flags 0xe50 rect 0,0..98,0 -> 0,0..96,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..111,112 -> 12,29..111,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 122 x 100, client 122 x 100
+    balloon, TTM_SETMAXTIPWIDTH 100:
+      DrawTextW flags 0xe50 rect 0,0..100,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..114,112 -> 12,29..114,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 125 x 100, client 125 x 100
+    balloon, TTM_SETMAXTIPWIDTH 102:
+      DrawTextW flags 0xe50 rect 0,0..102,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..114,112 -> 12,29..114,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 125 x 100, client 125 x 100
+    balloon, TTM_SETMAXTIPWIDTH 104:
+      DrawTextW flags 0xe50 rect 0,0..104,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..114,112 -> 12,29..114,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 125 x 100, client 125 x 100
+    balloon, TTM_SETMAXTIPWIDTH 110:
+      DrawTextW flags 0xe50 rect 0,0..110,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..114,112 -> 12,29..114,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 125 x 100, client 125 x 100
+    balloon, TTM_SETMAXTIPWIDTH 120:
+      DrawTextW flags 0xe50 rect 0,0..120,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..114,112 -> 12,29..114,112 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 125 x 100, client 125 x 100
+    balloon, TTM_SETMAXTIPWIDTH 150:
+      DrawTextW flags 0xe50 rect 0,0..150,0 -> 0,0..148,45 = 45 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,29..163,97 -> 12,29..163,97 = 45 "A long tip that the maximum width breaks into lines between its words"
+      window 174 x 85, client 174 x 85
+    balloon, TTM_SETMAXTIPWIDTH 200:
+      DrawTextW flags 0xe50 rect 0,0..200,0 -> 0,0..189,30 = 30 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 12,25..204,74 -> 12,25..204,74 = 30 "A long tip that the maximum width breaks into lines between its words"
+      window 215 x 66, client 215 x 66
+    font Segoe UI -12, 15 high; words: space 3; A 8 long 24 tip 14 that 21 the 17 maximum 54 width 30 breaks 34 into 21 lines 24 between 45 its 12 words 32
+    standard, TTM_SETMAXTIPWIDTH 40:
+      DrawTextW flags 0xe50 rect 0,0..40,0 -> 0,0..54,120 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..57,122 -> 2,1..57,122 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..57,122 -> 2,1..57,122 = 120 "A long tip that the maximum width breaks into lines between its words"
+      window 60 x 124, client 58 x 122
+    standard, TTM_SETMAXTIPWIDTH 60:
+      DrawTextW flags 0xe50 rect 0,0..60,0 -> 0,0..60,120 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..63,122 -> 2,1..63,122 = 120 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..63,122 -> 2,1..63,122 = 120 "A long tip that the maximum width breaks into lines between its words"
+      window 66 x 124, client 64 x 122
+    standard, TTM_SETMAXTIPWIDTH 80:
+      DrawTextW flags 0xe50 rect 0,0..80,0 -> 0,0..79,90 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "A long tip that the maximum width breaks into lines between its words"
+      window 85 x 94, client 83 x 92
+    standard, TTM_SETMAXTIPWIDTH 90:
+      DrawTextW flags 0xe50 rect 0,0..90,0 -> 0,0..79,90 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "A long tip that the maximum width breaks into lines between its words"
+      window 85 x 94, client 83 x 92
+    standard, TTM_SETMAXTIPWIDTH 94:
+      DrawTextW flags 0xe50 rect 0,0..94,0 -> 0,0..94,75 = 75 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "A long tip that the maximum width breaks into lines between its words"
+      window 100 x 79, client 98 x 77
+    standard, TTM_SETMAXTIPWIDTH 96:
+      DrawTextW flags 0xe50 rect 0,0..96,0 -> 0,0..96,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..99,62 -> 2,1..99,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..99,62 -> 2,1..99,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 102 x 64, client 100 x 62
+    standard, TTM_SETMAXTIPWIDTH 98:
+      DrawTextW flags 0xe50 rect 0,0..98,0 -> 0,0..96,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..99,62 -> 2,1..99,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..99,62 -> 2,1..99,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 102 x 64, client 100 x 62
+    standard, TTM_SETMAXTIPWIDTH 100:
+      DrawTextW flags 0xe50 rect 0,0..100,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 64, client 103 x 62
+    standard, TTM_SETMAXTIPWIDTH 102:
+      DrawTextW flags 0xe50 rect 0,0..102,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 64, client 103 x 62
+    standard, TTM_SETMAXTIPWIDTH 104:
+      DrawTextW flags 0xe50 rect 0,0..104,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 64, client 103 x 62
+    standard, TTM_SETMAXTIPWIDTH 110:
+      DrawTextW flags 0xe50 rect 0,0..110,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 64, client 103 x 62
+    standard, TTM_SETMAXTIPWIDTH 120:
+      DrawTextW flags 0xe50 rect 0,0..120,0 -> 0,0..99,60 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..102,62 -> 2,1..102,62 = 60 "A long tip that the maximum width breaks into lines between its words"
+      window 105 x 64, client 103 x 62
+    standard, TTM_SETMAXTIPWIDTH 150:
+      DrawTextW flags 0xe50 rect 0,0..150,0 -> 0,0..148,45 = 45 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..151,47 -> 2,1..151,47 = 45 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..151,47 -> 2,1..151,47 = 45 "A long tip that the maximum width breaks into lines between its words"
+      window 154 x 49, client 152 x 47
+    standard, TTM_SETMAXTIPWIDTH 200:
+      DrawTextW flags 0xe50 rect 0,0..200,0 -> 0,0..189,30 = 30 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..192,32 -> 2,1..192,32 = 30 "A long tip that the maximum width breaks into lines between its words"
+      DrawTextW flags 0xa50 rect 2,1..192,32 -> 2,1..192,32 = 30 "A long tip that the maximum width breaks into lines between its words"
+      window 195 x 34, client 193 x 32
+    font Segoe UI -12, 15 high; words: space 3; The 20 quick 29 brown 34 fox 16 jumps 33 over 23 the 17 lazy 20 dog, 24 then 24 over 23 the 17 fence 29 again 29
+    balloon, TTM_SETMAXTIPWIDTH 40:
+      DrawTextW flags 0xe50 rect 0,0..40,0 -> 0,0..40,195 = 195 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..55,247 -> 12,29..55,247 = 180 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 66 x 235, client 66 x 235
+    balloon, TTM_SETMAXTIPWIDTH 60:
+      DrawTextW flags 0xe50 rect 0,0..60,0 -> 0,0..59,120 = 120 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..74,172 -> 12,29..74,172 = 105 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 85 x 160, client 85 x 160
+    balloon, TTM_SETMAXTIPWIDTH 80:
+      DrawTextW flags 0xe50 rect 0,0..80,0 -> 0,0..79,90 = 90 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..94,142 -> 12,29..94,142 = 90 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 105 x 130, client 105 x 130
+    balloon, TTM_SETMAXTIPWIDTH 90:
+      DrawTextW flags 0xe50 rect 0,0..90,0 -> 0,0..89,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..104,127 -> 12,29..104,127 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 115 x 115, client 115 x 115
+    balloon, TTM_SETMAXTIPWIDTH 94:
+      DrawTextW flags 0xe50 rect 0,0..94,0 -> 0,0..94,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..109,127 -> 12,29..109,127 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 120 x 115, client 120 x 115
+    balloon, TTM_SETMAXTIPWIDTH 96:
+      DrawTextW flags 0xe50 rect 0,0..96,0 -> 0,0..94,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..109,127 -> 12,29..109,127 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 120 x 115, client 120 x 115
+    balloon, TTM_SETMAXTIPWIDTH 98:
+      DrawTextW flags 0xe50 rect 0,0..98,0 -> 0,0..98,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..113,127 -> 12,29..113,127 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 124 x 115, client 124 x 115
+    balloon, TTM_SETMAXTIPWIDTH 100:
+      DrawTextW flags 0xe50 rect 0,0..100,0 -> 0,0..100,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..115,112 -> 12,29..115,112 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 126 x 100, client 126 x 100
+    balloon, TTM_SETMAXTIPWIDTH 102:
+      DrawTextW flags 0xe50 rect 0,0..102,0 -> 0,0..101,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..116,112 -> 12,29..116,112 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 127 x 100, client 127 x 100
+    balloon, TTM_SETMAXTIPWIDTH 104:
+      DrawTextW flags 0xe50 rect 0,0..104,0 -> 0,0..103,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..118,112 -> 12,29..118,112 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 129 x 100, client 129 x 100
+    balloon, TTM_SETMAXTIPWIDTH 110:
+      DrawTextW flags 0xe50 rect 0,0..110,0 -> 0,0..108,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..123,112 -> 12,29..123,112 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 134 x 100, client 134 x 100
+    balloon, TTM_SETMAXTIPWIDTH 120:
+      DrawTextW flags 0xe50 rect 0,0..120,0 -> 0,0..111,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..126,112 -> 12,29..126,112 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 137 x 100, client 137 x 100
+    balloon, TTM_SETMAXTIPWIDTH 150:
+      DrawTextW flags 0xe50 rect 0,0..150,0 -> 0,0..149,45 = 45 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,29..164,97 -> 12,29..164,97 = 45 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 175 x 85, client 175 x 85
+    balloon, TTM_SETMAXTIPWIDTH 200:
+      DrawTextW flags 0xe50 rect 0,0..200,0 -> 0,0..193,30 = 30 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 12,25..208,74 -> 12,25..208,74 = 30 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 219 x 66, client 219 x 66
+    font Segoe UI -12, 15 high; words: space 3; The 20 quick 29 brown 34 fox 16 jumps 33 over 23 the 17 lazy 20 dog, 24 then 24 over 23 the 17 fence 29 again 29
+    standard, TTM_SETMAXTIPWIDTH 40:
+      DrawTextW flags 0xe50 rect 0,0..40,0 -> 0,0..40,195 = 195 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..43,197 -> 2,1..43,197 = 195 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..43,197 -> 2,1..43,197 = 195 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 46 x 199, client 44 x 197
+    standard, TTM_SETMAXTIPWIDTH 60:
+      DrawTextW flags 0xe50 rect 0,0..60,0 -> 0,0..59,120 = 120 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..62,122 -> 2,1..62,122 = 120 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..62,122 -> 2,1..62,122 = 120 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 65 x 124, client 63 x 122
+    standard, TTM_SETMAXTIPWIDTH 80:
+      DrawTextW flags 0xe50 rect 0,0..80,0 -> 0,0..79,90 = 90 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..82,92 -> 2,1..82,92 = 90 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 85 x 94, client 83 x 92
+    standard, TTM_SETMAXTIPWIDTH 90:
+      DrawTextW flags 0xe50 rect 0,0..90,0 -> 0,0..89,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..92,77 -> 2,1..92,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..92,77 -> 2,1..92,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 95 x 79, client 93 x 77
+    standard, TTM_SETMAXTIPWIDTH 94:
+      DrawTextW flags 0xe50 rect 0,0..94,0 -> 0,0..94,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 100 x 79, client 98 x 77
+    standard, TTM_SETMAXTIPWIDTH 96:
+      DrawTextW flags 0xe50 rect 0,0..96,0 -> 0,0..94,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..97,77 -> 2,1..97,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 100 x 79, client 98 x 77
+    standard, TTM_SETMAXTIPWIDTH 98:
+      DrawTextW flags 0xe50 rect 0,0..98,0 -> 0,0..98,75 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..101,77 -> 2,1..101,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..101,77 -> 2,1..101,77 = 75 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 104 x 79, client 102 x 77
+    standard, TTM_SETMAXTIPWIDTH 100:
+      DrawTextW flags 0xe50 rect 0,0..100,0 -> 0,0..100,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..103,62 -> 2,1..103,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..103,62 -> 2,1..103,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 106 x 64, client 104 x 62
+    standard, TTM_SETMAXTIPWIDTH 102:
+      DrawTextW flags 0xe50 rect 0,0..102,0 -> 0,0..101,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..104,62 -> 2,1..104,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..104,62 -> 2,1..104,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 107 x 64, client 105 x 62
+    standard, TTM_SETMAXTIPWIDTH 104:
+      DrawTextW flags 0xe50 rect 0,0..104,0 -> 0,0..103,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..106,62 -> 2,1..106,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..106,62 -> 2,1..106,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 109 x 64, client 107 x 62
+    standard, TTM_SETMAXTIPWIDTH 110:
+      DrawTextW flags 0xe50 rect 0,0..110,0 -> 0,0..108,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..111,62 -> 2,1..111,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..111,62 -> 2,1..111,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 114 x 64, client 112 x 62
+    standard, TTM_SETMAXTIPWIDTH 120:
+      DrawTextW flags 0xe50 rect 0,0..120,0 -> 0,0..111,60 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..114,62 -> 2,1..114,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..114,62 -> 2,1..114,62 = 60 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 117 x 64, client 115 x 62
+    standard, TTM_SETMAXTIPWIDTH 150:
+      DrawTextW flags 0xe50 rect 0,0..150,0 -> 0,0..149,45 = 45 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..152,47 -> 2,1..152,47 = 45 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..152,47 -> 2,1..152,47 = 45 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 155 x 49, client 153 x 47
+    standard, TTM_SETMAXTIPWIDTH 200:
+      DrawTextW flags 0xe50 rect 0,0..200,0 -> 0,0..193,30 = 30 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..196,32 -> 2,1..196,32 = 30 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      DrawTextW flags 0xa50 rect 2,1..196,32 -> 2,1..196,32 = 30 "The quick brown fox jumps over the lazy dog, then over the fence again"
+      window 199 x 34, client 197 x 32
+tree custom draw (#1007): 150 x 60 at 10,10
+    one item, CDRF_DODEFAULT:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+    one item, CDRF_NOTIFYITEMDRAW:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+    one item, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, items CDRF_NOTIFYPOSTPAINT:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+    one item, CDRF_SKIPDEFAULT:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x34
+      item 0's label 19,0..47,18: corner 0xffffff
+    three items, the second selected, focused, all notified:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level -2 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0x36 level 150 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+      item 1's label 19,18..62,36: corner 0xd47800
+      item 2's label 38,36..70,54: corner 0xffffff
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level -2 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x24 level 150 -> 0
+    three items, the second selected, not focused:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+      item 1's label 19,18..62,36: corner 0xffffff
+      item 2's label 38,36..70,54: corner 0xffffff
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0
+    three items, the second selected, TVS_SHOWSELALWAYS, not focused:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x1 lParam 101 text 0 back 0xf0f0f0 level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+      item 1's label 19,18..62,36: corner 0xf0f0f0
+      item 2's label 38,36..70,54: corner 0xffffff
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x1 lParam 101 text 0 back 0xf0f0f0 level 0 -> 0
+    three items, the first skipped (CDRF_SKIPDEFAULT):
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x4
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0x36 level 150 -> 0
+      item 0's label 19,0..47,18: corner 0xffffff
+      item 1's label 19,18..62,36: corner 0xffffff
+      item 2's label 38,36..70,54: corner 0xffffff
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x4
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level -2 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x24 level 150 -> 0
+    three items, colours set (text red, back green):
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0
+      item 0's label 19,0..47,18: corner 0xff00
+      item 1's label 19,18..62,36: corner 0xff00
+      item 2's label 38,36..70,54: corner 0xff00
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0
+    three items, colours set, CDRF_NEWFONT:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x2
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0x2
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0x2
+      item 0's label 19,0..47,18: corner 0xff00
+      item 1's label 19,18..62,36: corner 0xff00
+      item 2's label 38,36..70,54: corner 0xff00
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x20
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x2
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0 lParam 101 text 0 back 0xffffff level 0 -> 0x2
+    three items, TVS_FULLROWSELECT, the second selected, focused:
+      NM_CUSTOMDRAW stage 0x1 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 36 150 54 item 2 (spec an item) state 0 lParam 102 text 0 back 0xffffff level 1 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 0 150 60 item -1 (spec 0) state 0 lParam 0 text 0 back 0x36 level 150 -> 0
+      item 0's label 0,0..28,18: corner 0xffffff
+      item 1's label 0,18..43,36: corner 0xd47800
+      item 2's label 19,36..51,54: corner 0xffffff
+     the second item's text changed:
+      NM_CUSTOMDRAW stage 0x1 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x12 level 150 -> 0x30
+      NM_CUSTOMDRAW stage 0x10001 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 0 150 18 item 0 (spec an item) state 0 lParam 100 text 0 back 0xffffff level 0 -> 0
+      NM_CUSTOMDRAW stage 0x10001 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0x10
+      NM_CUSTOMDRAW stage 0x10002 rc 0 18 150 36 item 1 (spec an item) state 0x11 lParam 101 text 0xffffff back 0xd47800 level 0 -> 0
+      NM_CUSTOMDRAW stage 0x2 rc 0 18 150 36 item -1 (spec 0) state 0 lParam 0 text 0 back 0x24 level 150 -> 0
+hover (#1009):
+  standard tip, tool at 150,150..450,350:
+    IDC_ARROW (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 300,250; tip 300,268..331,287, +0,+18 from the pointer
+    IDC_IBEAM (hot spot 8,9, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 2..17): pointer 300,250; tip 300,258..331,277, +0,+8 from the pointer
+    IDC_HAND (hot spot 6,0, mask 32 x 32 and colour; AND 0 in rows 0..23, alpha in rows 0..23, colour in rows 0..23 (32 bpp)): pointer 300,250; tip 300,273..331,292, +0,+23 from the pointer
+    IDC_CROSS (hot spot 16,16, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 4..27): pointer 300,250; tip 300,262..331,281, +0,+12 from the pointer
+    IDC_WAIT (hot spot 16,16, mask 32 x 32 and colour; AND 0 in rows 5..26, alpha in rows 5..26, colour in rows 6..25 (32 bpp)): pointer 300,250; tip 300,261..331,280, +0,+11 from the pointer
+    IDC_APPSTARTING (hot spot 0,8, mask 32 x 32 and colour; AND 0 in rows 0..26, alpha in rows 0..26, colour in rows 1..26 (32 bpp)): pointer 300,250; tip 300,268..331,287, +0,+18 from the pointer
+    IDC_NO (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..15, alpha in rows 0..15, colour in rows 0..15 (32 bpp)): pointer 300,250; tip 300,257..331,276, +0,+7 from the pointer
+    IDC_SIZEALL (hot spot 11,11, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 300,261..331,280, +0,+11 from the pointer
+    IDC_SIZENS (hot spot 4,11, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 300,261..331,280, +0,+11 from the pointer
+    IDC_SIZEWE (hot spot 11,4, mask 32 x 32 and colour; AND 0 in rows 0..8, alpha in rows 0..8, colour in rows 0..8 (32 bpp)): pointer 300,250; tip 300,255..331,274, +0,+5 from the pointer
+    IDC_SIZENWSE (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..16, alpha in rows 0..16, colour in rows 0..16 (32 bpp)): pointer 300,250; tip 300,259..331,278, +0,+9 from the pointer
+    IDC_SIZENESW (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..16, alpha in rows 0..16, colour in rows 0..16 (32 bpp)): pointer 300,250; tip 300,258..331,277, +0,+8 from the pointer
+    IDC_UPARROW (hot spot 4,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 300,250; tip 300,268..331,287, +0,+18 from the pointer
+    IDC_HELP (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 300,273..331,292, +0,+23 from the pointer
+    IDC_ARROW at 151,151 (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 151,151; tip 151,169..182,188, +0,+18 from the pointer
+    IDC_ARROW at 449,349 (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 449,349; tip 449,367..480,386, +0,+18 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,259..331,278, +0,+9 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..24, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,274..331,293, +0,+24 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..31, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,281..331,300, +0,+31 from the pointer
+    made 32 x 32, hot spot 0,5, AND rows 0..9, XOR rows 0..-1 (hot spot 0,5, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,254..331,273, +0,+4 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 5..14, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 5..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,264..331,283, +0,+14 from the pointer
+    made 32 x 32, hot spot 3,12, AND rows 0..19, XOR rows 0..-1 (hot spot 3,12, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,257..331,276, +0,+7 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..0, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,250..331,269, +0,+0 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..-1, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows -1..-1): pointer 300,250; no tip
+    made 32 x 32, hot spot 0,31, AND rows 0..31, XOR rows 0..-1 (hot spot 0,31, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; no tip
+    made 48 x 48, hot spot 0,0, AND rows 0..39, XOR rows 0..-1 (hot spot 0,0, mask 48 x 96 monochrome; AND 0 in rows 0..47, XOR 1 in rows -1..-1): pointer 300,250; tip 300,289..331,308, +0,+39 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..15, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 300,266..331,285, +0,+16 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..7, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 300,258..331,277, +0,+8 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..0, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 300,251..331,270, +0,+1 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..-1, XOR rows 0..11 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 0..11): pointer 300,250; tip 300,261..331,280, +0,+11 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 10..19 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows 10..19): pointer 300,250; tip 300,269..331,288, +0,+19 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 0..19 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows 0..19): pointer 300,250; tip 300,269..331,288, +0,+19 from the pointer
+    made 32 x 32, hot spot 0,2, AND rows 0..0, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; no tip
+    made 32 x 32, hot spot 0,2, AND rows 0..2, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; no tip
+    made 32 x 32, hot spot 0,2, AND rows 0..3, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 300,251..331,270, +0,+1 from the pointer
+    made 64 x 64, hot spot 0,0, AND rows 0..49, XOR rows 0..-1 (hot spot 0,0, mask 64 x 128 monochrome; AND 0 in rows 0..63, XOR 1 in rows -1..-1): pointer 300,250; tip 300,281..331,300, +0,+31 from the pointer
+  balloon tip, tool at 150,150..450,350:
+    IDC_ARROW (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_IBEAM (hot spot 8,9, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 2..17): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_HAND (hot spot 6,0, mask 32 x 32 and colour; AND 0 in rows 0..23, alpha in rows 0..23, colour in rows 0..23 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_CROSS (hot spot 16,16, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 4..27): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_WAIT (hot spot 16,16, mask 32 x 32 and colour; AND 0 in rows 5..26, alpha in rows 5..26, colour in rows 6..25 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_APPSTARTING (hot spot 0,8, mask 32 x 32 and colour; AND 0 in rows 0..26, alpha in rows 0..26, colour in rows 1..26 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_NO (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..15, alpha in rows 0..15, colour in rows 0..15 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_SIZEALL (hot spot 11,11, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_SIZENS (hot spot 4,11, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_SIZEWE (hot spot 11,4, mask 32 x 32 and colour; AND 0 in rows 0..8, alpha in rows 0..8, colour in rows 0..8 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_SIZENWSE (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..16, alpha in rows 0..16, colour in rows 0..16 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_SIZENESW (hot spot 8,8, mask 32 x 32 and colour; AND 0 in rows 0..16, alpha in rows 0..16, colour in rows 0..16 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_UPARROW (hot spot 4,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_HELP (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..22, alpha in rows 0..22, colour in rows 0..22 (32 bpp)): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    IDC_ARROW at 151,151 (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 151,151; tip 135,105..186,151, -16,-46 from the pointer
+    IDC_ARROW at 449,349 (hot spot 0,0, mask 32 x 32 and colour; AND 0 in rows 0..18, alpha in rows 0..18, colour in rows 0..18 (32 bpp)): pointer 449,349; tip 433,303..484,349, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..24, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..31, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,5, AND rows 0..9, XOR rows 0..-1 (hot spot 0,5, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 5..14, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 5..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 3,12, AND rows 0..19, XOR rows 0..-1 (hot spot 3,12, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..0, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..-1, XOR rows 0..-1 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,31, AND rows 0..31, XOR rows 0..-1 (hot spot 0,31, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 48 x 48, hot spot 0,0, AND rows 0..39, XOR rows 0..-1 (hot spot 0,0, mask 48 x 96 monochrome; AND 0 in rows 0..47, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..15, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..7, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 16 x 16, hot spot 0,0, AND rows 0..0, XOR rows 0..-1 (hot spot 0,0, mask 16 x 32 monochrome; AND 0 in rows 0..15, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..-1, XOR rows 0..11 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 32..31, XOR 1 in rows 0..11): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 10..19 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows 10..19): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,0, AND rows 0..9, XOR rows 0..19 (hot spot 0,0, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows 0..19): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,2, AND rows 0..0, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,2, AND rows 0..2, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 32 x 32, hot spot 0,2, AND rows 0..3, XOR rows 0..-1 (hot spot 0,2, mask 32 x 64 monochrome; AND 0 in rows 0..31, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+    made 64 x 64, hot spot 0,0, AND rows 0..49, XOR rows 0..-1 (hot spot 0,0, mask 64 x 128 monochrome; AND 0 in rows 0..63, XOR 1 in rows -1..-1): pointer 300,250; tip 284,204..335,250, -16,-46 from the pointer
+done
