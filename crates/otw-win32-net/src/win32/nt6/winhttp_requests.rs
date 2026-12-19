@@ -450,6 +450,7 @@ fn settings(handles: &Handles, handle: u32, request: &Request) -> Settings {
         program: String::new(),
         follow_redirects: follow,
         proxy_authorization: None,
+        connect: client::ConnectStyle::WinHttp,
     }
 }
 

@@ -129,6 +129,25 @@ pub struct Settings {
     /// requests it is sent), when the program gave credentials for it
     /// (WinHTTP, #641).
     pub proxy_authorization: Option<String>,
+    /// How a tunnel is asked for.
+    pub connect: ConnectStyle,
+}
+
+/// A tunnel's CONNECT as WinHTTP or WinINet sends it (measured,
+/// `scripts/windows-oracle/auth651.c` and `auth1005.cpp`, #1023).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ConnectStyle {
+    /// HTTP/1.1 with Host (and Proxy-Authorization).
+    #[default]
+    WinHttp,
+    /// HTTP/1.0 with the session's User-Agent, Host, `Content-Length: 0`,
+    /// `Proxy-Connection: Keep-Alive` and, for a request that is not to
+    /// come from a cache, `Pragma: no-cache`. The proxy's connection is
+    /// used again only when its 407 says `Keep-Alive` (in Connection or
+    /// Proxy-Connection): HTTP/1.0's rule, whatever version the proxy
+    /// answers in (measured: an HTTP/1.1 407 without it, each step of
+    /// NTLM on a connection of its own; with it, all on one).
+    WinInet { user_agent: Option<String>, no_cache: bool },
 }
 
 impl Default for Settings {
@@ -141,6 +160,7 @@ impl Default for Settings {
             program: String::new(),
             follow_redirects: true,
             proxy_authorization: None,
+            connect: ConnectStyle::WinHttp,
         }
     }
 }
@@ -230,6 +250,43 @@ pub fn keeps_alive(head: &ResponseHead) -> bool {
     if head.version.eq_ignore_ascii_case("HTTP/1.0") { says("keep-alive") } else { !says("close") }
 }
 
+/// Whether a proxy's answer to a CONNECT leaves its connection open: as
+/// any answer for WinHTTP's HTTP/1.1 CONNECT; for WinINet's HTTP/1.0
+/// one only when it says `keep-alive` (#1023).
+fn tunnel_kept(head: &ResponseHead, style: &ConnectStyle) -> bool {
+    match style {
+        ConnectStyle::WinHttp => keeps_alive(head),
+        ConnectStyle::WinInet { .. } => keeps_alive(&ResponseHead { version: "HTTP/1.0".into(), ..head.clone() }),
+    }
+}
+
+/// A CONNECT's bytes for `authority`, in `style`.
+fn connect_bytes(authority: &str, style: &ConnectStyle, authorization: Option<&str>) -> Vec<u8> {
+    let mut headers = Headers::default();
+    let version = match style {
+        ConnectStyle::WinHttp => {
+            headers.set("Host", authority);
+            "HTTP/1.1"
+        }
+        ConnectStyle::WinInet { user_agent, no_cache } => {
+            if let Some(agent) = user_agent {
+                headers.set("User-Agent", agent);
+            }
+            headers.set("Host", authority);
+            headers.set("Content-Length", "0");
+            headers.set("Proxy-Connection", "Keep-Alive");
+            if *no_cache {
+                headers.set("Pragma", "no-cache");
+            }
+            "HTTP/1.0"
+        }
+    };
+    if let Some(authorization) = authorization {
+        headers.set("Proxy-Authorization", authorization);
+    }
+    http::request_bytes("CONNECT", authority, version, &headers, &[])
+}
+
 /// A connection for a request to `url`. Through an http proxy an https
 /// request goes in a CONNECT tunnel, and so does a plain one that
 /// `tunnel`s: a WebSocket's upgrade (#652), which a proxy forwarding
@@ -261,12 +318,7 @@ fn connect(url: &HttpUrl, settings: &Settings, tunnel: bool, kept: Option<Kept>)
 /// connection to the proxy.
 fn open_tunnel(mut wire: Box<dyn Wire>, url: &HttpUrl, settings: &Settings) -> Result<Opened, u32> {
     let authority = format!("{}:{}", url.host, url.port);
-    let mut headers = Headers::default();
-    headers.set("Host", &authority);
-    if let Some(authorization) = &settings.proxy_authorization {
-        headers.set("Proxy-Authorization", authorization);
-    }
-    wire.send(&http::request_bytes("CONNECT", &authority, "HTTP/1.1", &headers, &[]))?;
+    wire.send(&connect_bytes(&authority, &settings.connect, settings.proxy_authorization.as_deref()))?;
     let (head, rest) = read_head(&mut wire)?;
     if head.status == 407 {
         return Ok(Opened::Refused(head, wire, rest));
@@ -380,7 +432,7 @@ pub fn exchange_kept(mut request: Request, settings: &Settings, mut kept: Option
             Opened::Refused(head, wire, rest) => {
                 // The proxy's 407, as the response (its body read as any).
                 let framing = Framing::of("CONNECT", &head);
-                let reuse = (keeps_alive(&head) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy: true, tunnel_pending: true, target: target_of(&request.url) });
+                let reuse = (tunnel_kept(&head, &settings.connect) && !matches!(framing, Framing::UntilClose)).then(|| Reuse { via_proxy: true, tunnel_pending: true, target: target_of(&request.url) });
                 let mut body = Body { wire: Some(wire), framing, raw: rest, decoded: VecDeque::new(), ended: false, reuse };
                 body.decode_raw()?;
                 return Ok(Response { head, url: request.url, body, server_certificate: None });

@@ -18,7 +18,9 @@
 //! NTLM's three messages go over one connection: the client's first
 //! message, the challenge in the 401 (or 407) on the same connection, the
 //! client's answer on it again (for a proxy's tunnel, the CONNECT sent
-//! three times). Over https NTLM's
+//! three times; WinINet's HTTP/1.0 CONNECT keeps the proxy's connection
+//! only when its 407 says Keep-Alive, else each step goes on a new one,
+//! as on Windows: `client::ConnectStyle`, #1023). Over https NTLM's
 //! AUTHENTICATE carries the server certificate's channel bindings
 //! (#1024). Negotiate is answered with raw NTLM messages under the
 //! `Negotiate` scheme, which is what Windows sends with a name and

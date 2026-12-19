@@ -42,6 +42,8 @@ const ERROR_INTERNET_INCORRECT_HANDLE_TYPE: u32 = errors::INCORRECT_HANDLE_TYPE;
 const FLAG_SECURE: u32 = 0x0080_0000;
 const FLAG_NO_AUTO_REDIRECT: u32 = 0x0020_0000;
 const FLAG_PRAGMA_NOCACHE: u32 = 0x100;
+/// INTERNET_FLAG_RELOAD.
+const FLAG_RELOAD: u32 = 0x8000_0000;
 /// INTERNET_OPTION_*.
 const OPTION_CALLBACK: u32 = 1;
 const OPTION_CONNECT_TIMEOUT: u32 = 2;
@@ -213,9 +215,9 @@ fn timeout(value: Option<u32>, default: Duration) -> Duration {
 
 /// What a request's connection is made with.
 fn settings(handles: &handles::Handles, handle: u32, request: &Request) -> Settings {
-    let proxy = match handles.get(request.session).map(|e| &e.item) {
-        Some(Item::Session(session)) => session.proxy.clone(),
-        _ => Proxy::Direct,
+    let (proxy, agent) = match handles.get(request.session).map(|e| &e.item) {
+        Some(Item::Session(session)) => (session.proxy.clone(), (!session.agent.is_empty()).then(|| session.agent.clone())),
+        _ => (Proxy::Direct, None),
     };
     let security = handles.option(handle, OPTION_SECURITY_FLAGS).unwrap_or(0);
     Settings {
@@ -229,6 +231,9 @@ fn settings(handles: &handles::Handles, handle: u32, request: &Request) -> Setti
         program: String::new(),
         follow_redirects: request.flags & FLAG_NO_AUTO_REDIRECT == 0,
         proxy_authorization: None,
+        // WinINet's CONNECT (#1023): measured with INTERNET_FLAG_RELOAD,
+        // whose requests through a proxy say `Pragma: no-cache`.
+        connect: client::ConnectStyle::WinInet { user_agent: agent, no_cache: request.flags & (FLAG_RELOAD | FLAG_PRAGMA_NOCACHE) != 0 },
     }
 }
 
@@ -1416,6 +1421,31 @@ mod tests {
         assert_eq!(per_connection(&settings, 1), Some(OptionValue::Number(15)));
         assert_eq!(per_connection(&settings, 10), Some(OptionValue::Number(15)));
         assert_eq!(per_connection(&settings, 5), Some(OptionValue::Number(3)));
+    }
+
+    #[test]
+    fn a_tunnel_is_asked_for_as_wininet_does() {
+        // #1023: HTTP/1.0 with the session's agent, Pragma for a request
+        // not to come from a cache.
+        let mut handles = handles::Handles::default();
+        let session = handles.add(Item::Session(Session { agent: "probe".into(), proxy: Proxy::Direct, flags: 0, callback: 0 }), 0);
+        let request = |flags| Request {
+            connect: None,
+            session,
+            verb: "GET".into(),
+            url: HttpUrl::parse("https://example.invalid/").unwrap(),
+            version: "HTTP/1.1".into(),
+            headers: Headers::default(),
+            flags,
+            stage: Stage::Opened,
+            proxy_user: String::new(),
+            proxy_password: String::new(),
+        };
+        for (flags, no_cache) in [(0, false), (FLAG_RELOAD, true), (FLAG_PRAGMA_NOCACHE, true)] {
+            let handle = handles.add(Item::Request(request(flags)), 0);
+            let Some(Item::Request(r)) = handles.get(handle).map(|e| &e.item) else { unreachable!() };
+            assert_eq!(settings(&handles, handle, r).connect, client::ConnectStyle::WinInet { user_agent: Some("probe".into()), no_cache });
+        }
     }
 
     #[test]

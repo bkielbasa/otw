@@ -47,6 +47,9 @@ struct Script {
     /// NegTokenResp (the final one with the server's mechListMIC), 2
     /// answered with a raw CHALLENGE, 3 as 1 with a wrong mechListMIC.
     spnego: u8,
+    /// Headers every 401 or 407 has besides the challenge (a proxy's
+    /// `Proxy-Connection: Keep-Alive`).
+    keep: &'static str,
 }
 
 struct TestServer {
@@ -100,7 +103,8 @@ fn respond(script: &Script, request: &str) -> (Vec<u8>, bool) {
     };
     let denied = |extra: String, close: bool| -> (Vec<u8>, bool) {
         let connection = if close { "Connection: close\r\n" } else { "" };
-        (format!("HTTP/1.1 {deny}\r\n{extra}{connection}Content-Length: 6\r\n\r\ndenied").into_bytes(), close)
+        let keep = script.keep;
+        (format!("HTTP/1.1 {deny}\r\n{extra}{keep}{connection}Content-Length: 6\r\n\r\ndenied").into_bytes(), close)
     };
     let Some(answer) = seen.header(if script.proxy { "Proxy-Authorization" } else { "Authorization" }) else {
         return denied(script.challenge.to_string(), script.close);
@@ -227,7 +231,7 @@ fn start_tls(script: Script) -> TestServer {
 }
 
 fn server(challenge: &'static str) -> TestServer {
-    start(Script { challenge, proxy: false, close: false, spnego: 0 })
+    start(Script { challenge, proxy: false, close: false, spnego: 0, keep: "" })
 }
 
 fn get(server: &TestServer, path: &str) -> client::Request {
@@ -363,7 +367,7 @@ fn nothing_to_answer_with_leaves_the_401() {
 
 #[test]
 fn a_server_closing_after_its_401_gets_the_next_message_on_a_new_connection() {
-    let s = start(Script { challenge: "WWW-Authenticate: NTLM\r\n", proxy: false, close: true, spnego: 0 });
+    let s = start(Script { challenge: "WWW-Authenticate: NTLM\r\n", proxy: false, close: true, spnego: 0, keep: "" });
     let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
     assert_eq!(status, 200);
     assert_ne!(seen[0].connection, seen[1].connection);
@@ -380,7 +384,7 @@ fn proxy_side() -> Side {
 
 #[test]
 fn a_proxy_gets_ntlm_on_its_connection() {
-    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n", proxy: true, close: false, spnego: 0 });
+    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\n", proxy: true, close: false, spnego: 0, keep: "" });
     let request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid/p").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
     let (status, seen) = run(&p, request, through(&p), &side(None), &proxy_side());
     assert_eq!(status, 200);
@@ -391,7 +395,7 @@ fn a_proxy_gets_ntlm_on_its_connection() {
 #[test]
 fn a_proxy_tunnel_is_asked_for_three_times_on_one_connection() {
     // As Windows did for https: the CONNECT, with NTLM's two messages.
-    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\n", proxy: true, close: false, spnego: 0 });
+    let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\n", proxy: true, close: false, spnego: 0, keep: "" });
     let mut request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid:8080/ws").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
     request.headers.set("Upgrade", "websocket");
     request.headers.set("Connection", "Upgrade");
@@ -401,6 +405,30 @@ fn a_proxy_tunnel_is_asked_for_three_times_on_one_connection() {
     assert!(seen[..3].iter().all(|s| s.text.starts_with("CONNECT example.invalid:8080 ") && s.connection == seen[0].connection), "{seen:?}");
     assert_eq!(answers(&seen[..3], "Proxy-Authorization"), ["", "NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
     assert!(seen[3].text.starts_with("GET /ws HTTP/1.1"), "{seen:?}");
+}
+
+#[test]
+fn wininets_tunnel_keeps_the_proxys_connection_only_when_it_says_keep_alive() {
+    // Measured (#1023): WinINet's CONNECT is HTTP/1.0 with its own
+    // headers; after a 407 that does not say Keep-Alive it opens a new
+    // connection for NTLM's next step, after one that does (either
+    // header) it goes on on the same one.
+    let wininet = |p: &TestServer| Settings { connect: client::ConnectStyle::WinInet { user_agent: Some("auth1005".into()), no_cache: true }, ..through(p) };
+    for (keep, connections) in [("", 3), ("Proxy-Connection: Keep-Alive\r\n", 1), ("Connection: Keep-Alive\r\n", 1)] {
+        let p = start(Script { challenge: "Proxy-Authenticate: NTLM\r\n", proxy: true, close: false, spnego: 0, keep });
+        let mut request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid:8080/ws").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
+        request.headers.set("Upgrade", "websocket");
+        request.headers.set("Connection", "Upgrade");
+        let (status, seen) = run(&p, request, wininet(&p), &side(None), &proxy_side());
+        assert_eq!((status, seen.len()), (101, 4), "{keep:?}: {seen:?}");
+        assert_eq!(answers(&seen[..3], "Proxy-Authorization"), ["", "NTLM TlRMTVNTUAABAAAA", "NTLM TlRMTVNTUAADAAAA"]);
+        let mut used: Vec<usize> = seen[..3].iter().map(|s| s.connection).collect();
+        used.dedup();
+        assert_eq!(used.len(), connections, "{keep:?}: {seen:?}");
+        assert_eq!(seen[3].connection, seen[2].connection, "the tunnel is the last CONNECT's");
+        assert_eq!(seen[0].text, "CONNECT example.invalid:8080 HTTP/1.0\r\nUser-Agent: auth1005\r\nHost: example.invalid:8080\r\nContent-Length: 0\r\nProxy-Connection: Keep-Alive\r\nPragma: no-cache\r\n\r\n");
+        assert!(seen[2].text.contains("\r\nPragma: no-cache\r\nProxy-Authorization: NTLM TlRMTVNTUAAD"), "{seen:?}");
+    }
 }
 
 #[test]
@@ -425,7 +453,7 @@ fn negotiate_with_default_credentials_goes_in_spnego() {
     // computer and its workgroup, then a NegTokenResp with the
     // AUTHENTICATE and a mechListMIC; the server's final
     // accept-completed is taken.
-    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 1 });
+    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 1, keep: "" });
     let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &logged_on(), &side(None));
     assert_eq!((status, seen.len()), (200, 3), "{seen:?}");
     let first = seen[1].header("Authorization").unwrap();
@@ -434,12 +462,12 @@ fn negotiate_with_default_credentials_goes_in_spnego() {
     assert!(seen[2].header("Authorization").unwrap().starts_with("Negotiate oYIB"), "{seen:?}");
     assert!(seen.iter().all(|x| x.connection == seen[0].connection), "one connection: {seen:?}");
     // Offered with NTLM behind it, still Negotiate (measured).
-    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\nWWW-Authenticate: NTLM\r\n", proxy: false, close: false, spnego: 1 });
+    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\nWWW-Authenticate: NTLM\r\n", proxy: false, close: false, spnego: 1, keep: "" });
     let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &logged_on(), &side(None));
     assert_eq!((status, seen.len()), (200, 3), "{seen:?}");
     // To a proxy, raw NTLM under Negotiate, whatever the proxy speaks
     // (measured: WinHTTP and WinINet alike).
-    let p = start(Script { challenge: "Proxy-Authenticate: Negotiate\r\n", proxy: true, close: false, spnego: 1 });
+    let p = start(Script { challenge: "Proxy-Authenticate: Negotiate\r\n", proxy: true, close: false, spnego: 1, keep: "" });
     let request = client::Request { verb: "GET".into(), url: HttpUrl::parse("http://example.invalid/p").unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
     let to_proxy = Side { spnego: false, ..logged_on() };
     let (status, seen) = run(&p, request, through(&p), &side(None), &to_proxy);
@@ -485,7 +513,7 @@ fn the_servers_mechlistmic_right_or_wrong_the_request_goes_on() {
     // Measured (#1024): WinHTTP gives the program the 200 whether the
     // server's final NegTokenResp signs the mechTypes rightly or not.
     for spnego in [1, 3] {
-        let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego });
+        let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego, keep: "" });
         let (response, _) = exchange_used(get(&s, "/"), Settings::default(), &logged_on(), &side(None)).unwrap();
         assert_eq!(response.head.status, 200, "spnego {spnego}");
         let token = base64_decode(response.head.headers.get("WWW-Authenticate").unwrap().strip_prefix("Negotiate ").unwrap()).unwrap();
@@ -514,7 +542,7 @@ fn over_https_ntlm_binds_the_servers_certificate_and_names_the_host() {
     let lenient = Settings { lenience: crate::win32::inet::tls::Lenience::from_flags(0x100, 0), ..Settings::default() };
     let bound = ntlm::channel_bindings(include_bytes!("testdata/server.der"));
     for (secure, spnego) in [(true, 0), (true, 1), (false, 0)] {
-        let script = Script { challenge: if spnego == 1 { "WWW-Authenticate: Negotiate\r\n" } else { "WWW-Authenticate: NTLM\r\n" }, proxy: false, close: false, spnego };
+        let script = Script { challenge: if spnego == 1 { "WWW-Authenticate: Negotiate\r\n" } else { "WWW-Authenticate: NTLM\r\n" }, proxy: false, close: false, spnego, keep: "" };
         let s = if secure { start_tls(script) } else { start(script) };
         let scheme = if secure { "https" } else { "http" };
         let request = client::Request { verb: "GET".into(), url: HttpUrl::parse(&format!("{scheme}://localhost:{}/", s.port)).unwrap(), version: "HTTP/1.1".into(), headers: Headers::default(), body: Vec::new() };
@@ -536,7 +564,7 @@ fn over_https_ntlm_binds_the_servers_certificate_and_names_the_host() {
 fn a_raw_challenge_to_spnego_leaves_the_401() {
     // Measured: WinHTTP does not go on when the NegTokenInit is answered
     // with a raw CHALLENGE; the program gets the 401.
-    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 2 });
+    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 2, keep: "" });
     let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &logged_on(), &side(None));
     assert_eq!((status, seen.len()), (401, 2), "{seen:?}");
 }
@@ -550,7 +578,7 @@ fn ntlm_with_default_credentials_names_the_computer_and_a_name_and_password_go_r
     assert_eq!(seen[1].header("Authorization").unwrap(), expected);
     // Negotiate with a name and password: raw NTLM, the bare NEGOTIATE
     // (#651), whatever the server speaks.
-    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 1 });
+    let s = start(Script { challenge: "WWW-Authenticate: Negotiate\r\n", proxy: false, close: false, spnego: 1, keep: "" });
     let (status, seen) = run(&s, get(&s, "/"), Settings::default(), &side(options()), &side(None));
     assert_eq!(status, 200);
     assert_eq!(seen[1].header("Authorization").unwrap(), format!("Negotiate {}", crate::win32::hash::base64(&ntlm::negotiate())));
