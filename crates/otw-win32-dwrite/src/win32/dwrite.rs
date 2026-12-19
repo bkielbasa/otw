@@ -1199,9 +1199,12 @@ fn glyph_image_formats(data: &fonts::FaceData, glyph: u16) -> u32 {
 /// windows-oracle run 50471923468: `dwrite/testdata/dwgdi-windows.txt`).
 /// `design`: the advance the size-independent measuring has (a variable
 /// font's instance's, or a height), used scaled and rounded where
-/// `fitted` is false. GDI_NATURAL has the widths of GDI's
-/// CLEARTYPE_NATURAL_QUALITY (`FaceData::natural_advance`, #903: all of
-/// Windows' for the fonts with instructions).
+/// `fitted` is false. GDI_NATURAL's is the design width scaled to 64ths
+/// of a pixel and rounded up from 30 64ths, as GDI's
+/// CLEARTYPE_NATURAL_QUALITY rounds a font with instructions
+/// (`FaceData::natural_advance`, #903), but in every font: Selawik, which
+/// has none and which GDI rounds from 32, too (#967; the same run's `n`
+/// lines: all 50065 but DejaVu Sans' X at 24, 17 for its 16.44, as GDI).
 pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem: f32, natural: bool, fitted: bool) -> i32 {
     let whole = (ppem + 0.5).floor();
     if ppem.is_nan() || !(1.0..=32767.0).contains(&whole) || data.units_per_em == 0 {
@@ -1210,7 +1213,10 @@ pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem:
     let units = f32::from(data.units_per_em);
     let pixels = match (fitted, natural) {
         (true, false) => data.device_advance(whole as i32, glyph),
-        (true, true) => data.natural_advance(whole, glyph),
+        (true, true) => {
+            let sixty_fourths = (f64::from(data.horizontal(glyph).0) * f64::from(whole) * 64.0 / f64::from(data.units_per_em) + 0.5).floor() as i64;
+            ((sixty_fourths + 34) >> 6) as i32
+        }
         (false, _) => (design as f32 * whole / units).round() as i32,
     };
     (pixels as f32 * units / whole + 0.5).floor() as i32
@@ -4394,6 +4400,42 @@ mod tests {
             }
         }
         assert_eq!(checked, 17 * 31 * 95);
+    }
+
+    /// GDI_NATURAL's advances (#967): the `n` lines of the same run, `n =
+    /// c` where they are GDI_CLASSIC's.
+    #[test]
+    fn gdi_natural_advances_are_windows() {
+        let (mut data, mut ppem, mut classic, mut checked, mut wrong) = (None, 0.0f32, String::new(), 0, Vec::new());
+        for line in include_str!("dwrite/testdata/dwgdi-windows.txt").lines() {
+            let mut words = line.split(' ');
+            match words.next() {
+                Some("font") => data = Some(fonts::FaceData::parse(std::sync::Arc::new(committed_font(words.next().unwrap())), 0)),
+                Some("size") => ppem = words.map(|w| w.parse::<f32>().unwrap()).product(),
+                Some("c") => classic = line[2..].to_string(),
+                Some("n") => {
+                    let data = data.as_ref().unwrap();
+                    let values = if line == "n = c" { classic.clone() } else { line[2..].to_string() };
+                    for (code, word) in (0x20u32..).zip(values.split(' ')) {
+                        let glyph = data.glyph_index(code);
+                        let ours = gdi_advance(data, glyph, data.glyph_metrics(glyph)[1], ppem, true, true);
+                        let same = match word.strip_prefix('d') {
+                            Some(units) => ours == units.parse::<i32>().unwrap(),
+                            None => (ours as f32 * ppem / f32::from(data.units_per_em) - word.parse::<f32>().unwrap()).abs() < 0.0025,
+                        };
+                        if !same {
+                            wrong.push(format!("U+{code:04X} at {ppem}: {ours}, Windows {word}"));
+                        }
+                        checked += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(checked, 17 * 31 * 95);
+        // DejaVu Sans' X at 24, as GDI's CLEARTYPE_NATURAL_QUALITY
+        // (`ttfont/advance_tests.rs`).
+        assert_eq!(wrong, ["U+0058 at 24: 1365, Windows d1451"]);
     }
 
     /// A 64-bit caller with FLOAT arguments in XMM registers.

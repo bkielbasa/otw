@@ -989,8 +989,9 @@ impl FaceData {
     }
 
     /// The glyph's width in pixels at `ppem` pixels per em as GDI's
-    /// CLEARTYPE_NATURAL_QUALITY measures it, and DirectWrite's
-    /// GDI_NATURAL (#903): the design width scaled to 64ths of a pixel,
+    /// CLEARTYPE_NATURAL_QUALITY measures it (#903; DirectWrite's
+    /// GDI_NATURAL rounds every font as one with instructions, #967): the
+    /// design width scaled to 64ths of a pixel,
     /// which a font with instructions rounds up from 30 64ths and a font
     /// without them (Selawik) from 32. Measured on Windows for the 17
     /// faces OTW ships at 46 heights (`ttfont/testdata/

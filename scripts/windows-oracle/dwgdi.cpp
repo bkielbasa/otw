@@ -19,7 +19,9 @@
 //   n N N N ...                         (GDI_NATURAL, the same)
 //   n = c
 //   box C|N LEFT,TOP,RIGHT,BOTTOM ...   (the side bearings, in design
-//                                        units; -16 only)
+//                                        units; -16 only, every size when
+//                                        run as `dwgdi.exe FONTS boxes`,
+//                                        #967)
 #include <windows.h>
 #include <dwrite.h>
 #include <stdio.h>
@@ -29,6 +31,8 @@
 #define FIRST 0x20
 #define LAST 0x7E
 #define COUNT (LAST - FIRST + 1)
+
+static bool every_box = false;
 
 static const wchar_t* FILES[] = {
     L"DejaVuSans.ttf", L"DejaVuSans-Bold.ttf", L"DejaVuSans-Oblique.ttf", L"DejaVuSerif.ttf", L"DejaVuSansMono.ttf",
@@ -59,19 +63,19 @@ static void line(const char* tag, IDWriteFontFace* face, const UINT16* glyphs, f
         *out = now;
     if (natural && out && *out == now) {
         printf("n = c\n");
-        return;
+    } else {
+        printf("%s", tag);
+        for (int i = 0; i < COUNT; i++) {
+            double pixels = (double)metrics[i].advanceWidth * em * ppd / upem;
+            double whole = (double)(long long)(pixels + 0.5);
+            if (pixels - whole < 0.002 && whole - pixels < 0.002)
+                printf(" %d", (int)whole);
+            else
+                printf(" d%u", metrics[i].advanceWidth);
+        }
+        printf("\n");
     }
-    printf("%s", tag);
-    for (int i = 0; i < COUNT; i++) {
-        double pixels = (double)metrics[i].advanceWidth * em * ppd / upem;
-        double whole = (double)(long long)(pixels + 0.5);
-        if (pixels - whole < 0.002 && whole - pixels < 0.002)
-            printf(" %d", (int)whole);
-        else
-            printf(" d%u", metrics[i].advanceWidth);
-    }
-    printf("\n");
-    if (em == 16 && ppd == 1) {
+    if (every_box || (em == 16 && ppd == 1)) {
         printf("box %s", natural ? "N" : "C");
         for (int i = 0; i < COUNT; i++)
             printf(" %d,%d,%d,%d", metrics[i].leftSideBearing, metrics[i].topSideBearing, metrics[i].rightSideBearing, metrics[i].bottomSideBearing);
@@ -84,6 +88,7 @@ int wmain(int argc, wchar_t** argv) {
         printf("usage: dwgdi FONTS\n");
         return 2;
     }
+    every_box = argc > 2 && wcscmp(argv[2], L"boxes") == 0;
     IDWriteFactory* factory = nullptr;
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED, __uuidof(IDWriteFactory), (IUnknown**)&factory))) {
         printf("no factory\n");
