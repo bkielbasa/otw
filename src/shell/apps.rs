@@ -12,7 +12,8 @@
 //! Default apps: the web browser links open with (the browsers registered
 //! for `http`, `win32::userchoice::browsers`), and for each kind of file
 //! some program opens, which one the user wants (`win32::assoc`: their
-//! UserChoice).
+//! UserChoice). The kinds of picture are always there, with the shell's
+//! picture viewer among their choices (#1031).
 //!
 //! Startup apps: what starts when the user logs on (`super::startup`: the
 //! Run keys, the Startup folders), each with a switch kept where Windows
@@ -728,6 +729,20 @@ impl Page {
     }
 }
 
+/// Default apps' row of files of `ext`: the program that opens them
+/// (`current`, if there) and the programs that could (`choices`); for a
+/// kind of picture, the shell's picture viewer among the choices, last,
+/// and the one that opens them when the user chose it or no program does.
+pub fn picture_viewer_offered(ext: &str, hkcu: &str, current: Option<Handler>, mut choices: Vec<Handler>) -> Kind {
+    if !assoc::is_picture(ext) {
+        return Kind { ext: ext.to_string(), current, choices };
+    }
+    let viewer = assoc::picture_viewer();
+    let current = if assoc::viewer_chosen(ext, hkcu) { Some(viewer.clone()) } else { current.or_else(|| Some(viewer.clone())) };
+    choices.push(viewer);
+    Kind { ext: ext.to_string(), current, choices }
+}
+
 // ── The shell's side ─────────────────────────────────────────────────────
 
 use super::launch::LaunchRequest;
@@ -762,11 +777,16 @@ impl Shell {
         // (Programs uninstalled since are left out.)
         let there = |h: &Handler| self.program_on_drive(&h.program()).is_some();
         let mut kinds: Vec<Kind> = vec![self.web_browser_kind(&hkcu)];
-        kinds.extend(
-            assoc::extensions(&hkcu)
-                .into_iter()
-                .map(|ext| Kind { current: assoc::default_handler(&ext, &hkcu).filter(there), choices: assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect(), ext }),
-        );
+        // The kinds of picture are there whatever opens them: the shell's
+        // picture viewer does (#1031).
+        let mut extensions = assoc::extensions(&hkcu);
+        for ext in assoc::PICTURE_EXTENSIONS {
+            if !extensions.iter().any(|e| e == ext) {
+                extensions.push(ext.to_string());
+            }
+        }
+        extensions.sort();
+        kinds.extend(extensions.into_iter().map(|ext| picture_viewer_offered(&ext, &hkcu, assoc::default_handler(&ext, &hkcu).filter(there), assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect())));
         let startup = self.startup_listed();
         let generation = registry::generation();
         let window = self.settings.as_mut().expect("open");

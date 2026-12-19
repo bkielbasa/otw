@@ -2767,8 +2767,13 @@ fn native(
                 return ok(42);
             }
             // A document: the program associated with it opens it.
-            let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
-            let file = String::from_utf8_lossy(&file).into_owned();
+            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
+            // A picture no program that is there opens: the shell's
+            // picture viewer (#1031).
+            if crate::win32::explorer::open_picture(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened) {
+                return ok(42);
+            }
+            let file = String::from_utf8_lossy(&opened).into_owned();
             if opens && crate::win32::sync::is_program(file.as_bytes()) {
                 let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
                 let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));

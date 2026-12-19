@@ -1,6 +1,7 @@
 //! What programs ask the shell to show: a folder window (`ShellExecute`
-//! of a folder, `SHOpenFolderAndSelectItems`) or a Settings page
-//! (`ms-settings:` links).
+//! of a folder, `SHOpenFolderAndSelectItems`), a Settings page
+//! (`ms-settings:` links) or a picture in the shell's picture viewer
+//! (`ShellExecute` of a picture nothing usable opens, #1031).
 //!
 //! On Windows these go to Explorer, the shell's own process: shell32 in
 //! the calling program finds Explorer's window and asks it to open the
@@ -42,6 +43,9 @@ pub enum Request {
     /// could: the shell asks which of them opens it ("How do you want to
     /// open this?", #593).
     OpenUrl(String),
+    /// A picture (`C:\My Documents\a.png`) no program that is there is
+    /// associated with: the shell's picture viewer shows it (#1031).
+    Picture(String),
 }
 
 static REQUESTS: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
@@ -68,6 +72,7 @@ pub fn ask(request: Request) -> bool {
             Request::Folder { path, select } => eprintln!("[shell] folder window {path}, selecting {} (no desktop shell to show it)", select.join(", ")),
             Request::Settings(page) => eprintln!("[shell] Settings, page {page:?} (no desktop shell to show it)"),
             Request::OpenUrl(url) => eprintln!("[shell] which program opens {url}? (no desktop shell to ask)"),
+            Request::Picture(path) => eprintln!("[shell] picture viewer {path} (no desktop shell to show it)"),
         }
         return false;
     }
@@ -164,6 +169,40 @@ pub fn url_choice_request(hkcu: &str, verb: &[u8], file: &[u8]) -> Option<Reques
         return None;
     }
     Some(Request::OpenUrl(url))
+}
+
+/// `ShellExecute(Ex)` "open" (or no verb) of a picture (`file`, in
+/// `directory` when relative) that, after the association lookup
+/// (`assoc::for_shell_execute`), became `resolved`: when nothing is
+/// associated with it (`resolved` is the file itself, or the user chose
+/// the shell's viewer) or the program associated with it is not there,
+/// the shell's picture viewer is asked to show it, and the call succeeds.
+/// False when it is no such picture, a program that is there opens it, or
+/// no shell is there to ask (the call goes on as before).
+pub fn open_picture(ctx: &ApiContext, verb: &[u8], file: &[u8], directory: &[u8], resolved: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
+    if !(verb.is_empty() || verb.eq_ignore_ascii_case(b"open")) || crate::win32::assoc::url_scheme(&text).is_some() || !crate::win32::assoc::is_picture(&text) {
+        return false;
+    }
+    let path = full_path(ctx, file, directory);
+    let error = ctx.shared.borrow().last_error;
+    let there = |path: &[u8]| crate::win32::crt::host_path_in(ctx, path).is_some_and(|p| p.is_file());
+    let is_file = there(&path);
+    // (A bare name the lookup found in the current folder is the picture
+    // itself, no program.)
+    let program = (resolved != file && crate::win32::sync::is_program(resolved)).then(|| String::from_utf8_lossy(resolved).into_owned());
+    // A program named in full that is not on the drive (uninstalled, its
+    // class left behind) opens nothing; a bare name is looked for later.
+    let usable = program.as_deref().is_some_and(|program| !(program.get(1..2) == Some(":") || program.starts_with('\\')) || there(program.as_bytes()));
+    // (Looking is no failure of the caller's.)
+    ctx.shared.borrow_mut().last_error = error;
+    picture_request(&String::from_utf8_lossy(&path), is_file, usable).is_some_and(ask)
+}
+
+/// The request `open_picture` makes for picture `path` (a file there or
+/// not) that a program that is there opens (`usable`) or not.
+pub fn picture_request(path: &str, is_file: bool, usable: bool) -> Option<Request> {
+    (is_file && !usable && crate::win32::assoc::is_picture(path)).then(|| Request::Picture(path.to_string()))
 }
 
 /// `SHOpenFolderAndSelectItems`: the folder `folder` (a full path) and
@@ -289,6 +328,65 @@ mod tests {
         // Once the user chose Firefox, it opens without a question.
         crate::win32::userchoice::choose(&hkcu, "https", "FirefoxURL-1");
         assert_eq!(url_choice_request(&hkcu, b"open", url), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn shell_execute_of_a_picture_nothing_usable_opens_asks_the_shells_viewer() {
+        // #1031: a program's ShellExecute("open", "a.png") with nothing
+        // registered failed with SE_ERR_NOASSOC while a double click
+        // opened the shell's viewer (#616).
+        use crate::win32::registry;
+        let root = drive("picture");
+        std::fs::create_dir_all(root.join("PICS")).unwrap();
+        std::fs::write(root.join("PICS").join("a.png"), b"png").unwrap();
+        std::fs::write(root.join("PICS").join("notes.txt"), b"x").unwrap();
+        prompt::attach_host();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().current_dir = b"C:\\PICS".to_vec();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        let open = |verb: &[u8], file: &[u8], directory: &[u8]| {
+            let (resolved, _) = crate::win32::assoc::for_shell_execute(&ctx, verb, file, b"");
+            open_picture(&ctx, verb, file, directory, &resolved)
+        };
+        // Nothing registered: the viewer, for `open` or no verb, by a
+        // full path, in lpDirectory or the current folder.
+        assert!(open(b"open", b"C:\\PICS\\a.png", b""));
+        assert!(matches!(take_next(), Some(Request::Picture(path)) if path.eq_ignore_ascii_case("C:\\PICS\\a.png")));
+        assert!(open(b"", b"\"a.png\"", b"C:\\PICS"));
+        assert!(matches!(take_next(), Some(Request::Picture(path)) if path.eq_ignore_ascii_case("C:\\PICS\\a.png")));
+        assert!(open(b"open", b"a.png", b""));
+        assert!(matches!(take_next(), Some(Request::Picture(path)) if path.eq_ignore_ascii_case("C:\\PICS\\a.png")));
+        // Not a picture, not there, another verb, a URL: not the viewer's.
+        assert!(!open(b"open", b"C:\\PICS\\notes.txt", b""));
+        assert!(!open(b"open", b"C:\\PICS\\gone.png", b""));
+        assert!(!open(b"print", b"C:\\PICS\\a.png", b""));
+        assert!(!open(b"edit", b"C:\\PICS\\a.png", b""));
+        assert!(!open(b"open", b"https://example.com/a.png", b""));
+        assert_eq!(take_next(), None);
+        // A program registered for .png that is there wins.
+        let program = "C:\\IrfanView\\i_view32.exe";
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.png", "", b"IrfanView.png");
+        registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\IrfanView.png\\shell\\open\\command", "", format!("\"{program}\" \"%1\"").as_bytes());
+        std::fs::create_dir_all(root.join("IrfanView")).unwrap();
+        std::fs::write(root.join("IrfanView").join("i_view32.exe"), b"MZ").unwrap();
+        assert!(!open(b"open", b"C:\\PICS\\a.png", b""));
+        assert_eq!(take_next(), None);
+        // Uninstalled, its class left behind: the viewer again.
+        std::fs::remove_file(root.join("IrfanView").join("i_view32.exe")).unwrap();
+        assert!(open(b"open", b"C:\\PICS\\a.png", b""));
+        assert!(matches!(take_next(), Some(Request::Picture(_))));
+        // The user chose the viewer in Default apps over a program there.
+        std::fs::write(root.join("IrfanView").join("i_view32.exe"), b"MZ").unwrap();
+        crate::win32::assoc::choose(".png", &crate::win32::assoc::picture_viewer(), &hkcu);
+        assert!(crate::win32::assoc::viewer_chosen(".PNG", &hkcu));
+        assert!(open(b"open", b"C:\\PICS\\a.png", b""));
+        assert!(matches!(take_next(), Some(Request::Picture(_))));
+        // The request's own rule.
+        assert_eq!(picture_request("C:\\a.jpg", true, false), Some(Request::Picture("C:\\a.jpg".into())));
+        assert_eq!(picture_request("C:\\a.jpg", true, true), None);
+        assert_eq!(picture_request("C:\\a.jpg", false, false), None);
+        assert_eq!(picture_request("C:\\a.tif", true, false), None);
         let _ = std::fs::remove_dir_all(root);
     }
 

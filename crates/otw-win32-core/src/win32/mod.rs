@@ -4933,7 +4933,13 @@ mod shell32 {
                     return Some(ApiOutcome::new(42, count));
                 }
                 // A document: the program associated with it opens it.
-                let (file, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters);
+                let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &parameters);
+                // A picture no program that is there opens: the shell's
+                // picture viewer (#1031).
+                if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) {
+                    return Some(ApiOutcome::new(42, count));
+                }
+                let file = opened;
                 let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");
                 if opens && crate::win32::sync::is_program(&file) {
                     let started = crate::win32::sync::shell_start(ctx, memory, &verb, &file, &parameters, &directory);

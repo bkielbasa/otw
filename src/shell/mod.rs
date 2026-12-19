@@ -2075,8 +2075,9 @@ impl Shell {
 
     /// What a program asked the shell to show (`win32::explorer`): a
     /// folder in the folder window, its items selected (`ShellExecute` of
-    /// a folder, `SHOpenFolderAndSelectItems`), or a Settings page
-    /// (`ms-settings:`). Returns whether the screen changed.
+    /// a folder, `SHOpenFolderAndSelectItems`), a Settings page
+    /// (`ms-settings:`) or a picture in the viewer. Returns whether the
+    /// screen changed.
     pub fn show_requested(&mut self, request: crate::win32::explorer::Request) -> bool {
         use crate::win32::explorer::Request;
         match request {
@@ -2098,6 +2099,17 @@ impl Shell {
             // for: which registered one opens it (#593).
             Request::OpenUrl(url) => {
                 self.open_url(&url, false);
+                true
+            }
+            // A program's ShellExecute of a picture no program that is
+            // there opens: the viewer (#1031), as a double click on it.
+            Request::Picture(path) => {
+                let Some(volume) = &self.volume else { return false };
+                let path = volume.canonical(&volume::from_guest(&path));
+                if !volume.exists(&path) || volume.is_dir(&path) || !self.viewer_opens(&path) {
+                    return false;
+                }
+                self.open_picture(path);
                 true
             }
             Request::Settings(page) => {

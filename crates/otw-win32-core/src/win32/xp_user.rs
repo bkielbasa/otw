@@ -910,7 +910,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(1);
             }
             // A document: the program associated with it opens it.
-            let (file, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params);
+            let (opened, params) = crate::win32::assoc::for_shell_execute(ctx, &verb, &file, &params);
+            // A picture no program that is there opens: the shell's
+            // picture viewer (#1031).
+            if crate::win32::explorer::open_picture(ctx, &verb, &file, &directory, &opened) {
+                info.set(memory, 8, 42);
+                info.set(memory, 14, 0);
+                return ok(1);
+            }
+            let file = opened;
             // Programs start (opening one, a downloaded installer say);
             // other files have no program to open them yet.
             let opens = verb.is_empty() || verb.eq_ignore_ascii_case(b"open") || verb.eq_ignore_ascii_case(b"runas");

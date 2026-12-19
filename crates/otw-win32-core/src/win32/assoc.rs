@@ -14,6 +14,12 @@
 //!
 //! The folder window, the desktop and `ShellExecute` all open files this
 //! way; Settings' Default apps and "Open with" write the user's choice.
+//!
+//! Pictures nothing usable opens go to the shell's own picture viewer
+//! (#616, #1031), which is no program: Default apps offers it as
+//! [`picture_viewer`], and choosing it writes the user's choice of the
+//! class [`PICTURE_VIEWER`], a class with no command, so that no program
+//! registered for the kind wins over it.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,6 +30,28 @@ use crate::win32::registry;
 
 const MACHINE: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
 const FILE_EXTS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts";
+
+/// The kinds of picture the shell's picture viewer shows.
+pub const PICTURE_EXTENSIONS: [&str; 7] = [".bmp", ".gif", ".jfif", ".jpe", ".jpeg", ".jpg", ".png"];
+
+/// The class the user's choice of the shell's picture viewer names.
+pub const PICTURE_VIEWER: &str = "OTW.PictureViewer";
+
+/// Whether `file` is a kind of picture the shell's viewer shows.
+pub fn is_picture(file: &str) -> bool {
+    extension(file).is_some_and(|ext| PICTURE_EXTENSIONS.contains(&ext.as_str()))
+}
+
+/// The shell's picture viewer, as a choice in Default apps (no program:
+/// its command is empty).
+pub fn picture_viewer() -> Handler {
+    Handler { prog_id: PICTURE_VIEWER.to_string(), name: "Picture viewer".to_string(), command: String::new() }
+}
+
+/// Whether the user chose the shell's picture viewer for files of `ext`.
+pub fn viewer_chosen(ext: &str, hkcu: &str) -> bool {
+    user_choice(ext, hkcu).is_some_and(|id| id.eq_ignore_ascii_case(PICTURE_VIEWER))
+}
 
 /// A program that can open a kind of file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,6 +374,12 @@ pub fn applications(hkcu: &str) -> Vec<Handler> {
 /// OpenWithProgids so it stays among the choices.
 pub fn choose(ext: &str, handler: &Handler, hkcu: &str) {
     let ext = normal_ext(ext);
+    // The shell's picture viewer: a class with no command, chosen.
+    if handler.prog_id.eq_ignore_ascii_case(PICTURE_VIEWER) {
+        registry::set_string(&format!("{hkcu}\\Software\\Classes\\{PICTURE_VIEWER}"), "", handler.name.as_bytes());
+        crate::win32::userchoice::choose(hkcu, &ext, PICTURE_VIEWER);
+        return;
+    }
     // A program known only from WIN.INI: a class of its own first.
     if command(&handler.prog_id, "open", hkcu).is_none() {
         registry::set_string(&format!("{hkcu}\\Software\\Classes\\{}\\shell\\open\\command", handler.prog_id), "", handler.command.as_bytes());

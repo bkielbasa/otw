@@ -6,7 +6,9 @@
 //!   .png, .bmp, .jpg, .jpeg, .jpe, .jfif and .gif only where the user's
 //!   associations (the registry's classes, `WIN.INI [Extensions]`) name no
 //!   program that is there: an installed IrfanView, or Paint for .bmp,
-//!   keeps the kinds it registers ([`opens`]).
+//!   keeps the kinds it registers ([`opens`]), unless the user chose the
+//!   viewer in Default apps. A program's `ShellExecute` of such a picture
+//!   opens it here too (#1031: `win32::explorer`'s `Picture` request).
 //! - **Fit, never enlarged** (Windows' Photos and Photo Viewer): the
 //!   picture as large as the window allows up to 100 %; Ctrl+plus,
 //!   Ctrl+minus and Ctrl+wheel zoom (`zoom`), Ctrl+0 shows its pixels
@@ -815,6 +817,11 @@ impl Shell {
         if !is_picture(name) {
             return false;
         }
+        // The user chose it in Default apps (#1031): over any program.
+        let ext = format!(".{}", volume::extension(name).to_ascii_lowercase());
+        if crate::win32::assoc::viewer_chosen(&ext, &self.user_hkcu()) {
+            return true;
+        }
         let registered = self.association(path).is_some() || super::setup::association(volume, &volume::extension(name)).is_some();
         opens(name, registered)
     }
@@ -1058,6 +1065,10 @@ mod tests {
         for name in ["a.txt", "png", "a.png.exe", "a.tif", "a.webp"] {
             assert!(!opens(name, false), "{name}");
         }
+        // The kinds a program's ShellExecute hands it (#1031) are these.
+        let mut kinds: Vec<String> = KINDS.iter().map(|k| format!(".{}", k.to_ascii_lowercase())).collect();
+        kinds.sort();
+        assert_eq!(kinds, crate::win32::assoc::PICTURE_EXTENSIONS);
     }
 
     #[test]
