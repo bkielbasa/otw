@@ -11273,7 +11273,7 @@ mod tests {
                 let (side, top, inner, spacer) = draw(&mut program);
                 let field = if themed { look::FIELD } else { crate::win32::gdi::sys_color(5) };
                 if themed {
-                    assert_eq!((side, top), (crate::win32::theme::ACCENT, crate::win32::theme::ACCENT), "{ptr_size}: focused, the accent");
+                    assert_eq!((side, top), (crate::win32::theme::accent(), crate::win32::theme::accent()), "{ptr_size}: focused, the accent");
                 } else {
                     assert_eq!((side, top), (0x7A7A7A, 0x7A7A7A), "{ptr_size}: classic");
                 }

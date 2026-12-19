@@ -2,7 +2,7 @@
 //! looks like: fill, border, corner radius, glyph and text colour, its
 //! size and content margins. OTW's look on a program's light client area:
 //! flat faces with one-pixel outlines and slightly rounded corners, the
-//! accent ([`theme::ACCENT`]) for hover, focus and checked marks; scroll
+//! accent ([`theme::accent()`]) for hover, focus and checked marks; scroll
 //! bars and window parts as OTW draws its own (dark).
 //!
 //! Part and state numbers are vssym32.h's.
@@ -244,8 +244,8 @@ fn basic(state: i32) -> usize {
 fn button_face(index: usize) -> Look {
     let (fill, border, text) = [
         (FACE, LINE, INK),
-        (FACE_HOT, theme::ACCENT, INK),
-        (FACE_PRESSED, theme::ACCENT_STRONG, INK),
+        (FACE_HOT, theme::accent(), INK),
+        (FACE_PRESSED, theme::accent_strong(), INK),
         (FACE_DISABLED, LINE_DISABLED, INK_DISABLED),
     ][index.min(3)];
     Look::new().fill(fill).border(border).radius(3).text(text)
@@ -266,7 +266,7 @@ pub fn field(state: Field) -> Look {
     let (fill, border, text) = match state {
         Field::Normal => (FIELD, LINE, INK),
         Field::Hot => (FIELD, LINE_HOT, INK),
-        Field::Focused => (FIELD, theme::ACCENT, INK),
+        Field::Focused => (FIELD, theme::accent(), INK),
         Field::Disabled => (FACE_DISABLED, LINE_DISABLED, INK_DISABLED),
         Field::ReadOnly => (FACE_DISABLED, LINE, INK),
     };
@@ -279,18 +279,18 @@ fn check_box(checked: u8, index: usize, radio: bool) -> Look {
     let look = if checked == 0 {
         let (fill, border) = [
             (FIELD, LINE),
-            (FIELD, theme::ACCENT),
-            (FACE_PRESSED, theme::ACCENT_STRONG),
+            (FIELD, theme::accent()),
+            (FACE_PRESSED, theme::accent_strong()),
             (FACE_DISABLED, LINE_DISABLED),
         ][index.min(3)];
         Look::new().fill(fill).border(border)
     } else if radio {
         // A ring in the accent and a dot inside.
-        let color = [theme::ACCENT_STRONG, theme::ACCENT, ACCENT_PRESSED, LINE_DISABLED][index.min(3)];
+        let color = [theme::accent_strong(), theme::accent(), ACCENT_PRESSED, LINE_DISABLED][index.min(3)];
         let fill = if index == 2 { FACE_PRESSED } else if index == 3 { FACE_DISABLED } else { FIELD };
         Look::new().fill(fill).border(color).glyph(Glyph::Dot, color)
     } else {
-        let color = [theme::ACCENT_STRONG, theme::ACCENT, ACCENT_PRESSED, LINE_DISABLED][index.min(3)];
+        let color = [theme::accent_strong(), theme::accent(), ACCENT_PRESSED, LINE_DISABLED][index.min(3)];
         let mark = if checked == 2 { Glyph::Dash } else { Glyph::Check };
         Look::new().fill(color).border(color).glyph(mark, FIELD)
     };
@@ -319,10 +319,10 @@ fn item(state: i32) -> Look {
 fn flat_button(state: i32) -> Look {
     match state {
         2 | 7 | 8 => Look::new().fill(FACE_HOT).border(0xA9C4F5).radius(2),
-        3 => Look::new().fill(FACE_PRESSED).border(theme::ACCENT_STRONG).radius(2),
+        3 => Look::new().fill(FACE_PRESSED).border(theme::accent_strong()).radius(2),
         4 => Look::new().text(INK_DISABLED),
-        5 => Look::new().fill(FACE_PRESSED).border(theme::ACCENT).radius(2),
-        6 => Look::new().fill(ITEM_HOT_SELECTED).border(theme::ACCENT_STRONG).radius(2),
+        5 => Look::new().fill(FACE_PRESSED).border(theme::accent()).radius(2),
+        6 => Look::new().fill(ITEM_HOT_SELECTED).border(theme::accent_strong()).radius(2),
         _ => Look::new(),
     }
 }
@@ -351,7 +351,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // BP_PUSHBUTTON: normal, hot, pressed, disabled, defaulted,
         // defaulted (animating).
         (Class::Button, 1) | (Class::Button, 11) => match state {
-            5 | 6 => button_face(0).border(theme::ACCENT_STRONG),
+            5 | 6 => button_face(0).border(theme::accent_strong()),
             _ => button_face(index),
         },
         // BP_RADIOBUTTON: unchecked 1-4, checked 5-8.
@@ -379,13 +379,13 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         (Class::Button, 5) | (Class::Button, 6) => {
             let look = flat_button(state.min(4));
             if part == 6 {
-                look.text(if state == 4 { INK_DISABLED } else { theme::ACCENT_STRONG })
+                look.text(if state == 4 { INK_DISABLED } else { theme::accent_strong() })
             } else {
                 look
             }
         }
         // BP_COMMANDLINKGLYPH: an arrow.
-        (Class::Button, 7) => Look::new().glyph(Glyph::Chevron(3), if state == 4 { GLYPH_DISABLED } else { theme::ACCENT_STRONG }),
+        (Class::Button, 7) => Look::new().glyph(Glyph::Chevron(3), if state == 4 { GLYPH_DISABLED } else { theme::accent_strong() }),
 
         // ── EDIT ──
         // EP_EDITTEXT: normal, hot, selected, disabled, focused,
@@ -435,8 +435,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
                     ((s / 4) as u8, (s % 4) as usize)
                 }
             };
-            let fill = if index == 2 { theme::BUTTON_PRESSED } else { theme::SCROLL_TRACK };
-            let color = [theme::TEXT_DIM, theme::TEXT, theme::TEXT, theme::TEXT_DISABLED][index];
+            let fill = if index == 2 { theme::button_pressed() } else { theme::scroll_track() };
+            let color = [theme::text_dim(), theme::text(), theme::text(), theme::text_disabled()][index];
             Look::new().fill(fill).glyph(Glyph::Chevron(direction), color)
         }
         // SBP_THUMBBTNHORZ, SBP_THUMBBTNVERT: normal, hot, pressed,
@@ -445,17 +445,17 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             let color = match state {
                 2 => THUMB_HOT,
                 3 => THUMB_PRESSED,
-                4 => theme::SCROLL_TRACK,
-                _ => theme::SCROLL_THUMB,
+                4 => theme::scroll_track(),
+                _ => theme::scroll_thumb(),
             };
-            Look::new().fill(theme::SCROLL_TRACK).glyph(Glyph::Thumb(part == 3), color)
+            Look::new().fill(theme::scroll_track()).glyph(Glyph::Thumb(part == 3), color)
         }
         // The tracks: normal, hot, pressed, disabled, hover.
-        (Class::ScrollBar, 4..=7) => Look::new().fill(if state == 3 { 0x2A2A2F } else { theme::SCROLL_TRACK }),
+        (Class::ScrollBar, 4..=7) => Look::new().fill(if state == 3 { 0x2A2A2F } else { theme::scroll_track() }),
         // SBP_GRIPPERHORZ/VERT: no gripper on the slim thumb.
         (Class::ScrollBar, 8) | (Class::ScrollBar, 9) => Look::new(),
         // SBP_SIZEBOX.
-        (Class::ScrollBar, 10) => Look::new().fill(theme::SCROLL_TRACK).glyph(Glyph::SizeGrip, theme::TEXT_DIM),
+        (Class::ScrollBar, 10) => Look::new().fill(theme::scroll_track()).glyph(Glyph::SizeGrip, theme::text_dim()),
 
         // ── TAB ──
         // The tab items (TABP_TABITEM.. TABP_TOPTABITEMBOTHEDGE): normal,
@@ -464,7 +464,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             let sides = [true, true, true, false];
             match state {
                 2 => Look::new().fill(FACE_HOT).border(LINE).sides(sides),
-                3 | 5 => Look::new().fill(FIELD).border(LINE).sides(sides).glyph(Glyph::TopLine, theme::ACCENT),
+                3 | 5 => Look::new().fill(FIELD).border(LINE).sides(sides).glyph(Glyph::TopLine, theme::accent()),
                 4 => Look::new().fill(FACE_DISABLED).border(LINE_DISABLED).sides(sides).text(INK_DISABLED),
                 _ => Look::new().fill(TAB).border(LINE).sides(sides),
             }
@@ -483,7 +483,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             let color = match state {
                 2 => PROGRESS_ERROR,
                 3 => PROGRESS_PAUSED,
-                _ => theme::ACCENT_STRONG,
+                _ => theme::accent_strong(),
             };
             Look::new().fill(color)
         }
@@ -556,7 +556,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // LVP_EMPTYTEXT.
         (Class::ListView, 5) => Look::new().text(INK_DISABLED),
         // LVP_GROUPHEADER: its text in the accent.
-        (Class::ListView, 6) => Look::new().text(theme::ACCENT_STRONG),
+        (Class::ListView, 6) => Look::new().text(theme::accent_strong()),
         // LVP_GROUPHEADERLINE.
         (Class::ListView, 7) => Look::new().glyph(Glyph::Separator(false), LINE),
         // LVP_EXPANDBUTTON, LVP_COLLAPSEBUTTON: normal, hover, pushed.
@@ -569,7 +569,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         (Class::TreeView, 1) => item(state),
         // TVP_GLYPH, TVP_HOTGLYPH: closed, opened.
         (Class::TreeView, 2) | (Class::TreeView, 4) => {
-            let border = if part == 4 { theme::ACCENT } else { LINE };
+            let border = if part == 4 { theme::accent() } else { LINE };
             let glyph = if state == 2 { Glyph::Minus } else { Glyph::Plus };
             Look::new().fill(FIELD).border(border).radius(1).glyph(glyph, GLYPH)
         }
@@ -617,11 +617,11 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // The thumbs: normal, hot, pressed, focused, disabled.
         (Class::TrackBar, 3..=8) => {
             let color = match state {
-                2 => theme::ACCENT,
+                2 => theme::accent(),
                 3 => ACCENT_PRESSED,
                 // (Not the channel's outline: a disabled thumb shows on it.)
                 5 => GLYPH_DISABLED,
-                _ => theme::ACCENT_STRONG,
+                _ => theme::accent_strong(),
             };
             Look::new().fill(color).border(color).radius(3)
         }
@@ -648,20 +648,20 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
                 // The system menu and help buttons draw a cross-less box.
                 _ => theme::GLYPH_CLOSE,
             };
-            let fill = if state == 3 { theme::BUTTON_PRESSED } else { theme::CAPTION_ACTIVE };
-            Look::new().fill(fill).glyph(Glyph::Caption(glyph), theme::CAPTION_TEXT_ACTIVE)
+            let fill = if state == 3 { theme::button_pressed() } else { theme::caption_active() };
+            Look::new().fill(fill).glyph(Glyph::Caption(glyph), theme::caption_text_active())
         }
         // WP_HORZSCROLL, WP_VERTSCROLL, and their thumbs.
-        (Class::Window, 25) | (Class::Window, 27) => Look::new().fill(theme::SCROLL_TRACK),
-        (Class::Window, 26) | (Class::Window, 28) => Look::new().fill(theme::SCROLL_TRACK).glyph(Glyph::Thumb(part == 28), theme::SCROLL_THUMB),
+        (Class::Window, 25) | (Class::Window, 27) => Look::new().fill(theme::scroll_track()),
+        (Class::Window, 26) | (Class::Window, 28) => Look::new().fill(theme::scroll_track()).glyph(Glyph::Thumb(part == 28), theme::scroll_thumb()),
         // WP_DIALOG: a dialog's face.
         (Class::Window, 29) => Look::new().fill(FACE_DISABLED),
 
         // ── TOOLTIP (as OTW's own tooltips: dark) ──
         // TTP_STANDARD, STANDARDTITLE, BALLOON, BALLOONTITLE.
-        (Class::Tooltip, 1..=4) => Look::new().fill(theme::SURFACE).border(theme::BORDER).text(theme::TEXT),
+        (Class::Tooltip, 1..=4) => Look::new().fill(theme::surface()).border(theme::border()).text(theme::text()),
         // TTP_CLOSE: normal, hot, pressed.
-        (Class::Tooltip, 5) => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), theme::TEXT),
+        (Class::Tooltip, 5) => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), theme::text()),
         // TTP_BALLOONSTEM, TTP_WRENCH.
         (Class::Tooltip, 6) | (Class::Tooltip, 7) => Look::new(),
 
@@ -819,11 +819,11 @@ mod tests {
         let disabled = look(Class::Button, 1, 4).unwrap();
         let default = look(Class::Button, 1, 5).unwrap();
         assert_eq!((normal.fill, normal.border), (Some(FACE), Some(LINE)));
-        assert_eq!(hot.border, Some(theme::ACCENT));
+        assert_eq!(hot.border, Some(theme::accent()));
         assert_eq!(pressed.fill, Some(FACE_PRESSED));
         assert_eq!(disabled.text, INK_DISABLED);
         assert_eq!(normal.text, INK);
-        assert_eq!((default.fill, default.border), (Some(FACE), Some(theme::ACCENT_STRONG)));
+        assert_eq!((default.fill, default.border), (Some(FACE), Some(theme::accent_strong())));
         assert!(normal.partly_transparent(), "rounded corners");
     }
 
@@ -832,36 +832,36 @@ mod tests {
         let unchecked = look(Class::Button, 3, 1).unwrap();
         assert_eq!((unchecked.fill, unchecked.glyph), (Some(FIELD), Glyph::None));
         let checked = look(Class::Button, 3, 5).unwrap();
-        assert_eq!((checked.fill, checked.glyph, checked.glyph_color), (Some(theme::ACCENT_STRONG), Glyph::Check, FIELD));
+        assert_eq!((checked.fill, checked.glyph, checked.glyph_color), (Some(theme::accent_strong()), Glyph::Check, FIELD));
         assert_eq!(look(Class::Button, 3, 9).unwrap().glyph, Glyph::Dash, "mixed");
         assert_eq!(look(Class::Button, 3, 8).unwrap().fill, Some(LINE_DISABLED), "checked disabled");
         assert_eq!(look(Class::Button, 3, 13).unwrap().glyph, Glyph::None, "implicit");
         let radio = look(Class::Button, 2, 5).unwrap();
         assert!(radio.round);
-        assert_eq!((radio.fill, radio.border, radio.glyph), (Some(FIELD), Some(theme::ACCENT_STRONG), Glyph::Dot));
-        assert_eq!(look(Class::Button, 2, 2).unwrap().border, Some(theme::ACCENT), "hot");
+        assert_eq!((radio.fill, radio.border, radio.glyph), (Some(FIELD), Some(theme::accent_strong()), Glyph::Dot));
+        assert_eq!(look(Class::Button, 2, 2).unwrap().border, Some(theme::accent()), "hot");
     }
 
     #[test]
     fn edit_fields_outline_in_the_accent_when_focused() {
         assert_eq!(look(Class::Edit, 1, 1).unwrap().border, Some(LINE));
-        assert_eq!(look(Class::Edit, 1, 5).unwrap().border, Some(theme::ACCENT));
-        assert_eq!(look(Class::Edit, 6, 3).unwrap().border, Some(theme::ACCENT), "EP_EDITBORDER_NOSCROLL focused");
+        assert_eq!(look(Class::Edit, 1, 5).unwrap().border, Some(theme::accent()));
+        assert_eq!(look(Class::Edit, 6, 3).unwrap().border, Some(theme::accent()), "EP_EDITBORDER_NOSCROLL focused");
         assert_eq!(look(Class::Edit, 1, 4).unwrap().fill, Some(FACE_DISABLED));
         assert_eq!(look(Class::Edit, 3, 1).unwrap().border, None, "the background has no border");
-        assert_eq!(look(Class::ComboBox, 4, 3).unwrap().border, Some(theme::ACCENT));
+        assert_eq!(look(Class::ComboBox, 4, 3).unwrap().border, Some(theme::accent()));
     }
 
     #[test]
     fn scroll_bars_and_windows_keep_otws_dark_look() {
-        assert_eq!(look(Class::ScrollBar, 6, 1).unwrap().fill, Some(theme::SCROLL_TRACK));
+        assert_eq!(look(Class::ScrollBar, 6, 1).unwrap().fill, Some(theme::scroll_track()));
         let thumb = look(Class::ScrollBar, 3, 1).unwrap();
-        assert_eq!((thumb.glyph, thumb.glyph_color), (Glyph::Thumb(true), theme::SCROLL_THUMB));
+        assert_eq!((thumb.glyph, thumb.glyph_color), (Glyph::Thumb(true), theme::scroll_thumb()));
         assert_eq!(look(Class::ScrollBar, 1, 5).unwrap().glyph, Glyph::Chevron(1), "down");
         assert_eq!(look(Class::ScrollBar, 1, 13).unwrap().glyph, Glyph::Chevron(3), "right");
         assert_eq!(look(Class::ScrollBar, 1, 20).unwrap().glyph, Glyph::Chevron(3), "right hover");
-        assert_eq!(look(Class::Window, 1, 1).unwrap().fill, Some(theme::CAPTION_ACTIVE));
-        assert_eq!(look(Class::Window, 1, 2).unwrap().fill, Some(theme::CAPTION_INACTIVE));
+        assert_eq!(look(Class::Window, 1, 1).unwrap().fill, Some(theme::caption_active()));
+        assert_eq!(look(Class::Window, 1, 2).unwrap().fill, Some(theme::caption_inactive()));
         assert_eq!(look(Class::Window, 18, 1).unwrap().glyph, Glyph::Caption(theme::GLYPH_CLOSE));
     }
 
@@ -871,7 +871,7 @@ mod tests {
         assert_eq!((selected.fill, selected.glyph), (Some(FIELD), Glyph::TopLine));
         assert_eq!(selected.sides, [true, true, true, false], "open towards the page");
         assert_eq!(look(Class::Tab, 1, 1).unwrap().fill, Some(TAB));
-        assert_eq!(look(Class::Progress, 5, 1).unwrap().fill, Some(theme::ACCENT_STRONG));
+        assert_eq!(look(Class::Progress, 5, 1).unwrap().fill, Some(theme::accent_strong()));
         assert_eq!(look(Class::Progress, 5, 2).unwrap().fill, Some(PROGRESS_ERROR));
         assert_eq!(look(Class::ListView, 1, 3).unwrap().fill, Some(ITEM_SELECTED));
         assert_eq!(look(Class::TreeView, 1, 5).unwrap().fill, Some(ITEM_SELECTED_INACTIVE));
@@ -883,7 +883,7 @@ mod tests {
         assert_eq!(look(Class::Header, 4, 2).unwrap().glyph, Glyph::Chevron(1), "sorted down");
         assert_eq!(look(Class::Spin, 1, 1).unwrap().glyph, Glyph::Chevron(0));
         assert_eq!(look(Class::Spin, 2, 1).unwrap().glyph, Glyph::Chevron(1));
-        assert_eq!(look(Class::TrackBar, 3, 2).unwrap().fill, Some(theme::ACCENT));
+        assert_eq!(look(Class::TrackBar, 3, 2).unwrap().fill, Some(theme::accent()));
         assert_eq!(look(Class::ComboBox, 1, 4).unwrap().glyph_color, GLYPH_DISABLED);
     }
 
@@ -951,6 +951,6 @@ mod tests {
             }
         }
         // A check mark on the accent.
-        assert!(contrast(theme::ACCENT_STRONG, FIELD) >= 4.5);
+        assert!(contrast(theme::accent_strong(), FIELD) >= 4.5);
     }
 }

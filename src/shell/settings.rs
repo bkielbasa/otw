@@ -458,16 +458,16 @@ impl Window {
     pub fn paint(&self, p: &mut Painter<'_>) {
         Shell::paint_frame(p, self.rect, self.caption_rect(), "Settings", Some(&icons::builtin(Builtin::Settings)), true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         let nav = self.nav_rect();
-        p.fill(nav, theme::WELL);
+        p.fill(nav, theme::well());
         for &section in &self.sections {
             let Some(row) = self.nav_row(section) else {
                 continue;
             };
             if section == self.section {
-                theme::rounded(p, row, 4, theme::SELECTION);
+                theme::rounded(p, row, 4, theme::selection());
             }
             icons::draw(p, &icons::builtin(section.icon()), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
-            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, section.title(), theme::TEXT, section == self.section);
+            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, section.title(), theme::text(), section == self.section);
         }
         match self.section {
             Section::Users if self.users.is_some() => self.users.as_ref().expect("open").paint(p),
@@ -494,13 +494,13 @@ impl Window {
     /// An administrator's section before an administrator opened it.
     fn paint_locked(&self, p: &mut Painter<'_>, section: Section) {
         let c = self.content_rect();
-        p.fill(c, theme::SURFACE);
+        p.fill(c, theme::surface());
         let (left, top) = (c.left + 18, c.top + 14);
-        p.utext(left, top, section.title(), theme::TEXT, true);
-        p.utext(left, top + 18, &fit(section.summary(), c.right - 18 - left), theme::TEXT_DIM, false);
-        p.utext(left, top + 44, "Changing these settings needs an administrator's permission.", theme::TEXT, false);
+        p.utext(left, top, section.title(), theme::text(), true);
+        p.utext(left, top + 18, &fit(section.summary(), c.right - 18 - left), theme::text_dim(), false);
+        p.utext(left, top + 44, "Changing these settings needs an administrator's permission.", theme::text(), false);
         let button = self.unlock_rect();
-        theme::rounded(p, button, 4, theme::ACCENT_STRONG);
+        theme::rounded(p, button, 4, theme::accent_strong());
         icons::draw(p, &icons::builtin(Builtin::Shield), button.left + 8, button.top + (button.height() - 16) / 2, 16, false);
         let label = "Change settings";
         p.utext(button.left + 30 + (button.width() - 30 - 8 - glyphs::width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);

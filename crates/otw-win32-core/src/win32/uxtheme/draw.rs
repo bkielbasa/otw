@@ -181,7 +181,7 @@ fn glyph(p: &mut Painter<'_>, look: &Look, rect: Rect) {
             }
         }
         Glyph::Caption(kind) => {
-            let pressed = look.fill == Some(theme::BUTTON_PRESSED);
+            let pressed = look.fill == Some(theme::button_pressed());
             theme::caption_button(p, rect, kind, true, pressed);
         }
     }
@@ -236,15 +236,15 @@ mod tests {
         assert_eq!(s.get(37, 11), Some(look::FACE), "the face");
         let hot = part(Class::Button, 1, 2, 75, 23);
         assert_eq!(hot.get(37, 11), Some(look::FACE_HOT));
-        assert_eq!(hot.get(37, 0), Some(theme::ACCENT));
+        assert_eq!(hot.get(37, 0), Some(theme::accent()));
         let default = part(Class::Button, 1, 5, 75, 23);
-        assert_eq!(default.get(37, 0), Some(theme::ACCENT_STRONG));
+        assert_eq!(default.get(37, 0), Some(theme::accent_strong()));
     }
 
     #[test]
     fn a_checked_check_box_has_a_white_tick_on_the_accent() {
         let s = part(Class::Button, 3, 5, 13, 13);
-        assert_eq!(s.get(1, 1), Some(theme::ACCENT_STRONG));
+        assert_eq!(s.get(1, 1), Some(theme::accent_strong()));
         let white = (0..13).flat_map(|y| (0..13).map(move |x| (x, y))).filter(|&(x, y)| s.get(x, y) == Some(look::FIELD)).count();
         assert!(white >= 12, "a tick of {white} pixels");
         let unchecked = part(Class::Button, 3, 1, 13, 13);
@@ -252,15 +252,15 @@ mod tests {
         assert_eq!(unchecked.get(6, 0), Some(look::LINE));
         let mixed = part(Class::Button, 3, 9, 13, 13);
         assert_eq!(mixed.get(6, 6), Some(look::FIELD), "the dash");
-        assert_eq!(mixed.get(6, 3), Some(theme::ACCENT_STRONG));
+        assert_eq!(mixed.get(6, 3), Some(theme::accent_strong()));
     }
 
     #[test]
     fn a_radio_button_is_a_ring_with_a_dot() {
         let s = part(Class::Button, 2, 5, 13, 13);
         assert_eq!(s.get(0, 0), Some(BACK), "round");
-        assert_eq!(s.get(6, 0), Some(theme::ACCENT_STRONG), "the ring");
-        assert_eq!(s.get(6, 6), Some(theme::ACCENT_STRONG), "the dot");
+        assert_eq!(s.get(6, 0), Some(theme::accent_strong()), "the ring");
+        assert_eq!(s.get(6, 6), Some(theme::accent_strong()), "the dot");
         assert_eq!(s.get(6, 2), Some(look::FIELD), "between ring and dot");
         let unchecked = part(Class::Button, 2, 1, 13, 13);
         assert_eq!(unchecked.get(6, 6), Some(look::FIELD));
@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(s.get(0, 0), Some(look::LINE), "square corners");
         assert_eq!(s.get(50, 10), Some(look::FIELD));
         let focused = part(Class::Edit, 1, 5, 100, 20);
-        assert_eq!(focused.get(50, 19), Some(theme::ACCENT));
+        assert_eq!(focused.get(50, 19), Some(theme::accent()));
     }
 
     #[test]
@@ -288,8 +288,8 @@ mod tests {
     #[test]
     fn a_selected_tab_is_white_with_an_accent_line_and_no_bottom_edge() {
         let s = part(Class::Tab, 1, 3, 60, 20);
-        assert_eq!(s.get(30, 0), Some(theme::ACCENT));
-        assert_eq!(s.get(30, 1), Some(theme::ACCENT));
+        assert_eq!(s.get(30, 0), Some(theme::accent()));
+        assert_eq!(s.get(30, 1), Some(theme::accent()));
         assert_eq!(s.get(30, 10), Some(look::FIELD));
         assert_eq!(s.get(30, 19), Some(look::FIELD), "open below");
         assert_eq!(s.get(0, 10), Some(look::LINE));
@@ -300,14 +300,14 @@ mod tests {
     #[test]
     fn scroll_bar_parts_are_dark_with_chevrons_and_a_slim_thumb() {
         let arrow = part(Class::ScrollBar, 1, 1, 17, 17);
-        assert_eq!(arrow.get(0, 0), Some(theme::SCROLL_TRACK));
-        let lit = (0..17).flat_map(|y| (0..17).map(move |x| (x, y))).filter(|&(x, y)| arrow.get(x, y) == Some(theme::TEXT_DIM)).count();
+        assert_eq!(arrow.get(0, 0), Some(theme::scroll_track()));
+        let lit = (0..17).flat_map(|y| (0..17).map(move |x| (x, y))).filter(|&(x, y)| arrow.get(x, y) == Some(theme::text_dim())).count();
         assert!(lit >= 6, "a chevron of {lit} pixels");
         let thumb = part(Class::ScrollBar, 3, 1, 17, 60);
-        assert_eq!(thumb.get(8, 30), Some(theme::SCROLL_THUMB));
-        assert_eq!(thumb.get(1, 30), Some(theme::SCROLL_TRACK));
+        assert_eq!(thumb.get(8, 30), Some(theme::scroll_thumb()));
+        assert_eq!(thumb.get(1, 30), Some(theme::scroll_track()));
         let track = part(Class::ScrollBar, 6, 1, 17, 60);
-        assert_eq!(track.get(8, 30), Some(theme::SCROLL_TRACK));
+        assert_eq!(track.get(8, 30), Some(theme::scroll_track()));
     }
 
     #[test]
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(bar.get(50, 8), Some(look::TRACK));
         assert_eq!(bar.get(0, 8), Some(look::LINE_DISABLED));
         let fill = part(Class::Progress, 5, 1, 50, 14);
-        assert_eq!(fill.get(25, 7), Some(theme::ACCENT_STRONG));
+        assert_eq!(fill.get(25, 7), Some(theme::accent_strong()));
     }
 
     #[test]
@@ -350,8 +350,8 @@ mod tests {
     #[test]
     fn caption_buttons_are_otws_own() {
         let s = part(Class::Window, 18, 1, 26, 17);
-        assert_eq!(s.get(1, 1), Some(theme::CAPTION_ACTIVE));
-        assert_eq!(s.get(13, 8), Some(theme::CAPTION_TEXT_ACTIVE), "the cross");
+        assert_eq!(s.get(1, 1), Some(theme::caption_active()));
+        assert_eq!(s.get(13, 8), Some(theme::caption_text_active()), "the cross");
     }
 
     #[test]

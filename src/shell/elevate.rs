@@ -111,16 +111,16 @@ impl Screen {
         let width = CARD_WIDTH - 48;
         let mut lines = Vec::new();
         for line in wrap("Do you want to allow this app to make changes to your device?", width) {
-            lines.push((line, theme::TEXT, true));
+            lines.push((line, theme::text(), true));
         }
-        lines.push((String::new(), theme::TEXT, false));
-        lines.push((fit(&self.app_name, width), theme::TEXT, true));
-        lines.push((format!("Verified publisher: {}", if self.publisher.is_empty() { "Unknown" } else { &self.publisher }), theme::TEXT_DIM, false));
-        lines.push(("File origin: Hard drive on this computer".into(), theme::TEXT_DIM, false));
-        lines.push((fit(&format!("Program location: {}", self.app_path), width), theme::TEXT_DIM, false));
+        lines.push((String::new(), theme::text(), false));
+        lines.push((fit(&self.app_name, width), theme::text(), true));
+        lines.push((format!("Verified publisher: {}", if self.publisher.is_empty() { "Unknown" } else { &self.publisher }), theme::text_dim(), false));
+        lines.push(("File origin: Hard drive on this computer".into(), theme::text_dim(), false));
+        lines.push((fit(&format!("Program location: {}", self.app_path), width), theme::text_dim(), false));
         if self.mode == Mode::Credentials {
-            lines.push((String::new(), theme::TEXT, false));
-            lines.push(("To continue, enter an admin user name and password.".into(), theme::TEXT, false));
+            lines.push((String::new(), theme::text(), false));
+            lines.push(("To continue, enter an admin user name and password.".into(), theme::text(), false));
         }
         lines
     }
@@ -225,10 +225,10 @@ impl Screen {
         }
         let layout = self.layout(screen);
         let card = layout.card;
-        theme::rounded_box(p, card, 8, theme::SURFACE, theme::BORDER);
+        theme::rounded_box(p, card, 8, theme::surface(), theme::border());
         let header = Rect::new(card.left + 1, card.top + 1, card.right - 1, card.top + HEADER);
-        theme::rounded(p, header, 7, theme::ACCENT_STRONG);
-        p.fill(Rect::new(header.left, header.bottom - 8, header.right, header.bottom), theme::ACCENT_STRONG);
+        theme::rounded(p, header, 7, theme::accent_strong());
+        p.fill(Rect::new(header.left, header.bottom - 8, header.right, header.bottom), theme::accent_strong());
         p.utext(card.left + 24, card.top + 10, "User Account Control", 0xFFFFFF, true);
         let inner = card.left + 24;
         let width = CARD_WIDTH - 48;
@@ -237,20 +237,20 @@ impl Screen {
         }
         for (index, (name, rect)) in self.admins.iter().zip(&layout.tiles).enumerate() {
             if index == self.selected {
-                theme::rounded(p, *rect, 4, theme::SELECTION);
+                theme::rounded(p, *rect, 4, theme::selection());
             } else {
-                theme::rounded_box(p, *rect, 4, theme::RAISED, theme::BORDER);
+                theme::rounded_box(p, *rect, 4, theme::raised(), theme::border());
             }
-            p.utext(rect.left + 10, rect.top + 7, name, theme::TEXT, false);
+            p.utext(rect.left + 10, rect.top + 7, name, theme::text(), false);
             let note = String::from("Administrator");
-            p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 7, &note, theme::TEXT_DIM, false);
+            p.utext(rect.right - 8 - glyphs::width(&note), rect.top + 7, &note, theme::text_dim(), false);
         }
         if let Some(field) = layout.field {
-            p.utext(field.left, field.top - 16, "Password", theme::TEXT_DIM, false);
+            p.utext(field.left, field.top - 16, "Password", theme::text_dim(), false);
             paint_edit_box(p, field, &self.password, false);
             if let Some(error) = &self.error {
                 for (i, line) in wrap(error, width).iter().take(2).enumerate() {
-                    p.utext(inner, field.bottom + 6 + 14 * i as i32, line, 0xFF7B72, false);
+                    p.utext(inner, field.bottom + 6 + 14 * i as i32, line, theme::error(), false);
                 }
             }
         }
@@ -260,12 +260,12 @@ impl Screen {
                 Mode::Credentials => button == Button::Yes,
             };
             if default {
-                theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+                theme::rounded(p, rect, 4, theme::accent_strong());
             } else {
-                theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+                theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
             }
             let text = String::from(label);
-            p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+            p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false);
         }
     }
 }
@@ -350,6 +350,6 @@ mod tests {
         screen.paint(&mut p, (800, 600));
         let card = screen.layout((800, 600)).card;
         assert!(card.left > 0 && card.right < 800 && card.bottom <= 600);
-        assert_eq!(surface.get(card.left + 30, card.top + 4), Some(theme::ACCENT_STRONG));
+        assert_eq!(surface.get(card.left + 30, card.top + 4), Some(theme::accent_strong()));
     }
 }

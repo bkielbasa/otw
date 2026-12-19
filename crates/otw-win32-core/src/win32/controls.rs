@@ -6332,8 +6332,8 @@ fn scrollbar_proc(
                 with_client(ctx, hwnd, |p| {
                     if size_box {
                         let area = Rect::new(0, 0, cw, ch);
-                        p.fill(area, crate::win32::theme::SCROLL_TRACK);
-                        crate::win32::theme::size_grip(p, area, crate::win32::theme::TEXT_DIM);
+                        p.fill(area, crate::win32::theme::scroll_track());
+                        crate::win32::theme::size_grip(p, area, crate::win32::theme::text_dim());
                     } else {
                         user::draw_scroll_bar_arrows(p, Rect::new(0, 0, cw, ch), vertical, min, max, pos, page, window.scroll_disabled[0])
                     }
@@ -11172,8 +11172,8 @@ mod tests {
                 assert_eq!(s.get(10 + 37, 10), Some(look::LINE), "its outline");
                 assert_eq!(s.get(10, 10), Some(sys_color(15)), "its rounded corner shows the background");
                 // The check box's and radio button's boxes, checked.
-                assert_eq!(s.get(10 + 1, 50 + 2), Some(crate::win32::theme::ACCENT_STRONG));
-                assert_eq!(s.get(10 + 6, 70 + 1), Some(crate::win32::theme::ACCENT_STRONG), "the ring");
+                assert_eq!(s.get(10 + 1, 50 + 2), Some(crate::win32::theme::accent_strong()));
+                assert_eq!(s.get(10 + 6, 70 + 1), Some(crate::win32::theme::accent_strong()), "the ring");
             } else {
                 assert_eq!(s.get(10 + 37, 10 + 11), Some(sys_color(15)), "classic");
                 assert_eq!(s.get(10, 50 + 2), Some(0x7A7A7A), "a classic box's outline");

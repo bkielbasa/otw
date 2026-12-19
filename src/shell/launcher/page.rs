@@ -451,7 +451,7 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, right, top) = (self.left(), self.right(), self.top());
         let width = right - left;
         let ring = |p: &mut Painter<'_>, rect: Rect, on: bool| {
@@ -459,20 +459,20 @@ impl Page {
                 panel::ring(p, rect, Scale::NORMAL);
             }
         };
-        p.utext(left, top, "Launcher", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("Search programs, files, settings and more from any program, like Raycast.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Launcher", theme::text(), true);
+        p.utext(left, top + 18, &fit("Search programs, files, settings and more from any program, like Raycast.", width), theme::text_dim(), false);
 
         // The shortcut.
         let field = self.shortcut_rect();
         let words = field.left - 10 - left;
-        p.utext(left, field.top - 4, "Shortcut", theme::TEXT, false);
-        p.utext(left, field.top + 12, &fit("Opens the launcher from anywhere.", words), theme::TEXT_DIM, false);
+        p.utext(left, field.top - 4, "Shortcut", theme::text(), false);
+        p.utext(left, field.top + 12, &fit("Opens the launcher from anywhere.", words), theme::text_dim(), false);
         if self.recording {
-            theme::rounded_box(p, field, 4, theme::SELECTION, theme::ACCENT);
-            p.utext(field.left + 8, field.top + 5, &fit("Press the new keys...", field.width() - 16), theme::TEXT, false);
+            theme::rounded_box(p, field, 4, theme::selection(), theme::accent());
+            p.utext(field.left + 8, field.top + 5, &fit("Press the new keys...", field.width() - 16), theme::text(), false);
         } else {
-            theme::rounded_box(p, field, 4, theme::WELL, theme::BORDER);
-            p.utext(field.left + 8, field.top + 5, &fit(&self.hotkey.label(), field.width() - 16), theme::TEXT, true);
+            theme::rounded_box(p, field, 4, theme::well(), theme::border());
+            p.utext(field.left + 8, field.top + 5, &fit(&self.hotkey.label(), field.width() - 16), theme::text(), true);
         }
         ring(p, field, self.focus == Focus::Shortcut);
         form::button(p, self.reset_rect(), "Alt+Space", false, self.hotkey != Hotkey::ALT_SPACE);
@@ -492,9 +492,9 @@ impl Page {
 
         // The search engine.
         let et = self.engine_top();
-        p.hline(left, right, et - 6, theme::BORDER);
-        p.utext(left, et + 2, "Search the web with", theme::TEXT, false);
-        p.utext(left, et + 18, &fit("The launcher's last row, for anything; nothing is sent until you pick it.", width), theme::TEXT_DIM, false);
+        p.hline(left, right, et - 6, theme::border());
+        p.utext(left, et + 2, "Search the web with", theme::text(), false);
+        p.utext(left, et + 18, &fit("The launcher's last row, for anything; nothing is sent until you pick it.", width), theme::text_dim(), false);
         let chosen = self.engine_index();
         for (i, (rect, name)) in self.engine_rects().into_iter().zip(engine_names()).enumerate() {
             form::choice(p, rect, short(name), i == chosen, true);
@@ -517,9 +517,9 @@ impl Page {
 
         // The parts of the results.
         let pt = self.parts_top();
-        p.hline(left, right, pt - 6, theme::BORDER);
-        p.utext(left, pt + 2, "Show in the results", theme::TEXT, false);
-        p.utext(left, pt + 18, &fit("Turn off what you never look for there; \"bin\" and \"clip\" always work.", width), theme::TEXT_DIM, false);
+        p.hline(left, right, pt - 6, theme::border());
+        p.utext(left, pt + 2, "Show in the results", theme::text(), false);
+        p.utext(left, pt + 18, &fit("Turn off what you never look for there; \"bin\" and \"clip\" always work.", width), theme::text_dim(), false);
         for (i, rect) in self.part_rects().into_iter().enumerate() {
             let (part, _, title, _) = PARTS[i];
             form::switch(p, rect, !self.hidden.contains(&part), true, title);
@@ -528,15 +528,15 @@ impl Page {
 
         // What it learned.
         let ht = self.history_top();
-        p.hline(left, right, ht - 6, theme::BORDER);
+        p.hline(left, right, ht - 6, theme::border());
         let clear = self.clear_rect();
         let words = if self.undo.is_some() { self.undo_rect().left } else { clear.left } - 10 - left;
-        p.utext(left, ht + 2, "What it learned", theme::TEXT, false);
+        p.utext(left, ht + 2, "What it learned", theme::text(), false);
         let about = match &self.cleared {
             Some(done) => done.clone(),
             None => format!("{}: what you chose for what you typed, put first next time.", picks_text(self.picks)),
         };
-        p.utext(left, ht + 18, &fit(&about, words), theme::TEXT_DIM, false);
+        p.utext(left, ht + 18, &fit(&about, words), theme::text_dim(), false);
         form::button(p, clear, "Clear history", false, self.picks > 0);
         ring(p, clear, self.focus == Focus::Clear);
         if self.undo.is_some() {
@@ -720,7 +720,7 @@ mod tests {
             let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
             let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
             page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
-            assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::SURFACE));
+            assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::surface()));
         }
     }
 }

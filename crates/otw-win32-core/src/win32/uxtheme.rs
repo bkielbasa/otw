@@ -289,7 +289,7 @@ pub fn theme_color(class: Class, part: i32, state: i32, property: u32) -> Option
         tmt::FILLCOLOR | tmt::FILLCOLORHINT => look.fill.or(Some(look::FIELD)),
         tmt::TEXTCOLOR | tmt::TEXTCOLORHINT => Some(look.text),
         tmt::GLYPHTEXTCOLOR => Some(look.glyph_color),
-        tmt::ACCENTCOLORHINT => Some(crate::win32::theme::ACCENT),
+        tmt::ACCENTCOLORHINT => Some(crate::win32::theme::accent()),
         tmt::EDGELIGHTCOLOR => Some(look::sys_color(22)),
         tmt::EDGEHIGHLIGHTCOLOR => Some(look::sys_color(20)),
         tmt::EDGESHADOWCOLOR => Some(look::sys_color(16)),

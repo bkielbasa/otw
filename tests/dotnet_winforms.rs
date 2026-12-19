@@ -332,7 +332,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let face = at(bx + 4, by + bh / 2);
     assert!([look::FACE, look::FACE_HOT, look::FACE_PRESSED].contains(&face), "the button's face is {face:06x}");
     let outline = at(bx + bw / 2, by);
-    assert!([look::LINE, theme::ACCENT, theme::ACCENT_STRONG].contains(&outline), "the button's outline is {outline:06x}");
+    assert!([look::LINE, theme::accent(), theme::accent_strong()].contains(&outline), "the button's outline is {outline:06x}");
     // #493: WinForms' default font is the system's message font
     // (SystemFonts.MessageBoxFont), Segoe UI 9 as on Windows 10, so every
     // control has it. (A program built before this line was added has none.)

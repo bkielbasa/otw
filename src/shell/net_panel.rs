@@ -942,62 +942,62 @@ impl Quick {
         match part {
             Part::Note(_) => {
                 let color = match item.state.as_str() {
-                    "error" => panel::ERROR,
-                    "warning" => WARNING,
-                    "heading" => theme::TEXT,
-                    _ => panel::DIM,
+                    "error" => theme::error(),
+                    "warning" => theme::warning(),
+                    "heading" => theme::text(),
+                    _ => theme::text_secondary(),
                 };
                 for (n, line) in panel::wrap(&item.name, r.width(), TEXT, s).iter().enumerate() {
                     panel::text(p, r.left, r.top + n as i32 * s.px(LINE_H), line, color, item.state == "heading", TEXT, s);
                 }
             }
             Part::Cable(n) => {
-                theme::rounded_box(p, r, s.px(6), theme::WELL, theme::BORDER);
+                theme::rounded_box(p, r, s.px(6), theme::well(), theme::border());
                 let card = wlan::cables(&self.snap.cards, &self.snap.net.wifi).get(n as usize).map(|c| (*c).clone()).unwrap_or_default();
                 let icon = icons::network(if card.link && card.address.is_some() { wlan::Shown::Cable(wlan::Reach::of(&self.snap.net.connectivity)) } else { wlan::Shown::Disconnected }, false);
                 icons::draw(p, &icon, r.left + s.px(10), r.top + (r.height() - s.px(16)) / 2, s.px(16), false);
                 let room = r.width() - s.px(MORE_W) - s.px(48);
-                panel::text(p, r.left + s.px(36), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::TEXT, true, TEXT, s);
-                panel::text(p, r.left + s.px(36), r.top + s.px(23), &panel::fit(&item.state, room, false, TEXT, s), panel::DIM, false, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::text(), true, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(23), &panel::fit(&item.state, room, false, TEXT, s), theme::text_secondary(), false, TEXT, s);
             }
             Part::Current => {
-                theme::rounded_box(p, r, s.px(6), theme::SELECTION, theme::ACCENT);
+                theme::rounded_box(p, r, s.px(6), theme::selection(), theme::accent());
                 let bars = match &self.snap.net.wifi.state {
                     State::Connected(link) => wifi::bars(link.signal),
                     _ => 0,
                 };
-                wifi_glyph(p, Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18)), bars, panel::ON_TEXT, 0x7C8BAA);
+                wifi_glyph(p, Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18)), bars, theme::on_accent(), 0x7C8BAA);
                 let room = self.current_text_room(r);
-                panel::text(p, r.left + s.px(36), r.top + s.px(7), &panel::fit(&item.name, room, true, TEXT, s), panel::ON_TEXT, true, TEXT, s);
-                panel::text(p, r.left + s.px(36), r.top + s.px(26), &panel::fit(&item.state, room, false, TEXT, s), panel::ON_TEXT, false, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(7), &panel::fit(&item.name, room, true, TEXT, s), theme::on_accent(), true, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(26), &panel::fit(&item.state, room, false, TEXT, s), theme::on_accent(), false, TEXT, s);
             }
             Part::Row(key) => {
                 let open = self.net.open == Some(key);
                 if open || hot {
-                    theme::rounded(p, r, s.px(6), if open { theme::RAISED } else { panel::HOT });
+                    theme::rounded(p, r, s.px(6), if open { theme::raised() } else { theme::menu_hot() });
                 }
                 let entry = self.net_entry(key);
                 let (bars, secured) = entry.as_ref().map_or((0, false), |e| (wifi::bars(e.signal), !e.security.open()));
                 let glyph = Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18));
-                wifi_glyph(p, glyph, bars, theme::TEXT, theme::BORDER);
+                wifi_glyph(p, glyph, bars, theme::text(), theme::border());
                 if secured {
                     lock(p, Rect::sized(glyph.right - s.px(6), glyph.bottom - s.px(8), s.px(7), s.px(8)), s);
                 }
                 let room = r.width() - s.px(48);
-                panel::text(p, r.left + s.px(36), r.top + s.px(4), &panel::fit(&item.name, room, true, TEXT, s), theme::TEXT, true, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(4), &panel::fit(&item.name, room, true, TEXT, s), theme::text(), true, TEXT, s);
                 // The security in words under the pointer or the keyboard;
                 // short otherwise.
                 let words = match &entry {
                     Some(e) => row_state(e, self.is_known(e), hot || focused),
                     None => String::new(),
                 };
-                panel::text(p, r.left + s.px(36), r.top + s.px(21), &panel::fit(&words, room, false, TEXT, s), panel::DIM, false, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(21), &panel::fit(&words, room, false, TEXT, s), theme::text_secondary(), false, TEXT, s);
             }
             Part::WifiSwitch | Part::Metered | Part::CableMetered(_) => {
                 if hot {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
-                panel::text_in(p, r, r.left + s.px(4), &item.name, theme::TEXT, part == Part::WifiSwitch, s);
+                panel::text_in(p, r, r.left + s.px(4), &item.name, theme::text(), part == Part::WifiSwitch, s);
                 let on = match part {
                     Part::WifiSwitch => self.wifi_on(),
                     _ => item.state == "On",
@@ -1008,18 +1008,18 @@ impl Quick {
                 let on = item.state == "On";
                 if part == Part::Reveal {
                     panel::face(p, r, on, hot, s);
-                    eye(p, r, if on { panel::ON_TEXT } else { theme::TEXT }, s);
+                    eye(p, r, if on { theme::on_accent() } else { theme::text() }, s);
                 } else {
                     if hot {
-                        theme::rounded(p, r, s.px(4), panel::HOT);
+                        theme::rounded(p, r, s.px(4), theme::menu_hot());
                     }
                     let b = s.px(16);
                     let boxr = Rect::sized(r.left + s.px(2), r.top + (r.height() - b) / 2, b, b);
-                    theme::rounded_box(p, boxr, s.px(3), if on { panel::ON } else { theme::WELL }, if on { panel::ON } else { panel::DIM });
+                    theme::rounded_box(p, boxr, s.px(3), if on { theme::accent_strong() } else { theme::well() }, if on { theme::accent_strong() } else { theme::text_secondary() });
                     if on {
                         tick(p, boxr, s);
                     }
-                    let color = if item.enabled { theme::TEXT } else { panel::DIM };
+                    let color = if item.enabled { theme::text() } else { theme::text_secondary() };
                     panel::text_in(p, r, boxr.right + s.px(8), &item.name, color, false, s);
                 }
             }
@@ -1033,15 +1033,15 @@ impl Quick {
             }
             Part::SecurityChoice => {
                 panel::face(p, r, false, hot, s);
-                panel::text_in(p, r, r.left + s.px(8), &format!("Security: {}", item.state), theme::TEXT, false, s);
-                panel::chevron(p, Rect::new(r.right - s.px(24), r.top, r.right, r.bottom), panel::Point::Right, theme::TEXT, s);
+                panel::text_in(p, r, r.left + s.px(8), &format!("Security: {}", item.state), theme::text(), false, s);
+                panel::chevron(p, Rect::new(r.right - s.px(24), r.top, r.right, r.bottom), panel::Point::Right, theme::text(), s);
             }
             Part::CableMore(_) | Part::CurrentMore => {
                 let on_accent = part == Part::CurrentMore;
                 if hot {
-                    theme::rounded(p, r, s.px(6), if on_accent { theme::ACCENT_STRONG } else { panel::HOT });
+                    theme::rounded(p, r, s.px(6), if on_accent { theme::accent_strong() } else { theme::menu_hot() });
                 }
-                let color = if on_accent { panel::ON_TEXT } else { theme::TEXT };
+                let color = if on_accent { theme::on_accent() } else { theme::text() };
                 let (cx, cy) = (r.left + r.width() / 2, r.top + r.height() / 2);
                 let dot = s.px(3).max(2);
                 for dx in [-s.px(6), 0, s.px(6)] {
@@ -1051,9 +1051,9 @@ impl Quick {
             _ => {
                 // A button.
                 let primary = matches!(part, Part::Connect | Part::SignIn);
-                let fill = if primary && item.enabled { panel::ON } else if hot { panel::HOT } else { panel::OFF };
+                let fill = if primary && item.enabled { theme::accent_strong() } else if hot { theme::menu_hot() } else { theme::raised() };
                 let on_current = part == Part::Disconnect && matches!(self.snap.net.wifi.state, State::Connected(_) | State::Connecting { .. });
-                theme::rounded_box(p, r, s.px(6), fill, if primary { panel::ON } else { theme::BORDER });
+                theme::rounded_box(p, r, s.px(6), fill, if primary { theme::accent_strong() } else { theme::border() });
                 let label = match part {
                     Part::Disconnect => item.name.split(' ').next().unwrap_or("").to_owned(),
                     Part::Forget => "Forget".into(),
@@ -1062,11 +1062,11 @@ impl Quick {
                     _ => item.name.clone(),
                 };
                 let color = if !item.enabled {
-                    theme::TEXT_DISABLED
+                    theme::text_disabled()
                 } else if primary || on_current {
-                    panel::ON_TEXT
+                    theme::on_accent()
                 } else {
-                    theme::TEXT
+                    theme::text()
                 };
                 let w = panel::width(&label, false, TEXT, s);
                 panel::text_in(p, r, r.left + (r.width() - w) / 2, &label, color, false, s);
@@ -1078,13 +1078,13 @@ impl Quick {
     /// the keyboard, its name inside while it is empty.
     fn paint_field(&self, p: &mut Painter<'_>, r: Rect, edit: &Edit, focused: bool, name: &str) {
         let s = self.scale;
-        theme::rounded_box(p, r, s.px(4), theme::WELL, if focused { theme::ACCENT } else { theme::BORDER });
+        theme::rounded_box(p, r, s.px(4), theme::well(), if focused { theme::accent() } else { theme::border() });
         let look = field_look(r, s);
         if edit.text.is_empty() && !focused {
-            panel::text(p, look.x, look.y, name, panel::DIM, false, TEXT, s);
+            panel::text(p, look.x, look.y, name, theme::text_secondary(), false, TEXT, s);
             return;
         }
-        edit.paint(p, &look, theme::TEXT, focused);
+        edit.paint(p, &look, theme::text(), focused);
     }
 }
 
@@ -1095,9 +1095,6 @@ pub fn field_look(r: Rect, s: Scale) -> Look {
     let height = crate::win32::user::face_height(size, false);
     Look { x: r.left + s.px(8), y: r.top + (r.height() - height) / 2, width: r.width() - s.px(16), size }
 }
-
-/// A warning, in words too: amber, 4.5:1 on the panel.
-pub const WARNING: Rgb = 0xF2C46D;
 
 /// A cable's properties, a line each.
 fn cable_details(card: &CardStatus) -> Vec<String> {
@@ -1190,13 +1187,13 @@ pub fn wifi_pixels(size: i32) -> Vec<(i32, i32, u8)> {
 fn lock(p: &mut Painter<'_>, r: Rect, s: panel::Scale) {
     let body_h = r.height() * 5 / 8;
     let body = Rect::new(r.left, r.bottom - body_h, r.right, r.bottom);
-    p.fill(body, WARNING);
+    p.fill(body, theme::warning());
     let t = (s.0 / 100).max(1);
     let shackle = Rect::new(r.left + r.width() / 5, r.top, r.right - r.width() / 5, body.top + 1);
     for n in 0..t {
-        p.hline(shackle.left, shackle.right - 1, shackle.top + n, WARNING);
-        p.vline(shackle.left + n, shackle.top, shackle.bottom, WARNING);
-        p.vline(shackle.right - 1 - n, shackle.top, shackle.bottom, WARNING);
+        p.hline(shackle.left, shackle.right - 1, shackle.top + n, theme::warning());
+        p.vline(shackle.left + n, shackle.top, shackle.bottom, theme::warning());
+        p.vline(shackle.right - 1 - n, shackle.top, shackle.bottom, theme::warning());
     }
 }
 
@@ -1219,11 +1216,11 @@ fn tick(p: &mut Painter<'_>, r: Rect, s: panel::Scale) {
     let (x0, y0) = (r.left + r.width() / 5, r.top + r.height() / 2);
     let short = r.width() / 4;
     for i in 0..=short {
-        p.fill(Rect::sized(x0 + i, y0 + i - t / 2, t, t), panel::ON_TEXT);
+        p.fill(Rect::sized(x0 + i, y0 + i - t / 2, t, t), theme::on_accent());
     }
     let long = r.width() / 2;
     for i in 0..=long {
-        p.fill(Rect::sized(x0 + short + i, y0 + short - i - t / 2, t, t), panel::ON_TEXT);
+        p.fill(Rect::sized(x0 + short + i, y0 + short - i - t / 2, t, t), theme::on_accent());
     }
 }
 

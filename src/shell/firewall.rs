@@ -499,13 +499,13 @@ impl Panel {
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
         if self.embedded {
-            p.fill(r, theme::SURFACE);
+            p.fill(r, theme::surface());
         } else {
             Shell::paint_frame(p, r, self.caption_rect(), "Firewall", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         }
         let (left, right, top) = (self.left(), self.right(), self.top());
         let settings = self.policy.settings;
-        p.utext(left, top, "OTW Firewall", theme::TEXT, true);
+        p.utext(left, top, "OTW Firewall", theme::text(), true);
         let status = if !settings.enabled {
             "Off: programs on other computers can reach every program here."
         } else if settings.block_all_inbound {
@@ -513,7 +513,7 @@ impl Panel {
         } else {
             "On: other computers reach only the programs you allow."
         };
-        p.utext(left, top + 18, status, if settings.enabled { theme::TEXT_DIM } else { theme::CLOSE_PRESSED }, false);
+        p.utext(left, top + 18, status, if settings.enabled { theme::text_dim() } else { theme::close_pressed() }, false);
         for (setting, label) in [
             (Setting::Enabled, "Firewall"),
             (Setting::BlockAllInbound, "Block all incoming connections"),
@@ -521,18 +521,18 @@ impl Panel {
         ] {
             let switch = self.switch_rect(setting);
             let enabled = setting == Setting::Enabled || settings.enabled;
-            p.utext(left, switch.top + 2, label, if enabled { theme::TEXT } else { theme::TEXT_DISABLED }, false);
+            p.utext(left, switch.top + 2, label, if enabled { theme::text() } else { theme::text_disabled() }, false);
             paint_switch(p, switch, self.setting(setting), enabled);
         }
         let list = self.list_rect();
-        p.utext(left, list.top - 38, "Rules", theme::TEXT, true);
+        p.utext(left, list.top - 38, "Rules", theme::text(), true);
         let columns = self.columns();
         for (x, title) in columns.iter().zip(["Program", "Direction", "Action", "On"]) {
-            p.utext(*x, list.top - 18, title, theme::TEXT_DIM, false);
+            p.utext(*x, list.top - 18, title, theme::text_dim(), false);
         }
-        theme::rounded_box(p, list.inflate(1, 1), 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list.inflate(1, 1), 3, theme::well(), theme::border());
         if self.policy.rules.is_empty() {
-            p.utext(left + 8, list.top + 6, "No rules yet. Programs are asked about when they first accept connections.", theme::TEXT_DIM, false);
+            p.utext(left + 8, list.top + 6, "No rules yet. Programs are asked about when they first accept connections.", theme::text_dim(), false);
         }
         with_clip(p, list, |p| {
             for index in self.scroll..self.policy.rules.len() {
@@ -543,7 +543,7 @@ impl Panel {
             }
         });
         if let Some(error) = &self.error {
-            p.utext(left, self.bottom_bar_top() - 17, &fit(error, right - left), 0xFF6B6B, false);
+            p.utext(left, self.bottom_bar_top() - 17, &fit(error, right - left), theme::error(), false);
         }
         match &self.adding {
             Some(adding) => {
@@ -551,7 +551,7 @@ impl Panel {
                     Action::Allow => "Program to allow:",
                     Action::Block => "Program to block:",
                 };
-                p.utext(left, self.bottom_bar_top() + 5, label, theme::TEXT, false);
+                p.utext(left, self.bottom_bar_top() + 5, label, theme::text(), false);
                 paint_edit_box(p, self.edit_rect(), &adding.edit, false);
                 paint_button(p, self.add_rect(), "Add", true);
                 paint_button(p, self.cancel_rect(), "Cancel", false);
@@ -566,10 +566,10 @@ impl Panel {
     fn paint_row(&self, p: &mut Painter<'_>, index: usize, row: Rect, columns: [i32; 4]) {
         let rule = &self.policy.rules[index];
         if self.selected == Some(index) {
-            p.fill(row, theme::SELECTION);
+            p.fill(row, theme::selection());
         }
         let y = row.top + (ROW - 13) / 2;
-        let color = if rule.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+        let color = if rule.enabled { theme::text() } else { theme::text_disabled() };
         let program = match &rule.program {
             Some(path) => format!("{}  {path}", program_name(path)),
             None if rule.name.is_empty() => "Any program".into(),
@@ -582,8 +582,8 @@ impl Panel {
         };
         p.utext(columns[1], y, direction, color, false);
         let (action, action_color): (&str, _) = match rule.action {
-            Action::Allow => ("Allow", if rule.enabled { 0x6FD08C } else { theme::TEXT_DISABLED }),
-            Action::Block => ("Block", if rule.enabled { 0xFF6B6B } else { theme::TEXT_DISABLED }),
+            Action::Allow => ("Allow", if rule.enabled { theme::success() } else { theme::text_disabled() }),
+            Action::Block => ("Block", if rule.enabled { theme::error() } else { theme::text_disabled() }),
         };
         p.utext(columns[2], y, action, action_color, false);
         if let Some(toggle) = self.toggle_rect(index) {
@@ -599,26 +599,30 @@ impl Panel {
 fn paint_switch(p: &mut Painter<'_>, rect: Rect, on: bool, enabled: bool) {
     let radius = rect.height() / 2;
     let fill = match (on, enabled) {
-        (true, true) => theme::ACCENT_STRONG,
-        (true, false) => theme::BORDER,
-        (false, _) => theme::RAISED,
+        (true, true) => theme::accent_strong(),
+        (true, false) => theme::border(),
+        (false, _) => theme::raised(),
     };
-    theme::rounded_box(p, rect, radius, fill, if on { fill } else { theme::BORDER });
+    theme::rounded_box(p, rect, radius, fill, if on { fill } else { theme::border() });
     let knob = rect.height() - 6;
     let x = if on { rect.right - 3 - knob } else { rect.left + 3 };
-    let color = if enabled { 0xFFFFFF } else { theme::TEXT_DISABLED };
+    let color = match (enabled, on) {
+        (false, _) => theme::text_disabled(),
+        (true, true) => theme::on_accent(),
+        (true, false) => theme::text(),
+    };
     theme::rounded(p, Rect::sized(x, rect.top + 3, knob, knob), knob / 2, color);
 }
 
 fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool) {
     if default {
-        theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+        theme::rounded(p, rect, 4, theme::accent_strong());
     } else {
-        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
     }
     let text = String::from(label);
     let width = glyphs::width(&text);
-    p.utext(rect.left + (rect.width() - width) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    p.utext(rect.left + (rect.width() - width) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false);
 }
 
 #[cfg(test)]

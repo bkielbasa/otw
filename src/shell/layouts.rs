@@ -380,20 +380,20 @@ pub fn switcher_row(rect: Rect, index: usize, s: Scale) -> Rect {
 pub fn paint_row(p: &mut Painter<'_>, row: Rect, list: &[u32], hkl: u32, on: bool, s: Scale) {
     let layout = kbdlayout::of(hkl);
     if on {
-        theme::rounded(p, row, s.px(6), theme::SELECTION);
-        p.fill(Rect::sized(row.left, row.top + s.px(8), s.px(3), row.height() - s.px(16)), panel::ON_TEXT);
+        theme::rounded(p, row, s.px(6), theme::selection());
+        p.fill(Rect::sized(row.left, row.top + s.px(8), s.px(3), row.height() - s.px(16)), theme::on_accent());
     }
     let code = Rect::sized(row.left + s.px(10), row.top + (row.height() - s.px(24)) / 2, s.px(40), s.px(24));
-    theme::rounded_box(p, code, s.px(4), theme::WELL, if on { panel::ON_TEXT } else { theme::BORDER });
+    theme::rounded_box(p, code, s.px(4), theme::well(), if on { theme::on_accent() } else { theme::border() });
     let label = indicator_text(list, hkl);
     let w = panel::width(label, true, TEXT, s);
-    panel::text_in(p, code, code.left + (code.width() - w) / 2, label, theme::TEXT, true, s);
+    panel::text_in(p, code, code.left + (code.width() - w) / 2, label, theme::text(), true, s);
     let left = code.right + s.px(10);
     let room = row.right - s.px(8) - left;
     let height = crate::win32::user::face_height(s.text(TEXT), true);
     let top = row.top + (row.height() - 2 * height) / 2;
-    panel::text(p, left, top, &panel::fit(layout.name, room, true, TEXT, s), if on { panel::ON_TEXT } else { theme::TEXT }, on, TEXT, s);
-    panel::text(p, left, top + height, &panel::fit(layout.language, room, false, TEXT, s), if on { panel::ON_TEXT } else { panel::DIM }, false, TEXT, s);
+    panel::text(p, left, top, &panel::fit(layout.name, room, true, TEXT, s), if on { theme::on_accent() } else { theme::text() }, on, TEXT, s);
+    panel::text(p, left, top + height, &panel::fit(layout.language, room, false, TEXT, s), if on { theme::on_accent() } else { theme::text_secondary() }, false, TEXT, s);
 }
 
 // ── The shell's part ─────────────────────────────────────────────────────
@@ -562,11 +562,11 @@ impl Shell {
             return;
         };
         if self.quick.as_ref().is_some_and(|q| q.view == super::quick::View::Keyboard) {
-            theme::rounded(p, rect.inflate(-1, -1), 4, theme::RAISED);
+            theme::rounded(p, rect.inflate(-1, -1), 4, theme::raised());
         }
         let label = indicator_text(&self.layouts.prefs.layouts, self.layouts.active());
         let height = crate::win32::user::face_height(13, true);
-        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::TEXT, true);
+        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::text(), true);
     }
 
     /// On the log-on screen: the layout in its bottom right corner, which
@@ -581,10 +581,10 @@ impl Shell {
         let Some(rect) = self.login_layout_rect() else {
             return;
         };
-        theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, 6, theme::raised(), theme::border());
         let label = indicator_text(&self.layouts.prefs.layouts, self.layouts.active());
         let height = crate::win32::user::face_height(13, true);
-        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::TEXT, true);
+        p.utext(rect.left + (rect.width() - glyphs::width_sized(label, true, 13)) / 2, rect.top + (rect.height() - height) / 2, label, theme::text(), true);
     }
 }
 

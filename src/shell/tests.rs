@@ -261,8 +261,8 @@ fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
     f.shell.paint(&mut surface, Layer::Top, &tasks);
     let rects = f.shell.task_rects(2);
     let mark = |r: Rect| surface.get(r.left + r.width() / 2, r.bottom - 1);
-    assert_ne!(mark(rects[0]), Some(theme::ACCENT));
-    assert_eq!(mark(rects[1]), Some(theme::ACCENT));
+    assert_ne!(mark(rects[0]), Some(theme::accent()));
+    assert_eq!(mark(rects[1]), Some(theme::accent()));
 }
 
 #[test]
@@ -966,18 +966,18 @@ fn every_layer_paints() {
     // The dark desktop, the black taskbar, and the menu with its search
     // field.
     assert_eq!(surface.get(1000, 600), Some(theme::desktop_shade(600, 700)));
-    assert_eq!(surface.get(600, 690), Some(theme::TASKBAR));
+    assert_eq!(surface.get(600, 690), Some(theme::taskbar()));
     let open = &f.shell.menu.as_ref().unwrap().menu;
     let programs = open.item_rect("Programs").unwrap();
     assert_eq!(
         surface.get(programs.right - 30, programs.top + 2),
-        Some(theme::SURFACE)
+        Some(theme::surface())
     );
     let search = open.search_rect().unwrap();
-    assert_eq!(surface.get(search.left + 60, search.top), Some(theme::ACCENT));
+    assert_eq!(surface.get(search.left + 60, search.top), Some(theme::accent()));
     assert_eq!(
         surface.get(search.right - 20, search.top + 5),
-        Some(theme::WELL)
+        Some(theme::well())
     );
     // The folder window shows Notepad's own icon (not the generic one).
     let e = f.shell.explorer.as_ref().unwrap();
@@ -1092,7 +1092,7 @@ fn tray_icons_report_clicks_and_show_tips() {
     let tray = f.shell.tray_rect();
     assert_eq!(
         surface.get(icon.0, tray.top - 20),
-        Some(theme::RAISED),
+        Some(theme::raised()),
         "tooltip background"
     );
 }
@@ -1133,7 +1133,7 @@ fn system_prompts_show_on_top_one_at_a_time_and_record_the_answer() {
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
     let rect = f.shell.dialog.as_ref().unwrap().rect;
-    assert_eq!(surface.get(rect.left + 4, rect.top + 40), Some(theme::ACCENT));
+    assert_eq!(surface.get(rect.left + 4, rect.top + 40), Some(theme::accent()));
     // Its answers have their own labels; the first is chosen by mouse.
     let allow = f.shell.dialog_button_rect("Allow access").unwrap();
     assert!(f.shell.dialog_button_rect("Keep blocking").unwrap().left > allow.left);
@@ -1181,7 +1181,7 @@ fn the_firewall_window_opens_from_the_start_menu_and_saves_each_change() {
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Foreground, &[]);
     let rect = f.shell.firewall_panel().unwrap().rect;
-    assert_eq!(surface.get(rect.left + 10, rect.bottom - 6), Some(theme::SURFACE));
+    assert_eq!(surface.get(rect.left + 10, rect.bottom - 6), Some(theme::surface()));
     let window = f.shell.settings().unwrap().rect;
     assert_eq!(surface.get(window.left + 10, window.top + 5), Some(theme::caption(true)));
     press(&mut f.shell, Key::Escape);
@@ -1929,7 +1929,7 @@ fn settings_opens_from_the_menu_and_search_and_goes_through_its_sections() {
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Foreground, &[]);
     let nav = f.shell.settings().unwrap().nav_rect();
-    assert_eq!(surface.get(nav.left + 2, nav.bottom - 4), Some(theme::WELL));
+    assert_eq!(surface.get(nav.left + 2, nav.bottom - 4), Some(theme::well()));
     // The caption moves it; Alt+F4 closes it.
     let caption = f.shell.settings().unwrap().caption_rect();
     let (x, y) = (caption.left + 60, caption.top + 6);
@@ -2324,6 +2324,68 @@ fn personalisation_changes_the_background_at_once_and_keeps_it() {
     // The next start shows it again.
     let again = Shell::new(f.shell.volume().cloned(), Vec::new());
     assert_eq!(again.wallpaper(), f.shell.wallpaper());
+}
+
+/// #552: the quick settings' Dark mode tile switches the whole shell to
+/// the light look and back, keeps the choice where Windows keeps it and
+/// tells programs.
+#[test]
+fn the_dark_mode_tile_switches_the_look_keeps_it_and_tells_programs() {
+    use crate::win32::theme::{self, Mode, LIGHT};
+    let mut f = fixture("dark-tile");
+    assert_eq!(theme::mode(), Mode::Dark);
+    let told = theme::test_broadcasts();
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    let tile = quick_item(&f.shell, quick::Id::Tile(quick::Tile::DarkMode));
+    let state = |shell: &Shell| shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == quick::Id::Tile(quick::Tile::DarkMode)).unwrap().state;
+    assert_eq!(state(&f.shell), "On");
+    click(&mut f.shell, center(tile));
+    assert_eq!(theme::mode(), Mode::Light);
+    assert_eq!(state(&f.shell), "Off", "the panel shows it at once");
+    let key = format!("HKEY_USERS\\.DEFAULT\\{}", theme::PERSONALIZE);
+    for value in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        assert_eq!(crate::win32::registry::query(&key, value), Some((4, 1u32.to_le_bytes().to_vec())), "{value}");
+    }
+    assert_eq!(theme::test_broadcasts(), told + 1, "programs told");
+    // Drawn light: the taskbar and the panel's face.
+    let mut screen = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut screen, Layer::Top, &[]);
+    assert_eq!(screen.get(600, 690), Some(LIGHT.taskbar));
+    let panel = f.shell.quick.as_ref().unwrap().rect;
+    assert_eq!(screen.get(panel.left + 6, panel.bottom - 6), Some(LIGHT.surface));
+    // The next start is light too; the tile back, dark.
+    let again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    drop(again);
+    assert_eq!(theme::mode(), Mode::Light);
+    click(&mut f.shell, center(tile));
+    assert_eq!(theme::mode(), Mode::Dark);
+    assert_eq!(crate::win32::registry::query(&key, "AppsUseLightTheme"), Some((4, 0u32.to_le_bytes().to_vec())));
+    assert_eq!(theme::test_broadcasts(), told + 2);
+}
+
+/// #552: Personalisation chooses the look too; a program that writes the
+/// values (as on Windows) switches it, and everyone is told.
+#[test]
+fn personalisation_chooses_the_look_and_a_program_writing_it_switches_it() {
+    use crate::win32::theme::{self, Mode};
+    let mut f = fixture("personalise-look");
+    f.shell.open_settings(settings::Section::Personalise);
+    let light = f.shell.settings().unwrap().personalise.as_ref().unwrap().look_rect(Mode::Light);
+    click(&mut f.shell, center(light));
+    assert_eq!(theme::mode(), Mode::Light);
+    let told = theme::test_broadcasts();
+    click(&mut f.shell, center(light));
+    assert_eq!(theme::test_broadcasts(), told, "the look in use again: nothing");
+    // A program writes dark.
+    let key = format!("HKEY_USERS\\.DEFAULT\\{}", theme::PERSONALIZE);
+    crate::win32::registry::set(&key, "SystemUsesLightTheme", 4, &0u32.to_le_bytes());
+    crate::win32::registry::set(&key, "AppsUseLightTheme", 4, &0u32.to_le_bytes());
+    let later = crate::shell::now() + Duration::from_secs(5);
+    assert!(f.shell.poll_look(later), "followed");
+    assert_eq!(theme::mode(), Mode::Dark);
+    assert_eq!(theme::test_broadcasts(), told + 1);
+    assert!(!f.shell.poll_look(later + Duration::from_secs(5)), "nothing more");
 }
 
 #[test]
@@ -3031,8 +3093,8 @@ fn a_window_that_does_not_respond_is_washed_out_and_says_so() {
     assert!(inside > 0x707070, "washed out: {inside:#x}");
     // The caption bar is drawn again, with its text.
     let caption: Vec<u32> = (44..60).flat_map(|y| (60..200).map(move |x| (x, y))).map(|(x, y)| surface.pixels[(y * 400 + x) as usize]).collect();
-    assert!(caption.iter().any(|&p| p == theme::CAPTION_INACTIVE));
-    assert!(caption.iter().any(|&p| p != theme::CAPTION_INACTIVE));
+    assert!(caption.iter().any(|&p| p == theme::caption_inactive()));
+    assert!(caption.iter().any(|&p| p != theme::caption_inactive()));
 }
 
 // ── Apps and file associations ───────────────────────────────────────────
@@ -3619,7 +3681,7 @@ fn each_tray_icon_opens_its_panel_one_at_a_time_right_aligned_and_closing_as_win
         click(&mut f.shell, center(icon));
         f.shell.paint(&mut surface, Layer::Top, &[]);
         let r = f.shell.quick.as_ref().unwrap().rect;
-        assert_eq!(surface.get(r.left + r.width() / 2, r.top), Some(theme::BORDER), "the panel's outline is drawn");
+        assert_eq!(surface.get(r.left + r.width() / 2, r.top), Some(theme::border()), "the panel's outline is drawn");
     }
     no_radios();
 }
@@ -3682,7 +3744,7 @@ fn the_keyboard_alone_opens_every_panel_moves_in_it_and_gives_the_focus_back() {
     let icon = f.shell.tray_icon_rect_of(tray::TrayIcon::Network).unwrap();
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_eq!(surface.get(icon.left - 3, icon.top + 8), Some(panel::RING));
+    assert_eq!(surface.get(icon.left - 3, icon.top + 8), Some(theme::ring()));
     // The logo key alone closes it all and opens the Menu button's menu.
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.quick.is_some());
@@ -4162,7 +4224,7 @@ fn the_pointer_over_a_programs_icon_moves_and_opens_its_own_popup() {
     let tray = f.shell.tray_rect();
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_ne!(surface.get(b.0, tray.top - 10), Some(theme::RAISED), "no tooltip");
+    assert_ne!(surface.get(b.0, tray.top - 10), Some(theme::raised()), "no tooltip");
     // Off it: NIN_POPUPCLOSE.
     f.shell.pointer_move(300, 300);
     assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::PopupClose, (300, 300))]);
@@ -4170,19 +4232,19 @@ fn the_pointer_over_a_programs_icon_moves_and_opens_its_own_popup() {
     f.shell.pointer_move(a.0, a.1);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "tooltip");
+    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::raised()), "tooltip");
     // Clicked, its tip goes (the program's menu shows instead) until the
     // pointer leaves the icon.
     f.shell.pointer_down(a.0, a.1, Button::Right, false, &[]);
     f.shell.pointer_up(a.0, a.1, Button::Right, false);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_ne!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "no tooltip after the click");
+    assert_ne!(surface.get(a.0, tray.top - 10), Some(theme::raised()), "no tooltip after the click");
     f.shell.pointer_move(300, 300);
     f.shell.pointer_move(a.0, a.1);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::RAISED), "back once the pointer came again");
+    assert_eq!(surface.get(a.0, tray.top - 10), Some(theme::raised()), "back once the pointer came again");
 }
 
 #[test]
@@ -4200,7 +4262,7 @@ fn a_programs_notice_shows_and_says_how_it_ended() {
     assert_eq!(rect.bottom, 700 - TASKBAR_HEIGHT - 8);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_eq!(surface.get(rect.left + 30, rect.bottom - 4), Some(panel::FACE));
+    assert_eq!(surface.get(rect.left + 30, rect.bottom - 4), Some(theme::surface()));
     // A click on it: clicked.
     let outcome = f.shell.pointer_down(rect.left + 100, rect.top + 40, Button::Left, false, &[]);
     assert_eq!(outcome, PointerOutcome::Handled);
@@ -5098,7 +5160,7 @@ fn new_programs_icons_go_behind_the_chevron_and_work_there_as_on_the_taskbar() {
     assert!(f.shell.wants_keyboard());
     // ^'s tip is not over its own grid.
     let tray_top = f.shell.tray_rect().top;
-    assert_ne!(paint_top(&f.shell).get(center(chevron).0, tray_top - 10), Some(theme::RAISED));
+    assert_ne!(paint_top(&f.shell).get(center(chevron).0, tray_top - 10), Some(theme::raised()));
     // A click, a double click, a right click on one: for its program, as
     // on the taskbar; the right button's menu closes the grid.
     let first = center(cells[0].1);
@@ -5119,7 +5181,7 @@ fn new_programs_icons_go_behind_the_chevron_and_work_there_as_on_the_taskbar() {
     let (a, b) = (center(cells[0].1), center(cells[1].1));
     f.shell.pointer_move(a.0, a.1);
     assert_eq!(f.shell.take_tray_events(), [(0, TrayEvent::Move, a)]);
-    assert_eq!(paint_top(&f.shell).get(a.0, cells[0].1.top - 10), Some(theme::RAISED), "its tip above it");
+    assert_eq!(paint_top(&f.shell).get(a.0, cells[0].1.top - 10), Some(theme::raised()), "its tip above it");
     f.shell.pointer_move(b.0, b.1);
     assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::PopupOpen, b), (1, TrayEvent::Move, b)]);
     // A click anywhere else closes it; so does ^ again.
@@ -5264,7 +5326,7 @@ fn the_keyboard_reaches_the_chevron_and_every_hidden_icon() {
     assert_eq!(f.shell.spoken().as_deref(), Some("OTW tray test 5, notification area icon"));
     let (tip, cell) = f.shell.overflow_focused().expect("its ring shows");
     assert_eq!(tip, "OTW tray test 5");
-    assert_eq!(paint_top(&f.shell).get(cell.left - 2, cell.top + 4), Some(panel::RING));
+    assert_eq!(paint_top(&f.shell).get(cell.left - 2, cell.top + 4), Some(theme::ring()));
     // Enter: its NIN_KEYSELECT, at its cell; the grid closes and the
     // keyboard is its program's.
     press(&mut f.shell, Key::Enter);
@@ -5299,7 +5361,7 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
     // The first icon behind ^: the hint above it, said once for the user.
     let hint = f.shell.hint_rect().expect("the hint shows");
     assert!(hint.bottom < 700 - TASKBAR_HEIGHT);
-    assert_eq!(paint_top(&f.shell).get(hint.left + 20, hint.bottom - 3), Some(theme::RAISED));
+    assert_eq!(paint_top(&f.shell).get(hint.left + 20, hint.bottom - 3), Some(theme::raised()));
     let shown = f.shell.overflow.hint.unwrap();
     assert!(!f.shell.tick_overflow(shown + overflow::HINT - Duration::from_millis(1)));
     assert!(f.shell.tick_overflow(shown + overflow::HINT));
@@ -5330,12 +5392,12 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
     f.shell.program_icon_attention(1);
     let lit = f.shell.overflow.flash.expect("lit");
     let chevron = f.shell.chevron_rect().unwrap();
-    assert_eq!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::TASKBAR_FLASH));
+    assert_eq!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::taskbar_flash()));
     f.shell.program_icon_attention(1);
     assert_eq!(f.shell.overflow.flash, Some(lit), "not again while lit");
     assert!(f.shell.tick_overflow(lit + overflow::FLASH));
     assert!(f.shell.overflow.flash.is_none());
-    assert_ne!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::TASKBAR_FLASH));
+    assert_ne!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::taskbar_flash()));
 }
 
 #[test]
@@ -6488,7 +6550,7 @@ fn the_text_box_caret_blinks_and_a_key_shows_it_again() {
     assert!(rect.height() >= 13);
     let px = |frame: &Surface, x: i32, y: i32| frame.pixels[(y * frame.width + x) as usize] & 0xFF_FFFF;
     for y in rect.top..rect.bottom {
-        assert_eq!(px(&on_frame, rect.left, y), theme::TEXT & 0xFF_FFFF, "row {y}");
+        assert_eq!(px(&on_frame, rect.left, y), theme::text() & 0xFF_FFFF, "row {y}");
     }
     let due = caret.due().expect("it blinks");
     assert_eq!(due, f.shell.caret_since + blink);
@@ -6497,7 +6559,7 @@ fn the_text_box_caret_blinks_and_a_key_shows_it_again() {
     let (off_frame, off) = painted(&f.shell);
     assert!(!off.on());
     for y in rect.top..rect.bottom {
-        assert_ne!(px(&off_frame, rect.left, y), theme::TEXT & 0xFF_FFFF, "row {y}");
+        assert_ne!(px(&off_frame, rect.left, y), theme::text() & 0xFF_FFFF, "row {y}");
     }
     let differ: Vec<usize> = (0..on_frame.pixels.len()).filter(|&i| on_frame.pixels[i] != off_frame.pixels[i]).collect();
     assert_eq!(differ.len(), rect.height() as usize, "the phases differ only in the caret");
@@ -7622,7 +7684,7 @@ fn a_windows_polish_title_shows_in_its_taskbar_button() {
         f.shell.paint(&mut surface, layer, &tasks);
     }
     let rect = f.shell.task_rects(1)[0];
-    assert!(shows_as_unicode(&surface, rect.left + 29, rect.top + (rect.height() - 13) / 2, label, theme::TEXT_DIM));
+    assert!(shows_as_unicode(&surface, rect.left + 29, rect.top + (rect.height() - 13) / 2, label, theme::text_dim()));
 }
 
 #[test]
@@ -7641,7 +7703,7 @@ fn a_files_polish_name_shows_in_the_folder_window() {
     assert!(index >= e.scroll, "listed on the first page");
     let rows = f.shell.rows_rect(e);
     let top = rows.top + (index - e.scroll) as i32 * ROW_HEIGHT;
-    assert!(shows_as_unicode(&surface, rows.left + 23, top + 2, name, theme::TEXT));
+    assert!(shows_as_unicode(&surface, rows.left + 23, top + 2, name, theme::text()));
 }
 
 #[test]
@@ -7666,7 +7728,7 @@ fn a_polish_file_name_shows_in_the_file_conflict_dialog() {
     let (_, rows) = f.shell.conflict_rects().unwrap();
     let (_, new, old) = rows[0];
     for rect in [new, old] {
-        assert!(shows_as_unicode_in(&surface, rect.left + 28, rect.top + 5, name, theme::TEXT, true), "{rect:?}");
+        assert!(shows_as_unicode_in(&surface, rect.left + 28, rect.top + 5, name, theme::text(), true), "{rect:?}");
     }
 }
 
@@ -7751,7 +7813,7 @@ fn the_keyboard_layout_indicator_switches_by_click_keys_and_chords_and_opens_its
     f.shell.paint(&mut surface, Layer::Top, &[]);
     let list = layouts::switcher_rect(2, (1024, 700), TASKBAR_HEIGHT, f.shell.panel_scale());
     let row = layouts::switcher_row(list, 0, f.shell.panel_scale());
-    assert_eq!(surface.get(row.right - 4, row.top + row.height() / 2), Some(theme::SELECTION), "the one on, marked");
+    assert_eq!(surface.get(row.right - 4, row.top + row.height() / 2), Some(theme::selection()), "the one on, marked");
     assert!(f.shell.logo_released());
     assert!(!f.shell.logo_released());
     assert_eq!(f.shell.take_layout_switch().map(|s| s.hkl), Some(HKL_US));
@@ -7949,7 +8011,7 @@ fn the_switcher_shows_each_window_with_its_icon_and_title_and_marks_the_one_pick
             assert!(same || rect.contains(x, y), "changed outside the switcher at {x},{y}");
         }
     }
-    assert_eq!(shown.get(rect.left + 20, rect.top + 4), Some(panel::FACE));
+    assert_eq!(shown.get(rect.left + 20, rect.top + 4), Some(theme::surface()));
     // Most recently used first: Prompt (in use), Notes (picked), then
     // the minimized one. The picked cell is filled and has its bar; its
     // title is bold and white, the others' dim; each has its icon.
@@ -7958,27 +8020,27 @@ fn the_switcher_shows_each_window_with_its_icon_and_title_and_marks_the_one_pick
         let c = cell(index);
         (c.left + (c.width() - glyphs::width_sized(label, bold, 13)) / 2, c.top + 10 + 32 + 8)
     };
-    assert_eq!(shown.get(cell(1).left + 6, cell(1).top + 6), Some(theme::SELECTION));
-    assert_eq!(shown.get(cell(0).left + 6, cell(0).top + 6), Some(panel::FACE));
+    assert_eq!(shown.get(cell(1).left + 6, cell(1).top + 6), Some(theme::selection()));
+    assert_eq!(shown.get(cell(0).left + 6, cell(0).top + 6), Some(theme::surface()));
     let mid = cell(1).left + cell(1).width() / 2;
-    assert_eq!(shown.get(mid, cell(1).bottom - 3), Some(panel::ON_TEXT), "the bar under the picked one");
+    assert_eq!(shown.get(mid, cell(1).bottom - 3), Some(theme::on_accent()), "the bar under the picked one");
     let (x, y) = title_at(1, NOTES, true);
-    assert!(shows_as_unicode_in(&shown, x, y, NOTES, panel::ON_TEXT, true));
+    assert!(shows_as_unicode_in(&shown, x, y, NOTES, theme::on_accent(), true));
     let polish = "\u{17B}\u{F3}\u{142}w - Prompt";
     let (x, y) = title_at(0, polish, false);
-    assert!(shows_as_unicode(&shown, x, y, polish, panel::DIM));
+    assert!(shows_as_unicode(&shown, x, y, polish, theme::text_secondary()));
     let icon_changed = |index: usize| {
         let c = cell(index);
         let (left, top) = (c.left + (c.width() - 32) / 2, c.top + 10);
-        (top..top + 32).any(|y| (left..left + 32).any(|x| shown.get(x, y) != Some(if index == 1 { theme::SELECTION } else { panel::FACE })))
+        (top..top + 32).any(|y| (left..left + 32).any(|x| shown.get(x, y) != Some(if index == 1 { theme::selection() } else { theme::surface() })))
     };
     assert!(icon_changed(0) && icon_changed(1) && icon_changed(2));
     // Tab: the next cell is the picked one, and the line under the cells
     // has its whole title.
     f.shell.switcher_tab(false);
     let next = paint(&f.shell);
-    assert_eq!(next.get(cell(2).left + 6, cell(2).top + 6), Some(theme::SELECTION));
-    assert_eq!(next.get(cell(1).left + 6, cell(1).top + 6), Some(panel::FACE));
+    assert_eq!(next.get(cell(2).left + 6, cell(2).top + 6), Some(theme::selection()));
+    assert_eq!(next.get(cell(1).left + 6, cell(1).top + 6), Some(theme::surface()));
     // Let go: gone.
     f.shell.switcher_commit();
     let gone = paint(&f.shell);
@@ -8271,20 +8333,20 @@ fn the_switcher_shows_the_windows_pictures_and_scrolls() {
     let (x, y) = middle(1);
     assert_eq!(surface.get(x, y), Some(0x00C000), "Notes' picture");
     assert_eq!(surface.get(x - 79, y - 44), Some(0x00C000));
-    assert_eq!(surface.get(x - 81, y), Some(theme::BORDER), "its outline");
-    assert_eq!(surface.get(inner(1).left + 1, y), Some(theme::SELECTION), "the picked cell");
+    assert_eq!(surface.get(x - 81, y), Some(theme::border()), "its outline");
+    assert_eq!(surface.get(inner(1).left + 1, y), Some(theme::selection()), "the picked cell");
     let (x, y) = middle(2);
     assert_eq!(surface.get(x, y), Some(0xC00000), "Prompt's, narrower, in the middle of its room");
-    assert_eq!(surface.get(x - 40, y), Some(panel::FACE));
+    assert_eq!(surface.get(x - 40, y), Some(theme::surface()));
     // Third has no picture: its icon in the middle of the room, and each
     // cell its small icon and title on a line under it.
     let (x, y) = middle(0);
-    assert!((y - 16..y + 16).any(|y| (x - 16..x + 16).any(|x| surface.get(x, y) != Some(panel::FACE))));
-    assert_eq!(surface.get(x - 70, y - 40), Some(panel::FACE), "no picture");
+    assert!((y - 16..y + 16).any(|y| (x - 16..x + 16).any(|x| surface.get(x, y) != Some(theme::surface()))));
+    assert_eq!(surface.get(x - 70, y - 40), Some(theme::surface()), "no picture");
     let line = inner(0).top + 5 + room.1 + 8;
     let left = inner(0).left + (inner(0).width() - room.0) / 2;
-    assert!(shows_as_unicode(&surface, left + 22, line + 1, "Trzeci \u{17C}", panel::DIM));
-    assert!((line..line + 16).any(|y| (left..left + 16).any(|x| surface.get(x, y) != Some(panel::FACE))), "its small icon");
+    assert!(shows_as_unicode(&surface, left + 22, line + 1, "Trzeci \u{17C}", theme::text_secondary()));
+    assert!((line..line + 16).any(|y| (left..left + 16).any(|x| surface.get(x, y) != Some(theme::surface()))), "its small icon");
     // A click on a picture switches to its window.
     let (x, y) = middle(2);
     assert_eq!(f.shell.switcher_click(x, y, true), switcher::Click::Window(Some((7, 0x20))));
@@ -8307,17 +8369,17 @@ fn the_switcher_shows_the_windows_pictures_and_scrolls() {
     let mut top = Surface::new(1024, 700, 24);
     f.shell.paint(&mut top, Layer::Top, &many);
     let (track, part) = layout.scroll_bar(s).unwrap();
-    assert_eq!((top.get(track.left + 1, track.top + 1), top.get(track.left + 1, track.bottom - 2)), (Some(panel::DIM), Some(theme::BORDER)));
+    assert_eq!((top.get(track.left + 1, track.top + 1), top.get(track.left + 1, track.bottom - 2)), (Some(theme::text_secondary()), Some(theme::border())));
     assert!(f.shell.switcher_key(Key::End));
     let layout = f.shell.switcher_layout();
     assert_eq!(layout.first_row, 2);
     let mut end = Surface::new(1024, 700, 24);
     f.shell.paint(&mut end, Layer::Top, &many);
-    assert_eq!((end.get(track.left + 1, track.top + 1), end.get(track.left + 1, track.bottom - 2)), (Some(theme::BORDER), Some(panel::DIM)));
+    assert_eq!((end.get(track.left + 1, track.top + 1), end.get(track.left + 1, track.bottom - 2)), (Some(theme::border()), Some(theme::text_secondary())));
     // The last window is in the last row shown, picked; a click on the
     // first cell shown is on the eleventh window.
     let last = layout.cell(29).unwrap().inflate(-3, -3);
-    assert_eq!(end.get(last.left + 1, last.top + 8), Some(theme::SELECTION));
+    assert_eq!(end.get(last.left + 1, last.top + 8), Some(theme::selection()));
     assert_eq!(layout.cell(9), None);
     let first = layout.cell(10).unwrap();
     assert_eq!(first.top, layout.rect.top + 12);

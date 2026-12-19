@@ -431,22 +431,11 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 
 // ── Colours ──────────────────────────────────────────────────────────────
 
-/// The panel's face.
-pub const FACE: Rgb = theme::SURFACE;
-/// A tile that is off, a button.
-pub const OFF: Rgb = theme::RAISED;
-/// A tile that is on: the accent, under white text.
-pub const ON: Rgb = theme::ACCENT_STRONG;
-/// Under the pointer.
-pub const HOT: Rgb = theme::MENU_HOT;
-pub const ON_TEXT: Rgb = 0xFFFFFF;
-/// Secondary text: lighter than the theme's dim text, to keep 4.5:1 on a
-/// raised tile.
-pub const DIM: Rgb = 0xB4B4BC;
-/// The focus ring.
-pub const RING: Rgb = 0xFFFFFF;
-/// A failure, in words too.
-pub const ERROR: Rgb = 0xFF8A80;
+// The panel's colours are the theme's (`win32::theme`): its face is the
+// palette's `surface`, a tile that is off `raised`, one that is on
+// `accent_strong` under `on_accent` text, `menu_hot` under the pointer,
+// secondary text `text_secondary`, the focus ring `ring`, a failure
+// `error`.
 
 // ── Drawing ──────────────────────────────────────────────────────────────
 
@@ -482,7 +471,7 @@ pub fn text_in(p: &mut Painter<'_>, rect: Rect, left: i32, label: &str, color: R
 
 /// The panel itself.
 pub fn frame(p: &mut Painter<'_>, rect: Rect, scale: Scale) {
-    theme::rounded_box(p, rect, scale.px(8), FACE, theme::BORDER);
+    theme::rounded_box(p, rect, scale.px(8), theme::surface(), theme::border());
 }
 
 /// The ring round the item that has the keyboard: two pixels (at 100 %)
@@ -492,18 +481,18 @@ pub fn ring(p: &mut Painter<'_>, rect: Rect, scale: Scale) {
     let outer = Rect::new(rect.left - width - 1, rect.top - width - 1, rect.right + width + 1, rect.bottom + width + 1);
     for n in 0..width {
         let r = Rect::new(outer.left + n, outer.top + n, outer.right - n, outer.bottom - n);
-        p.outline(r, RING);
+        p.outline(r, theme::ring());
     }
 }
 
 /// A button's face: raised, or hot under the pointer, or on.
 pub fn face(p: &mut Painter<'_>, rect: Rect, on: bool, hot: bool, scale: Scale) {
     let fill = match (on, hot) {
-        (true, _) => ON,
-        (false, true) => HOT,
-        (false, false) => OFF,
+        (true, _) => theme::accent_strong(),
+        (false, true) => theme::menu_hot(),
+        (false, false) => theme::raised(),
     };
-    theme::rounded_box(p, rect, scale.px(6), fill, if on { ON } else { theme::BORDER });
+    theme::rounded_box(p, rect, scale.px(6), fill, if on { theme::accent_strong() } else { theme::border() });
 }
 
 /// An On/Off switch: a track with its knob, and the state in words to its
@@ -511,13 +500,13 @@ pub fn face(p: &mut Painter<'_>, rect: Rect, on: bool, hot: bool, scale: Scale) 
 pub fn switch(p: &mut Painter<'_>, rect: Rect, on: bool, enabled: bool, words: &str, scale: Scale) {
     let (w, h) = (scale.px(40), scale.px(20));
     let track = Rect::sized(rect.right - w, rect.top + (rect.height() - h) / 2, w, h);
-    let fill = if on { ON } else { theme::WELL };
-    let border = if on { ON } else { DIM };
+    let fill = if on { theme::accent_strong() } else { theme::well() };
+    let border = if on { theme::accent_strong() } else { theme::text_secondary() };
     theme::rounded_box(p, track, h / 2, fill, border);
     let knob = h - scale.px(8);
     let x = if on { track.right - scale.px(4) - knob } else { track.left + scale.px(4) };
-    theme::rounded(p, Rect::sized(x, track.top + (h - knob) / 2, knob, knob), knob / 2, if enabled { ON_TEXT } else { theme::TEXT_DISABLED });
-    let color = if enabled { theme::TEXT } else { DIM };
+    theme::rounded(p, Rect::sized(x, track.top + (h - knob) / 2, knob, knob), knob / 2, match (enabled, on) { (false, _) => theme::text_disabled(), (true, true) => theme::on_accent(), (true, false) => theme::text() });
+    let color = if enabled { theme::text() } else { theme::text_secondary() };
     let words_w = width(words, false, TEXT, scale);
     text_in(p, rect, track.left - scale.px(10) - words_w, words, color, false, scale);
 }
@@ -527,12 +516,12 @@ pub fn slider(p: &mut Painter<'_>, rect: Rect, level: f32, muted: bool, scale: S
     let thick = scale.px(4);
     let mid = rect.top + rect.height() / 2;
     let track = Rect::new(rect.left, mid - thick / 2, rect.right, mid - thick / 2 + thick);
-    theme::rounded(p, track, thick / 2, theme::SCROLL_THUMB);
+    theme::rounded(p, track, thick / 2, theme::scroll_thumb());
     let at = level_x(rect, level);
     let filled = Rect::new(track.left, track.top, at.max(track.left + 1), track.bottom);
-    theme::rounded(p, filled, thick / 2, if muted { DIM } else { theme::ACCENT });
+    theme::rounded(p, filled, thick / 2, if muted { theme::text_secondary() } else { theme::accent() });
     let knob = scale.px(14);
-    theme::rounded_box(p, Rect::sized(at - knob / 2, mid - knob / 2, knob, knob), knob / 2, theme::TEXT, if muted { DIM } else { theme::ACCENT });
+    theme::rounded_box(p, Rect::sized(at - knob / 2, mid - knob / 2, knob, knob), knob / 2, theme::text(), if muted { theme::text_secondary() } else { theme::accent() });
 }
 
 /// Where a slider's knob is for `level`.
@@ -548,12 +537,12 @@ pub fn level_at(rect: Rect, x: i32) -> f32 {
 /// A link: accent text, underlined (so it is told by shape, not colour).
 pub fn link(p: &mut Painter<'_>, rect: Rect, label: &str, hot: bool, scale: Scale) {
     if hot {
-        theme::rounded(p, rect, scale.px(4), HOT);
+        theme::rounded(p, rect, scale.px(4), theme::menu_hot());
     }
     let height = crate::win32::user::face_height(scale.text(TEXT), false);
     let top = rect.top + (rect.height() - height) / 2;
-    let w = text(p, rect.left + scale.px(4), top, label, theme::ACCENT, false, TEXT, scale);
-    p.hline(rect.left + scale.px(4), rect.left + scale.px(4) + w, top + height - 1, theme::ACCENT);
+    let w = text(p, rect.left + scale.px(4), top, label, theme::accent(), false, TEXT, scale);
+    p.hline(rect.left + scale.px(4), rect.left + scale.px(4) + w, top + height - 1, theme::accent());
 }
 
 /// The width a link's rect needs.
@@ -784,16 +773,24 @@ mod tests {
 
     #[test]
     fn the_panels_colours_pass_wcag_aa() {
+        // Both looks (#552).
+        for mode in [theme::Mode::Dark, theme::Mode::Light] {
+            theme::set_mode(mode);
+            panel_colours_pass_wcag_aa();
+        }
+    }
+
+    fn panel_colours_pass_wcag_aa() {
         // Text on the panel, on raised tiles and buttons, and white on a
         // tile that is on.
-        for (fg, bg) in [(theme::TEXT, FACE), (DIM, FACE), (theme::TEXT, OFF), (DIM, OFF), (ON_TEXT, ON), (theme::TEXT, HOT), (theme::ACCENT, FACE), (ERROR, FACE)] {
+        for (fg, bg) in [(theme::text(), theme::surface()), (theme::text_secondary(), theme::surface()), (theme::text(), theme::raised()), (theme::text_secondary(), theme::raised()), (theme::on_accent(), theme::accent_strong()), (theme::text(), theme::menu_hot()), (theme::accent(), theme::surface()), (theme::error(), theme::surface())] {
             assert!(contrast(fg, bg) >= 4.5, "{fg:06x} on {bg:06x}: {}", contrast(fg, bg));
         }
         // The focus ring and a switch's outline against what is round them.
-        for bg in [FACE, OFF, ON] {
-            assert!(contrast(RING, bg) >= 3.0, "ring on {bg:06x}");
+        for bg in [theme::surface(), theme::raised(), theme::accent_strong()] {
+            assert!(contrast(theme::ring(), bg) >= 3.0, "ring on {bg:06x}");
         }
-        assert!(contrast(DIM, FACE) >= 3.0, "an Off switch's outline");
+        assert!(contrast(theme::text_secondary(), theme::surface()) >= 3.0, "an Off switch's outline");
         assert!((contrast(0xFFFFFF, 0x000000) - 21.0).abs() < 0.05);
         assert!((contrast(0x777777, 0xFFFFFF) - 4.48).abs() < 0.02);
     }

@@ -1,6 +1,8 @@
-//! OTW's look: dark, flat and minimal. The taskbar, the shell's own
-//! windows, window frames, menus and scroll bars share these colours and
-//! drawing helpers; the system colour table (`gdi::sys_color`) takes its
+//! OTW's look: flat and minimal, dark or light (#552: the user's choice,
+//! a [`Palette`] chosen with [`set_mode`], kept where Windows keeps it and
+//! told to programs as Windows tells them). The taskbar, the shell's own
+//! windows, window frames, menus and scroll bars share these colours
+//! (each a function of the palette in use) and drawing helpers; the system colour table (`gdi::sys_color`) takes its
 //! caption, menu and highlight colours from here too, so programs that ask
 //! for system colours match. Programs' client areas stay light (window
 //! and button faces), so text they draw in the default black stays
@@ -14,65 +16,434 @@ use crate::platform::prelude::*;
 use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::user::Painter;
 
-/// The taskbar: near black.
-pub const TASKBAR: Rgb = 0x0B0B0D;
-/// A taskbar button for the window in use, or a pressed one.
-pub const TASKBAR_ACTIVE: Rgb = 0x2A2A30;
-/// A taskbar button that flashes (its program wants attention), and the
-/// line under it.
-pub const TASKBAR_FLASH: Rgb = 0x6B4A12;
-pub const TASKBAR_FLASH_LINE: Rgb = 0xF0A030;
-/// The accent: the active window's outline, the task in use, focus.
-pub const ACCENT: Rgb = 0x4C8DFF;
-/// The accent as a fill under white text (a dialog's default button).
-pub const ACCENT_STRONG: Rgb = 0x2F6AD0;
-/// The desktop.
-pub const DESKTOP: Rgb = 0x14161B;
-/// Panels: the shell's windows, menus, dialogs.
-pub const SURFACE: Rgb = 0x1F1F23;
-/// Content wells: file lists, text fields' surroundings.
-pub const WELL: Rgb = 0x17171A;
-/// Raised things on a panel: fields, buttons, a hovered row.
-pub const RAISED: Rgb = 0x2C2C31;
-/// Lines between areas, outlines of panels and fields.
-pub const BORDER: Rgb = 0x3A3A41;
-pub const TEXT: Rgb = 0xE8E8EB;
-pub const TEXT_DIM: Rgb = 0x9D9DA5;
-pub const TEXT_DISABLED: Rgb = 0x66666D;
-/// Selected rows and items.
-pub const SELECTION: Rgb = 0x2D5AA0;
-/// A selection in a window that is not in use.
-pub const SELECTION_INACTIVE: Rgb = 0x3A3A41;
-/// A highlighted menu item.
-pub const MENU_HOT: Rgb = 0x3B3B42;
-pub const CAPTION_ACTIVE: Rgb = 0x1B1B1F;
-pub const CAPTION_INACTIVE: Rgb = 0x2B2B30;
-pub const CAPTION_TEXT_ACTIVE: Rgb = 0xFFFFFF;
-pub const CAPTION_TEXT_INACTIVE: Rgb = 0x8E8E96;
-/// The outline of a window that is not in use.
-pub const FRAME_INACTIVE: Rgb = 0x45454C;
-/// A pressed caption button, and the close button pressed.
-pub const BUTTON_PRESSED: Rgb = 0x45454C;
-pub const CLOSE_PRESSED: Rgb = 0xD13438;
-/// Scroll bars: track, thumb.
-pub const SCROLL_TRACK: Rgb = 0x202024;
-pub const SCROLL_THUMB: Rgb = 0x5C5C64;
+/// Which of the two looks the system has: the user's choice in
+/// Personalisation (or the quick settings' Dark mode tile), kept as
+/// Windows keeps it (`AppsUseLightTheme` and `SystemUsesLightTheme`, see
+/// [`PERSONALIZE`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Dark,
+    Light,
+}
 
-/// The line along the top of the taskbar.
-pub const TASKBAR_EDGE: Rgb = 0x26262B;
-/// A selected desktop icon, with the desktop in use or not.
-pub const DESKTOP_SELECTION: Rgb = 0x2B3E5E;
-pub const DESKTOP_SELECTION_INACTIVE: Rgb = 0x262A33;
+/// Every colour the shell, window frames, menus and scroll bars draw
+/// with. Each text colour is chosen against each surface it is drawn on
+/// to pass WCAG AA (4.5:1; [`Palette::text_pairs`] lists them and the
+/// tests check both palettes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub mode: Mode,
+    /// The taskbar.
+    pub taskbar: Rgb,
+    /// A taskbar button for the window in use, or a pressed one.
+    pub taskbar_active: Rgb,
+    /// A taskbar button that flashes (its program wants attention), and
+    /// the line under it.
+    pub taskbar_flash: Rgb,
+    pub taskbar_flash_line: Rgb,
+    /// The line along the top of the taskbar.
+    pub taskbar_edge: Rgb,
+    /// The accent: the active window's outline, the task in use, focus,
+    /// links.
+    pub accent: Rgb,
+    /// The accent as a fill under [`Palette::on_accent`] text (a dialog's
+    /// default button, a tile that is on).
+    pub accent_strong: Rgb,
+    pub on_accent: Rgb,
+    /// The desktop: a gradient from `desktop_top` to `desktop`, its
+    /// icons' labels (with a black shadow) and their selection.
+    pub desktop: Rgb,
+    pub desktop_top: Rgb,
+    pub desktop_text: Rgb,
+    pub desktop_selection: Rgb,
+    pub desktop_selection_inactive: Rgb,
+    /// Panels: the shell's windows, menus, dialogs.
+    pub surface: Rgb,
+    /// Content wells: file lists, text fields' surroundings.
+    pub well: Rgb,
+    /// Raised things on a panel: fields, buttons, a hovered row.
+    pub raised: Rgb,
+    /// Lines between areas, outlines of panels and fields.
+    pub border: Rgb,
+    pub text: Rgb,
+    pub text_dim: Rgb,
+    /// Secondary text on panels and their raised tiles (a tile's state).
+    pub text_secondary: Rgb,
+    pub text_disabled: Rgb,
+    /// The keyboard's focus ring round a panel's item.
+    pub ring: Rgb,
+    /// A failure, in words too.
+    pub error: Rgb,
+    /// A warning, in words too (amber).
+    pub warning: Rgb,
+    /// Something allowed or working, in words too (green).
+    pub success: Rgb,
+    /// On a selected row: secondary text, the letters a search matched,
+    /// and a small button's face.
+    pub selection_dim: Rgb,
+    pub selection_hit: Rgb,
+    pub selection_raised: Rgb,
+    /// Text that matters less: another month's days in a calendar (3:1).
+    pub faint: Rgb,
+    /// A calendar's weekend: its days' numbers, and behind them.
+    pub weekend: Rgb,
+    pub weekend_face: Rgb,
+    /// Selected rows and items (under `text`).
+    pub selection: Rgb,
+    /// A selection in a window that is not in use.
+    pub selection_inactive: Rgb,
+    /// A highlighted menu item.
+    pub menu_hot: Rgb,
+    pub caption_active: Rgb,
+    pub caption_inactive: Rgb,
+    pub caption_text_active: Rgb,
+    pub caption_text_inactive: Rgb,
+    /// The outline of a window that is not in use.
+    pub frame_inactive: Rgb,
+    /// A pressed caption button, and the close button pressed (its glyph
+    /// white).
+    pub button_pressed: Rgb,
+    pub close_pressed: Rgb,
+    /// Scroll bars: track, thumb.
+    pub scroll_track: Rgb,
+    pub scroll_thumb: Rgb,
+}
+
+/// OTW's dark look: near-black taskbar, dark grey panels, light text.
+pub const DARK: Palette = Palette {
+    mode: Mode::Dark,
+    taskbar: 0x0B0B0D,
+    taskbar_active: 0x2A2A30,
+    taskbar_flash: 0x6B4A12,
+    taskbar_flash_line: 0xF0A030,
+    taskbar_edge: 0x26262B,
+    accent: 0x4C8DFF,
+    accent_strong: 0x2F6AD0,
+    on_accent: 0xFFFFFF,
+    desktop: 0x14161B,
+    desktop_top: 0x232733,
+    desktop_text: 0xE8E8EB,
+    desktop_selection: 0x2B3E5E,
+    desktop_selection_inactive: 0x262A33,
+    surface: 0x1F1F23,
+    well: 0x17171A,
+    raised: 0x2C2C31,
+    border: 0x3A3A41,
+    text: 0xE8E8EB,
+    text_dim: 0x9D9DA5,
+    text_secondary: 0xB4B4BC,
+    text_disabled: 0x66666D,
+    ring: 0xFFFFFF,
+    error: 0xFF8A80,
+    warning: 0xF2C46D,
+    success: 0x6FD08C,
+    selection_dim: 0xD6E2F5,
+    selection_hit: 0xFFFFFF,
+    selection_raised: 0x3A6AB8,
+    faint: 0x80808A,
+    weekend: 0xFFB59E,
+    weekend_face: 0x27272C,
+    selection: 0x2D5AA0,
+    selection_inactive: 0x3A3A41,
+    menu_hot: 0x3B3B42,
+    caption_active: 0x1B1B1F,
+    caption_inactive: 0x2B2B30,
+    caption_text_active: 0xFFFFFF,
+    caption_text_inactive: 0x96969E,
+    frame_inactive: 0x45454C,
+    button_pressed: 0x45454C,
+    close_pressed: 0xD13438,
+    scroll_track: 0x202024,
+    scroll_thumb: 0x5C5C64,
+};
+
+/// OTW's light look: pale grey panels and taskbar, near-black text, a
+/// deeper accent; the desktop stays a blue dark enough for white labels.
+pub const LIGHT: Palette = Palette {
+    mode: Mode::Light,
+    taskbar: 0xE9E9EE,
+    taskbar_active: 0xD2D2DA,
+    taskbar_flash: 0xF8DDAE,
+    taskbar_flash_line: 0xC07000,
+    taskbar_edge: 0xCDCDD4,
+    accent: 0x0F5FC2,
+    accent_strong: 0x0F5FC2,
+    on_accent: 0xFFFFFF,
+    desktop: 0x34507E,
+    desktop_top: 0x56739F,
+    desktop_text: 0xFFFFFF,
+    desktop_selection: 0x24406E,
+    desktop_selection_inactive: 0x2E4466,
+    surface: 0xF3F3F5,
+    well: 0xFFFFFF,
+    raised: 0xE6E6EA,
+    border: 0xC4C4CC,
+    text: 0x1B1B1F,
+    text_dim: 0x5A5A63,
+    text_secondary: 0x55555D,
+    text_disabled: 0x9C9CA4,
+    ring: 0x000000,
+    error: 0xC42B1C,
+    warning: 0x8A5A00,
+    success: 0x1E7B34,
+    selection_dim: 0x3F4A5C,
+    selection_hit: 0x0B4A99,
+    selection_raised: 0xA9C6F0,
+    faint: 0x7A7A84,
+    weekend: 0xB3261E,
+    weekend_face: 0xEAEAEE,
+    selection: 0xC7DCFA,
+    selection_inactive: 0xDCDCE2,
+    menu_hot: 0xDCDCE2,
+    caption_active: 0xFFFFFF,
+    caption_inactive: 0xEDEDF0,
+    caption_text_active: 0x1B1B1F,
+    caption_text_inactive: 0x5F5F68,
+    frame_inactive: 0xB4B4BC,
+    button_pressed: 0xCFCFD6,
+    close_pressed: 0xD13438,
+    scroll_track: 0xEDEDF0,
+    scroll_thumb: 0x8A8A93,
+};
+
+impl Palette {
+    pub const fn of(mode: Mode) -> &'static Palette {
+        match mode {
+            Mode::Dark => &DARK,
+            Mode::Light => &LIGHT,
+        }
+    }
+
+    /// Every (text, background) pair the shell and the window frames draw
+    /// text in, each to pass WCAG AA (4.5:1).
+    pub fn text_pairs(&self) -> Vec<(&'static str, Rgb, Rgb)> {
+        let mut pairs = Vec::new();
+        for bg in [
+            self.surface,
+            self.well,
+            self.raised,
+            self.menu_hot,
+            self.taskbar,
+            self.taskbar_active,
+            self.taskbar_flash,
+            self.selection,
+            self.selection_inactive,
+            self.button_pressed,
+        ] {
+            pairs.push(("text", self.text, bg));
+        }
+        for bg in [self.surface, self.well, self.raised] {
+            pairs.push(("text_dim", self.text_dim, bg));
+            pairs.push(("error", self.error, bg));
+        }
+        pairs.push(("warning", self.warning, self.surface));
+        pairs.push(("success", self.success, self.surface));
+        pairs.push(("selection_dim", self.selection_dim, self.selection));
+        pairs.push(("selection_hit", self.selection_hit, self.selection));
+        for bg in [self.surface, self.weekend_face] {
+            pairs.push(("weekend", self.weekend, bg));
+        }
+        for bg in [self.surface, self.well, self.raised, self.menu_hot] {
+            pairs.push(("text_secondary", self.text_secondary, bg));
+        }
+        pairs.push(("accent", self.accent, self.surface));
+        pairs.push(("accent", self.accent, self.well));
+        pairs.push(("on_accent", self.on_accent, self.accent_strong));
+        pairs.push(("caption_text_active", self.caption_text_active, self.caption_active));
+        pairs.push(("caption_text_inactive", self.caption_text_inactive, self.caption_inactive));
+        for bg in [self.desktop, self.desktop_top, self.desktop_selection, self.desktop_selection_inactive] {
+            pairs.push(("desktop_text", self.desktop_text, bg));
+        }
+        pairs
+    }
+}
+
+/// Where Windows keeps the user's choice, under the user's key: DWORDs
+/// `AppsUseLightTheme` (programs' windows) and `SystemUsesLightTheme`
+/// (the taskbar and the shell), 1 for light, 0 for dark.
+pub const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+/// What WM_SETTINGCHANGE's lParam names when the choice changes.
+pub const IMMERSIVE_COLOR_SET: &str = "ImmersiveColorSet";
+
+/// The look in use (0 dark, 1 light).
+static MODE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    /// Each unit test's own (they run side by side).
+    static TEST_MODE: core::cell::Cell<Mode> = const { core::cell::Cell::new(Mode::Dark) };
+}
+
+/// The look in use.
+pub fn mode() -> Mode {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_MODE.with(|m| m.get());
+    }
+    if MODE.load(core::sync::atomic::Ordering::Relaxed) == 1 {
+        Mode::Light
+    } else {
+        Mode::Dark
+    }
+}
+
+/// Use `mode` from now on. Returns whether it changed.
+pub fn set_mode(mode: Mode) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_MODE.with(|m| m.replace(mode)) != mode;
+    }
+    let value = u8::from(mode == Mode::Light);
+    MODE.swap(value, core::sync::atomic::Ordering::Relaxed) != value
+}
+
+/// The palette in use.
+pub fn palette() -> &'static Palette {
+    Palette::of(mode())
+}
+
+macro_rules! colours {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[doc = concat!("The palette in use's `", stringify!($name), "`.")]
+            pub fn $name() -> Rgb {
+                palette().$name
+            }
+        )*
+    };
+}
+
+colours!(
+    taskbar, taskbar_active, taskbar_flash, taskbar_flash_line, taskbar_edge, accent, accent_strong, on_accent, desktop,
+    desktop_top, desktop_text, desktop_selection, desktop_selection_inactive, surface, well, raised, border, text, text_dim,
+    text_secondary, text_disabled, ring, error, warning, success, selection_dim, selection_hit, selection_raised, faint, weekend, weekend_face, selection, selection_inactive, menu_hot, caption_active, caption_inactive,
+    caption_text_active, caption_text_inactive, frame_inactive, button_pressed, close_pressed, scroll_track, scroll_thumb,
+);
+
+/// The user's choice as kept under `hkcu` (the user's key): light when
+/// `SystemUsesLightTheme` is 1; dark when it is 0 or not there (OTW's
+/// look before there was a choice).
+pub fn saved(hkcu: &str) -> Mode {
+    let key = alloc::format!("{hkcu}\\{PERSONALIZE}");
+    match crate::win32::registry::query(&key, "SystemUsesLightTheme") {
+        Some((_, data)) if data.get(..4).is_some_and(|d| d != [0, 0, 0, 0]) => Mode::Light,
+        _ => Mode::Dark,
+    }
+}
+
+/// Keep `mode` as the user's choice under `hkcu`: both values, as
+/// Windows' Settings writes them (REG_DWORD 1 light, 0 dark).
+pub fn save(hkcu: &str, mode: Mode) {
+    use crate::win32::registry;
+    let key = alloc::format!("{hkcu}\\{PERSONALIZE}");
+    let light = u32::from(mode == Mode::Light).to_le_bytes();
+    registry::set(&key, "AppsUseLightTheme", REG_DWORD, &light);
+    registry::set(&key, "SystemUsesLightTheme", REG_DWORD, &light);
+    registry::flush();
+}
+
+const REG_DWORD: u32 = 4;
+
+/// The messages that tell `targets` (top-level windows, each with its
+/// process) the look changed: WM_SETTINGCHANGE, wParam 0, lParam the
+/// Unicode text "ImmersiveColorSet" (copied into each receiver; an ANSI
+/// window gets it converted), as notifications (nobody is waited for).
+pub fn change_messages(targets: &[(u32, u32)]) -> Vec<(u32, crate::win32::xmsg::Message)> {
+    use crate::win32::xmsg;
+    let mut text: Vec<u8> = IMMERSIVE_COLOR_SET.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    text.extend_from_slice(&[0, 0]);
+    targets
+        .iter()
+        .map(|&(hwnd, pid)| {
+            let message = xmsg::Message {
+                id: 0,
+                high: (0, 0),
+                from: 0,
+                thread: 0,
+                hwnd,
+                message: WM_SETTINGCHANGE,
+                wparam: 0,
+                // (Any value but 0: the receiver points it at its copy.)
+                lparam: 1,
+                wide: true,
+                kind: xmsg::Kind::Notify,
+                data: Some(text.clone()),
+            };
+            (pid, message)
+        })
+        .collect()
+}
+
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    /// What a unit test's changes would have told programs (they share
+    /// the system's windows with the other tests): the broadcasts.
+    static TEST_BROADCASTS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// How many times this unit test's thread told programs of a change.
+#[cfg(any(test, feature = "testing"))]
+pub fn test_broadcasts() -> u32 {
+    TEST_BROADCASTS.with(|b| b.get())
+}
+
+/// Tell every running program's top-level windows that the look changed
+/// ([`change_messages`]), so programs that follow it switch at once.
+pub fn broadcast_change() {
+    use crate::win32::{kobj, xmsg};
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_BROADCASTS.with(|b| b.set(b.get() + 1));
+    }
+    let targets = kobj::with(|k| k.broadcast_targets(0, false));
+    for (pid, message) in change_messages(&targets) {
+        xmsg::deliver_to(pid, message);
+    }
+}
+
+pub const WM_SETTINGCHANGE: u32 = 0x001A;
+
+/// Whether a message another process sent is the system's word that the
+/// look changed ([`change_messages`]).
+pub fn is_change(message: &crate::win32::xmsg::Message) -> bool {
+    message.message == WM_SETTINGCHANGE
+        && message.from == 0
+        && message.data.as_deref().is_some_and(|data| {
+            let text: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            String::from_utf16_lossy(&text) == IMMERSIVE_COLOR_SET
+        })
+}
+
+/// The look changed: every window's frame, caption and menu bar (drawn
+/// in the palette) is drawn again.
+pub fn frames_follow(gui: &mut crate::win32::GuiState) {
+    for window in &mut gui.windows {
+        window.nc_dirty = true;
+    }
+    gui.mark_dirty();
+}
+
+/// Switch the whole system to `mode` for the user `hkcu`: the palette,
+/// the registry, and every program told. Returns whether it changed.
+pub fn apply(hkcu: &str, mode: Mode) -> bool {
+    let changed = set_mode(mode);
+    save(hkcu, mode);
+    if changed {
+        broadcast_change();
+    }
+    changed
+}
 
 /// The desktop's colour at row `y` of a screen `height` rows tall: a quiet
-/// gradient from a slate grey at the top to [`DESKTOP`] at the bottom.
+/// gradient from the palette's `desktop_top` at the top to its `desktop`
+/// at the bottom.
 pub fn desktop_shade(y: i32, height: i32) -> Rgb {
-    const TOP: Rgb = 0x232733;
+    let (top, bottom) = (desktop_top(), desktop());
     let t = y.clamp(0, height.max(1)) as u32;
     let h = height.max(1) as u32;
     let channel = |shift: u32| {
-        let a = (TOP >> shift) & 0xFF;
-        let b = (DESKTOP >> shift) & 0xFF;
+        let a = (top >> shift) & 0xFF;
+        let b = (bottom >> shift) & 0xFF;
         (a * (h - t) + b * t) / h
     };
     channel(16) << 16 | channel(8) << 8 | channel(0)
@@ -81,26 +452,26 @@ pub fn desktop_shade(y: i32, height: i32) -> Rgb {
 /// Caption colour of an active or inactive window.
 pub fn caption(active: bool) -> Rgb {
     if active {
-        CAPTION_ACTIVE
+        caption_active()
     } else {
-        CAPTION_INACTIVE
+        caption_inactive()
     }
 }
 
 pub fn caption_text(active: bool) -> Rgb {
     if active {
-        CAPTION_TEXT_ACTIVE
+        caption_text_active()
     } else {
-        CAPTION_TEXT_INACTIVE
+        caption_text_inactive()
     }
 }
 
 /// The one-pixel outline round a window: the accent while it is in use.
 pub fn frame_outline(active: bool) -> Rgb {
     if active {
-        ACCENT
+        accent()
     } else {
-        FRAME_INACTIVE
+        frame_inactive()
     }
 }
 
@@ -187,15 +558,16 @@ pub const GLYPH_RESTORE: u8 = 3;
 /// lines; pressed, it lights up (red for close).
 pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8, active: bool, pressed: bool) {
     let background = match (pressed, glyph) {
-        (true, GLYPH_CLOSE) => CLOSE_PRESSED,
-        (true, _) => BUTTON_PRESSED,
+        (true, GLYPH_CLOSE) => close_pressed(),
+        (true, _) => button_pressed(),
         _ => caption(active),
     };
     p.fill(rect, background);
-    let color = if pressed {
-        CAPTION_TEXT_ACTIVE
-    } else {
-        caption_text(active)
+    let color = match (pressed, glyph) {
+        // White on the red, in either look.
+        (true, GLYPH_CLOSE) => 0xFFFFFF,
+        (true, _) => caption_text_active(),
+        _ => caption_text(active),
     };
     let size = (rect.height() - 8).clamp(5, 9) | 1;
     let half = size / 2;
@@ -235,9 +607,9 @@ pub fn scroll_bar(
     thumb: Option<(i32, i32)>,
     enabled: (bool, bool),
 ) {
-    p.fill(rect, SCROLL_TRACK);
+    p.fill(rect, scroll_track());
     // (Each arrow by itself: EnableScrollBar disables one or both, #859.)
-    let arrow_color = |enabled: bool| if enabled { TEXT_DIM } else { TEXT_DISABLED };
+    let arrow_color = |enabled: bool| if enabled { text_dim() } else { text_disabled() };
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
     if vertical {
         chevron(p, cx, rect.top + arrow_size / 2, 0, arrow_color(enabled.0));
@@ -252,7 +624,7 @@ pub fn scroll_bar(
         } else {
             Rect::sized(rect.left + start + 1, rect.top + 4, size - 2, rect.height() - 8)
         };
-        rounded(p, bar, 2, SCROLL_THUMB);
+        rounded(p, bar, 2, scroll_thumb());
     }
 }
 
@@ -308,30 +680,30 @@ mod tests {
         let rect = Rect::new(0, 0, 26, 17);
         let mut surface = Surface::new(26, 17, 24);
         caption_button(&mut painter(&mut surface), rect, GLYPH_CLOSE, true, false);
-        assert_eq!(surface.get(1, 1), Some(CAPTION_ACTIVE));
-        assert_eq!(surface.get(13, 8), Some(CAPTION_TEXT_ACTIVE), "the cross");
+        assert_eq!(surface.get(1, 1), Some(caption_active()));
+        assert_eq!(surface.get(13, 8), Some(caption_text_active()), "the cross");
         caption_button(&mut painter(&mut surface), rect, GLYPH_CLOSE, true, true);
-        assert_eq!(surface.get(1, 1), Some(CLOSE_PRESSED));
+        assert_eq!(surface.get(1, 1), Some(close_pressed()));
         caption_button(&mut painter(&mut surface), rect, GLYPH_MINIMIZE, false, false);
-        assert_eq!(surface.get(1, 1), Some(CAPTION_INACTIVE));
-        assert_eq!(surface.get(13, 8), Some(CAPTION_TEXT_INACTIVE), "the bar");
+        assert_eq!(surface.get(1, 1), Some(caption_inactive()));
+        assert_eq!(surface.get(13, 8), Some(caption_text_inactive()), "the bar");
         caption_button(&mut painter(&mut surface), rect, GLYPH_MAXIMIZE, true, true);
-        assert_eq!(surface.get(1, 1), Some(BUTTON_PRESSED));
+        assert_eq!(surface.get(1, 1), Some(button_pressed()));
     }
 
     #[test]
     fn scroll_bars_are_a_dark_track_with_a_thumb() {
         let mut surface = Surface::new(17, 100, 24);
         scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (true, true));
-        assert_eq!(surface.get(1, 50), Some(SCROLL_TRACK));
-        assert_eq!(surface.get(8, 40), Some(SCROLL_THUMB));
-        assert_eq!(surface.get(8, 70), Some(SCROLL_TRACK));
-        assert_eq!(surface.get(8, 7), Some(TEXT_DIM), "the up chevron");
+        assert_eq!(surface.get(1, 50), Some(scroll_track()));
+        assert_eq!(surface.get(8, 40), Some(scroll_thumb()));
+        assert_eq!(surface.get(8, 70), Some(scroll_track()));
+        assert_eq!(surface.get(8, 7), Some(text_dim()), "the up chevron");
         // #859: an arrow EnableScrollBar disabled is drawn greyed, the
         // other as it was.
         scroll_bar(&mut painter(&mut surface), Rect::new(0, 0, 17, 100), true, 17, Some((30, 20)), (false, true));
-        assert_eq!(surface.get(8, 7), Some(TEXT_DISABLED), "the up chevron, disabled");
-        let down = (0..17).flat_map(|x| (83..100).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y) == Some(TEXT_DIM)).count();
+        assert_eq!(surface.get(8, 7), Some(text_disabled()), "the up chevron, disabled");
+        let down = (0..17).flat_map(|x| (83..100).map(move |y| (x, y))).filter(|&(x, y)| surface.get(x, y) == Some(text_dim())).count();
         assert!(down > 0, "the down chevron stays");
     }
 
@@ -355,10 +727,10 @@ mod tests {
     #[test]
     fn system_colours_follow_the_theme_and_stay_readable() {
         use crate::win32::gdi::sys_color;
-        assert_eq!(sys_color(2), CAPTION_ACTIVE);
-        assert_eq!(sys_color(3), CAPTION_INACTIVE);
-        assert_eq!(sys_color(4), SURFACE);
-        assert_eq!(sys_color(0), SCROLL_TRACK);
+        assert_eq!(sys_color(2), caption_active());
+        assert_eq!(sys_color(3), caption_inactive());
+        assert_eq!(sys_color(4), surface());
+        assert_eq!(sys_color(0), scroll_track());
         // Programs draw black on window and button faces: they stay light.
         assert_eq!(sys_color(5), 0xFFFFFF);
         assert!(contrast(sys_color(15), 0x000000) > 15.0);
@@ -377,16 +749,138 @@ mod tests {
             assert!(ratio >= 4.0, "colours {background}/{text}: {ratio:.2}");
         }
         // Menus' disabled items and dim text on the dark panels.
-        assert!(contrast(SURFACE, TEXT_DIM) >= 4.5);
-        assert!(contrast(SURFACE, TEXT_DISABLED) >= 2.0);
-        assert!(contrast(TASKBAR, TEXT) >= 15.0);
-        assert!(contrast(SELECTION, TEXT) >= 4.5);
-        assert!(contrast(ACCENT_STRONG, 0xFFFFFF) >= 4.5);
+        assert!(contrast(surface(), text_dim()) >= 4.5);
+        assert!(contrast(surface(), text_disabled()) >= 2.0);
+        assert!(contrast(taskbar(), text()) >= 15.0);
+        assert!(contrast(selection(), text()) >= 4.5);
+        assert!(contrast(accent_strong(), 0xFFFFFF) >= 4.5);
+    }
+
+    /// #552: every text colour on every surface it is drawn on passes
+    /// WCAG AA, in both looks; the parts of controls (the focus ring, a
+    /// scroll bar's thumb) 3:1.
+    #[test]
+    fn both_palettes_pass_wcag_aa() {
+        for palette in [&DARK, &LIGHT] {
+            for (name, fg, bg) in palette.text_pairs() {
+                let ratio = contrast(fg, bg);
+                assert!(ratio >= 4.5, "{:?}: {name} {fg:06x} on {bg:06x}: {ratio:.2}", palette.mode);
+            }
+            for bg in [palette.surface, palette.raised, palette.accent_strong] {
+                assert!(contrast(palette.ring, bg) >= 3.0, "{:?}: the ring on {bg:06x}", palette.mode);
+            }
+            assert!(contrast(palette.faint, palette.surface) >= 3.0, "{:?}: faint", palette.mode);
+            assert!(contrast(palette.text_disabled, palette.surface) >= 2.0, "{:?}: disabled", palette.mode);
+            assert!(contrast(palette.scroll_thumb, palette.scroll_track) >= 2.0, "{:?}: the thumb", palette.mode);
+        }
+        assert!(DARK.text_pairs().len() >= 30);
+        // Light is light, dark is dark.
+        assert!(contrast(LIGHT.surface, 0xFFFFFF) < 1.2 && contrast(DARK.surface, 0x000000) < 1.5);
+    }
+
+    /// #552: the look chosen is what everything draws with, the system
+    /// colours too, and it is kept as Windows keeps it.
+    #[test]
+    fn the_chosen_palette_is_the_one_in_use() {
+        use crate::win32::gdi::sys_color;
+        assert_eq!(mode(), Mode::Dark, "dark before any choice");
+        assert_eq!(text(), DARK.text);
+        assert!(set_mode(Mode::Light));
+        assert!(!set_mode(Mode::Light), "no change");
+        assert_eq!((text(), surface(), accent()), (LIGHT.text, LIGHT.surface, LIGHT.accent));
+        assert_eq!(sys_color(4), LIGHT.surface, "COLOR_MENU");
+        assert_eq!(sys_color(7), LIGHT.text, "COLOR_MENUTEXT");
+        assert_eq!(sys_color(2), LIGHT.caption_active);
+        assert_eq!(desktop_shade(700, 700), LIGHT.desktop);
+        // A caption drawn now is light.
+        let mut s = Surface::new(26, 17, 24);
+        caption_button(&mut painter(&mut s), Rect::new(0, 0, 26, 17), GLYPH_MINIMIZE, true, false);
+        assert_eq!(s.get(1, 1), Some(LIGHT.caption_active));
+        // The close button pressed keeps a white cross on red.
+        caption_button(&mut painter(&mut s), Rect::new(0, 0, 26, 17), GLYPH_CLOSE, true, true);
+        assert_eq!(s.get(13, 8), Some(0xFFFFFF));
+        assert!(set_mode(Mode::Dark));
+        assert_eq!(sys_color(4), DARK.surface);
+    }
+
+    #[test]
+    fn the_choice_is_kept_in_the_registry_and_told_to_programs() {
+        use crate::win32::registry;
+        let hkcu = "HKEY_USERS\\S-1-5-21-552-552-552-1001";
+        let key = alloc::format!("{hkcu}\\{PERSONALIZE}");
+        assert_eq!(saved(hkcu), Mode::Dark, "nothing kept: dark");
+        let before = test_broadcasts();
+        assert!(apply(hkcu, Mode::Light));
+        assert_eq!(mode(), Mode::Light);
+        assert_eq!(registry::query(&key, "AppsUseLightTheme"), Some((REG_DWORD, 1u32.to_le_bytes().to_vec())));
+        assert_eq!(registry::query(&key, "SystemUsesLightTheme"), Some((REG_DWORD, 1u32.to_le_bytes().to_vec())));
+        assert_eq!(saved(hkcu), Mode::Light);
+        assert_eq!(test_broadcasts(), before + 1, "programs told");
+        // The same again: kept, nobody told.
+        assert!(!apply(hkcu, Mode::Light));
+        assert_eq!(test_broadcasts(), before + 1);
+        assert!(apply(hkcu, Mode::Dark));
+        assert_eq!(registry::query(&key, "AppsUseLightTheme"), Some((REG_DWORD, 0u32.to_le_bytes().to_vec())));
+        assert_eq!(saved(hkcu), Mode::Dark);
+        assert_eq!(test_broadcasts(), before + 2);
+    }
+
+    /// What Windows does (scripts/windows-oracle/theme552.c, Server 2022,
+    /// run 50509463777): both values are REG_DWORD, 1 for light; writing
+    /// either is followed at once by WM_SETTINGCHANGE "ImmersiveColorSet"
+    /// (wParam 0) to every top-level window, a Unicode one and an ANSI
+    /// one alike: what `save` writes and `change_messages` sends.
+    #[test]
+    fn the_values_and_the_message_are_windows() {
+        let windows = include_str!("testdata/theme552-windows.txt");
+        for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+            assert!(windows.lines().any(|l| l.starts_with(&alloc::format!("value {name} type={REG_DWORD} size=4 "))), "{name}");
+        }
+        let changes: Vec<&str> = windows.lines().filter(|l| l.contains("WM_SETTINGCHANGE")).collect();
+        assert!(changes.iter().any(|l| l.contains("[write AppsUseLightTheme] W ")), "a write alone tells the programs");
+        assert!(changes.iter().any(|l| l.contains("[write AppsUseLightTheme] A ")));
+        for line in &changes {
+            assert!(line.ends_with(&alloc::format!("WM_SETTINGCHANGE wp=0 lp=\"{IMMERSIVE_COLOR_SET}\"")), "{line}");
+        }
+        let (_, m) = &change_messages(&[(1, 2)])[0];
+        assert_eq!((m.message, m.wparam), (WM_SETTINGCHANGE, 0));
+    }
+
+    /// What a program's windows get: WM_SETTINGCHANGE, wParam 0, lParam
+    /// the Unicode text "ImmersiveColorSet", without being waited for;
+    /// each window its own message (and its own copy of the text).
+    #[test]
+    fn programs_are_told_with_immersive_color_set() {
+        use crate::win32::xmsg;
+        let messages = change_messages(&[(0x1_0010, 7), (0x1_0020, 7), (0x2_0010, 9)]);
+        assert_eq!(messages.len(), 3);
+        for ((pid, m), (hwnd, want_pid)) in messages.iter().zip([(0x1_0010, 7), (0x1_0020, 7), (0x2_0010, 9)]) {
+            assert_eq!((*pid, m.hwnd, m.message, m.wparam), (want_pid, hwnd, 0x001A, 0));
+            assert!(m.wide && m.kind == xmsg::Kind::Notify && m.lparam != 0);
+            let text: Vec<u16> = m.data.as_ref().unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            assert_eq!(String::from_utf16_lossy(&text), "ImmersiveColorSet\0");
+        }
+        assert!(is_change(&messages[0].1));
+        let mut other = messages[0].1.clone();
+        other.from = 4;
+        assert!(!is_change(&other), "a program's own broadcast");
+        other.from = 0;
+        other.data = Some(b"P\0o\0l\0i\0c\0y\0\0\0".to_vec());
+        assert!(!is_change(&other));
+        // Frames are drawn again.
+        let mut gui = crate::win32::GuiState::default();
+        gui.windows.push(crate::win32::GuestWindow { hwnd: 1, ..Default::default() });
+        gui.windows.push(crate::win32::GuestWindow { hwnd: 2, ..Default::default() });
+        frames_follow(&mut gui);
+        assert!(gui.windows.iter().all(|w| w.nc_dirty));
+        // Laid out in the receiver as it is: lParam points at the text.
+        let data = messages[0].1.data.clone().unwrap();
+        assert_eq!(xmsg::unmarshal(0x001A, &data, 0x5000, false), (data.clone(), 0x5000));
     }
 
     #[test]
     fn the_desktop_darkens_towards_the_taskbar() {
-        assert_eq!(desktop_shade(700, 700), DESKTOP);
+        assert_eq!(desktop_shade(700, 700), desktop());
         let (top, bottom) = (desktop_shade(0, 700), desktop_shade(699, 700));
         assert!(top & 0xFF > bottom & 0xFF);
         assert_eq!(desktop_shade(-5, 700), desktop_shade(0, 700));

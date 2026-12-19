@@ -633,13 +633,13 @@ impl Shell {
         let Some(rect) = self.chevron_rect() else { return };
         let back = rect.inflate(3, 3);
         if self.overflow.flash.is_some() {
-            theme::rounded(p, back, 4, theme::TASKBAR_FLASH);
+            theme::rounded(p, back, 4, theme::taskbar_flash());
         } else if self.overflow_open() || self.hover_target() == Some(HOVER) {
-            theme::rounded(p, back, 4, theme::TASKBAR_ACTIVE);
+            theme::rounded(p, back, 4, theme::taskbar_active());
         }
         // An upward chevron, its arms 5 pixels long, 2 thick.
         let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2 - 2);
-        let color = if self.overflow.flash.is_some() { theme::TASKBAR_FLASH_LINE } else { theme::TEXT };
+        let color = if self.overflow.flash.is_some() { theme::taskbar_flash_line() } else { theme::text() };
         for i in 0..=5 {
             for t in 0..2 {
                 p.fill(Rect::sized(cx - i, cy + i + t, 1, 1), color);
@@ -673,18 +673,18 @@ impl Shell {
         panel::frame(p, rect, scale);
         let dragging_in = self.overflow.drag.as_ref().is_some_and(|d| self.drop_target(d, d.at) == Some(false));
         if dragging_in {
-            theme::rounded_box(p, rect, scale.px(8), panel::FACE, theme::ACCENT);
+            theme::rounded_box(p, rect, scale.px(8), theme::surface(), theme::accent());
         }
         let dragged = self.overflow.drag.as_ref().filter(|d| d.in_grid).map(|d| d.index);
         let hovered = self.hover.and_then(|(x, y)| self.program_icon_at(x, y));
         let size = scale.px(16);
         for (index, cell) in cells {
             if Some(index) == dragged {
-                p.outline(cell.inflate(-scale.px(4), -scale.px(4)), theme::BORDER);
+                p.outline(cell.inflate(-scale.px(4), -scale.px(4)), theme::border());
                 continue;
             }
             if Some(index) == hovered && self.overflow.drag.is_none() {
-                theme::rounded(p, cell.inflate(-scale.px(2), -scale.px(2)), scale.px(4), panel::HOT);
+                theme::rounded(p, cell.inflate(-scale.px(2), -scale.px(2)), scale.px(4), theme::menu_hot());
             }
             self.paint_program_icon(p, index, cell.left + (cell.width() - size) / 2, cell.top + (cell.height() - size) / 2, size);
         }
@@ -697,19 +697,19 @@ impl Shell {
             self.paint_program_icon(p, drag.index, drag.at.0 - 8, drag.at.1 - 8, 16);
             // Where it would go: the taskbar's notification area lit.
             if self.drop_target(drag, drag.at) == Some(true) {
-                p.outline(self.tray_rect(), theme::ACCENT);
+                p.outline(self.tray_rect(), theme::accent());
             }
         }
         if let Some(rect) = self.hint_rect() {
-            theme::rounded_box(p, rect, 6, theme::RAISED, theme::ACCENT);
+            theme::rounded_box(p, rect, 6, theme::raised(), theme::accent());
             for (n, line) in HINT_TEXT.iter().enumerate() {
-                p.utext(rect.left + 12, rect.top + 7 + 16 * n as i32, line, theme::TEXT, false);
+                p.utext(rect.left + 12, rect.top + 7 + 16 * n as i32, line, theme::text(), false);
             }
             // Pointing down at ^.
             if let Some(chevron) = self.chevron_rect() {
                 let cx = chevron.left + chevron.width() / 2;
                 for i in 0..5 {
-                    p.fill(Rect::sized(cx - 4 + i, rect.bottom + i, 9 - 2 * i, 1), theme::ACCENT);
+                    p.fill(Rect::sized(cx - 4 + i, rect.bottom + i, 9 - 2 * i, 1), theme::accent());
                 }
             }
         }

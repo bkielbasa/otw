@@ -437,9 +437,9 @@ impl Launcher {
         let r = self.rect();
         // A soft shadow, then the window.
         theme::rounded(p, Rect::new(r.left + s.px(2), r.top + s.px(4), r.right + s.px(2), r.bottom + s.px(6)), s.px(12), 0x050506);
-        theme::rounded_box(p, r, s.px(12), theme::SURFACE, theme::BORDER);
+        theme::rounded_box(p, r, s.px(12), theme::surface(), theme::border());
         self.paint_search(p);
-        p.hline(r.left + 1, r.right - 1, r.top + s.px(SEARCH_H) - 1, theme::BORDER);
+        p.hline(r.left + 1, r.right - 1, r.top + s.px(SEARCH_H) - 1, theme::border());
         if let Some(question) = &self.question {
             self.paint_question(p, question);
         } else {
@@ -457,21 +457,21 @@ impl Launcher {
         // A magnifying glass.
         let (cx, cy) = (r.left + s.px(PAD + 14), r.top + r.height() / 2 - s.px(2));
         let lens = s.px(7);
-        theme::rounded_box(p, Rect::new(cx - lens, cy - lens, cx + lens, cy + lens), lens, theme::SURFACE, theme::TEXT_DIM);
-        theme::rounded(p, Rect::new(cx - lens + 2, cy - lens + 2, cx + lens - 2, cy + lens - 2), lens - 2, theme::SURFACE);
+        theme::rounded_box(p, Rect::new(cx - lens, cy - lens, cx + lens, cy + lens), lens, theme::surface(), theme::text_dim());
+        theme::rounded(p, Rect::new(cx - lens + 2, cy - lens + 2, cx + lens - 2, cy + lens - 2), lens - 2, theme::surface());
         for i in 0..s.px(6) {
-            p.hline(cx + lens - 2 + i, cx + lens + i, cy + lens - 2 + i, theme::TEXT_DIM);
+            p.hline(cx + lens - 2 + i, cx + lens + i, cy + lens - 2 + i, theme::text_dim());
         }
         let x = r.left + s.px(PAD + 36);
         let h = crate::win32::user::face_height(s.text(SEARCH_TEXT), false);
         let y = r.top + (r.height() - h) / 2;
         let text = self.query();
         if text.is_empty() {
-            panel::text(p, x, y, PLACEHOLDER, theme::TEXT_DIM, false, SEARCH_TEXT, s);
-            p.vline(x, y, y + h, theme::TEXT);
+            panel::text(p, x, y, PLACEHOLDER, theme::text_dim(), false, SEARCH_TEXT, s);
+            p.vline(x, y, y + h, theme::text());
             return;
         }
-        self.edit.paint(p, &self.search_look(), theme::TEXT, true);
+        self.edit.paint(p, &self.search_look(), theme::text(), true);
     }
 
     /// Where the search box's text is (for drawing it and for presses in
@@ -492,22 +492,22 @@ impl Launcher {
             if self.query().trim().is_empty() {
                 let hint = "Type to find a program, file, setting or command; a sum or \"5 km in miles\"; > runs a command.";
                 let hint = panel::fit(hint, list.width() - s.px(2 * PAD), false, panel::TEXT, s);
-                panel::text(p, list.left + s.px(PAD + 6), list.top + s.px(14), &hint, theme::TEXT_DIM, false, panel::TEXT, s);
+                panel::text(p, list.left + s.px(PAD + 6), list.top + s.px(14), &hint, theme::text_dim(), false, panel::TEXT, s);
             }
             return;
         }
         for (index, rect) in self.row_rects() {
             match &self.listing.rows[index] {
                 Row::Header(title) => {
-                    panel::text(p, rect.left + s.px(8), rect.top + s.px(8), title, theme::TEXT_DIM, true, 12, s);
+                    panel::text(p, rect.left + s.px(8), rect.top + s.px(8), title, theme::text_dim(), true, 12, s);
                 }
                 Row::Item(i) => {
                     let shown = &self.listing.shown[*i];
                     let selected = self.selected == Some(index);
                     if selected {
-                        theme::rounded(p, rect, s.px(6), theme::SELECTION);
+                        theme::rounded(p, rect, s.px(6), theme::selection());
                     } else if self.hover == Some(index) {
-                        theme::rounded(p, rect, s.px(6), theme::MENU_HOT);
+                        theme::rounded(p, rect, s.px(6), theme::menu_hot());
                     }
                     self.paint_item(p, rect, &shown.entry, &shown.positions, selected, icon);
                 }
@@ -520,7 +520,7 @@ impl Launcher {
             let h = list.height();
             let thumb = (h * shown_rows as i32 / total).max(s.px(16));
             let top = list.top + (h - thumb) * self.scroll as i32 / (total - shown_rows as i32).max(1);
-            theme::rounded(p, Rect::new(list.right - s.px(5), top, list.right - s.px(2), top + thumb), s.px(2), theme::SCROLL_THUMB);
+            theme::rounded(p, Rect::new(list.right - s.px(5), top, list.right - s.px(2), top + thumb), s.px(2), theme::scroll_thumb());
         }
     }
 
@@ -539,7 +539,7 @@ impl Launcher {
         let right_text = entry.right_text();
         let right_w = if right_text.is_empty() { 0 } else { panel::width(right_text, false, 12, s) };
         if !right_text.is_empty() {
-            let colour = if selected { theme::TEXT } else { theme::TEXT_DIM };
+            let colour = if selected { theme::text() } else { theme::text_dim() };
             panel::text(p, rect.right - s.px(12) - right_w, rect.top + (rect.height() - s.px(14)) / 2, right_text, colour, false, 12, s);
         }
         let room = rect.right - s.px(24) - right_w - left;
@@ -555,12 +555,12 @@ impl Launcher {
             let range = at..at + piece.len();
             at = range.end;
             let hit = title.len() == entry.title.len() && positions.iter().any(|k| range.contains(k));
-            let colour = if hit { if selected { 0xFFFFFF } else { theme::ACCENT } } else { theme::TEXT };
+            let colour = if hit { if selected { theme::selection_hit() } else { theme::accent() } } else { theme::text() };
             x += panel::text(p, x, title_y, piece, colour, hit || answer, title_size, s);
         }
         if !entry.subtitle.is_empty() {
             let sub = panel::fit(&entry.subtitle, room, false, 12, s);
-            panel::text(p, left, rect.top + s.px(25), &sub, if selected { 0xD6E2F5 } else { theme::TEXT_DIM }, false, 12, s);
+            panel::text(p, left, rect.top + s.px(25), &sub, if selected { theme::selection_dim() } else { theme::text_dim() }, false, 12, s);
         }
     }
 
@@ -570,23 +570,23 @@ impl Launcher {
         let text = question.action.confirm.clone().unwrap_or_default();
         let lines = panel::wrap(&text, list.width() - s.px(4 * PAD), panel::TEXT, s);
         let mut y = list.top + s.px(14);
-        panel::text(p, list.left + s.px(2 * PAD), y, &question.title, theme::TEXT, true, 14, s);
+        panel::text(p, list.left + s.px(2 * PAD), y, &question.title, theme::text(), true, 14, s);
         y += s.px(24);
         for line in lines.iter().take(3) {
-            panel::text(p, list.left + s.px(2 * PAD), y, line, theme::TEXT, false, panel::TEXT, s);
+            panel::text(p, list.left + s.px(2 * PAD), y, line, theme::text(), false, panel::TEXT, s);
             y += s.px(18);
         }
         // The two answers, as buttons.
         let go = format!("{}  (Enter)", question.action.label);
         let w = panel::width(&go, true, panel::TEXT, s) + s.px(24);
         let b = Rect::sized(list.right - s.px(2 * PAD) - w, list.bottom - s.px(40), w, s.px(28));
-        theme::rounded(p, b, s.px(6), theme::ACCENT_STRONG);
+        theme::rounded(p, b, s.px(6), theme::accent_strong());
         panel::text(p, b.left + s.px(12), b.top + s.px(7), &go, 0xFFFFFF, true, panel::TEXT, s);
         let cancel = "Cancel  (Esc)";
         let cw = panel::width(cancel, false, panel::TEXT, s) + s.px(24);
         let c = Rect::sized(b.left - s.px(10) - cw, b.top, cw, b.height());
-        theme::rounded_box(p, c, s.px(6), theme::RAISED, theme::BORDER);
-        panel::text(p, c.left + s.px(12), c.top + s.px(7), cancel, theme::TEXT, false, panel::TEXT, s);
+        theme::rounded_box(p, c, s.px(6), theme::raised(), theme::border());
+        panel::text(p, c.left + s.px(12), c.top + s.px(7), cancel, theme::text(), false, panel::TEXT, s);
     }
 
     /// The legend: what Enter does for the selected result, the action
@@ -620,16 +620,16 @@ impl Launcher {
     fn paint_footer(&self, p: &mut Painter<'_>) {
         let s = self.scale;
         let f = self.footer_rect();
-        p.hline(f.left + 1, f.right - 1, f.top, theme::BORDER);
+        p.hline(f.left + 1, f.right - 1, f.top, theme::border());
         let (left, right) = self.legend();
         let y = f.top + (f.height() - s.px(14)) / 2;
         let rw = panel::width(&right, false, 12, s);
-        panel::text(p, f.right - s.px(PAD + 4) - rw, y, &right, theme::TEXT_DIM, false, 12, s);
+        panel::text(p, f.right - s.px(PAD + 4) - rw, y, &right, theme::text_dim(), false, 12, s);
         let left = panel::fit(&left, f.width() - rw - s.px(3 * PAD + 8), false, 12, s);
         let colour = match &self.note {
-            Some((_, true)) if self.question.is_none() && self.panel.is_none() => 0xFF6B6B,
-            Some(_) if self.question.is_none() && self.panel.is_none() => theme::TEXT,
-            _ => theme::TEXT_DIM,
+            Some((_, true)) if self.question.is_none() && self.panel.is_none() => theme::error(),
+            Some(_) if self.question.is_none() && self.panel.is_none() => theme::text(),
+            _ => theme::text_dim(),
         };
         panel::text(p, f.left + s.px(PAD + 4), y, &left, colour, false, 12, s);
     }
@@ -638,18 +638,18 @@ impl Launcher {
         let s = self.scale;
         let (Some((rect, rows)), Some(entry), Some(at)) = (self.panel_rects(), self.selected_entry(), self.panel) else { return };
         theme::rounded(p, Rect::new(rect.left + s.px(2), rect.top + s.px(3), rect.right + s.px(2), rect.bottom + s.px(4)), s.px(8), 0x050506);
-        theme::rounded_box(p, rect, s.px(8), theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, s.px(8), theme::raised(), theme::border());
         let title = panel::fit(&entry.title, rect.width() - s.px(24), true, 12, s);
-        panel::text(p, rect.left + s.px(12), rect.top + s.px(12), &title, theme::TEXT_DIM, true, 12, s);
+        panel::text(p, rect.left + s.px(12), rect.top + s.px(12), &title, theme::text_dim(), true, 12, s);
         for (i, (row, action)) in rows.iter().zip(&entry.actions).enumerate() {
             if i == at {
-                theme::rounded(p, *row, s.px(5), theme::SELECTION);
+                theme::rounded(p, *row, s.px(5), theme::selection());
             }
             let kw = if action.keys.is_empty() { 0 } else { panel::width(action.keys, false, 12, s) };
             let label = panel::fit(&action.label, row.width() - kw - s.px(28), false, panel::TEXT, s);
-            panel::text(p, row.left + s.px(8), row.top + s.px(7), &label, theme::TEXT, false, panel::TEXT, s);
+            panel::text(p, row.left + s.px(8), row.top + s.px(7), &label, theme::text(), false, panel::TEXT, s);
             if kw > 0 {
-                panel::text(p, row.right - s.px(8) - kw, row.top + s.px(8), action.keys, if i == at { theme::TEXT } else { theme::TEXT_DIM }, false, 12, s);
+                panel::text(p, row.right - s.px(8) - kw, row.top + s.px(8), action.keys, if i == at { theme::text() } else { theme::text_dim() }, false, 12, s);
             }
         }
     }
@@ -870,6 +870,6 @@ mod tests {
         draw(&l, &mut surface);
         let r = l.rect();
         // The window's face is drawn in the middle of the search box.
-        assert_eq!(surface.get(r.left + r.width() / 2, r.top + 4), Some(theme::SURFACE));
+        assert_eq!(surface.get(r.left + r.width() / 2, r.top + 4), Some(theme::surface()));
     }
 }

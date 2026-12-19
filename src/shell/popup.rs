@@ -645,31 +645,31 @@ pub fn paint(p: &mut Painter<'_>, menu: &Menu) {
 /// The search field: a magnifier, then what is typed (or a hint) and the
 /// caret.
 fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str) {
-    theme::rounded_box(p, rect, 4, theme::WELL, theme::ACCENT);
+    theme::rounded_box(p, rect, 4, theme::well(), theme::accent());
     // Magnifier: a ring and a handle.
     let (cx, cy) = (rect.left + 15, rect.top + rect.height() / 2 - 1);
     for dy in -5..=5i32 {
         for dx in -5..=5i32 {
             let d = dx * dx + dy * dy;
             if (13..=24).contains(&d) {
-                p.pixel(cx + dx, cy + dy, theme::TEXT_DIM);
+                p.pixel(cx + dx, cy + dy, theme::text_dim());
             }
         }
     }
     for i in 0..4 {
-        p.pixel(cx + 4 + i, cy + 4 + i, theme::TEXT_DIM);
-        p.pixel(cx + 5 + i, cy + 4 + i, theme::TEXT_DIM);
+        p.pixel(cx + 4 + i, cy + 4 + i, theme::text_dim());
+        p.pixel(cx + 5 + i, cy + 4 + i, theme::text_dim());
     }
     let x = rect.left + 30;
     let y = rect.top + (rect.height() - 13) / 2;
     if query.is_empty() {
-        p.utext(x, y, "Type to search", theme::TEXT_DIM, false);
-        p.vline(x - 1, y - 1, y + 14, theme::TEXT);
+        p.utext(x, y, "Type to search", theme::text_dim(), false);
+        p.vline(x - 1, y - 1, y + 14, theme::text());
     } else {
         let shown = super::fit(query, rect.width() - 40);
-        p.utext(x, y, &shown, theme::TEXT, false);
+        p.utext(x, y, &shown, theme::text(), false);
         let caret = x + glyphs::width(&shown).min(glyphs::width(query));
-        p.vline(caret + 1, y - 1, y + 14, theme::TEXT);
+        p.vline(caret + 1, y - 1, y + 14, theme::text());
     }
 }
 
@@ -680,29 +680,29 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         return paint_scaled_level(p, level);
     }
     let radius = if level.style == Style::Start { 6 } else { 4 };
-    theme::rounded_box(p, full, radius, theme::SURFACE, theme::BORDER);
+    theme::rounded_box(p, full, radius, theme::surface(), theme::border());
     for (index, item) in level.items.iter().enumerate() {
         let row = level.screen_row(index);
         if matches!(item.kind, Kind::Separator) {
             let y = row.top + row.height() / 2;
-            p.hline(row.left + 6, row.right - 6, y, theme::BORDER);
+            p.hline(row.left + 6, row.right - 6, y, theme::border());
             continue;
         }
         let hot = level.hot == Some(index);
         if hot {
-            theme::rounded(p, row, 3, theme::MENU_HOT);
+            theme::rounded(p, row, 3, theme::menu_hot());
             if level.style == Style::Start {
                 // The match Enter starts: an accent mark at its left.
                 p.fill(
                     Rect::new(row.left + 1, row.top + 7, row.left + 3, row.bottom - 7),
-                    theme::ACCENT,
+                    theme::accent(),
                 );
             }
         }
         let color = if item.enabled {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_DISABLED
+            theme::text_disabled()
         };
         let icon_x = match level.style {
             Style::Start => row.left + 12,
@@ -734,9 +734,9 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
                 text_y,
                 &item.accel,
                 if item.enabled {
-                    theme::TEXT_DIM
+                    theme::text_dim()
                 } else {
-                    theme::TEXT_DISABLED
+                    theme::text_disabled()
                 },
                 false,
             );
@@ -753,21 +753,21 @@ fn paint_scaled_level(p: &mut Painter<'_>, level: &Level) {
     let s = level.scale;
     let full = level.rect;
     let face = crate::win32::gfx::pick_face(s.text(13), false);
-    theme::rounded_box(p, full, s.px(4), theme::SURFACE, theme::BORDER);
+    theme::rounded_box(p, full, s.px(4), theme::surface(), theme::border());
     for (index, item) in level.items.iter().enumerate() {
         let row = level.screen_row(index);
         if matches!(item.kind, Kind::Separator) {
-            p.hline(row.left + s.px(6), row.right - s.px(6), row.top + row.height() / 2, theme::BORDER);
+            p.hline(row.left + s.px(6), row.right - s.px(6), row.top + row.height() / 2, theme::border());
             continue;
         }
         if level.hot == Some(index) {
-            theme::rounded(p, row, s.px(3), theme::MENU_HOT);
+            theme::rounded(p, row, s.px(3), theme::menu_hot());
         }
-        let color = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+        let color = if item.enabled { theme::text() } else { theme::text_disabled() };
         let text_y = row.top + (row.height() - face.height) / 2;
         p.umnemonic_in(face, full.left + s.px(label_x(level.style)), text_y, &item.label, color);
         if !item.accel.is_empty() {
-            p.utext_in(face, full.left + level.accel_x, text_y, &item.accel, if item.enabled { theme::TEXT_DIM } else { theme::TEXT_DISABLED });
+            p.utext_in(face, full.left + level.accel_x, text_y, &item.accel, if item.enabled { theme::text_dim() } else { theme::text_disabled() });
         }
     }
 }

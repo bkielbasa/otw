@@ -749,38 +749,38 @@ impl Page {
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
         let v = &self.view;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.utext(left, top, "Updates", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::TEXT_DIM, false);
-        p.utext(left, top + 44, &fit(&v.headline, width), theme::TEXT, true);
+        p.utext(left, top, "Updates", theme::text(), true);
+        p.utext(left, top + 18, &fit("New versions of OTW and the App Center, from OTW's releases.", width), theme::text_dim(), false);
+        p.utext(left, top + 44, &fit(&v.headline, width), theme::text(), true);
         if let Some((done, total)) = v.progress {
             let bar = Rect::sized(left, top + 64, (width - 130).max(60), 8);
-            theme::rounded(p, bar, 3, theme::WELL);
+            theme::rounded(p, bar, 3, theme::well());
             let filled = (bar.width() as u64 * done.min(total) / total.max(1)) as i32;
             if filled > 0 {
-                theme::rounded(p, Rect::sized(bar.left, bar.top, filled.max(6), bar.height()), 3, theme::ACCENT);
+                theme::rounded(p, Rect::sized(bar.left, bar.top, filled.max(6), bar.height()), 3, theme::accent());
             }
-            p.utext(left, top + 78, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+            p.utext(left, top + 78, &fit(&v.last_check, width - 130), theme::text_dim(), false);
         } else {
-            p.utext(left, top + 70, &fit(&v.last_check, width - 130), theme::TEXT_DIM, false);
+            p.utext(left, top + 70, &fit(&v.last_check, width - 130), theme::text_dim(), false);
         }
         let check = self.check_rect();
-        theme::rounded_box(p, check, 4, if v.can_check { theme::RAISED } else { theme::WELL }, theme::BORDER);
+        theme::rounded_box(p, check, 4, if v.can_check { theme::raised() } else { theme::well() }, theme::border());
         let label = "Check now";
-        p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::TEXT } else { theme::TEXT_DISABLED }, false);
+        p.utext(check.left + (check.width() - glyphs::width(label)) / 2, check.top + 5, label, if v.can_check { theme::text() } else { theme::text_disabled() }, false);
         let mut y = self.rows_top();
         for (name, installed, size) in &v.rows {
             icons::draw(p, &icons::builtin(Builtin::Update), left, y + 1, 16, false);
-            p.utext(left + 24, y + 2, name, theme::TEXT, true);
-            p.utext(left + 200, y + 2, &fit(installed, 152), theme::TEXT_DIM, false);
-            p.utext(left + 360, y + 2, size, theme::TEXT_DIM, false);
+            p.utext(left + 24, y + 2, name, theme::text(), true);
+            p.utext(left + 200, y + 2, &fit(installed, 152), theme::text_dim(), false);
+            p.utext(left + 360, y + 2, size, theme::text_dim(), false);
             y += ROW;
         }
         if let Some(action) = v.action {
             let button = self.action_rect();
-            theme::rounded(p, button, 4, theme::ACCENT_STRONG);
+            theme::rounded(p, button, 4, theme::accent_strong());
             let (label, shield): (&str, bool) = match action {
                 Action::Install => ("Download and install", true),
                 Action::Restart => ("Restart now", false),
@@ -795,28 +795,28 @@ impl Page {
             y = button.bottom + 8;
         }
         if let Some(note) = &v.admin_note {
-            p.utext(left, y, &fit(note, width), theme::TEXT_DIM, false);
+            p.utext(left, y, &fit(note, width), theme::text_dim(), false);
             y += 18;
         }
         if let Some(message) = &v.message {
             for line in wrap(message, width) {
-                p.utext(left, y, &line, theme::TEXT, false);
+                p.utext(left, y, &line, theme::text(), false);
                 y += 16;
             }
         }
         if let Some(title) = &v.notes_title {
             y += 10;
-            p.utext(left, y, &fit(title, width), theme::TEXT, true);
+            p.utext(left, y, &fit(title, width), theme::text(), true);
             y += 20;
             for line in wrap(&v.notes, width) {
                 if y + 16 > r.bottom - 24 {
                     break;
                 }
-                p.utext(left, y, &line, theme::TEXT_DIM, false);
+                p.utext(left, y, &line, theme::text_dim(), false);
                 y += 16;
             }
             if !v.notes_url.is_empty() && y + 16 <= r.bottom - 4 {
-                p.utext(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::ACCENT, false);
+                p.utext(left, y + 4, &fit(&format!("All the notes: {}", v.notes_url), width), theme::accent(), false);
             }
         }
     }

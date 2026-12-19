@@ -885,7 +885,7 @@ impl Session {
                 for (x, y) in handles(r) {
                     let h = s.px(HANDLE);
                     let square = Rect::new(x - h, y - h, x + h + 1, y + h + 1);
-                    p.fill(square, theme::ACCENT);
+                    p.fill(square, theme::accent());
                     p.outline(square, 0xFFFFFF);
                 }
             }
@@ -893,7 +893,7 @@ impl Session {
         }
         // The toolbar, and the hint under it.
         let (bar, items) = self.toolbar();
-        theme::rounded_box(p, bar, s.px(8), panel::FACE, theme::BORDER);
+        theme::rounded_box(p, bar, s.px(8), theme::surface(), theme::border());
         for item in &items {
             let on = match item.id {
                 Part::Mode(mode) => self.options.mode == mode,
@@ -909,7 +909,7 @@ impl Session {
             }
             let label = self.label(item.id, &item.name);
             let w = panel::width(&label, false, TEXT, s);
-            panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &label, if on { panel::ON_TEXT } else { theme::TEXT }, false, s);
+            panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &label, if on { theme::on_accent() } else { theme::text() }, false, s);
         }
         if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
             panel::ring(p, item.rect, s);
@@ -918,8 +918,8 @@ impl Session {
         let w = panel::width(hint, false, TEXT, s) + s.px(20);
         let monitor = self.bar_monitor();
         let pill = Rect::sized(monitor.left + (monitor.width() - w) / 2, bar.bottom + s.px(6), w, s.px(24));
-        theme::rounded_box(p, pill, s.px(12), panel::FACE, theme::BORDER);
-        panel::text_in(p, pill, pill.left + s.px(10), hint, panel::DIM, false, s);
+        theme::rounded_box(p, pill, s.px(12), theme::surface(), theme::border());
+        panel::text_in(p, pill, pill.left + s.px(10), hint, theme::text_secondary(), false, s);
     }
 
     /// The size of what is picked ("640 × 480"), and a window's title, by
@@ -945,8 +945,8 @@ impl Session {
         let x = x.clamp(b.left, (b.right - w).max(b.left));
         let y = y.clamp(b.top, (b.bottom - h).max(b.top));
         let label = Rect::sized(x, y, w, h);
-        theme::rounded_box(p, label, s.px(4), panel::FACE, theme::BORDER);
-        panel::text_in(p, label, label.left + s.px(6), &text, theme::TEXT, false, s);
+        theme::rounded_box(p, label, s.px(4), theme::surface(), theme::border());
+        panel::text_in(p, label, label.left + s.px(6), &text, theme::text(), false, s);
     }
 }
 
@@ -987,8 +987,8 @@ pub fn countdown(screen: Rect, seconds: u32, scale: Scale) -> (Rect, String) {
 
 pub fn paint_countdown(p: &mut Painter<'_>, screen: Rect, seconds: u32, scale: Scale) {
     let (rect, text) = countdown(screen, seconds, scale);
-    theme::rounded_box(p, rect, scale.px(15), panel::FACE, theme::ACCENT);
-    panel::text_in(p, rect, rect.left + scale.px(12), &text, theme::TEXT, false, scale);
+    theme::rounded_box(p, rect, scale.px(15), theme::surface(), theme::accent());
+    panel::text_in(p, rect, rect.left + scale.px(12), &text, theme::text(), false, scale);
 }
 
 /// A colour as the overlay dims it (half as bright).

@@ -341,7 +341,7 @@ fn it_is_painted_over_everything() {
     let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, super::super::Layer::Top, &[]);
     let r = f.shell.launcher().unwrap().rect();
-    assert_eq!(surface.get(r.right - 30, r.top + 6), Some(crate::win32::theme::SURFACE));
+    assert_eq!(surface.get(r.right - 30, r.top + 6), Some(crate::win32::theme::surface()));
 }
 
 #[test]

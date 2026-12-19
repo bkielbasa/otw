@@ -94,6 +94,8 @@ pub enum Tile {
     Airplane,
     /// Take a screenshot (#504): the capture overlay, the panel closed.
     Screenshot,
+    /// The system's look (#552): on, dark; off, light.
+    DarkMode,
 }
 
 impl Tile {
@@ -104,6 +106,7 @@ impl Tile {
             Self::Bluetooth => "bluetooth",
             Self::Airplane => "airplane",
             Self::Screenshot => "screenshot",
+            Self::DarkMode => "darkmode",
         }
     }
 
@@ -114,6 +117,7 @@ impl Tile {
             Self::Bluetooth => "Bluetooth",
             Self::Airplane => "Airplane mode",
             Self::Screenshot => "Screenshot",
+            Self::DarkMode => "Dark mode",
         }
     }
 
@@ -122,13 +126,13 @@ impl Tile {
         match self {
             Self::Wifi | Self::Network => Some(View::Network),
             Self::Bluetooth => Some(View::Bluetooth),
-            Self::Airplane | Self::Screenshot => None,
+            Self::Airplane | Self::Screenshot | Self::DarkMode => None,
         }
     }
 }
 
 /// The tiles, in the order shown when the user chose none.
-pub const DEFAULT_TILES: [Tile; 5] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::Screenshot];
+pub const DEFAULT_TILES: [Tile; 6] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::DarkMode, Tile::Screenshot];
 
 /// The tiles the user chose, in their order ("bluetooth,airplane"): names
 /// it does not know are left out; nothing chosen gives the defaults.
@@ -163,6 +167,8 @@ pub struct Snapshot {
     /// The user's keyboard layouts (HKLs, in order) and the one on.
     pub layouts: Vec<u32>,
     pub layout: u32,
+    /// The system's look is dark (#552).
+    pub dark: bool,
 }
 
 impl Snapshot {
@@ -178,7 +184,7 @@ impl Snapshot {
                 Tile::Bluetooth => self.bluetooth.present,
                 // Airplane mode with a radio to turn off.
                 Tile::Airplane => self.bluetooth.present || self.net.wifi.present,
-                Tile::Screenshot => true,
+                Tile::Screenshot | Tile::DarkMode => true,
             })
             .collect()
     }
@@ -222,6 +228,8 @@ pub enum Outcome {
     Screenshot,
     /// Switch to this keyboard layout (the panel closes).
     Layout(u32),
+    /// The system's look: dark (true) or light (#552).
+    DarkMode(bool),
 }
 
 /// The ids of the panel's items.
@@ -537,6 +545,7 @@ impl Quick {
             }
             Tile::Airplane => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.airplane { "On" } else { "Off" })],
             Tile::Screenshot => vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), "Print Screen")],
+            Tile::DarkMode => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.dark { "On" } else { "Off" })],
             Tile::Bluetooth => {
                 let more = s.px(MORE_W);
                 let main = Rect::new(r.left, r.top, r.right - more, r.bottom);
@@ -590,6 +599,7 @@ impl Quick {
             }
             Id::Tile(Tile::Airplane) => Outcome::Airplane(!self.snap.airplane),
             Id::Tile(Tile::Screenshot) => Outcome::Screenshot,
+            Id::Tile(Tile::DarkMode) => Outcome::DarkMode(!self.snap.dark),
             Id::Tile(Tile::Wifi) => self.wifi_switch(now),
             Id::Net(part) => self.net_activate(part, now),
             Id::Tile(tile) | Id::More(tile) => match tile.page() {
@@ -720,26 +730,26 @@ impl Quick {
         let focused = self.focus.ring.then(|| self.focus.id).flatten();
         if self.view == View::Keyboard {
             let height = crate::win32::user::face_height(s.text(16), true);
-            panel::text(p, self.rect.left + s.px(PAD), self.rect.top + s.px(PAD) + (s.px(ROW_H) - height) / 2, self.view.title(), theme::TEXT, true, 16, s);
+            panel::text(p, self.rect.left + s.px(PAD), self.rect.top + s.px(PAD) + (s.px(ROW_H) - height) / 2, self.view.title(), theme::text(), true, 16, s);
         }
         if !matches!(self.view, View::Main | View::Clock | View::Keyboard) {
             let back = items.iter().find(|i| i.id == Id::Back).map(|i| i.rect);
             let left = back.map_or(self.rect.left + s.px(PAD), |b| b.right + s.px(10));
             let top = back.map_or(self.rect.top + s.px(PAD), |b| b.top);
             let height = crate::win32::user::face_height(s.text(16), true);
-            panel::text(p, left, top + (s.px(ROW_H) - height) / 2, self.view.title(), theme::TEXT, true, 16, s);
+            panel::text(p, left, top + (s.px(ROW_H) - height) / 2, self.view.title(), theme::text(), true, 16, s);
         }
         if self.view == View::Clock {
             // The line over the calendar.
             if let Some(title) = items.iter().find(|i| i.id == Id::Clock(clock::Part::Title)) {
-                p.hline(self.rect.left + 1, self.rect.right - 1, title.rect.top - s.px(5), theme::BORDER);
+                p.hline(self.rect.left + 1, self.rect.right - 1, title.rect.top - s.px(5), theme::border());
             }
         }
         if self.view == View::Main {
             // The line over the footer.
             if let Some(gear) = items.iter().find(|i| i.id == Id::AllSettings) {
                 let y = gear.rect.top - (s.px(FOOTER_H) - gear.rect.height()) / 2 - s.px(1);
-                p.hline(self.rect.left + 1, self.rect.right - 1, y, theme::BORDER);
+                p.hline(self.rect.left + 1, self.rect.right - 1, y, theme::border());
             }
         }
         for item in &items {
@@ -760,6 +770,7 @@ impl Quick {
                     Tile::Bluetooth => self.snap.bluetooth.powered && self.bluetooth_change.is_none(),
                     Tile::Wifi => self.wifi_on(),
                     Tile::Airplane => self.snap.airplane,
+                    Tile::DarkMode => self.snap.dark,
                     Tile::Network | Tile::Screenshot => false,
                 };
                 // A tile with an arrow is drawn whole, the arrow a part of it.
@@ -770,7 +781,7 @@ impl Quick {
                 panel::face(p, whole_rect, on, hot, s);
                 if (self.bluetooth_change.is_some() && tile == Tile::Bluetooth) || (self.net.switch.is_some() && tile == Tile::Wifi) {
                     // Changing: outlined in the accent, not filled.
-                    p.outline(whole_rect, theme::ACCENT);
+                    p.outline(whole_rect, theme::accent());
                 }
                 let size = s.px(16);
                 let bitmap = match tile {
@@ -779,9 +790,10 @@ impl Quick {
                     Tile::Bluetooth => icons::builtin(Builtin::Bluetooth),
                     Tile::Airplane => icons::builtin(Builtin::Airplane),
                     Tile::Screenshot => icons::builtin(Builtin::Picture),
+                    Tile::DarkMode => icons::builtin(Builtin::Moon),
                 };
                 icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
-                let (fg, dim) = if on { (panel::ON_TEXT, panel::ON_TEXT) } else { (theme::TEXT, panel::DIM) };
+                let (fg, dim) = if on { (theme::on_accent(), theme::on_accent()) } else { (theme::text(), theme::text_secondary()) };
                 let max = r.width() - s.px(16);
                 panel::text(p, r.left + s.px(10), r.top + s.px(30), &panel::fit(&item.name, max, true, TEXT, s), fg, true, TEXT, s);
                 panel::text(p, r.left + s.px(10), r.top + s.px(46), &panel::fit(&item.state, max, false, TEXT, s), dim, false, TEXT, s);
@@ -796,10 +808,10 @@ impl Quick {
                     _ => false,
                 };
                 if hot {
-                    theme::rounded(p, Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), s.px(6), if on { theme::SELECTION } else { panel::HOT });
+                    theme::rounded(p, Rect::new(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), s.px(6), if on { theme::selection() } else { theme::menu_hot() });
                 }
-                p.vline(r.left, r.top + s.px(10), r.bottom - s.px(10), if on { panel::ON_TEXT } else { theme::BORDER });
-                panel::chevron(p, r, Point::Right, if on { panel::ON_TEXT } else { theme::TEXT }, s);
+                p.vline(r.left, r.top + s.px(10), r.bottom - s.px(10), if on { theme::on_accent() } else { theme::border() });
+                panel::chevron(p, r, Point::Right, if on { theme::on_accent() } else { theme::text() }, s);
             }
             Id::Mute => {
                 panel::face(p, r, self.snap.muted, hot, s);
@@ -811,26 +823,26 @@ impl Quick {
                 panel::slider(p, r, self.snap.volume, self.snap.muted, s);
                 let label = if self.snap.muted { "Muted".to_owned() } else { sound::percent(self.snap.volume) };
                 let room = Rect::new(r.right + s.px(8), r.top, r.right + s.px(8) + panel::width("100 %", true, TEXT, s) + s.px(8), r.bottom);
-                panel::text_in(p, room, room.left, &label, theme::TEXT, true, s);
+                panel::text_in(p, room, room.left, &label, theme::text(), true, s);
             }
             Id::SoundMore | Id::Back => {
                 if hot {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
-                panel::chevron(p, r, if item.id == Id::Back { Point::Left } else { Point::Right }, theme::TEXT, s);
+                panel::chevron(p, r, if item.id == Id::Back { Point::Left } else { Point::Right }, theme::text(), s);
             }
             Id::AllSettings => {
                 if hot {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
                 let size = s.px(16);
                 icons::draw(p, &icons::builtin(Builtin::Settings), r.left + (r.width() - size) / 2, r.top + (r.height() - size) / 2, size, false);
             }
             Id::BluetoothSwitch => {
                 if hot {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
-                panel::text_in(p, r, r.left + s.px(4), "Bluetooth", theme::TEXT, true, s);
+                panel::text_in(p, r, r.left + s.px(4), "Bluetooth", theme::text(), true, s);
                 let on = self.snap.bluetooth.powered && self.bluetooth_change.is_none();
                 panel::switch(p, Rect::new(r.left, r.top, r.right - s.px(4), r.bottom), on, item.enabled, &item.state, s);
             }
@@ -842,7 +854,7 @@ impl Quick {
             Id::Layout(hkl) => {
                 let on = hkl == self.snap.layout;
                 if hot && !on {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
                 super::layouts::paint_row(p, r, &self.snap.layouts, hkl, on, s);
             }
@@ -855,22 +867,22 @@ impl Quick {
         match self.view {
             View::Network | View::Bluetooth if !item.state.is_empty() => {
                 // A device or a card: its name, then its state.
-                theme::rounded_box(p, r, s.px(6), theme::WELL, theme::BORDER);
+                theme::rounded_box(p, r, s.px(6), theme::well(), theme::border());
                 let room = r.width() - s.px(120);
-                panel::text(p, r.left + s.px(10), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::TEXT, true, TEXT, s);
-                panel::text(p, r.left + s.px(10), r.top + s.px(23), &panel::fit(&item.state, room + s.px(100), false, TEXT, s), panel::DIM, false, TEXT, s);
+                panel::text(p, r.left + s.px(10), r.top + s.px(5), &panel::fit(&item.name, room, true, TEXT, s), theme::text(), true, TEXT, s);
+                panel::text(p, r.left + s.px(10), r.top + s.px(23), &panel::fit(&item.state, room + s.px(100), false, TEXT, s), theme::text_secondary(), false, TEXT, s);
             }
             View::Sound if item.name == "Output" => {
-                panel::text(p, r.left, r.top, "Output: ", panel::DIM, false, TEXT, s);
+                panel::text(p, r.left, r.top, "Output: ", theme::text_secondary(), false, TEXT, s);
                 let lead = panel::width("Output: ", false, TEXT, s);
                 for (n, line) in panel::wrap(&item.state, r.width() - lead, TEXT, s).iter().enumerate() {
-                    panel::text(p, r.left + lead, r.top + n as i32 * s.px(LINE_H), line, theme::TEXT, false, TEXT, s);
+                    panel::text(p, r.left + lead, r.top + n as i32 * s.px(LINE_H), line, theme::text(), false, TEXT, s);
                 }
             }
             _ => {
                 let failed = self.bluetooth_failed.as_deref() == Some(item.name.as_str());
                 let heading = item.name == "My devices";
-                let color = if failed { panel::ERROR } else if heading { theme::TEXT } else { panel::DIM };
+                let color = if failed { theme::error() } else if heading { theme::text() } else { theme::text_secondary() };
                 for (n, line) in panel::wrap(&item.name, r.width(), TEXT, s).iter().enumerate() {
                     panel::text(p, r.left, r.top + n as i32 * s.px(LINE_H), line, color, heading, TEXT, s);
                 }
@@ -945,7 +957,7 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US }
+        Snapshot { bluetooth: adapter(true), cards: vec![card(true, true)], volume: 0.5, muted: false, output: Some("Intel HDA".into()), airplane: false, clock: clock::tests::clock_text(), net: NetSnap::default(), layouts: vec![crate::win32::kbdlayout::HKL_US, crate::win32::kbdlayout::POLISH.hkl(), crate::win32::kbdlayout::GERMAN.hkl()], layout: crate::win32::kbdlayout::HKL_US, dark: true }
     }
 
     #[test]
@@ -974,7 +986,7 @@ mod tests {
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
         quick.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
         let on = rect_of(&quick, Id::Layout(HKL_US));
-        assert_eq!(surface.get(on.right - 4, on.top + on.height() / 2), Some(theme::SELECTION));
+        assert_eq!(surface.get(on.right - 4, on.top + on.height() / 2), Some(theme::selection()));
     }
 
     fn open(view: View, snap: Snapshot, keyboard: bool) -> Quick {
@@ -1002,15 +1014,15 @@ mod tests {
         let quick = open(View::Main, snap(), false);
         assert_eq!(
             ids(&quick),
-            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]
+            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]
         );
         // No adapter: no Bluetooth tile, and no airplane mode (no radio).
         // A screenshot can always be taken.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
-        // Nothing at all: a screenshot, the volume and settings.
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        // Nothing at all: dark mode, a screenshot, the volume and settings.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), cards: Vec::new(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::DarkMode), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
         // The user's own order, and a tile left out.
         let quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tile_order(Some("airplane, Bluetooth,bogus")), false);
         assert_eq!(ids(&quick)[..3], [Id::Tile(Tile::Airplane), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth)]);
@@ -1030,6 +1042,7 @@ mod tests {
                 "Bluetooth, toggle button, On, 1 connected",
                 "Bluetooth devices, button",
                 "Airplane mode, toggle button, Off",
+                "Dark mode, toggle button, On",
                 "Screenshot, button, Print Screen",
                 "Mute, toggle button, Off",
                 "Volume, slider, 50 %",
@@ -1139,7 +1152,9 @@ mod tests {
 
     #[test]
     fn opened_by_the_keyboard_the_focus_is_on_the_first_tile_and_the_keys_reach_everything() {
-        let mut quick = open(View::Main, snap(), true);
+        // (The tiles of one row and one more.)
+        let tiles = tile_order(Some("wifi,network,bluetooth,airplane,screenshot"));
+        let mut quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tiles, true);
         assert_eq!(quick.focus, Focus { id: Some(Id::Tile(Tile::Network)), ring: true });
         assert_eq!(quick.spoken().as_deref(), Some("Network, button, Connected"));
         // Right along the tiles, Down to the volume, Down to settings.

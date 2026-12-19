@@ -337,19 +337,19 @@ impl Shell {
         Self::paint_frame(p, r, caption, &job.title, None, true, &[]);
         let verb = if job.title.starts_with("Compressing") { "Compressing" } else { "Extracting" };
         let line = fit(&format!("{verb} {}", job.current), WIDTH - 32);
-        p.utext(r.left + 16, r.top + 3 + CAPTION + 12, &line, theme::TEXT, false);
+        p.utext(r.left + 16, r.top + 3 + CAPTION + 12, &line, theme::text(), false);
         let bar = Rect::new(r.left + 16, r.top + 3 + CAPTION + 34, r.right - 16, r.top + 3 + CAPTION + 48);
-        theme::rounded_box(p, bar, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, bar, 3, theme::well(), theme::border());
         let filled = (bar.width() - 4) * job.permille() as i32 / 1000;
         if filled > 0 {
-            p.fill(Rect::new(bar.left + 2, bar.top + 2, bar.left + 2 + filled, bar.bottom - 2), theme::ACCENT);
+            p.fill(Rect::new(bar.left + 2, bar.top + 2, bar.left + 2 + filled, bar.bottom - 2), theme::accent());
         }
         let amount = format!("{} of {}", super::about::size_text(job.done.min(job.total)), super::about::size_text(job.total));
-        p.utext(r.left + 16, bar.bottom + 8, &amount, theme::TEXT_DIM, false);
+        p.utext(r.left + 16, bar.bottom + 8, &amount, theme::text_dim(), false);
         if let Some(button) = self.job_cancel_rect() {
-            theme::rounded_box(p, button, 4, theme::RAISED, theme::BORDER);
+            theme::rounded_box(p, button, 4, theme::raised(), theme::border());
             let label = "Cancel";
-            p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + 5, label, theme::TEXT, false);
+            p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + 5, label, theme::text(), false);
         }
     }
 }

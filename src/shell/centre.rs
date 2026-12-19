@@ -370,8 +370,8 @@ impl Centre {
         panel::frame(p, self.rect, s);
         let items = self.items(view);
         let list = self.list_rect();
-        p.hline(self.rect.left + 1, self.rect.right - 1, list.top, theme::BORDER);
-        p.hline(self.rect.left + 1, self.rect.right - 1, list.bottom, theme::BORDER);
+        p.hline(self.rect.left + 1, self.rect.right - 1, list.top, theme::border());
+        p.hline(self.rect.left + 1, self.rect.right - 1, list.bottom, theme::border());
         // A notice the list's edge cuts (a screenshot's is tall, #504) is
         // drawn cut there, its buttons with it, rather than left a gap.
         let cut_ids: Vec<u64> = self
@@ -406,15 +406,15 @@ impl Centre {
             match item.id {
                 Id::Text(0) => {
                     let h = crate::win32::user::face_height(s.text(16), true);
-                    panel::text(p, r.left, r.top + (r.height() - h) / 2, "Notifications", theme::TEXT, true, 16, s);
+                    panel::text(p, r.left, r.top + (r.height() - h) / 2, "Notifications", theme::text(), true, 16, s);
                 }
                 Id::Text(_) => {
-                    panel::text(p, r.left, r.top, &item.name, panel::DIM, false, TEXT, s);
+                    panel::text(p, r.left, r.top, &item.name, theme::text_secondary(), false, TEXT, s);
                 }
                 Id::ClearAll | Id::Settings => panel::link(p, r, &item.name, hot, s),
                 Id::Group(g) => {
                     if hot {
-                        theme::rounded(p, r, s.px(4), panel::HOT);
+                        theme::rounded(p, r, s.px(4), theme::menu_hot());
                     }
                     let Some((app, list)) = view.groups.get(g as usize) else { continue };
                     let icon = list.first().and_then(|n| n.icon.clone()).unwrap_or_else(|| icons::builtin(list.first().map_or(icons::Builtin::Program, |n| n.glyph)));
@@ -422,39 +422,39 @@ impl Centre {
                     let label = format!("{} ({})", app.name, list.len());
                     let left = r.left + s.px(4 + ICON + 8);
                     let chevron_w = s.px(24);
-                    panel::text_in(p, r, left, &panel::fit(&label, r.right - chevron_w - left, true, TEXT, s), theme::TEXT, true, s);
+                    panel::text_in(p, r, left, &panel::fit(&label, r.right - chevron_w - left, true, TEXT, s), theme::text(), true, s);
                     let collapsed = self.collapsed.contains(&app.id);
-                    panel::chevron(p, Rect::new(r.right - chevron_w, r.top, r.right, r.bottom), if collapsed { Point::Right } else { Point::Down }, theme::TEXT, s);
+                    panel::chevron(p, Rect::new(r.right - chevron_w, r.top, r.right, r.bottom), if collapsed { Point::Right } else { Point::Down }, theme::text(), s);
                 }
                 Id::ClearGroup(_) => banner::paint_close(p, r, hot, s),
                 // (Over the notice's face, below.)
                 Id::Clear(_) | Id::Choice(..) => {}
                 Id::Notice(id) => {
                     let Some(n) = notices.iter().find(|n| n.id == id) else { continue };
-                    let face = if hot { panel::HOT } else { panel::OFF };
-                    theme::rounded_box(p, r, s.px(6), face, theme::BORDER);
+                    let face = if hot { theme::menu_hot() } else { theme::raised() };
+                    theme::rounded_box(p, r, s.px(6), face, theme::border());
                     let (left, width) = row_text(r, s);
                     let close_w = s.px(CLOSE + ROW_PAD / 2);
                     let mut y = r.top + s.px(ROW_PAD);
                     let (title, _) = n.lines();
-                    panel::text(p, left, y, &panel::fit(title, width - close_w, true, TEXT, s), theme::TEXT, true, TEXT, s);
+                    panel::text(p, left, y, &panel::fit(title, width - close_w, true, TEXT, s), theme::text(), true, TEXT, s);
                     y += s.px(LINE);
                     for line in row_lines(n, width, s) {
-                        panel::text(p, left, y, &line, panel::DIM, false, TEXT, s);
+                        panel::text(p, left, y, &line, theme::text_secondary(), false, TEXT, s);
                         y += s.px(LINE);
                     }
-                    panel::text(p, left, y, &item.state, panel::DIM, false, TEXT, s);
+                    panel::text(p, left, y, &item.state, theme::text_secondary(), false, TEXT, s);
                     // A screenshot's thumbnail, under the time (#504).
                     if let (Some(picture), Some((w, h))) = (&n.picture, banner::picture_size(n, width, s)) {
                         banner::draw_picture(p, picture, Rect::sized(left, y + s.px(LINE) + s.px(GAP) / 2, w, h));
                     }
                 }
                 Id::Dnd => {
-                    panel::text_in(p, r, r.left, "Do not disturb", theme::TEXT, false, s);
+                    panel::text_in(p, r, r.left, "Do not disturb", theme::text(), false, s);
                     panel::switch(p, r, view.dnd, true, if view.dnd { "On" } else { "Off" }, s);
                     // Why, when it came on by itself.
                     if !matches!(item.state.as_str(), "On" | "Off") {
-                        panel::text(p, r.left, r.bottom, &panel::fit(&item.state, r.width(), false, TEXT, s), panel::DIM, false, TEXT, s);
+                        panel::text(p, r.left, r.bottom, &panel::fit(&item.state, r.width(), false, TEXT, s), theme::text_secondary(), false, TEXT, s);
                     }
                 }
             }
@@ -467,7 +467,7 @@ impl Centre {
                 _ => {
                     panel::face(p, item.rect, false, hot, s);
                     let w = panel::width(&item.name, false, TEXT, s);
-                    panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &item.name, theme::TEXT, false, s);
+                    panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &item.name, theme::text(), false, s);
                 }
             }
         }

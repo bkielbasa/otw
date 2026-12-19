@@ -690,16 +690,10 @@ const TIME_SIZE: i32 = 32;
 const DATE_SIZE: i32 = 16;
 const TITLE_SIZE: i32 = 16;
 
-/// A day of another month.
-pub const FAINT: Rgb = 0x80808A;
-/// A weekend day's number.
-pub const WEEKEND: Rgb = 0xFFB59E;
-/// A public holiday's mark, under its number.
-pub const HOLIDAY: Rgb = WEEKEND;
-/// Behind the weekend's days.
-pub const WEEKEND_FACE: Rgb = 0x27272C;
-/// Behind the days of a range.
-pub const RANGE: Rgb = theme::SELECTION;
+// A day of another month is the palette's `faint`, a weekend day's
+// number its `weekend` (and a public holiday's mark, under its number),
+// behind the weekend's days `weekend_face`, behind a range's days
+// `selection`.
 
 fn clock(part: Part) -> Id {
     Id::Clock(part)
@@ -966,52 +960,52 @@ impl Quick {
         };
         match part {
             Part::Time => {
-                panel::text(p, r.left, r.top, &item.name, theme::TEXT, true, TIME_SIZE, s);
+                panel::text(p, r.left, r.top, &item.name, theme::text(), true, TIME_SIZE, s);
             }
             Part::Date => {
-                panel::text(p, r.left, r.top, &panel::fit(&item.name, r.width(), false, DATE_SIZE, s), theme::TEXT, false, DATE_SIZE, s);
+                panel::text(p, r.left, r.top, &panel::fit(&item.name, r.width(), false, DATE_SIZE, s), theme::text(), false, DATE_SIZE, s);
             }
             Part::Other(n) => {
                 let Some(other) = text.others.get(n as usize) else { return };
                 let name_w = r.width() * 2 / 5;
-                panel::text_in(p, r, r.left, &panel::fit(&other.name, name_w - s.px(8), false, TEXT, s), theme::TEXT, false, s);
+                panel::text_in(p, r, r.left, &panel::fit(&other.name, name_w - s.px(8), false, TEXT, s), theme::text(), false, s);
                 let time_w = panel::width(&other.time, true, TEXT, s);
-                panel::text_in(p, r, r.left + name_w, &other.time, theme::TEXT, true, s);
+                panel::text_in(p, r, r.left + name_w, &other.time, theme::text(), true, s);
                 let room = r.right - (r.left + name_w + time_w + s.px(8));
-                panel::text_in(p, r, r.left + name_w + time_w + s.px(8), &panel::fit(&other.offset, room, false, TEXT, s), panel::DIM, false, s);
+                panel::text_in(p, r, r.left + name_w + time_w + s.px(8), &panel::fit(&other.offset, room, false, TEXT, s), theme::text_secondary(), false, s);
             }
             Part::Title => {
                 if hot && item.role == Role::Button {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
                 let h = face_height(s.text(TITLE_SIZE), true);
-                panel::text(p, r.left + s.px(8), r.top + (r.height() - h) / 2, &item.name, theme::TEXT, true, TITLE_SIZE, s);
+                panel::text(p, r.left + s.px(8), r.top + (r.height() - h) / 2, &item.name, theme::text(), true, TITLE_SIZE, s);
             }
             Part::Prev | Part::Next => {
                 if hot && item.enabled {
-                    theme::rounded(p, r, s.px(6), panel::HOT);
+                    theme::rounded(p, r, s.px(6), theme::menu_hot());
                 }
-                let color = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+                let color = if item.enabled { theme::text() } else { theme::text_disabled() };
                 panel::chevron(p, r, if part == Part::Prev { Point::Left } else { Point::Right }, color, s);
             }
             Part::Weekday(weekday) => {
-                let color = if weekday < 7 && calendar::is_weekend(weekday) { WEEKEND } else { panel::DIM };
+                let color = if weekday < 7 && calendar::is_weekend(weekday) { theme::weekend() } else { theme::text_secondary() };
                 centred(p, &item.name, color, false, TEXT);
             }
-            Part::Week(_) => centred(p, &item.name, FAINT, false, TEXT),
+            Part::Week(_) => centred(p, &item.name, theme::faint(), false, TEXT),
             Part::Day(days) => {
                 let date = Date::from_days(days);
                 let weekend = calendar::is_weekend(date.weekday());
                 if weekend {
-                    p.fill(r, WEEKEND_FACE);
+                    p.fill(r, theme::weekend_face());
                 }
                 let in_range = cal.range().is_some_and(|(a, b)| a <= date && date <= b);
                 if in_range {
-                    p.fill(Rect::new(r.left, r.top + s.px(2), r.right, r.bottom - s.px(2)), RANGE);
+                    p.fill(Rect::new(r.left, r.top + s.px(2), r.right, r.bottom - s.px(2)), theme::selection());
                 }
                 let inner = Rect::new(r.left + s.px(2), r.top + s.px(1), r.right - s.px(2), r.bottom - s.px(1));
                 if hot {
-                    theme::rounded(p, inner, s.px(6), panel::HOT);
+                    theme::rounded(p, inner, s.px(6), theme::menu_hot());
                 }
                 let today = date == cal.today;
                 let holiday = date.same_month(cal.shown) && self.holiday(date).is_some();
@@ -1019,32 +1013,32 @@ impl Quick {
                     // A public holiday: a bar under its number (told by its
                     // shape too, not its colour alone).
                     let (w, h) = (s.px(12), s.px(2).max(2));
-                    p.fill(Rect::sized(r.left + (r.width() - w) / 2, inner.bottom - s.px(5) - h, w, h), HOLIDAY);
+                    p.fill(Rect::sized(r.left + (r.width() - w) / 2, inner.bottom - s.px(5) - h, w, h), theme::weekend());
                 }
                 if today {
                     // Today: a filled circle, its number bold and white
                     // (told by its shape, not its colour alone).
                     let d = inner.height().min(inner.width());
                     let circle = Rect::sized(r.left + (r.width() - d) / 2, r.top + (r.height() - d) / 2, d, d);
-                    theme::rounded(p, circle, d / 2, panel::ON);
+                    theme::rounded(p, circle, d / 2, theme::accent_strong());
                 }
                 if date == cal.cursor && !today {
                     // The date chosen: a square outline.
                     let width = s.px(2).max(2);
                     for n in 0..width {
-                        p.outline(Rect::new(inner.left + n, inner.top + n, inner.right - n, inner.bottom - n), theme::ACCENT);
+                        p.outline(Rect::new(inner.left + n, inner.top + n, inner.right - n, inner.bottom - n), theme::accent());
                     }
                 }
                 let color = if today {
-                    panel::ON_TEXT
+                    theme::on_accent()
                 } else if in_range {
-                    theme::TEXT
+                    theme::text()
                 } else if !date.same_month(cal.shown) {
-                    FAINT
+                    theme::faint()
                 } else if weekend || holiday {
-                    WEEKEND
+                    theme::weekend()
                 } else {
-                    theme::TEXT
+                    theme::text()
                 };
                 centred(p, &date.day.to_string(), color, today || date == cal.cursor, TEXT);
             }
@@ -1058,26 +1052,26 @@ impl Quick {
                     (index.to_string(), cal.today.year == index, cal.cursor.year == index, index / 10 == cal.decade() / 10)
                 };
                 if now {
-                    theme::rounded(p, inner, inner.height() / 2, panel::ON);
+                    theme::rounded(p, inner, inner.height() / 2, theme::accent_strong());
                 } else if hot {
-                    theme::rounded(p, inner, s.px(6), panel::HOT);
+                    theme::rounded(p, inner, s.px(6), theme::menu_hot());
                 }
                 if chosen && !now {
                     let width = s.px(2).max(2);
                     for n in 0..width {
-                        p.outline(Rect::new(inner.left + n, inner.top + n, inner.right - n, inner.bottom - n), theme::ACCENT);
+                        p.outline(Rect::new(inner.left + n, inner.top + n, inner.right - n, inner.bottom - n), theme::accent());
                     }
                 }
-                let color = if now { panel::ON_TEXT } else if inside { theme::TEXT } else { FAINT };
+                let color = if now { theme::on_accent() } else if inside { theme::text() } else { theme::faint() };
                 centred(p, &label, color, now || chosen, TEXT);
             }
             Part::Info(n) => {
-                let color = if n == 0 { theme::TEXT } else { panel::DIM };
+                let color = if n == 0 { theme::text() } else { theme::text_secondary() };
                 panel::text_in(p, r, r.left, &panel::fit(&item.name, r.width(), false, TEXT, s), color, false, s);
             }
             Part::Today => {
                 panel::face(p, r, false, hot, s);
-                centred(p, "Today", theme::TEXT, false, TEXT);
+                centred(p, "Today", theme::text(), false, TEXT);
             }
         }
     }
@@ -1330,13 +1324,13 @@ pub(crate) mod tests {
         quick.paint(&mut p);
         let today = item(&quick, day(2026, 12, 17)).rect;
         let (cx, cy) = (today.left + today.width() / 2, today.top + today.height() / 2);
-        assert_eq!(surface.get(cx - 11, cy), Some(panel::ON), "inside the circle");
-        assert_ne!(surface.get(today.left + 3, today.top + 2), Some(panel::ON), "not its corners: a circle");
+        assert_eq!(surface.get(cx - 11, cy), Some(theme::accent_strong()), "inside the circle");
+        assert_ne!(surface.get(today.left + 3, today.top + 2), Some(theme::accent_strong()), "not its corners: a circle");
         let chosen = item(&quick, day(2026, 12, 9)).rect;
-        assert_eq!(surface.get(chosen.left + 2, chosen.top + chosen.height() / 2), Some(theme::ACCENT), "the chosen day's square");
-        assert_eq!(surface.get(chosen.left + 2, chosen.top + 2), Some(theme::ACCENT), "with corners");
+        assert_eq!(surface.get(chosen.left + 2, chosen.top + chosen.height() / 2), Some(theme::accent()), "the chosen day's square");
+        assert_eq!(surface.get(chosen.left + 2, chosen.top + 2), Some(theme::accent()), "with corners");
         let saturday = item(&quick, day(2026, 12, 12)).rect;
-        assert_eq!(surface.get(saturday.left + 1, saturday.top + 1), Some(WEEKEND_FACE), "the weekend told apart");
+        assert_eq!(surface.get(saturday.left + 1, saturday.top + 1), Some(theme::weekend_face()), "the weekend told apart");
     }
 
     #[test]
@@ -1358,7 +1352,7 @@ pub(crate) mod tests {
         let mut p = Painter { surface: &mut surface, clip: crate::win32::gfx::Region::from_rect(Rect::sized(0, 0, SCREEN.0, SCREEN.1)), ox: 0, oy: 0, mirror: None };
         quick.paint(&mut p);
         // A bar under the number: a shape, not only a colour.
-        let bar = |r: Rect| (r.top..r.bottom).any(|y| surface.get(r.left + r.width() / 2, y) == Some(HOLIDAY) && surface.get(r.left + r.width() / 2 - 3, y) == Some(HOLIDAY));
+        let bar = |r: Rect| (r.top..r.bottom).any(|y| surface.get(r.left + r.width() / 2, y) == Some(theme::weekend()) && surface.get(r.left + r.width() / 2 - 3, y) == Some(theme::weekend()));
         assert!(bar(item(&quick, day(2026, 12, 28)).rect), "Monday 28th marked");
         assert!(!bar(item(&quick, day(2026, 12, 22)).rect), "a working day is not");
         // The keyboard says it.
@@ -1383,19 +1377,27 @@ pub(crate) mod tests {
 
     #[test]
     fn the_calendars_colours_are_readable() {
-        for bg in [panel::FACE, WEEKEND_FACE] {
-            assert!(panel::contrast(WEEKEND, bg) >= 4.5, "{bg:06x}");
-            assert!(panel::contrast(panel::DIM, bg) >= 4.5, "{bg:06x}");
+        // Both looks (#552).
+        for mode in [theme::Mode::Dark, theme::Mode::Light] {
+            theme::set_mode(mode);
+            calendar_colours_are_readable();
+        }
+    }
+
+    fn calendar_colours_are_readable() {
+        for bg in [theme::surface(), theme::weekend_face()] {
+            assert!(panel::contrast(theme::weekend(), bg) >= 4.5, "{bg:06x}");
+            assert!(panel::contrast(theme::text_secondary(), bg) >= 4.5, "{bg:06x}");
         }
         // In a range every number is white.
-        for bg in [panel::FACE, WEEKEND_FACE, RANGE, panel::HOT] {
-            assert!(panel::contrast(theme::TEXT, bg) >= 4.5, "{bg:06x}");
+        for bg in [theme::surface(), theme::weekend_face(), theme::selection(), theme::menu_hot()] {
+            assert!(panel::contrast(theme::text(), bg) >= 4.5, "{bg:06x}");
         }
         // The other months' days: faint, but readable.
-        assert!(panel::contrast(FAINT, panel::FACE) >= 3.0);
-        assert!(panel::contrast(FAINT, panel::FACE) < panel::contrast(theme::TEXT, panel::FACE));
+        assert!(panel::contrast(theme::faint(), theme::surface()) >= 3.0);
+        assert!(panel::contrast(theme::faint(), theme::surface()) < panel::contrast(theme::text(), theme::surface()));
         // The chosen day's square against the panel.
-        assert!(panel::contrast(theme::ACCENT, panel::FACE) >= 3.0);
+        assert!(panel::contrast(theme::accent(), theme::surface()) >= 3.0);
     }
 
     #[test]

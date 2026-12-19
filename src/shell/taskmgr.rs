@@ -491,7 +491,7 @@ impl Window {
 
     fn paint_processes(&self, p: &mut Painter<'_>) {
         let list = self.list_rect();
-        theme::rounded_box(p, list, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list, 3, theme::well(), theme::border());
         for (column, rect) in self.column_rects() {
             let label = COLUMNS.iter().find(|c| c.0 == column).map_or("", |c| c.1);
             let mut text = String::from(label);
@@ -499,15 +499,15 @@ impl Window {
                 text.push_str(if self.descending { " v" } else { " ^" });
             }
             let right = matches!(column, Column::Pid | Column::Cpu | Column::Memory | Column::Threads | Column::Handles);
-            cell(p, rect, &text, theme::TEXT_DIM, right, true);
+            cell(p, rect, &text, theme::text_dim(), right, true);
         }
-        p.hline(list.left + 1, list.right - 1, list.top + HEADER - 1, theme::BORDER);
+        p.hline(list.left + 1, list.right - 1, list.top + HEADER - 1, theme::border());
         for (index, row) in self.rows.iter().enumerate() {
             let Some(rect) = self.row_rect(index) else { continue };
             if self.selected == Some(row.pid) {
-                p.fill(Rect::new(rect.left + 1, rect.top, rect.right - 1, rect.bottom), theme::SELECTION);
+                p.fill(Rect::new(rect.left + 1, rect.top, rect.right - 1, rect.bottom), theme::selection());
             }
-            let colour = if row.hung { 0xFFB060 } else { theme::TEXT };
+            let colour = if row.hung { theme::warning() } else { theme::text() };
             let title = if row.hung { format!("{} (Not responding)", row.title).trim_start().to_string() } else { row.title.clone() };
             for (column, header) in self.column_rects() {
                 let cellr = Rect::new(header.left, rect.top, header.right, rect.bottom);
@@ -541,11 +541,11 @@ impl Window {
         let top = inner.top + BUTTON_H + 14;
         let graph_h = ((inner.bottom - top - 90) / 2).max(40);
         let cpu = Rect::new(inner.left, top + 18, inner.right, top + 18 + graph_h);
-        p.utext(inner.left, top, &format!("CPU   {:.0}%   ({} processors)", m.cpu, m.cpus), theme::TEXT, true);
-        graph(p, cpu, &self.cpu_history, theme::ACCENT);
+        p.utext(inner.left, top, &format!("CPU   {:.0}%   ({} processors)", m.cpu, m.cpus), theme::text(), true);
+        graph(p, cpu, &self.cpu_history, theme::accent());
         let mem_top = cpu.bottom + 14;
         let memory = Rect::new(inner.left, mem_top + 18, inner.right, mem_top + 18 + graph_h);
-        p.utext(inner.left, mem_top, &format!("Memory   {} of {} in use", size_text(m.memory_used), size_text(m.memory_total)), theme::TEXT, true);
+        p.utext(inner.left, mem_top, &format!("Memory   {} of {} in use", size_text(m.memory_used), size_text(m.memory_total)), theme::text(), true);
         graph(p, memory, &self.memory_history, 0xB070FF);
         let seconds = m.uptime.as_secs();
         let uptime = format!("{}:{:02}:{:02}:{:02}", seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
@@ -560,8 +560,8 @@ impl Window {
         let column = (inner.width() / facts.len() as i32).max(80);
         for (i, (label, value)) in facts.iter().enumerate() {
             let x = inner.left + i as i32 * column;
-            p.utext(x, y, label, theme::TEXT_DIM, false);
-            p.utext(x, y + 16, value, theme::TEXT, true);
+            p.utext(x, y, label, theme::text_dim(), false);
+            p.utext(x, y + 16, value, theme::text(), true);
         }
     }
 }
@@ -583,10 +583,10 @@ fn cell(p: &mut Painter<'_>, rect: Rect, text: &str, colour: u32, right: bool, b
 
 /// A graph of percentages, the newest at the right.
 fn graph(p: &mut Painter<'_>, rect: Rect, values: &VecDeque<f32>, colour: u32) {
-    theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
+    theme::rounded_box(p, rect, 3, theme::well(), theme::border());
     let inside = Rect::new(rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1);
     for q in 1..4 {
-        p.hline(inside.left, inside.right, inside.top + inside.height() * q / 4, theme::SCROLL_TRACK);
+        p.hline(inside.left, inside.right, inside.top + inside.height() * q / 4, theme::scroll_track());
     }
     let step = inside.width() as f32 / (HISTORY - 1) as f32;
     let y_of = |v: f32| inside.bottom - 1 - ((v.clamp(0.0, 100.0) / 100.0) * (inside.height() - 2) as f32) as i32;
@@ -682,9 +682,9 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
     let clip = crate::win32::gfx::Region::from_rect(frame.bounds());
     let mut p = Painter { surface: frame, clip, ox: 0, oy: 0, mirror: None };
     // (The program's icon at its left stays.)
-    p.fill(Rect::new(bar.left + 19, bar.top, bar.right, bar.bottom), theme::CAPTION_INACTIVE);
+    p.fill(Rect::new(bar.left + 19, bar.top, bar.right, bar.bottom), theme::caption_inactive());
     let title = if window.title.is_empty() { String::from("(Not responding)") } else { format!("{} (Not responding)", window.title) };
-    p.utext(bar.left + 20, bar.top + (CAPTION_HEIGHT - 13) / 2, &fit(&title, bar.width() - 24), theme::CAPTION_TEXT_ACTIVE, false);
+    p.utext(bar.left + 20, bar.top + (CAPTION_HEIGHT - 13) / 2, &fit(&title, bar.width() - 24), theme::caption_text_active(), false);
 }
 
 // ── The shell's side ─────────────────────────────────────────────────────

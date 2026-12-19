@@ -246,6 +246,7 @@ impl Shell {
             net: self.net_snapshot(),
             layouts: self.layouts.prefs.layouts.clone(),
             layout: self.layouts.active(),
+            dark: crate::win32::theme::mode() == crate::win32::theme::Mode::Dark,
         }
     }
 
@@ -388,6 +389,10 @@ impl Shell {
             Outcome::Layout(hkl) => {
                 self.layouts.switch_to(hkl, false);
                 self.close_panel(true);
+            }
+            Outcome::DarkMode(dark) => {
+                self.set_look(if dark { crate::win32::theme::Mode::Dark } else { crate::win32::theme::Mode::Light });
+                self.refresh_panel();
             }
         }
     }

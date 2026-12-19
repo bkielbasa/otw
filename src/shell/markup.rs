@@ -2412,15 +2412,15 @@ impl Editor {
     pub fn paint(&self, p: &mut Painter<'_>, active: bool) {
         let s = self.scale;
         let r = self.rect;
-        theme::rounded_box(p, r, s.px(8), panel::FACE, if active { theme::ACCENT } else { theme::BORDER });
+        theme::rounded_box(p, r, s.px(8), theme::surface(), if active { theme::accent() } else { theme::border() });
         let cap = self.caption_rect();
         let items = self.items();
         let close_left = items.iter().find(|i| i.id == Part::Close).map_or(cap.right, |i| i.rect.left);
         let title = panel::fit(&self.title(), close_left - cap.left - s.px(20), true, TEXT, s);
-        panel::text_in(p, cap, cap.left + s.px(12), &title, if active { theme::TEXT } else { panel::DIM }, true, s);
+        panel::text_in(p, cap, cap.left + s.px(12), &title, if active { theme::text() } else { theme::text_secondary() }, true, s);
         // The picture, in its well.
         let canvas = self.canvas();
-        p.fill(canvas, theme::WELL);
+        p.fill(canvas, theme::well());
         // The picture and its handles stay in the canvas (zoomed in, they
         // reach past it).
         let clip = p.clip.clone();
@@ -2442,8 +2442,8 @@ impl Editor {
         let size = format!("{} \u{d7} {}  {} %", picture.width, picture.height, self.zoom());
         let size_w = panel::width(&size, false, TEXT, s);
         let hint_room = first_action - row.left - s.px(PAD * 3) - size_w - s.px(16);
-        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&self.hint(), hint_room, false, TEXT, s), if self.message.is_some() { theme::TEXT } else { panel::DIM }, false, s);
-        panel::text_in(p, row, first_action - s.px(16) - size_w, &size, panel::DIM, false, s);
+        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&self.hint(), hint_room, false, TEXT, s), if self.message.is_some() { theme::text() } else { theme::text_secondary() }, false, s);
+        panel::text_in(p, row, first_action - s.px(16) - size_w, &size, theme::text_secondary(), false, s);
         if self.asking {
             self.paint_ask(p, &items);
         }
@@ -2463,15 +2463,15 @@ impl Editor {
                 let colour = COLOURS[i as usize].0;
                 let on = self.style().is_some_and(|st| st.colour == i as usize);
                 if on {
-                    p.fill(item.rect.inflate(s.px(3), s.px(3)), theme::ACCENT);
+                    p.fill(item.rect.inflate(s.px(3), s.px(3)), theme::accent());
                 }
                 p.fill(item.rect, colour);
-                p.outline(item.rect, if hot { 0xFFFFFF } else { theme::BORDER });
+                p.outline(item.rect, if hot { 0xFFFFFF } else { theme::border() });
             }
-            Part::Width | Part::ZoomLevel => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::TEXT, false, s),
+            Part::Width | Part::ZoomLevel => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::text(), false, s),
             Part::Thinner | Part::Thicker | Part::ZoomOut | Part::ZoomIn => {
                 panel::face(p, item.rect, false, hot && item.enabled, s);
-                let colour = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+                let colour = if item.enabled { theme::text() } else { theme::text_disabled() };
                 let (cx, cy) = (item.rect.left + item.rect.width() / 2, item.rect.top + item.rect.height() / 2);
                 let arm = s.px(5);
                 let thick = s.px(1).max(1);
@@ -2485,13 +2485,13 @@ impl Editor {
                 panel::face(p, item.rect, on, hot && item.enabled, s);
                 let (label, key) = self.label(item.id);
                 let tier = if matches!(item.id, Part::Tool(_)) { self.tier() } else { self.tier().min(1) };
-                let colour = if !item.enabled { theme::TEXT_DISABLED } else if on { panel::ON_TEXT } else { theme::TEXT };
+                let colour = if !item.enabled { theme::text_disabled() } else if on { theme::on_accent() } else { theme::text() };
                 let shown = if tier == 2 { key.clone() } else { label.clone() };
                 let mut x = item.rect.left + s.px(10);
                 panel::text_in(p, item.rect, x, &shown, colour, false, s);
                 if tier == 0 {
                     x += panel::width(&shown, false, TEXT, s) + s.px(8);
-                    panel::text_in(p, item.rect, x, &key, if on { 0xD8E4FF } else { panel::DIM }, false, s);
+                    panel::text_in(p, item.rect, x, &key, if on { 0xD8E4FF } else { theme::text_secondary() }, false, s);
                 }
             }
         }
@@ -2547,7 +2547,7 @@ impl Editor {
                 p.pixel(sx, sy, colour);
             }
         }
-        p.outline(view.inflate(1, 1), theme::BORDER);
+        p.outline(view.inflate(1, 1), theme::border());
     }
 
     /// The handles of what can be adjusted, and the keyboard's pen.
@@ -2556,7 +2556,7 @@ impl Editor {
         let h = s.px(HANDLE);
         let handle = |p: &mut Painter<'_>, (x, y): (i32, i32)| {
             let square = Rect::new(x - h, y - h, x + h + 1, y + h + 1);
-            p.fill(square, theme::ACCENT);
+            p.fill(square, theme::accent());
             p.outline(square, 0xFFFFFF);
         };
         match self.adjustable() {
@@ -2617,15 +2617,15 @@ impl Editor {
     fn paint_ask(&self, p: &mut Painter<'_>, items: &[Item<Part>]) {
         let s = self.scale;
         let ask = self.ask_rect();
-        theme::rounded_box(p, ask, s.px(8), panel::FACE, theme::ACCENT);
-        panel::text(p, ask.left + s.px(PAD * 2), ask.top + s.px(PAD * 2), &panel::fit(&self.ask_text(), ask.width() - s.px(PAD * 4), true, TEXT, s), theme::TEXT, true, TEXT, s);
+        theme::rounded_box(p, ask, s.px(8), theme::surface(), theme::accent());
+        panel::text(p, ask.left + s.px(PAD * 2), ask.top + s.px(PAD * 2), &panel::fit(&self.ask_text(), ask.width() - s.px(PAD * 4), true, TEXT, s), theme::text(), true, TEXT, s);
         for item in items {
             let on = item.id == Part::Ask(Answer::Save);
             panel::face(p, item.rect, on, self.hot == Some(item.id), s);
             let (label, key) = self.label(item.id);
             let x = item.rect.left + s.px(10);
-            panel::text_in(p, item.rect, x, &label, if on { panel::ON_TEXT } else { theme::TEXT }, false, s);
-            panel::text_in(p, item.rect, x + panel::width(&label, false, TEXT, s) + s.px(8), &key, if on { 0xD8E4FF } else { panel::DIM }, false, s);
+            panel::text_in(p, item.rect, x, &label, if on { theme::on_accent() } else { theme::text() }, false, s);
+            panel::text_in(p, item.rect, x + panel::width(&label, false, TEXT, s) + s.px(8), &key, if on { 0xD8E4FF } else { theme::text_secondary() }, false, s);
         }
     }
 }
@@ -3149,7 +3149,7 @@ mod tests {
         assert_eq!(at(&target, v.left + 100, v.top + 100), COLOURS[0].0, "the arrow on it");
         // Handles at its ends.
         let (x, y) = e.to_screen((20, 20));
-        assert_eq!(at(&target, x, y), theme::ACCENT);
+        assert_eq!(at(&target, x, y), theme::accent());
         // Wide enough here for the keys by the names; narrow, without.
         assert_eq!(e.tier(), 0);
         let narrow = Editor::new(plain(400, 300, 0), "x.png", Prefs::default(), (640, 480), 28, Scale::NORMAL);

@@ -680,25 +680,25 @@ fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout:
     use crate::win32::theme;
     let full = Rect::new(0, 0, layout.width, layout.height);
     p.fill(full, sys_color(4));
-    p.outline(full, theme::BORDER);
+    p.outline(full, theme::border());
     let face = menu_face();
     for (index, ((item, row), (label, accel))) in menu.items.iter().zip(&layout.rows).zip(lines).enumerate() {
         if item.flags & MF_SEPARATOR != 0 {
             let y = row.top + row.height() / 2;
-            p.hline(row.left + 4, row.right - 4, y, theme::BORDER);
+            p.hline(row.left + 4, row.right - 4, y, theme::border());
             continue;
         }
         let disabled = item.flags & (MF_GRAYED | MF_DISABLED) != 0;
         let highlighted = index as i32 == hot;
         let text_color = sys_color(7);
         if highlighted {
-            theme::rounded(p, *row, 2, theme::MENU_HOT);
+            theme::rounded(p, *row, 2, theme::menu_hot());
         }
         let ty = row.top + 2;
         if item.flags & MF_CHECKED != 0 {
             let cx = row.left + 6;
             let cy = row.top + 5;
-            let color = if disabled { theme::TEXT_DISABLED } else { text_color };
+            let color = if disabled { theme::text_disabled() } else { text_color };
             for i in 0..3 {
                 p.vline(cx + i, cy + 2 + i, cy + 5 + i, color);
             }
@@ -707,7 +707,7 @@ fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout:
             }
         }
         {
-            let color = if disabled { theme::TEXT_DISABLED } else { text_color };
+            let color = if disabled { theme::text_disabled() } else { text_color };
             draw_menu_line(p, face, row.left + 17, ty, label, color);
             if let Some(accel) = accel {
                 draw_menu_line(p, face, layout.accel_x - 3, ty, accel, color);

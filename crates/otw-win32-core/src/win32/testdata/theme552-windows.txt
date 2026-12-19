@@ -1,0 +1,84 @@
+windows 6.2.9200
+key open=0
+value ColorPrevalence type=4 size=4 dword=0
+value EnableTransparency type=4 size=4 dword=1
+value AppsUseLightTheme type=4 size=4 dword=1
+value SystemUsesLightTheme type=4 size=4 dword=0
+before: AppsUseLightTheme=1 (0) SystemUsesLightTheme=0 (0) ShouldAppsUseDarkMode=0
+windows 0000000000070112 (unicode 1) 0000000000060108 (unicode 0)
+write AppsUseLightTheme
+set AppsUseLightTheme=0: 0
+  [write AppsUseLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write AppsUseLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [write AppsUseLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write AppsUseLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write AppsUseLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [write AppsUseLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write AppsUseLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+after the apps write: AppsUseLightTheme=0 (0) SystemUsesLightTheme=0 (0) ShouldAppsUseDarkMode=1
+write SystemUsesLightTheme
+set SystemUsesLightTheme=1: 0
+  [write SystemUsesLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write SystemUsesLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [write SystemUsesLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write SystemUsesLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [write SystemUsesLightTheme] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [write SystemUsesLightTheme] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [write SystemUsesLightTheme] W message 0x320 wp=0xe3006fc7 lp=0x1
+after the system write: AppsUseLightTheme=0 (0) SystemUsesLightTheme=1 (0) ShouldAppsUseDarkMode=1
+SendMessageTimeoutW
+  [SendMessageTimeoutW] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SendMessageTimeoutW] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+returned 1 result 0
+  [SendMessageTimeoutW] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SendMessageTimeoutW] W message 0x320 wp=0xe3006fc7 lp=0x1
+SendMessageTimeoutA
+  [SendMessageTimeoutA] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SendMessageTimeoutA] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+returned 1 result 0
+  [SendMessageTimeoutA] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SendMessageTimeoutA] W message 0x320 wp=0xe3006fc7 lp=0x1
+SendNotifyMessageW
+returned 1
+  [SendNotifyMessageW] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SendNotifyMessageW] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [SendNotifyMessageW] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [SendNotifyMessageW] W message 0x320 wp=0xe3006fc7 lp=0x1
+restore
+set AppsUseLightTheme=1: 0
+set SystemUsesLightTheme=0: 0
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] A WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] W WM_SETTINGCHANGE wp=0 lp="ImmersiveColorSet"
+  [restore] A message 0x320 wp=0xe3006fc7 lp=0x1
+  [restore] W message 0x320 wp=0xe3006fc7 lp=0x1
+restored: AppsUseLightTheme=1 (0) SystemUsesLightTheme=0 (0) ShouldAppsUseDarkMode=0

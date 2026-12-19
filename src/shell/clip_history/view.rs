@@ -692,19 +692,19 @@ impl Panel {
         let s = self.scale;
         let r = self.rect();
         theme::rounded(p, Rect::new(r.left + s.px(2), r.top + s.px(4), r.right + s.px(2), r.bottom + s.px(6)), s.px(12), 0x050506);
-        theme::rounded_box(p, r, s.px(12), theme::SURFACE, theme::BORDER);
+        theme::rounded_box(p, r, s.px(12), theme::surface(), theme::border());
         if !self.on {
             self.paint_off(p);
         } else {
             self.paint_search(p);
             self.paint_chips(p, history);
-            p.hline(r.left + 1, r.right - 1, self.chips_top() + s.px(CHIPS_H) - 1, theme::BORDER);
+            p.hline(r.left + 1, r.right - 1, self.chips_top() + s.px(CHIPS_H) - 1, theme::border());
             if self.asking {
                 self.paint_question(p, history);
             } else {
                 self.paint_list(p, history, icon);
                 if let Some(preview) = self.preview_rect() {
-                    p.vline(preview.left, preview.top, preview.bottom, theme::BORDER);
+                    p.vline(preview.left, preview.top, preview.bottom, theme::border());
                     if let Some(item) = self.selected_item(history) {
                         self.paint_preview(p, preview, item, icon);
                     }
@@ -722,26 +722,26 @@ impl Panel {
         let r = self.search_rect();
         let (cx, cy) = (r.left + s.px(PAD + 12), r.top + r.height() / 2 - s.px(2));
         let lens = s.px(6);
-        theme::rounded_box(p, Rect::new(cx - lens, cy - lens, cx + lens, cy + lens), lens, theme::SURFACE, theme::TEXT_DIM);
-        theme::rounded(p, Rect::new(cx - lens + 2, cy - lens + 2, cx + lens - 2, cy + lens - 2), lens - 2, theme::SURFACE);
+        theme::rounded_box(p, Rect::new(cx - lens, cy - lens, cx + lens, cy + lens), lens, theme::surface(), theme::text_dim());
+        theme::rounded(p, Rect::new(cx - lens + 2, cy - lens + 2, cx + lens - 2, cy + lens - 2), lens - 2, theme::surface());
         for i in 0..s.px(5) {
-            p.hline(cx + lens - 2 + i, cx + lens + i, cy + lens - 2 + i, theme::TEXT_DIM);
+            p.hline(cx + lens - 2 + i, cx + lens + i, cy + lens - 2 + i, theme::text_dim());
         }
         let x = r.left + s.px(PAD + 32);
         let h = crate::win32::user::face_height(s.text(16), false);
         let y = r.top + (r.height() - h) / 2;
         let text = self.query();
         if text.is_empty() {
-            panel::text(p, x, y, PLACEHOLDER, theme::TEXT_DIM, false, 16, s);
-            p.vline(x, y, y + h, theme::TEXT);
+            panel::text(p, x, y, PLACEHOLDER, theme::text_dim(), false, 16, s);
+            p.vline(x, y, y + h, theme::text());
         } else {
-            self.edit.paint(p, &self.search_look(), theme::TEXT, true);
+            self.edit.paint(p, &self.search_look(), theme::text(), true);
         }
         // Win+V, at the right: how it was opened, how it closes.
         let hint = "Win+V";
         let w = panel::width(hint, false, 12, s);
-        panel::text(p, r.right - s.px(PAD + 4) - w, r.top + (r.height() - s.px(14)) / 2, hint, theme::TEXT_DIM, false, 12, s);
-        p.hline(r.left + 1, r.right - 1, r.bottom - 1, theme::BORDER);
+        panel::text(p, r.right - s.px(PAD + 4) - w, r.top + (r.height() - s.px(14)) / 2, hint, theme::text_dim(), false, 12, s);
+        p.hline(r.left + 1, r.right - 1, r.bottom - 1, theme::border());
     }
 
     fn paint_chips(&self, p: &mut Painter<'_>, history: &History) {
@@ -749,7 +749,7 @@ impl Panel {
         for (filter, rect) in self.chip_rects() {
             let on = filter == self.filter;
             panel::face(p, rect, on, false, s);
-            let colour = if on { panel::ON_TEXT } else { theme::TEXT };
+            let colour = if on { theme::on_accent() } else { theme::text() };
             let w = panel::width(filter.label(), on, 12, s);
             panel::text(p, rect.left + (rect.width() - w) / 2, rect.top + (rect.height() - s.px(14)) / 2, filter.label(), colour, on, 12, s);
         }
@@ -773,7 +773,7 @@ impl Panel {
             };
             let mut y = list.top + s.px(16);
             for line in panel::wrap(&hint, list.width() - s.px(3 * PAD), panel::TEXT, s).iter().take(4) {
-                panel::text(p, list.left + s.px(PAD + 6), y, line, theme::TEXT_DIM, false, panel::TEXT, s);
+                panel::text(p, list.left + s.px(PAD + 6), y, line, theme::text_dim(), false, panel::TEXT, s);
                 y += s.px(18);
             }
             return;
@@ -781,16 +781,16 @@ impl Panel {
         for (index, rect) in self.row_rects() {
             match &self.rows[index] {
                 Row::Header(title) => {
-                    panel::text(p, rect.left + s.px(8), rect.top + s.px(6), title, theme::TEXT_DIM, true, 12, s);
+                    panel::text(p, rect.left + s.px(8), rect.top + s.px(6), title, theme::text_dim(), true, 12, s);
                 }
                 Row::Item(id) => {
                     let Some(item) = history.get(*id) else { continue };
                     let selected = self.selected == Some(index);
                     let hot = self.hover == Some(index);
                     if selected {
-                        theme::rounded(p, rect, s.px(6), theme::SELECTION);
+                        theme::rounded(p, rect, s.px(6), theme::selection());
                     } else if hot {
-                        theme::rounded(p, rect, s.px(6), theme::MENU_HOT);
+                        theme::rounded(p, rect, s.px(6), theme::menu_hot());
                     }
                     self.paint_row(p, rect, item, selected, selected || hot, icon);
                 }
@@ -802,7 +802,7 @@ impl Panel {
             let h = list.height();
             let thumb = (h * shown as i32 / total).max(s.px(16));
             let top = list.top + (h - thumb) * self.scroll as i32 / (total - shown as i32).max(1);
-            theme::rounded(p, Rect::new(list.right - s.px(5), top, list.right - s.px(2), top + thumb), s.px(2), theme::SCROLL_THUMB);
+            theme::rounded(p, Rect::new(list.right - s.px(5), top, list.right - s.px(2), top + thumb), s.px(2), theme::scroll_thumb());
         }
     }
 
@@ -812,7 +812,7 @@ impl Panel {
         if let Some(thumb) = &item.thumb {
             draw_fitted(p, thumb, Rect::sized(x, y, size, size));
         } else if let Some(colour) = item.colour() {
-            theme::rounded_box(p, Rect::sized(x + 2, y + 2, size - 4, size - 4), self.px(4), colour, theme::BORDER);
+            theme::rounded_box(p, Rect::sized(x + 2, y + 2, size - 4, size - 4), self.px(4), colour, theme::border());
         } else {
             let inner = size * 2 / 3;
             icons::draw(p, &icon(item), x + (size - inner) / 2, y + (size - inner) / 2, inner, false);
@@ -827,14 +827,14 @@ impl Panel {
         let left = ix + size + s.px(10);
         let right = if buttons { self.row_buttons(rect)[0].1.left - s.px(4) } else if item.pinned { rect.right - s.px(24) } else { rect.right - s.px(8) };
         let title = panel::fit(&item.title(), right - left, false, 14, s);
-        panel::text(p, left, rect.top + s.px(8), &title, theme::TEXT, false, 14, s);
+        panel::text(p, left, rect.top + s.px(8), &title, theme::text(), false, 14, s);
         let when = model::ago(self.now, item.last);
         let sub = if item.source.is_empty() { when } else { format!("{}, {}", item.source, when.to_lowercase()) };
         let sub = panel::fit(&sub, right - left, false, 12, s);
-        panel::text(p, left, rect.top + s.px(28), &sub, if selected { 0xD6E2F5 } else { theme::TEXT_DIM }, false, 12, s);
+        panel::text(p, left, rect.top + s.px(28), &sub, if selected { theme::selection_dim() } else { theme::text_dim() }, false, 12, s);
         if buttons {
             for (button, r) in self.row_buttons(rect) {
-                theme::rounded(p, r, s.px(4), if selected { 0x3A6AB8 } else { theme::RAISED });
+                theme::rounded(p, r, s.px(4), if selected { theme::selection_raised() } else { theme::raised() });
                 match button {
                     RowButton::Pin => pin_glyph(p, r, item.pinned, s),
                     RowButton::Delete => cross_glyph(p, r, s),
@@ -864,13 +864,13 @@ impl Panel {
         }
         let line = s.px(18);
         let facts_top = inner.bottom - line * facts.len() as i32;
-        p.hline(inner.left, inner.right, facts_top - s.px(8), theme::BORDER);
+        p.hline(inner.left, inner.right, facts_top - s.px(8), theme::border());
         let label_w = s.px(64);
         for (n, (label, value)) in facts.iter().enumerate() {
             let y = facts_top + line * n as i32;
-            panel::text(p, inner.left, y, label, theme::TEXT_DIM, false, 12, s);
+            panel::text(p, inner.left, y, label, theme::text_dim(), false, 12, s);
             let value = panel::fit(value, inner.width() - label_w, false, 12, s);
-            panel::text(p, inner.left + label_w, y, &value, theme::TEXT, false, 12, s);
+            panel::text(p, inner.left + label_w, y, &value, theme::text(), false, 12, s);
         }
         let room = Rect::new(inner.left, inner.top, inner.right, facts_top - s.px(16));
         match item.content {
@@ -886,23 +886,23 @@ impl Panel {
                 for path in &item.files {
                     if y + line > room.bottom {
                         let more = format!("and {} more", item.files.len() - item.files.iter().position(|f| f == path).unwrap_or(0));
-                        panel::text(p, room.left, y, &more, theme::TEXT_DIM, false, 12, s);
+                        panel::text(p, room.left, y, &more, theme::text_dim(), false, 12, s);
                         break;
                     }
                     let one = item.file(path);
                     icons::draw(p, &icon(&one), room.left, y, s.px(16), false);
                     let shown = panel::fit(path, room.width() - s.px(22), false, panel::TEXT, s);
-                    panel::text(p, room.left + s.px(22), y, &shown, theme::TEXT, false, panel::TEXT, s);
+                    panel::text(p, room.left + s.px(22), y, &shown, theme::text(), false, panel::TEXT, s);
                     y += line + s.px(4);
                 }
             }
             Content::Text | Content::Link => {
                 let mut y = room.top;
                 if let Some(colour) = item.colour() {
-                    theme::rounded_box(p, Rect::sized(room.left, y, s.px(56), s.px(56)), s.px(6), colour, theme::BORDER);
+                    theme::rounded_box(p, Rect::sized(room.left, y, s.px(56), s.px(56)), s.px(6), colour, theme::border());
                     y += s.px(64);
                 }
-                let colour = if item.content == Content::Link { theme::ACCENT } else { theme::TEXT };
+                let colour = if item.content == Content::Link { theme::accent() } else { theme::text() };
                 let mut lines: Vec<String> = Vec::new();
                 for raw in item.text.split('\n') {
                     let raw = raw.replace('\t', "    ");
@@ -925,7 +925,7 @@ impl Panel {
                 }
                 if cut {
                     let more = format!("... {} more lines", lines.len() - (fits - 1));
-                    panel::text(p, room.left, y + line * (fits as i32 - 1), &more, theme::TEXT_DIM, false, 12, s);
+                    panel::text(p, room.left, y + line * (fits as i32 - 1), &more, theme::text_dim(), false, 12, s);
                 }
             }
         }
@@ -937,11 +937,11 @@ impl Panel {
         let left = r.left + s.px(2 * PAD);
         let width = r.width() - s.px(4 * PAD);
         let mut y = r.top + s.px(18);
-        panel::text(p, left, y, "Clipboard history is off", theme::TEXT, true, 16, s);
+        panel::text(p, left, y, "Clipboard history is off", theme::text(), true, 16, s);
         y += s.px(30);
         let text = "Turn it on to keep the last 25 things you copy (text, pictures and files) and paste any of them again with Win+V. Pin what you use often: pinned items are kept when you restart, the rest are cleared. What you copy never leaves this computer, and copies a program marks private, such as a password manager's, are never kept.";
         for line in panel::wrap(text, width, panel::TEXT, s) {
-            panel::text(p, left, y, &line, theme::TEXT, false, panel::TEXT, s);
+            panel::text(p, left, y, &line, theme::text(), false, panel::TEXT, s);
             y += s.px(18);
         }
         self.paint_answers(p, "Turn on  (Enter)", "Not now  (Esc)");
@@ -953,11 +953,11 @@ impl Panel {
         let left = body.left + s.px(2 * PAD);
         let n = history.items.iter().filter(|i| !i.pinned).count();
         let pinned = history.pinned_count();
-        panel::text(p, left, body.top + s.px(16), "Clear all unpinned items?", theme::TEXT, true, 14, s);
+        panel::text(p, left, body.top + s.px(16), "Clear all unpinned items?", theme::text(), true, 14, s);
         let detail = format!("{n} item{} will go{}. This cannot be undone.", if n == 1 { "" } else { "s" }, if pinned > 0 { format!("; the {pinned} pinned stay") } else { String::new() });
         let mut y = body.top + s.px(42);
         for line in panel::wrap(&detail, body.width() - s.px(4 * PAD), panel::TEXT, s) {
-            panel::text(p, left, y, &line, theme::TEXT, false, panel::TEXT, s);
+            panel::text(p, left, y, &line, theme::text(), false, panel::TEXT, s);
             y += s.px(18);
         }
         self.paint_answers(p, "Clear  (Enter)", "Cancel  (Esc)");
@@ -966,23 +966,23 @@ impl Panel {
     fn paint_answers(&self, p: &mut Painter<'_>, go: &str, cancel: &str) {
         let s = self.scale;
         let (g, c) = self.answer_rects();
-        theme::rounded(p, g, s.px(6), theme::ACCENT_STRONG);
+        theme::rounded(p, g, s.px(6), theme::accent_strong());
         panel::text(p, g.left + s.px(12), g.top + s.px(7), go, 0xFFFFFF, true, panel::TEXT, s);
-        theme::rounded_box(p, c, s.px(6), theme::RAISED, theme::BORDER);
-        panel::text(p, c.left + s.px(12), c.top + s.px(7), cancel, theme::TEXT, false, panel::TEXT, s);
+        theme::rounded_box(p, c, s.px(6), theme::raised(), theme::border());
+        panel::text(p, c.left + s.px(12), c.top + s.px(7), cancel, theme::text(), false, panel::TEXT, s);
     }
 
     fn paint_footer(&self, p: &mut Painter<'_>, history: &History) {
         let s = self.scale;
         let f = self.footer_rect();
-        p.hline(f.left + 1, f.right - 1, f.top, theme::BORDER);
+        p.hline(f.left + 1, f.right - 1, f.top, theme::border());
         let (left, right) = self.legend(history);
         let y = f.top + (f.height() - s.px(14)) / 2;
         let rw = panel::width(&right, false, 12, s);
-        panel::text(p, f.right - s.px(PAD + 4) - rw, y, &right, theme::TEXT_DIM, false, 12, s);
+        panel::text(p, f.right - s.px(PAD + 4) - rw, y, &right, theme::text_dim(), false, 12, s);
         let (left, colour) = match &self.note {
-            Some(note) => (note.clone(), panel::ERROR),
-            None => (left, theme::TEXT_DIM),
+            Some(note) => (note.clone(), theme::error()),
+            None => (left, theme::text_dim()),
         };
         let left = panel::fit(&left, f.width() - rw - s.px(3 * PAD + 8), false, 12, s);
         panel::text(p, f.left + s.px(PAD + 4), y, &left, colour, false, 12, s);
@@ -992,19 +992,19 @@ impl Panel {
         let s = self.scale;
         let (Some((rect, rows)), Some(item), Some(at)) = (self.menu_rects(history), self.selected_item(history), self.menu) else { return };
         theme::rounded(p, Rect::new(rect.left + s.px(2), rect.top + s.px(3), rect.right + s.px(2), rect.bottom + s.px(4)), s.px(8), 0x050506);
-        theme::rounded_box(p, rect, s.px(8), theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, s.px(8), theme::raised(), theme::border());
         let title = panel::fit(&item.title(), rect.width() - s.px(24), true, 12, s);
-        panel::text(p, rect.left + s.px(12), rect.top + s.px(12), &title, theme::TEXT_DIM, true, 12, s);
+        panel::text(p, rect.left + s.px(12), rect.top + s.px(12), &title, theme::text_dim(), true, 12, s);
         for (i, (row, act)) in rows.iter().zip(acts(item)).enumerate() {
             if i == at {
-                theme::rounded(p, *row, s.px(5), theme::SELECTION);
+                theme::rounded(p, *row, s.px(5), theme::selection());
             }
             let keys = act.keys();
             let kw = if keys.is_empty() { 0 } else { panel::width(keys, false, 12, s) };
             let label = panel::fit(act.label(item), row.width() - kw - s.px(28), false, panel::TEXT, s);
-            panel::text(p, row.left + s.px(8), row.top + s.px(6), &label, theme::TEXT, false, panel::TEXT, s);
+            panel::text(p, row.left + s.px(8), row.top + s.px(6), &label, theme::text(), false, panel::TEXT, s);
             if kw > 0 {
-                panel::text(p, row.right - s.px(8) - kw, row.top + s.px(7), keys, if i == at { theme::TEXT } else { theme::TEXT_DIM }, false, 12, s);
+                panel::text(p, row.right - s.px(8) - kw, row.top + s.px(7), keys, if i == at { theme::text() } else { theme::text_dim() }, false, 12, s);
             }
         }
     }
@@ -1035,14 +1035,14 @@ pub fn draw_fitted(p: &mut Painter<'_>, image: &Bitmap, rect: Rect) {
 
 /// A pushpin: a round head on a short needle (filled when pinned).
 fn pin_glyph(p: &mut Painter<'_>, r: Rect, pinned: bool, s: Scale) {
-    let colour = if pinned { theme::ACCENT } else { theme::TEXT };
+    let colour = if pinned { theme::accent() } else { theme::text() };
     let (cx, cy) = (r.left + r.width() / 2, r.top + r.height() / 2 - s.px(2));
     let head = s.px(4);
     let ring = Rect::new(cx - head, cy - head, cx + head, cy + head);
     if pinned {
         theme::rounded(p, ring, head, colour);
     } else {
-        theme::rounded_box(p, ring, head, theme::RAISED, colour);
+        theme::rounded_box(p, ring, head, theme::raised(), colour);
     }
     let thick = (s.0 / 100).max(1);
     p.fill(Rect::new(cx - thick / 2, cy + head, cx - thick / 2 + thick, cy + head + s.px(5)), colour);
@@ -1055,8 +1055,8 @@ fn cross_glyph(p: &mut Painter<'_>, r: Rect, s: Scale) {
     let thick = (s.0 / 100).max(1);
     for i in -arm..=arm {
         for t in 0..thick {
-            p.pixel(cx + i + t, cy + i, theme::TEXT);
-            p.pixel(cx + i + t, cy - i, theme::TEXT);
+            p.pixel(cx + i + t, cy + i, theme::text());
+            p.pixel(cx + i + t, cy - i, theme::text());
         }
     }
 }
@@ -1293,10 +1293,10 @@ mod tests {
         let mut p = panel(&h);
         draw(&p, &mut surface);
         let r = p.rect();
-        assert_eq!(surface.get(r.left + r.width() / 2, r.top + 3), Some(theme::SURFACE));
+        assert_eq!(surface.get(r.left + r.width() / 2, r.top + 3), Some(theme::surface()));
         // The selected row is drawn selected.
         let (_, row) = p.row_rects().into_iter().find(|(i, _)| Some(*i) == p.selected).unwrap();
-        assert_eq!(surface.get(row.left + row.width() / 2, row.bottom - 3), Some(theme::SELECTION));
+        assert_eq!(surface.get(row.left + row.width() / 2, row.bottom - 3), Some(theme::selection()));
         p.key(Key::Down, Mods::default(), &h);
         p.key(Key::Down, Mods::default(), &h);
         draw(&p, &mut surface);
@@ -1355,7 +1355,7 @@ mod tests {
             let clip = crate::win32::gfx::Region::from_rect(again.bounds());
             let mut painter = Painter { surface: &mut again, clip, ox: 0, oy: 0, mirror: None };
             painter.fill(strip, background);
-            panel::text(&mut painter, left, top, polish, theme::TEXT, false, 14, s);
+            panel::text(&mut painter, left, top, polish, theme::text(), false, 14, s);
         }
         assert_eq!(pixels(&again), pixels(&surface));
         // The emoji, at the end, has ink.

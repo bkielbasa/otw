@@ -522,11 +522,11 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.utext(left, top, "Network", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("The network card, its addresses, names and the proxy.", width - 160), theme::TEXT_DIM, false);
+        p.utext(left, top, "Network", theme::text(), true);
+        p.utext(left, top + 18, &fit("The network card, its addresses, names and the proxy.", width - 160), theme::text_dim(), false);
         if !self.unlocked {
             form::unlock_button(p, self.unlock_rect());
         }
@@ -550,15 +550,15 @@ impl Page {
     }
 
     fn label(&self, p: &mut Painter<'_>, row: i32, text: &str) {
-        p.utext(self.left(), self.form_row(row) + 5, text, theme::TEXT_DIM, false);
+        p.utext(self.left(), self.form_row(row) + 5, text, theme::text_dim(), false);
     }
 
     fn paint_status(&self, p: &mut Painter<'_>) {
         let (left, width) = (self.left(), self.rect.right - 18 - self.left());
         let mut y = self.body();
         let mut line = |p: &mut Painter<'_>, label: &str, value: &str| {
-            p.utext(left, y, label, theme::TEXT_DIM, false);
-            p.utext(left + LABEL, y, &fit(value, width - LABEL), theme::TEXT, false);
+            p.utext(left, y, label, theme::text_dim(), false);
+            p.utext(left + LABEL, y, &fit(value, width - LABEL), theme::text(), false);
             y += ROW;
         };
         let Some(card) = self.cards.first() else {
@@ -620,11 +620,11 @@ impl Page {
         form::button(p, self.action_rect(), "Rename", true, self.unlocked);
         self.label(p, 2, "Hosts file");
         let hosts = format!("{} ({} {})", netcfg::hosts::GUEST_PATH, self.hosts, if self.hosts == 1 { "name" } else { "names" });
-        p.utext(self.field_left(), self.form_row(2) + 5, &fit(&hosts, width), theme::TEXT, false);
+        p.utext(self.field_left(), self.form_row(2) + 5, &fit(&hosts, width), theme::text(), false);
         form::button(p, self.edit_hosts_rect(), "Edit hosts file", false, self.unlocked);
         self.label(p, 4, "DNS cache");
         let cache = format!("{} {} remembered", self.cached, if self.cached == 1 { "name" } else { "names" });
-        p.utext(self.field_left(), self.form_row(4) + 5, &fit(&cache, width), theme::TEXT, false);
+        p.utext(self.field_left(), self.form_row(4) + 5, &fit(&cache, width), theme::text(), false);
         form::button(p, self.flush_rect(), "Flush DNS cache", false, true);
     }
 

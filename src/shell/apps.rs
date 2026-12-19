@@ -590,11 +590,11 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.utext(left, top, "Apps", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("Uninstall programs, choose which program opens each kind of file, and what starts when you log on.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Apps", theme::text(), true);
+        p.utext(left, top + 18, &fit("Uninstall programs, choose which program opens each kind of file, and what starts when you log on.", width), theme::text_dim(), false);
         for tab in TABS {
             form::choice(p, self.tab_rect(tab), tab.label(), self.tab == tab, true);
         }
@@ -607,20 +607,20 @@ impl Page {
 
     fn paint_startup(&self, p: &mut Painter<'_>) {
         let list = self.starters_rect();
-        theme::rounded_box(p, list, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list, 3, theme::well(), theme::border());
         if self.startup.is_empty() {
-            p.utext(list.left + 12, list.top + 12, "Nothing starts when you log on.", theme::TEXT_DIM, false);
+            p.utext(list.left + 12, list.top + 12, "Nothing starts when you log on.", theme::text_dim(), false);
         }
         for (index, (entry, on)) in self.startup.iter().enumerate() {
             let Some(row) = self.starter_rect(index) else { continue };
             if self.starter == Some(index) {
-                p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::SELECTION);
+                p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::selection());
             }
             let switch = self.starter_switch_rect(index).unwrap_or(row);
             let width = switch.left - row.left - 24;
-            p.utext(row.left + 12, row.top + 5, &fit(&entry.display_name(), width), theme::TEXT, true);
+            p.utext(row.left + 12, row.top + 5, &fit(&entry.display_name(), width), theme::text(), true);
             let detail = format!("{}  ·  {}", entry.source.place(), entry.command);
-            p.utext(row.left + 12, row.top + 21, &fit(&detail, width), theme::TEXT_DIM, false);
+            p.utext(row.left + 12, row.top + 21, &fit(&detail, width), theme::text_dim(), false);
             form::switch(p, switch, *on, true, if *on { "On" } else { "Off" });
         }
         let note = match (&self.message, self.starter.and_then(|i| self.startup.get(i))) {
@@ -637,28 +637,28 @@ impl Page {
         let search = self.search_rect();
         form::field(p, search, &self.search, self.search_focus, true);
         if self.search.text.is_empty() && !self.search_focus {
-            p.utext(search.left + 6, search.top + 5, "Search apps", theme::TEXT_DISABLED, false);
+            p.utext(search.left + 6, search.top + 5, "Search apps", theme::text_disabled(), false);
         }
         for (sort, label) in SORTS {
             form::choice(p, self.sort_rect(sort), label, self.sort == sort, true);
         }
         let list = self.list_rect();
-        theme::rounded_box(p, list, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list, 3, theme::well(), theme::border());
         let shown = self.shown();
         if shown.is_empty() {
             let text = if self.apps.is_empty() { "No programs are installed." } else { "No programs match the search." };
-            p.utext(list.left + 12, list.top + 12, text, theme::TEXT_DIM, false);
+            p.utext(list.left + 12, list.top + 12, text, theme::text_dim(), false);
         }
         for (index, app) in shown.iter().enumerate() {
             let Some(row) = self.row_rect(index) else { continue };
             if self.selected.as_ref() == Some(&app.key) {
-                p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::SELECTION);
+                p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::selection());
             }
             let icon = self.icons.iter().find(|(k, _)| *k == app.key).map(|(_, b)| b.clone()).unwrap_or_else(|| icons::builtin(Builtin::Program));
             icons::draw(p, &icon, row.left + 8, row.top + (ROW - 16) / 2, 16, false);
             let right_column = 170;
             let text_width = row.width() - 40 - right_column;
-            p.utext(row.left + 34, row.top + 5, &fit(&app.name, text_width), theme::TEXT, true);
+            p.utext(row.left + 34, row.top + 5, &fit(&app.name, text_width), theme::text(), true);
             let mut detail: Vec<&str> = Vec::new();
             if !app.publisher.is_empty() {
                 detail.push(&app.publisher);
@@ -668,13 +668,13 @@ impl Page {
             }
             let whom = if app.machine { "everyone" } else { "you" };
             let detail = format!("{}{}installed for {whom}", detail.join("  ·  "), if detail.is_empty() { "" } else { "  ·  " });
-            p.utext(row.left + 34, row.top + 21, &fit(&detail, text_width), theme::TEXT_DIM, false);
+            p.utext(row.left + 34, row.top + 21, &fit(&detail, text_width), theme::text_dim(), false);
             let size = app.size.map(size_text).unwrap_or_default();
             let size_bytes = String::from(&size);
-            p.utext(row.right - 12 - glyphs::width(&size_bytes), row.top + 5, &size_bytes, theme::TEXT, false);
+            p.utext(row.right - 12 - glyphs::width(&size_bytes), row.top + 5, &size_bytes, theme::text(), false);
             if let Some(date) = &app.date {
                 let date = String::from(date);
-                p.utext(row.right - 12 - glyphs::width(&date), row.top + 21, &date, theme::TEXT_DIM, false);
+                p.utext(row.right - 12 - glyphs::width(&date), row.top + 21, &date, theme::text_dim(), false);
             }
         }
         let app = self.selected_app();
@@ -695,27 +695,27 @@ impl Page {
 
     fn paint_defaults(&self, p: &mut Painter<'_>) {
         let list = self.kinds_rect();
-        theme::rounded_box(p, list, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list, 3, theme::well(), theme::border());
         for (index, kind) in self.kinds.iter().enumerate() {
             let Some(row) = self.kind_rect(index) else { continue };
             if self.kind == Some(index) {
-                p.fill(Rect::new(row.left + 1, row.top, row.right - 1, row.bottom), theme::SELECTION);
+                p.fill(Rect::new(row.left + 1, row.top, row.right - 1, row.bottom), theme::selection());
             }
             let label = String::from(&kind.ext);
-            p.utext(row.left + 8, row.top + 5, &label, theme::TEXT, true);
+            p.utext(row.left + 8, row.top + 5, &label, theme::text(), true);
             let name = kind.current.as_ref().map_or("(none)", |h| h.name.as_str());
             let at = 70.max(glyphs::width(&label) + 18);
-            p.utext(row.left + at, row.top + 5, &fit(name, row.width() - at - 8), theme::TEXT_DIM, false);
+            p.utext(row.left + at, row.top + 5, &fit(name, row.width() - at - 8), theme::text_dim(), false);
         }
         let left = list.right + 20;
         let Some(kind) = self.kind.and_then(|k| self.kinds.get(k)) else {
-            p.utext(left, self.top() + 84, "Choose a kind of file.", theme::TEXT_DIM, false);
+            p.utext(left, self.top() + 84, "Choose a kind of file.", theme::text_dim(), false);
             return;
         };
         let title = if kind.ext == WEB_BROWSER { "Open web links with".to_string() } else { format!("Open {} files with", kind.ext) };
-        p.utext(left, self.top() + 84, &fit(&title, self.rect.right - 18 - left), theme::TEXT, false);
+        p.utext(left, self.top() + 84, &fit(&title, self.rect.right - 18 - left), theme::text(), false);
         if kind.choices.is_empty() && kind.ext == WEB_BROWSER {
-            p.utext(left, self.top() + 108, &fit("No web browser is installed.", self.rect.right - 18 - left), theme::TEXT_DIM, false);
+            p.utext(left, self.top() + 108, &fit("No web browser is installed.", self.rect.right - 18 - left), theme::text_dim(), false);
         }
         for (index, handler) in kind.choices.iter().enumerate() {
             let chosen = kind.current.as_ref().is_some_and(|c| c.program().eq_ignore_ascii_case(&handler.program()));

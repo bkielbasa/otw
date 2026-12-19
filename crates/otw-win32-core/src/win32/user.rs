@@ -1645,17 +1645,17 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 let x = item_rect.left + crate::win32::menu::BAR_ITEM_PAD / 2;
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
-                    crate::win32::theme::rounded(p, *item_rect, 2, crate::win32::theme::MENU_HOT);
+                    crate::win32::theme::rounded(p, *item_rect, 2, crate::win32::theme::menu_hot());
                     sys_color(7)
                 } else if disabled {
-                    crate::win32::theme::TEXT_DISABLED
+                    crate::win32::theme::text_disabled()
                 } else {
                     sys_color(7)
                 };
                 crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + 3, label, color);
             }
             if y + height <= h - frame {
-                p.hline(frame, w - frame, y + height - 1, crate::win32::theme::BORDER);
+                p.hline(frame, w - frame, y + height - 1, crate::win32::theme::border());
             }
             y = bar.bottom;
         }
@@ -1678,10 +1678,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let style = scroll_style(&window);
             if style & WS_VSCROLL != 0 {
                 let x = if rtl::scroll_bar_left(window.ex_style) { inside.left } else { inside.right - 1 };
-                p.vline(x, inside.top, inside.bottom, crate::win32::theme::SCROLL_TRACK);
+                p.vline(x, inside.top, inside.bottom, crate::win32::theme::scroll_track());
             }
             if style & WS_HSCROLL != 0 {
-                p.hline(inside.left, inside.right, inside.bottom - 1, crate::win32::theme::SCROLL_TRACK);
+                p.hline(inside.left, inside.right, inside.bottom - 1, crate::win32::theme::scroll_track());
             }
         } else if window.ex_style & WS_EX_STATICEDGE != 0 {
             p.hline(
@@ -1725,7 +1725,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             p.mirror = saved;
         }
         if let Some(rect) = corner {
-            p.fill(rect, crate::win32::theme::SCROLL_TRACK);
+            p.fill(rect, crate::win32::theme::scroll_track());
         }
     });
 }
@@ -1733,10 +1733,10 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
 fn draw_small_icon(p: &mut Painter<'_>, x: i32, y: i32) {
     // A generic application glyph: a window outline with an accent bar.
     let window = Rect::sized(x + 2, y + 3, 12, 10);
-    p.outline(window, crate::win32::theme::TEXT_DIM);
+    p.outline(window, crate::win32::theme::text_dim());
     p.fill(
         Rect::sized(window.left, window.top, window.width(), 3),
-        crate::win32::theme::ACCENT,
+        crate::win32::theme::accent(),
     );
 }
 
@@ -18355,7 +18355,7 @@ mod tests {
             }
             let top = |ctx: &ApiContext, x: i32, y: i32| ctx.shared.borrow().gdi.surfaces.get(&0x20).unwrap().get(x, y);
             if themed {
-                assert_eq!(top(&ctx, 50, 10), Some(crate::win32::theme::ACCENT), "focused");
+                assert_eq!(top(&ctx, 50, 10), Some(crate::win32::theme::accent()), "focused");
                 assert_eq!(top(&ctx, 50, 40), Some(look::LINE), "not focused");
                 assert_eq!(top(&ctx, 50, 41), Some(look::FIELD), "the inner line");
                 // The focus moves: both frames are drawn again.
@@ -18367,7 +18367,7 @@ mod tests {
                     paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
                 }
                 assert_eq!(top(&ctx, 50, 10), Some(look::LINE));
-                assert_eq!(top(&ctx, 50, 40), Some(crate::win32::theme::ACCENT));
+                assert_eq!(top(&ctx, 50, 40), Some(crate::win32::theme::accent()));
                 ctx.shared.borrow_mut().gui.window_mut(0x30).unwrap().disabled = true;
                 paint_nc(&mut ctx.shared.borrow_mut(), 0x30);
                 assert_eq!(top(&ctx, 50, 10), Some(look::LINE_DISABLED));

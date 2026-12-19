@@ -205,7 +205,7 @@ fn parts_states_and_properties_answer_from_the_style() {
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 4, tmt::TEXTCOLOR, 0x200]), S_OK);
     assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(look::INK_DISABLED)));
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 2, tmt::BORDERCOLOR, 0x200]), S_OK);
-    assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(theme::ACCENT)));
+    assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(theme::accent())));
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 1, 9999, 0x200]), E_PROP_ID_UNSUPPORTED);
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[0x10, 1, 1, tmt::TEXTCOLOR, 0x200]), E_HANDLE);
     // Sizes: a check box's own size, a push button as large as drawn.
@@ -335,7 +335,7 @@ fn draw_theme_background_paints_the_part_into_a_dc_within_its_clip() {
     // A checked check box.
     gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 13, 13));
     ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 3, 5, 0x300, 0]);
-    assert_eq!(pixel(&mut memory, bits, 1, 1), theme::ACCENT_STRONG);
+    assert_eq!(pixel(&mut memory, bits, 1, 1), theme::accent_strong());
     // A part the style lacks draws nothing.
     assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 40, 1, 0x300, 0]), E_PROP_ID_UNSUPPORTED);
 }
@@ -354,7 +354,7 @@ fn theme_text_goes_through_gdi_in_the_parts_colour() {
     // DT_CENTER | DT_VCENTER | DT_SINGLELINE
     assert_eq!(ux(&ctx, &mut memory, "DrawThemeText", &[tab, dc, 1, 1, text, u32::MAX, 0x25, 0, 0x300]), S_OK);
     let colours: Vec<u32> = (0..30).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| pixel(&mut memory, bits, x, y)).collect();
-    assert!(colours.iter().any(|&c| c == theme::TEXT), "the tooltip's text colour");
+    assert!(colours.iter().any(|&c| c == theme::text()), "the tooltip's text colour");
     assert!(!colours.contains(&0xFF0000), "not the DC's");
     assert_eq!(api(&ctx, &mut memory, "GDI32.dll", "GetTextColor", &[dc]), 0x0000FF, "the DC's colour is back");
     // Measuring.

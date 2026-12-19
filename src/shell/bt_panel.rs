@@ -739,21 +739,21 @@ impl Quick {
         let hot = self.hot == Some(item.id);
         let line = s.px(LINE_H);
         match part {
-            Part::Note(u8::MAX) => theme::rounded_box(p, r, s.px(8), theme::RAISED, theme::ACCENT_STRONG),
+            Part::Note(u8::MAX) => theme::rounded_box(p, r, s.px(8), theme::raised(), theme::accent_strong()),
             Part::Heading(_) => {
                 for (n, text) in panel::wrap(&item.name, r.width(), TEXT, s).iter().enumerate() {
-                    panel::text(p, r.left, r.top + n as i32 * line, text, theme::TEXT, true, TEXT, s);
+                    panel::text(p, r.left, r.top + n as i32 * line, text, theme::text(), true, TEXT, s);
                 }
             }
             Part::Note(_) | Part::Error(_) => {
-                let color = if matches!(part, Part::Error(_)) { panel::ERROR } else { panel::DIM };
+                let color = if matches!(part, Part::Error(_)) { theme::error() } else { theme::text_secondary() };
                 for (n, text) in panel::wrap(&item.name, r.width(), TEXT, s).iter().enumerate() {
                     panel::text(p, r.left, r.top + n as i32 * line, text, color, false, TEXT, s);
                 }
             }
             Part::Device(index) => {
                 let device = self.bt_paired().get(index).cloned().unwrap_or_default();
-                theme::rounded_box(p, r, s.px(6), theme::WELL, theme::BORDER);
+                theme::rounded_box(p, r, s.px(6), theme::well(), theme::border());
                 // Room up to its buttons (Connect or Disconnect, "…").
                 let buttons = panel::width(&self.bt_label(Part::Toggle(index)), false, TEXT, s) + s.px(20 + GAP + BUTTON_H + 8 + 8);
                 let state = match (device.connected, device.connecting) {
@@ -761,42 +761,42 @@ impl Quick {
                     (false, true) => "Connecting…",
                     (false, false) => "Not connected",
                 };
-                let mut lines = vec![(state.to_string(), panel::DIM)];
+                let mut lines = vec![(state.to_string(), theme::text_secondary())];
                 if let Some(battery) = bt::battery_text(&device) {
-                    lines.push((battery, if bt::battery_low(&device) { panel::ERROR } else { panel::DIM }));
+                    lines.push((battery, if bt::battery_low(&device) { theme::error() } else { theme::text_secondary() }));
                 }
                 self.paint_bt_device(p, r, &device, &item.name, &lines, buttons, true);
             }
             Part::Found(index) => {
                 let device = self.bt_found().get(index).cloned().unwrap_or_default();
-                let fill = if hot && item.enabled { panel::HOT } else { theme::WELL };
-                theme::rounded_box(p, r, s.px(6), fill, theme::BORDER);
+                let fill = if hot && item.enabled { theme::menu_hot() } else { theme::well() };
+                theme::rounded_box(p, r, s.px(6), fill, theme::border());
                 let pair = panel::width("Pair", true, TEXT, s) + s.px(20);
-                self.paint_bt_device(p, r, &device, &item.name, &[(item.state.clone(), panel::DIM)], pair, item.enabled);
+                self.paint_bt_device(p, r, &device, &item.name, &[(item.state.clone(), theme::text_secondary())], pair, item.enabled);
                 if item.enabled {
                     let w = panel::width("Pair", true, TEXT, s);
-                    panel::text_in(p, r, r.right - s.px(12) - w, "Pair", theme::ACCENT, true, s);
+                    panel::text_in(p, r, r.right - s.px(12) - w, "Pair", theme::accent(), true, s);
                 }
             }
             Part::Digits => {
                 let size = DIGITS;
                 let w = panel::width(&item.name, true, size, s);
                 let height = crate::win32::user::face_height(s.text(size), true);
-                panel::text(p, r.left + (r.width() - w) / 2, r.top + (r.height() - height) / 2, &item.name, theme::TEXT, true, size, s);
+                panel::text(p, r.left + (r.width() - w) / 2, r.top + (r.height() - height) / 2, &item.name, theme::text(), true, size, s);
             }
             Part::Name => {
                 let focused = self.focus.id == Some(item.id);
-                theme::rounded_box(p, r, s.px(4), theme::WELL, if focused { theme::ACCENT } else { theme::BORDER });
+                theme::rounded_box(p, r, s.px(4), theme::well(), if focused { theme::accent() } else { theme::border() });
                 let room = r.width() - s.px(16);
                 // The end of the name shows, where the caret is.
                 let mut shown = item.state.clone();
                 while panel::width(&shown, false, TEXT, s) > room && !shown.is_empty() {
                     shown.remove(0);
                 }
-                panel::text_in(p, r, r.left + s.px(6), &shown, theme::TEXT, false, s);
+                panel::text_in(p, r, r.left + s.px(6), &shown, theme::text(), false, s);
                 if focused {
                     let x = r.left + s.px(6) + panel::width(&shown, false, TEXT, s) + 1;
-                    p.vline(x, r.top + s.px(5), r.bottom - s.px(5), theme::TEXT);
+                    p.vline(x, r.top + s.px(5), r.bottom - s.px(5), theme::text());
                 }
             }
             Part::More(_) => {
@@ -805,7 +805,7 @@ impl Quick {
                 let cy = r.top + r.height() / 2 - dot / 2;
                 for n in -1..=1 {
                     let cx = r.left + r.width() / 2 + n * s.px(5) - dot / 2;
-                    p.fill(Rect::sized(cx, cy, dot, dot), theme::TEXT);
+                    p.fill(Rect::sized(cx, cy, dot, dot), theme::text());
                 }
             }
             _ => {
@@ -814,7 +814,7 @@ impl Quick {
                 panel::face(p, r, primary, hot && item.enabled, s);
                 let label = self.bt_label(part);
                 let w = panel::width(&label, false, TEXT, s);
-                let color = if primary { panel::ON_TEXT } else if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+                let color = if primary { theme::on_accent() } else if item.enabled { theme::text() } else { theme::text_disabled() };
                 panel::text_in(p, r, r.left + (r.width() - w) / 2, &label, color, false, s);
             }
         }
@@ -828,10 +828,10 @@ impl Quick {
         icons::draw(p, &icons::builtin(bt::kind_icon(device.kind)), r.left + s.px(10), r.top + (r.height() - size) / 2, size, false);
         let text_left = r.left + s.px(34);
         let room = r.width() - s.px(34) - buttons;
-        let fg = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+        let fg = if enabled { theme::text() } else { theme::text_disabled() };
         panel::text(p, text_left, r.top + s.px(6), &panel::fit(name, room, true, TEXT, s), fg, true, TEXT, s);
         for (n, (text, color)) in lines.iter().enumerate() {
-            let color = if enabled { *color } else { theme::TEXT_DISABLED };
+            let color = if enabled { *color } else { theme::text_disabled() };
             panel::text(p, text_left, r.top + s.px(25 + 16 * n as i32), &panel::fit(text, room, false, TEXT, s), color, false, TEXT, s);
         }
     }

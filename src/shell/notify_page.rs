@@ -269,10 +269,10 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top, width) = (self.left(), self.top(), self.right() - self.left());
-        p.utext(left, top, Section::Notifications.title(), theme::TEXT, true);
-        p.utext(left, top + 18, &fit(Section::Notifications.summary(), width), theme::TEXT_DIM, false);
+        p.utext(left, top, Section::Notifications.title(), theme::text(), true);
+        p.utext(left, top + 18, &fit(Section::Notifications.summary(), width), theme::text_dim(), false);
         let items = self.items();
         for item in &items {
             let on = item.state == "On";
@@ -280,9 +280,9 @@ impl Page {
                 Id::All | Id::Dnd | Id::Scheduled | Id::FullScreen | Id::Duplicating => form::switch(p, item.rect, on, item.enabled, &item.name),
                 Id::AppOn(_) => form::switch(p, item.rect, on, item.enabled, &item.state),
                 Id::Time(_) => {
-                    theme::rounded_box(p, item.rect, 3, theme::WELL, theme::BORDER);
+                    theme::rounded_box(p, item.rect, 3, theme::well(), theme::border());
                     let w = glyphs::width(&item.state);
-                    let colour = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+                    let colour = if item.enabled { theme::text() } else { theme::text_disabled() };
                     p.utext(item.rect.left + (item.rect.width() - w) / 2, item.rect.top + (item.rect.height() - 13) / 2, &item.state, colour, false);
                 }
                 Id::Arrow(_, later) => form::button(p, item.rect, if later { "+" } else { "-" }, false, item.enabled),
@@ -295,24 +295,24 @@ impl Page {
         }
         // "to" between the two times.
         if let (Some(from), Some(_)) = (items.iter().find(|i| i.id == Id::Arrow(false, true)), items.iter().find(|i| i.id == Id::Arrow(true, false))) {
-            p.utext(from.rect.right + 12, from.rect.top + (from.rect.height() - 13) / 2, "to", theme::TEXT, false);
+            p.utext(from.rect.right + 12, from.rect.top + (from.rect.height() - 13) / 2, "to", theme::text(), false);
         }
         if let Some(first) = items.iter().find(|i| i.id == Id::Duration(0)) {
-            p.utext(left, first.rect.top - 20, "Show notifications for", theme::TEXT, false);
+            p.utext(left, first.rect.top - 20, "Show notifications for", theme::text(), false);
         }
         let heading = self.apps_top();
-        p.utext(left, heading, "Notifications from these senders", theme::TEXT, true);
+        p.utext(left, heading, "Notifications from these senders", theme::text(), true);
         for (i, (app, _)) in self.apps.iter().enumerate().skip(self.first).take(self.visible_rows()) {
             let row = Rect::sized(left, heading + 24 + (i - self.first) as i32 * APP_ROW, width, APP_ROW - 4);
-            theme::rounded_box(p, row, 4, theme::WELL, theme::BORDER);
+            theme::rounded_box(p, row, 4, theme::well(), theme::border());
             let glyph = if app.own() { if app.id == super::notice::BLUETOOTH { Builtin::Bluetooth } else { Builtin::Update } } else { Builtin::Program };
             icons::draw(p, &icons::builtin(glyph), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
             let name_w = items.iter().find(|it| it.id == Id::AppOn(i as u16)).map_or(width, |it| it.rect.left - row.left - 44);
-            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, &fit(&app.name, name_w), theme::TEXT, false);
+            p.utext(row.left + 32, row.top + (row.height() - 13) / 2, &fit(&app.name, name_w), theme::text(), false);
         }
         let hidden = self.apps.len().saturating_sub(self.first + self.visible_rows());
         if hidden > 0 {
-            p.utext(left, heading + 24 + self.visible_rows() as i32 * APP_ROW, &fit(&format!("and {hidden} more (the wheel or the keyboard scrolls)"), width), theme::TEXT_DIM, false);
+            p.utext(left, heading + 24 + self.visible_rows() as i32 * APP_ROW, &fit(&format!("and {hidden} more (the wheel or the keyboard scrolls)"), width), theme::text_dim(), false);
         }
         if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
             panel::ring(p, item.rect, panel::Scale::NORMAL);

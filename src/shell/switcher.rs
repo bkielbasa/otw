@@ -767,16 +767,16 @@ impl Shell {
             let on = index == picked;
             if on {
                 // (Not colour alone: a bar under it, and its title bold.)
-                theme::rounded(p, cell, s.px(6), theme::SELECTION);
+                theme::rounded(p, cell, s.px(6), theme::selection());
                 let mid = cell.left + cell.width() / 2;
-                p.fill(Rect::new(mid - s.px(12), cell.bottom - s.px(4), mid + s.px(12), cell.bottom - s.px(2)), panel::ON_TEXT);
+                p.fill(Rect::new(mid - s.px(12), cell.bottom - s.px(4), mid + s.px(12), cell.bottom - s.px(2)), theme::on_accent());
             }
             // The window's own icon; else its program's.
             let icon = |size: i32| match item.entry {
                 Entry::Explorer => icons::builtin(Builtin::Folder),
                 Entry::Window(..) => self.window_icon(item.icon.as_ref(), &item.program, &item.path, size),
             };
-            let color = if on { panel::ON_TEXT } else { panel::DIM };
+            let color = if on { theme::on_accent() } else { theme::text_secondary() };
             if !pictured {
                 icons::draw(p, &icon(ICON), cell.left + (cell.width() - s.px(ICON)) / 2, cell.top + s.px(10), s.px(ICON), false);
                 let room = cell.width() - s.px(12);
@@ -792,7 +792,7 @@ impl Shell {
             match self.switcher.picture(item.entry) {
                 Some(picture) => {
                     let (left, top) = (room.left + (room.width() - picture.width) / 2, room.top + (room.height() - picture.height) / 2);
-                    theme::outline(p, Rect::sized(left - 1, top - 1, picture.width + 2, picture.height + 2), theme::BORDER);
+                    theme::outline(p, Rect::sized(left - 1, top - 1, picture.width + 2, picture.height + 2), theme::border());
                     for y in 0..picture.height {
                         for x in 0..picture.width {
                             p.pixel(left + x, top + y, picture.pixels[(y * picture.width + x) as usize]);
@@ -808,15 +808,15 @@ impl Shell {
         }
         // More rows than fit: a bar says where these are among them.
         if let Some((track, part)) = layout.scroll_bar(s) {
-            p.fill(track, theme::BORDER);
-            p.fill(part, panel::DIM);
+            p.fill(track, theme::border());
+            p.fill(part, theme::text_secondary());
         }
         // The picked window's whole title, under the cells.
         if let Some(item) = shown.get(picked) {
             let line = Rect::new(rect.left + s.px(PAD), rect.bottom - s.px(PAD) - s.px(TITLE_H) + s.px(4), rect.right - s.px(PAD), rect.bottom - s.px(PAD) + s.px(4));
             let label = panel::fit(&item.label, line.width(), false, panel::TEXT, s);
             let width = panel::width(&label, false, panel::TEXT, s);
-            panel::text_in(p, line, line.left + (line.width() - width) / 2, &label, theme::TEXT, false, s);
+            panel::text_in(p, line, line.left + (line.width() - width) / 2, &label, theme::text(), false, s);
         }
     }
 }

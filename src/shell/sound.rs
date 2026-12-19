@@ -192,35 +192,35 @@ impl Page {
     pub fn paint(&self, p: &mut Painter<'_>) {
         let (rows, output) = mixer::with(|m| (rows(m), m.hardware().map(str::to_owned)));
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (r.left + 18, r.top + 14);
-        p.utext(left, top, "Sound", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("How loud the computer and each program play.", r.right - 18 - left), theme::TEXT_DIM, false);
+        p.utext(left, top, "Sound", theme::text(), true);
+        p.utext(left, top + 18, &fit("How loud the computer and each program play.", r.right - 18 - left), theme::text_dim(), false);
         let output = match output {
             Some(card) => format!("Output: speakers on the {card} sound card"),
             None => "Output: no sound card this computer drives (sound plays silently)".to_owned(),
         };
-        p.utext(left, top + 44, &fit(&output, r.right - 18 - left), theme::TEXT, false);
+        p.utext(left, top + 44, &fit(&output, r.right - 18 - left), theme::text(), false);
         for (index, row) in rows.iter().enumerate() {
             if index == 1 {
-                p.utext(left, self.row_top(1) - 26, "Programs", theme::TEXT, true);
+                p.utext(left, self.row_top(1) - 26, "Programs", theme::text(), true);
             }
             let y = self.row_top(index);
             if y + ROW > r.bottom {
                 break;
             }
-            let color = if row.playing { theme::TEXT } else { theme::TEXT_DIM };
+            let color = if row.playing { theme::text() } else { theme::text_dim() };
             p.utext(left, y + 2, &fit(&row.label, 140), color, index == self.focus);
             let slider = self.slider_rect(index);
             paint_slider(p, slider, row.volume, row.muted, index == self.focus);
-            p.utext(slider.right + 10, y + 2, &percent(row.volume), theme::TEXT_DIM, false);
+            p.utext(slider.right + 10, y + 2, &percent(row.volume), theme::text_dim(), false);
             let mute = self.mute_rect(index);
-            theme::rounded_box(p, mute, 4, if row.muted { theme::ACCENT_STRONG } else { theme::RAISED }, theme::BORDER);
+            theme::rounded_box(p, mute, 4, if row.muted { theme::accent_strong() } else { theme::raised() }, theme::border());
             let label = if row.muted { "Muted" } else { "Mute" };
-            p.utext(mute.left + (mute.width() - glyphs::width(label)) / 2, mute.top + (mute.height() - 13) / 2, label, theme::TEXT, false);
+            p.utext(mute.left + (mute.width() - glyphs::width(label)) / 2, mute.top + (mute.height() - 13) / 2, label, theme::text(), false);
         }
         if rows.len() == 1 {
-            p.utext(left, self.row_top(1), "No program is playing sound.", theme::TEXT_DIM, false);
+            p.utext(left, self.row_top(1), "No program is playing sound.", theme::text_dim(), false);
         }
     }
 }
@@ -228,12 +228,12 @@ impl Page {
 /// A slider: a track, filled to the level, and a knob.
 fn paint_slider(p: &mut Painter<'_>, rect: Rect, level: f32, muted: bool, focused: bool) {
     let track = Rect::new(rect.left, rect.top + rect.height() / 2 - 2, rect.right, rect.top + rect.height() / 2 + 2);
-    theme::rounded(p, track, 2, theme::SCROLL_TRACK);
+    theme::rounded(p, track, 2, theme::scroll_track());
     let at = rect.left + (level * (rect.width() - 1) as f32) as i32;
     let filled = Rect::new(track.left, track.top, at.max(track.left + 1), track.bottom);
-    theme::rounded(p, filled, 2, if muted { theme::TEXT_DISABLED } else { theme::ACCENT });
+    theme::rounded(p, filled, 2, if muted { theme::text_disabled() } else { theme::accent() });
     let knob = Rect::sized(at - 5, rect.top, 10, rect.height());
-    theme::rounded_box(p, knob, 4, theme::TEXT, if focused { theme::ACCENT } else { theme::BORDER });
+    theme::rounded_box(p, knob, 4, theme::text(), if focused { theme::accent() } else { theme::border() });
 }
 
 // ── Kept across restarts ─────────────────────────────────────────────────

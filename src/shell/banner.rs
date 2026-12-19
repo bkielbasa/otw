@@ -141,7 +141,7 @@ pub fn draw_picture(p: &mut Painter<'_>, picture: &icons::Bitmap, rect: Rect) {
             }
         }
     }
-    p.outline(rect.inflate(1, 1), theme::BORDER);
+    p.outline(rect.inflate(1, 1), theme::border());
 }
 
 /// Where a card's picture is, if it has one.
@@ -204,19 +204,19 @@ pub fn paint(p: &mut Painter<'_>, banners: &[Banner], layout: &Layout, hot: Opti
     for (id, card) in &layout.cards {
         let Some(notice) = banners.iter().map(|b| &b.notice).find(|n| n.id == *id) else { continue };
         let hot_card = hot.is_some_and(|h| h.notice() == *id);
-        theme::rounded_box(p, *card, s.px(8), if hot_card { panel::OFF } else { panel::FACE }, theme::BORDER);
+        theme::rounded_box(p, *card, s.px(8), if hot_card { theme::raised() } else { theme::surface() }, theme::border());
         let icon = notice.icon.clone().unwrap_or_else(|| icons::builtin(notice.glyph));
         icons::draw(p, &icon, card.left + s.px(PAD), card.top + s.px(PAD), s.px(ICON), false);
         let (left, width) = text_box(*card, s);
         let close_w = s.px(CLOSE + PAD / 2);
         let mut y = card.top + s.px(PAD);
-        panel::text(p, left, y, &panel::fit(&notice.app.name, width - close_w, false, TEXT, s), panel::DIM, false, TEXT, s);
+        panel::text(p, left, y, &panel::fit(&notice.app.name, width - close_w, false, TEXT, s), theme::text_secondary(), false, TEXT, s);
         y += s.px(LINE);
         let (title, _) = notice.lines();
-        panel::text(p, left, y, &panel::fit(title, width, true, TEXT, s), theme::TEXT, true, TEXT, s);
+        panel::text(p, left, y, &panel::fit(title, width, true, TEXT, s), theme::text(), true, TEXT, s);
         y += s.px(LINE);
         for line in text_lines(notice, width, s) {
-            panel::text(p, left, y, &line, panel::DIM, false, TEXT, s);
+            panel::text(p, left, y, &line, theme::text_secondary(), false, TEXT, s);
             y += s.px(LINE);
         }
         if let (Some(picture), Some(rect)) = (&notice.picture, picture_rect(notice, *card, s)) {
@@ -228,7 +228,7 @@ pub fn paint(p: &mut Painter<'_>, banners: &[Banner], layout: &Layout, hot: Opti
                 Id::Choice(..) => {
                     panel::face(p, item.rect, false, hot == Some(item.id), s);
                     let w = panel::width(&item.name, false, TEXT, s);
-                    panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &item.name, theme::TEXT, false, s);
+                    panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &item.name, theme::text(), false, s);
                 }
                 Id::Body(_) => {}
             }
@@ -242,15 +242,15 @@ pub fn paint(p: &mut Painter<'_>, banners: &[Banner], layout: &Layout, hot: Opti
 /// An ×: two strokes, as thick as the scale.
 pub fn paint_close(p: &mut Painter<'_>, rect: Rect, hot: bool, scale: Scale) {
     if hot {
-        theme::rounded(p, rect, scale.px(4), panel::HOT);
+        theme::rounded(p, rect, scale.px(4), theme::menu_hot());
     }
     let arm = scale.px(4);
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
     let thick = (scale.0 / 100).max(1);
     for i in -arm..=arm {
         for t in 0..thick {
-            p.fill(Rect::sized(cx + i + t, cy + i, 1, 1), theme::TEXT);
-            p.fill(Rect::sized(cx + i + t, cy - i, 1, 1), theme::TEXT);
+            p.fill(Rect::sized(cx + i + t, cy + i, 1, 1), theme::text());
+            p.fill(Rect::sized(cx + i + t, cy - i, 1, 1), theme::text());
         }
     }
 }

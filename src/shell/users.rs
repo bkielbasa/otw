@@ -499,27 +499,27 @@ impl Panel {
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
         if self.embedded {
-            p.fill(r, theme::SURFACE);
+            p.fill(r, theme::surface());
         } else {
             Shell::paint_frame(p, r, self.caption_rect(), "User Accounts", None, true, &[(self.close_rect(), theme::GLYPH_CLOSE)]);
         }
         let (left, right, top) = (self.left(), self.right(), self.top());
-        p.utext(left, top, "User Accounts", theme::TEXT, true);
-        p.utext(left, top + 18, "Administrators can change the computer; standard users only their own things.", theme::TEXT_DIM, false);
+        p.utext(left, top, "User Accounts", theme::text(), true);
+        p.utext(left, top + 18, "Administrators can change the computer; standard users only their own things.", theme::text_dim(), false);
         let list = self.list_rect();
-        theme::rounded_box(p, list.inflate(1, 1), 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, list.inflate(1, 1), 3, theme::well(), theme::border());
         for (index, row) in self.rows.iter().enumerate() {
             let Some(rect) = self.row_rect(index) else {
                 break;
             };
             if self.selected == Some(index) {
-                p.fill(rect, theme::SELECTION);
+                p.fill(rect, theme::selection());
             }
             let you = self.current.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&row.name));
             let name = if you { format!("{} (you)", row.name) } else { row.name.clone() };
-            p.utext(rect.left + 8, rect.top + (ROW - 13) / 2, &fit(&name, rect.width() - 140), theme::TEXT, false);
+            p.utext(rect.left + 8, rect.top + (ROW - 13) / 2, &fit(&name, rect.width() - 140), theme::text(), false);
             let kind = String::from(if row.admin { "Administrator" } else { "Standard user" });
-            p.utext(rect.right - 8 - glyphs::width(&kind), rect.top + (ROW - 13) / 2, &kind, theme::TEXT_DIM, false);
+            p.utext(rect.right - 8 - glyphs::width(&kind), rect.top + (ROW - 13) / 2, &kind, theme::text_dim(), false);
         }
         let type_label = match self.selected_row() {
             Some(row) if row.admin => "Make standard",
@@ -531,35 +531,35 @@ impl Panel {
         let form_top = self.form_top();
         match &self.form {
             Some(Form::Add { fields, admin, focus }) => {
-                p.utext(left, form_top, "Add a user", theme::TEXT, true);
+                p.utext(left, form_top, "Add a user", theme::text(), true);
                 for (index, label) in ["User name", "Password", "Confirm password"].iter().enumerate() {
                     let rect = self.field_rect(index);
-                    p.utext(left, rect.top + 5, label, theme::TEXT_DIM, false);
+                    p.utext(left, rect.top + 5, label, theme::text_dim(), false);
                     paint_field(p, rect, &fields[index], *focus == index);
                 }
                 let check = self.admin_box_rect();
-                theme::rounded_box(p, check, 3, if *admin { theme::ACCENT_STRONG } else { theme::WELL }, if *focus == 3 { theme::ACCENT } else { theme::BORDER });
+                theme::rounded_box(p, check, 3, if *admin { theme::accent_strong() } else { theme::well() }, if *focus == 3 { theme::accent() } else { theme::border() });
                 if *admin {
                     p.utext(check.left + 3, check.top + 1, "x", 0xFFFFFF, true);
                 }
-                p.utext(check.right + 8, check.top + 1, "Administrator", theme::TEXT, false);
+                p.utext(check.right + 8, check.top + 1, "Administrator", theme::text(), false);
             }
             Some(Form::Password { name, fields, focus }) => {
-                p.utext(left, form_top, &fit(&format!("New password for {name}"), right - left), theme::TEXT, true);
+                p.utext(left, form_top, &fit(&format!("New password for {name}"), right - left), theme::text(), true);
                 for (index, label) in ["Password", "Confirm password"].iter().enumerate() {
                     let rect = self.field_rect(index);
-                    p.utext(left, rect.top + 5, label, theme::TEXT_DIM, false);
+                    p.utext(left, rect.top + 5, label, theme::text_dim(), false);
                     paint_field(p, rect, &fields[index], *focus == index);
                 }
             }
             Some(Form::ConfirmDelete { name }) => {
-                p.utext(left, form_top, &fit(&format!("Delete the account {name}?"), right - left), theme::TEXT, true);
-                p.utext(left, form_top + 20, "Their files stay in C:\\Users. Press Y or OK to delete, N to keep it.", theme::TEXT_DIM, false);
+                p.utext(left, form_top, &fit(&format!("Delete the account {name}?"), right - left), theme::text(), true);
+                p.utext(left, form_top + 20, "Their files stay in C:\\Users. Press Y or OK to delete, N to keep it.", theme::text_dim(), false);
             }
             None => {}
         }
         if let Some(error) = &self.error {
-            p.utext(left, self.ok_rect().top - 20, &fit(error, right - left), 0xFF6B6B, false);
+            p.utext(left, self.ok_rect().top - 20, &fit(error, right - left), theme::error(), false);
         }
         if self.form.is_some() {
             paint_button(p, self.ok_rect(), "OK", true);
@@ -572,19 +572,19 @@ fn paint_field(p: &mut Painter<'_>, rect: Rect, edit: &Edit, focused: bool) {
     if focused {
         paint_edit_box(p, rect, edit, false);
     } else {
-        theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
-        p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &edit.shown(), theme::TEXT, false);
+        theme::rounded_box(p, rect, 3, theme::well(), theme::border());
+        p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &edit.shown(), theme::text(), false);
     }
 }
 
 fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool) {
     if default {
-        theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+        theme::rounded(p, rect, 4, theme::accent_strong());
     } else {
-        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
     }
     let text = String::from(label);
-    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false);
 }
 
 #[cfg(test)]

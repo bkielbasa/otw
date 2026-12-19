@@ -97,24 +97,24 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let left = self.left();
         let top = r.top + 14;
         let width = r.right - 18 - left;
-        p.utext(left, top, "Clipboard", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("Clipboard history (Win+V), and clearing what was copied.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Clipboard", theme::text(), true);
+        p.utext(left, top + 18, &fit("Clipboard history (Win+V), and clearing what was copied.", width), theme::text_dim(), false);
         let switch = self.switch_rect();
         let words = switch.left - 10 - left;
-        p.utext(left, switch.top - 4, "Clipboard history", theme::TEXT, false);
-        p.utext(left, switch.top + 12, &fit("Keep what you copy, to paste it again later. Press Win+V to see it.", words), theme::TEXT_DIM, false);
+        p.utext(left, switch.top - 4, "Clipboard history", theme::text(), false);
+        p.utext(left, switch.top + 12, &fit("Keep what you copy, to paste it again later. Press Win+V to see it.", words), theme::text_dim(), false);
         panel::switch(p, switch, self.on, true, if self.on { "On" } else { "Off" }, Scale::NORMAL);
         if self.focus == 0 {
             panel::ring(p, switch, Scale::NORMAL);
         }
         let clear = self.clear_rect();
         let words = clear.left - 10 - left;
-        p.utext(left, clear.top - 4, "Clear clipboard data", theme::TEXT, false);
-        p.utext(left, clear.top + 12, &fit("Clear what is on the clipboard and every item not pinned.", words), theme::TEXT_DIM, false);
+        p.utext(left, clear.top - 4, "Clear clipboard data", theme::text(), false);
+        p.utext(left, clear.top + 12, &fit("Clear what is on the clipboard and every item not pinned.", words), theme::text_dim(), false);
         form::button(p, clear, "Clear", false, true);
         if self.focus == 1 {
             panel::ring(p, clear, Scale::NORMAL);
@@ -125,9 +125,9 @@ impl Page {
             y += 20;
         }
         y += 8;
-        p.hline(left, r.right - 18, y, theme::BORDER);
+        p.hline(left, r.right - 18, y, theme::border());
         y += 12;
-        p.utext(left, y, "What is kept", theme::TEXT, true);
+        p.utext(left, y, "What is kept", theme::text(), true);
         y += 20;
         let (items, pinned) = self.kept;
         let lines = [
@@ -139,7 +139,7 @@ impl Page {
         ];
         for line in lines {
             for piece in panel::wrap(&line, width, panel::TEXT, Scale::NORMAL) {
-                p.utext(left, y, &piece, theme::TEXT_DIM, false);
+                p.utext(left, y, &piece, theme::text_dim(), false);
                 y += 17;
             }
             y += 3;
@@ -179,6 +179,6 @@ mod tests {
         page.note = Some("Cleared".into());
         page.on = true;
         page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
-        assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::SURFACE));
+        assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::surface()));
     }
 }

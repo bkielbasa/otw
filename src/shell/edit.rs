@@ -23,10 +23,6 @@ use crate::win32::user::{face_height, Painter};
 
 /// What a password box shows for each character.
 const BULLET: char = '\u{2022}';
-/// Selected text, on `theme::SELECTION`: Windows' COLOR_HIGHLIGHTTEXT
-/// (white on the highlight).
-pub const SELECTED_TEXT: Rgb = 0xFFFFFF;
-
 /// A one-line text box's text, caret and selection.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Edit {
@@ -623,10 +619,10 @@ impl Edit {
             let w = |s: &str| glyphs::width_sized(s, false, size);
             let (x0, x1) = (x + w(&shown[..start]), x + w(&shown[..end]));
             if end > start {
-                p.fill(Rect::new(x0, y, x1, y + h), theme::SELECTION);
+                p.fill(Rect::new(x0, y, x1, y + h), theme::selection());
             }
             p.utext_sized(x, y, &shown[..start], colour, false, size);
-            p.utext_sized(x0, y, &shown[start..end], SELECTED_TEXT, false, size);
+            p.utext_sized(x0, y, &shown[start..end], theme::text(), false, size);
             p.utext_sized(x1, y, &shown[end..], colour, false, size);
             if focused {
                 // Windows' caret: a line as wide as the system's (1 pixel
@@ -859,20 +855,20 @@ mod tests {
         let mut surface = crate::win32::gfx::Surface::new(200, 30, 32);
         let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
         let mut e = Edit::new(text, false);
-        e.paint(&mut p, &look, theme::TEXT, true);
+        e.paint(&mut p, &look, theme::text(), true);
         assert_eq!(e.scroll.get(), full + 1 - 100, "the end in view");
         // A press at the box's left edge lands where the text shows there.
         let at = e.hit(&look, 0);
         assert!(at > 0 && glyphs::width_sized(&text[..at], false, 13) >= full - 110);
         e.key(Key::Home, Mods::default());
-        e.paint(&mut p, &look, theme::TEXT, true);
+        e.paint(&mut p, &look, theme::text(), true);
         assert_eq!(e.scroll.get(), 0);
         // Moving left from the end keeps the view until the caret leaves it.
         e.key(Key::End, Mods::default());
-        e.paint(&mut p, &look, theme::TEXT, true);
+        e.paint(&mut p, &look, theme::text(), true);
         let end = e.scroll.get();
         e.key(Key::Left, Mods::default());
-        e.paint(&mut p, &look, theme::TEXT, true);
+        e.paint(&mut p, &look, theme::text(), true);
         assert_eq!(e.scroll.get(), end);
     }
 
@@ -885,20 +881,20 @@ mod tests {
         let w = glyphs::width_sized("select", false, 13);
         {
             let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
-            e.paint(&mut p, &look, theme::TEXT, true);
+            e.paint(&mut p, &look, theme::text(), true);
         }
         let px = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.pixels[(y * 160 + x) as usize] & 0xFF_FFFF;
         let row: Vec<u32> = (4..4 + w).map(|x| px(&surface, x, 5)).collect();
-        assert!(row.iter().all(|&c| c == theme::SELECTION || c == SELECTED_TEXT), "{row:x?}");
+        assert!(row.iter().all(|&c| c == theme::selection() || c == theme::text()), "{row:x?}");
         let column = |s: &crate::win32::gfx::Surface, x: i32| (4..17).map(|y| px(s, x, y)).collect::<Vec<_>>();
-        assert!((4..4 + w).any(|x| column(&surface, x).contains(&SELECTED_TEXT)), "white text on it");
-        assert!(column(&surface, 4 + w).iter().filter(|&&c| c == theme::TEXT).count() >= 13, "the caret at its end");
+        assert!((4..4 + w).any(|x| column(&surface, x).contains(&theme::text())), "white text on it");
+        assert!(column(&surface, 4 + w).iter().filter(|&&c| c == theme::text()).count() >= 13, "the caret at its end");
         let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
         {
             let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
-            e.paint(&mut p, &look, theme::TEXT, false);
+            e.paint(&mut p, &look, theme::text(), false);
         }
-        assert!((0..160).all(|x| (0..24).all(|y| px(&surface, x, y) != theme::SELECTION)), "no highlight without the keyboard");
+        assert!((0..160).all(|x| (0..24).all(|y| px(&surface, x, y) != theme::selection())), "no highlight without the keyboard");
     }
 
     /// #647: a paint in the blink's off phase leaves the caret out (that
@@ -912,7 +908,7 @@ mod tests {
             let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
             surface.pixels.fill(0xEE_EEEE);
             let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
-            e.paint(&mut p, &look, theme::TEXT, true);
+            e.paint(&mut p, &look, theme::text(), true);
             let drawn = e.take_caret_paint().expect("drawn with the keyboard");
             (surface, drawn)
         };
@@ -922,7 +918,7 @@ mod tests {
         assert!(on.on);
         assert_eq!(on.rect(), Rect::new(x, 3, x + 1, 4 + h + 1));
         assert!(on.under.iter().all(|&p| p == 0xEE_EEEE), "the box under it");
-        assert!((3..4 + h + 1).all(|y| on_surface.pixels[(y * 160 + x) as usize] & 0xFF_FFFF == theme::TEXT & 0xFF_FFFF));
+        assert!((3..4 + h + 1).all(|y| on_surface.pixels[(y * 160 + x) as usize] & 0xFF_FFFF == theme::text() & 0xFF_FFFF));
         assert!(on.shown_on(&on_surface));
         e.set_caret_off(true);
         let (mut off_surface, mut off) = paint(&e);
@@ -937,7 +933,7 @@ mod tests {
         // Without the keyboard: no caret, nothing kept.
         let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
         let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0, mirror: None };
-        e.paint(&mut p, &look, theme::TEXT, false);
+        e.paint(&mut p, &look, theme::text(), false);
         assert!(e.take_caret_paint().is_none());
     }
 }

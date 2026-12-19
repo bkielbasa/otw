@@ -69,6 +69,8 @@ pub enum Builtin {
     BellOff,
     /// A bin with the recycling arrows (the Recycle Bin, #586).
     RecycleBin,
+    /// A crescent moon (dark mode, #552).
+    Moon,
 }
 
 const FOLDER: &str = "\
@@ -575,6 +577,25 @@ LLL...LLLL...LLL\
 ................\
 ................";
 
+/// A crescent moon (dark mode).
+const MOON: &str = "\
+................\
+.....LLLL.......\
+...LLLLL........\
+..LLLLL.........\
+..LLLL..........\
+.LLLLL..........\
+.LLLL...........\
+.LLLL...........\
+.LLLLL..........\
+.LLLLL.......L..\
+..LLLLL.....LL..\
+..LLLLLLLLLLLL..\
+...LLLLLLLLLL...\
+.....LLLLLL.....\
+................\
+................";
+
 /// A window showing a graph of the processor's load.
 const TASKS: &str = "\
 ................\
@@ -731,7 +752,9 @@ fn color(code: u8) -> Option<Rgb> {
         // The generic program: a dark window with an accent title bar.
         b'a' => 0x4C8DFF,
         b'd' => 0x2C2C31,
-        b'L' => 0xB4B4BC,
+        // The shell's symbols (an aeroplane, a moon): secondary text's
+        // colour, so they read on both looks' tiles.
+        b'L' => crate::win32::theme::text_secondary(),
         b'b' => 0x000080,
         b'c' => 0x00FFFF,
         b'B' => 0x0000FF,
@@ -788,6 +811,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Bell => BELL,
         Builtin::BellOff => BELL_OFF,
         Builtin::RecycleBin => RECYCLE_BIN,
+        Builtin::Moon => MOON,
     })
 }
 
@@ -857,7 +881,7 @@ pub fn draw(p: &mut Painter<'_>, bitmap: &Bitmap, x: i32, y: i32, size: i32, sel
             };
             if selected && (dx + dy) % 2 == 0 {
                 // Selected icons are dithered with the accent.
-                rgb = crate::win32::theme::ACCENT;
+                rgb = crate::win32::theme::accent();
             }
             p.pixel(x + dx, y + dy, rgb);
         }
@@ -933,6 +957,7 @@ pub(crate) mod tests {
             Builtin::Phone,
             Builtin::Bell,
             Builtin::BellOff,
+            Builtin::Moon,
         ] {
             let bitmap = builtin(icon);
             if icon != Builtin::Shortcut {

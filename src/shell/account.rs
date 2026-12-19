@@ -171,40 +171,40 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
-        p.utext(left, top, "Your account", theme::TEXT, true);
-        p.utext(left, top + 18, "Who you are on this computer, and your password.", theme::TEXT_DIM, false);
+        p.utext(left, top, "Your account", theme::text(), true);
+        p.utext(left, top + 18, "Who you are on this computer, and your password.", theme::text_dim(), false);
         // No account pictures: the name's first letter on the accent.
         let picture = self.picture_rect();
-        theme::rounded(p, picture, PICTURE / 2, theme::ACCENT_STRONG);
+        theme::rounded(p, picture, PICTURE / 2, theme::accent_strong());
         let initial = String::from(&self.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default());
         p.utext(picture.left + (PICTURE - glyphs::width(&initial)) / 2, picture.top + (PICTURE - 13) / 2, &initial, 0xFFFFFF, true);
-        p.utext(picture.right + 16, picture.top + 12, &fit(&self.name, width - PICTURE - 16), theme::TEXT, true);
+        p.utext(picture.right + 16, picture.top + 12, &fit(&self.name, width - PICTURE - 16), theme::text(), true);
         let kind = if self.admin { "Administrator" } else { "Standard user" };
-        p.utext(picture.right + 16, picture.top + 30, kind, theme::TEXT_DIM, false);
+        p.utext(picture.right + 16, picture.top + 30, kind, theme::text_dim(), false);
         let form = self.form_top();
-        p.utext(left, form, "Change your password", theme::TEXT, true);
+        p.utext(left, form, "Change your password", theme::text(), true);
         for (index, label) in ["Current password", "New password", "Confirm new password"].iter().enumerate() {
             let rect = self.field_rect(index);
-            p.utext(left, rect.top + 5, label, theme::TEXT_DIM, false);
+            p.utext(left, rect.top + 5, label, theme::text_dim(), false);
             if self.focus == index {
                 paint_edit_box(p, rect, &self.fields[index], false);
             } else {
-                theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
-                p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &self.fields[index].shown(), theme::TEXT, false);
+                theme::rounded_box(p, rect, 3, theme::well(), theme::border());
+                p.utext(rect.left + 5, rect.top + (rect.height() - 13) / 2, &self.fields[index].shown(), theme::text(), false);
             }
         }
         let button = self.change_rect();
-        theme::rounded(p, button, 4, theme::ACCENT_STRONG);
+        theme::rounded(p, button, 4, theme::accent_strong());
         let label = "Change password";
         p.utext(button.left + (button.width() - glyphs::width(label)) / 2, button.top + (button.height() - 13) / 2, label, 0xFFFFFF, false);
         let note_y = button.bottom + 14;
         if let Some(error) = &self.error {
-            p.utext(left, note_y, &fit(error, width), 0xFF6B6B, false);
+            p.utext(left, note_y, &fit(error, width), theme::error(), false);
         } else if let Some(done) = &self.done {
-            p.utext(left, note_y, &fit(done, width), theme::TEXT_DIM, false);
+            p.utext(left, note_y, &fit(done, width), theme::text_dim(), false);
         }
     }
 }

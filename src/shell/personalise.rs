@@ -28,6 +28,8 @@ const TILE_H: i32 = 40;
 const SWATCH: i32 = 22;
 const GAP: i32 = 8;
 const ROW: i32 = 22;
+/// The looks to choose from, as the page names them.
+const LOOKS: [(theme::Mode, &str); 2] = [(theme::Mode::Light, "Light"), (theme::Mode::Dark, "Dark")];
 /// The preview's width (its height follows the screen's shape).
 pub const PREVIEW_W: i32 = 200;
 
@@ -46,6 +48,8 @@ pub enum Outcome {
     Up,
     /// This picture is the background.
     Choose(VolPath),
+    /// The system's look (#552): light or dark.
+    Look(theme::Mode),
 }
 
 /// What is under the pointer.
@@ -56,6 +60,8 @@ pub enum Hit {
     Remove,
     Fit(Fit),
     Colour(usize),
+    /// Light or dark (#552).
+    Look(theme::Mode),
     /// The chooser's parts.
     Up,
     Cancel,
@@ -150,6 +156,16 @@ impl Page {
         (index < COLOURS.len()).then(|| Rect::sized(self.left() + index as i32 * (SWATCH + GAP), self.colours_top(), SWATCH, SWATCH))
     }
 
+    fn looks_top(&self) -> i32 {
+        self.colours_top() + SWATCH + 34
+    }
+
+    /// The look's choices: Light, then Dark.
+    pub fn look_rect(&self, mode: theme::Mode) -> Rect {
+        let index = LOOKS.iter().position(|&(m, _)| m == mode).unwrap_or(0) as i32;
+        Rect::sized(self.left() + index * 76, self.looks_top(), 72, BUTTON_H)
+    }
+
     // The chooser.
 
     pub fn up_rect(&self) -> Rect {
@@ -200,6 +216,9 @@ impl Page {
         }
         if let Some(&fit) = FITS.iter().find(|&&f| self.fit_rect(f).contains(x, y)) {
             return Some(Hit::Fit(fit));
+        }
+        if let Some(&(mode, _)) = LOOKS.iter().find(|&&(m, _)| self.look_rect(m).contains(x, y)) {
+            return Some(Hit::Look(mode));
         }
         (0..COLOURS.len()).find(|&i| self.colour_rect(i).is_some_and(|r| r.contains(x, y))).map(Hit::Colour)
     }
@@ -253,6 +272,9 @@ impl Page {
                     w.preset = None;
                 }
             }),
+            // (The one in use already: nothing.)
+            Some(Hit::Look(mode)) if mode == theme::mode() => Outcome::Nothing,
+            Some(Hit::Look(mode)) => Outcome::Look(mode),
             Some(Hit::Cancel) => {
                 self.chooser = None;
                 Outcome::Redraw
@@ -284,82 +306,87 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
         if let Some(chooser) = &self.chooser {
             return self.paint_chooser(p, chooser);
         }
-        p.utext(left, top, "Personalisation", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("The desktop's background: one of OTW's, or a picture of yours.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Personalisation", theme::text(), true);
+        p.utext(left, top + 18, &fit("The desktop's background: one of OTW's, or a picture of yours.", width), theme::text_dim(), false);
         // The preview, framed like a screen.
         let preview = self.preview_rect();
-        theme::outline(p, preview.inflate(1, 1), theme::BORDER);
+        theme::outline(p, preview.inflate(1, 1), theme::border());
         match &self.preview {
             Some(image) => draw_surface(p, image, preview.left, preview.top),
-            None => p.fill(preview, theme::DESKTOP),
+            None => p.fill(preview, theme::desktop()),
         }
         // The picture.
         let info = preview.right + 18;
-        p.utext(info, preview.top, "Picture", theme::TEXT, true);
+        p.utext(info, preview.top, "Picture", theme::text(), true);
         let name = if self.wallpaper.image.is_empty() { "None".to_string() } else { self.wallpaper.image.clone() };
-        p.utext(info, preview.top + 18, &fit(&name, r.right - 18 - info), theme::TEXT_DIM, false);
+        p.utext(info, preview.top + 18, &fit(&name, r.right - 18 - info), theme::text_dim(), false);
         paint_button(p, self.browse_rect(), "Browse...", true);
         if !self.wallpaper.image.is_empty() {
             paint_button(p, self.remove_rect(), "Remove", false);
         }
         if let Some(message) = &self.message {
-            p.utext(info, self.browse_rect().bottom + 12, &fit(message, r.right - 18 - info), theme::TEXT_DIM, false);
+            p.utext(info, self.browse_rect().bottom + 12, &fit(message, r.right - 18 - info), theme::text_dim(), false);
         }
         // OTW's backgrounds.
-        p.utext(left, self.presets_top() - 20, "Backgrounds", theme::TEXT, true);
+        p.utext(left, self.presets_top() - 20, "Backgrounds", theme::text(), true);
         for (index, preset) in PRESETS.iter().enumerate() {
             let Some(tile) = self.preset_rect(index) else { continue };
             for y in tile.top..tile.bottom {
                 p.hline(tile.left, tile.right, y, crate::win32::wallpaper::blend(preset.top, preset.bottom, y - tile.top, tile.height()));
             }
             let chosen = self.wallpaper.image.is_empty() && self.wallpaper.preset == Some(preset.name);
-            theme::outline(p, tile.inflate(2, 2), if chosen { theme::ACCENT } else { theme::SURFACE });
-            theme::outline(p, tile, theme::BORDER);
+            theme::outline(p, tile.inflate(2, 2), if chosen { theme::accent() } else { theme::surface() });
+            theme::outline(p, tile, theme::border());
         }
         // How the picture fits.
-        p.utext(left, self.fits_top() - 20, "Fit", theme::TEXT, true);
+        p.utext(left, self.fits_top() - 20, "Fit", theme::text(), true);
         for fit_mode in FITS {
             paint_choice(p, self.fit_rect(fit_mode), fit_mode.label(), self.wallpaper.fit == fit_mode);
         }
-        p.utext(left, self.colours_top() - 20, "Colour round the picture", theme::TEXT, true);
+        p.utext(left, self.colours_top() - 20, "Colour round the picture", theme::text(), true);
         for (index, &colour) in COLOURS.iter().enumerate() {
             let Some(swatch) = self.colour_rect(index) else { continue };
             p.fill(swatch, colour);
-            theme::outline(p, swatch, theme::BORDER);
+            theme::outline(p, swatch, theme::border());
             if self.wallpaper.colour == colour && (self.wallpaper.preset.is_none() || !self.wallpaper.image.is_empty()) {
-                theme::outline(p, swatch.inflate(2, 2), theme::ACCENT);
+                theme::outline(p, swatch.inflate(2, 2), theme::accent());
             }
+        }
+        // The look: the shell's, and that of programs that follow it.
+        p.utext(left, self.looks_top() - 20, "Colours: the shell and apps", theme::text(), true);
+        for (mode, label) in LOOKS {
+            paint_choice(p, self.look_rect(mode), label, theme::mode() == mode);
         }
     }
 
     fn paint_chooser(&self, p: &mut Painter<'_>, chooser: &Chooser) {
         let (left, top) = (self.left(), self.top());
         let width = self.rect.right - 18 - left;
-        p.utext(left, top, "Choose a picture", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("BMP, PNG and JPEG pictures, and folders.", width), theme::TEXT_DIM, false);
-        p.utext(left, top + 40, &fit(&chooser.title, width - 90), theme::TEXT, false);
+        p.utext(left, top, "Choose a picture", theme::text(), true);
+        p.utext(left, top + 18, &fit("BMP, PNG and JPEG pictures, and folders.", width), theme::text_dim(), false);
+        p.utext(left, top + 40, &fit(&chooser.title, width - 90), theme::text(), false);
         if chooser.can_go_up {
             paint_button(p, self.up_rect(), "Up", false);
         }
         let list = self.list_rect();
-        p.fill(list, theme::WELL);
-        theme::outline(p, list, theme::BORDER);
+        p.fill(list, theme::well());
+        theme::outline(p, list, theme::border());
         with_clip(p, list, |p| {
             if chooser.entries.is_empty() {
-                p.utext(list.left + 10, list.top + 6, "No pictures or folders here.", theme::TEXT_DIM, false);
+                p.utext(list.left + 10, list.top + 6, "No pictures or folders here.", theme::text_dim(), false);
             }
             for index in chooser.scroll..chooser.entries.len() {
                 let Some(row) = self.entry_rect(index) else { break };
                 let entry = &chooser.entries[index];
                 let icon = if entry.is_dir { Builtin::Folder } else { Builtin::Picture };
                 icons::draw(p, &icons::builtin(icon), row.left + 6, row.top + 3, 16, false);
-                p.utext(row.left + 28, row.top + (ROW - 13) / 2, &fit(&entry.name, row.width() - 34), theme::TEXT, false);
+                p.utext(row.left + 28, row.top + (ROW - 13) / 2, &fit(&entry.name, row.width() - 34), theme::text(), false);
             }
         });
         paint_button(p, self.cancel_rect(), "Cancel", false);
@@ -378,23 +405,23 @@ fn draw_surface(p: &mut Painter<'_>, image: &Surface, x: i32, y: i32) {
 
 fn paint_button(p: &mut Painter<'_>, rect: Rect, label: &str, default: bool) {
     if default {
-        theme::rounded(p, rect, 4, theme::ACCENT_STRONG);
+        theme::rounded(p, rect, 4, theme::accent_strong());
     } else {
-        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
     }
     let text = String::from(label);
-    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::TEXT }, false);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, if default { 0xFFFFFF } else { theme::text() }, false);
 }
 
 /// One of a row of choices, the chosen one marked.
 fn paint_choice(p: &mut Painter<'_>, rect: Rect, label: &str, chosen: bool) {
     if chosen {
-        theme::rounded(p, rect, 4, theme::SELECTION);
+        theme::rounded(p, rect, 4, theme::selection());
     } else {
-        theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+        theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
     }
     let text = String::from(label);
-    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, theme::TEXT, chosen);
+    p.utext(rect.left + (rect.width() - glyphs::width(&text)) / 2, rect.top + (rect.height() - 13) / 2, &text, theme::text(), chosen);
 }
 
 // ── The shell's side ─────────────────────────────────────────────────────
@@ -404,6 +431,9 @@ use super::volume::Volume;
 use super::Shell;
 use crate::win32::security::{profile::Folders, Token};
 use crate::win32::wallpaper;
+
+/// How often the shell looks whether a program changed the look.
+const LOOK_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A picture decoded for the background, kept to render it again (a
 /// change of fit or colour) without reading it anew, when not much larger
@@ -438,6 +468,34 @@ impl Shell {
     /// The registry key of the user the desktop is for (`HKEY_USERS\<SID>`).
     fn wallpaper_hkcu(&self) -> String {
         self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
+    }
+
+    /// The user's look, as they kept it (at log-on, and at the start).
+    pub(super) fn load_look(&mut self) {
+        theme::set_mode(theme::saved(&self.wallpaper_hkcu()));
+        self.look_checked = None;
+    }
+
+    /// Switch the system to `mode` (the Dark mode tile, Personalisation):
+    /// the shell and window frames draw in it from now on, it is kept as
+    /// the user's, and programs are told (WM_SETTINGCHANGE
+    /// "ImmersiveColorSet").
+    pub(super) fn set_look(&mut self, mode: theme::Mode) {
+        theme::apply(&self.wallpaper_hkcu(), mode);
+    }
+
+    /// A program wrote the user's choice (`AppsUseLightTheme` and
+    /// `SystemUsesLightTheme`): Windows follows it at once, and tells
+    /// every program, as a Settings change does (measured:
+    /// `scripts/windows-oracle/theme552.c`). Looked at now and then.
+    /// Returns whether the look changed.
+    pub(super) fn poll_look(&mut self, now: std::time::Instant) -> bool {
+        if self.look_checked.is_some_and(|at| now.saturating_duration_since(at) < LOOK_POLL) {
+            return false;
+        }
+        self.look_checked = Some(now);
+        let saved = theme::saved(&self.wallpaper_hkcu());
+        saved != theme::mode() && theme::apply(&self.wallpaper_hkcu(), saved)
     }
 
     /// The user's background, as they kept it (at log-on, and at the
@@ -573,6 +631,7 @@ impl Shell {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Apply(wallpaper) => self.set_wallpaper(wallpaper),
+            Outcome::Look(mode) => self.set_look(mode),
             Outcome::Browse => {
                 let start = self.pictures_folder();
                 self.browse_to(start);

@@ -288,10 +288,10 @@ impl Ask {
             None => {
                 for (index, (rect, label)) in self.link_rects(left, top, right).into_iter().zip(self.links()).enumerate() {
                     if index == self.focus {
-                        theme::rounded_box(p, rect, 4, theme::RAISED, theme::ACCENT);
+                        theme::rounded_box(p, rect, 4, theme::raised(), theme::accent());
                     }
                     glyph(p, index, rect.left + 10, rect.top + (rect.height() - 14) / 2);
-                    p.umnemonic(rect.left + 36, rect.top + (rect.height() - 13) / 2, label, theme::TEXT);
+                    p.umnemonic(rect.left + 36, rect.top + (rect.height() - 13) / 2, label, theme::text());
                 }
             }
             Some(rows) => {
@@ -302,7 +302,7 @@ impl Ask {
                 for (rect, label, ticked) in [(all_new, from, rows.iter().all(|r| r.0)), (all_old, to, rows.iter().all(|r| r.1))] {
                     tick(p, rect.left, rect.top + (rect.height() - 14) / 2, ticked);
                     with_clip(p, rect, |p| {
-                        p.utext(rect.left + 22, rect.top + (rect.height() - 13) / 2, &fit(&label, rect.width() - 24), theme::TEXT, true);
+                        p.utext(rect.left + 22, rect.top + (rect.height() - 13) / 2, &fit(&label, rect.width() - 24), theme::text(), true);
                     });
                 }
                 for (index, new, old) in self.row_rects(left, top, right) {
@@ -310,18 +310,18 @@ impl Ask {
                     let name = names.get(index).map(String::as_str).unwrap_or("");
                     let (said_new, said_old) = self.facts.get(index).cloned().unwrap_or_default();
                     for (rect, ticked, said) in [(new, keep_new, said_new), (old, keep_old, said_old)] {
-                        theme::rounded_box(p, rect, 4, if ticked { theme::SELECTION } else { theme::RAISED }, theme::BORDER);
+                        theme::rounded_box(p, rect, 4, if ticked { theme::selection() } else { theme::raised() }, theme::border());
                         tick(p, rect.left + 6, rect.top + 6, ticked);
                         with_clip(p, rect.inflate(-2, 0), |p| {
-                            p.utext(rect.left + 28, rect.top + 5, &fit(name, rect.width() - 34), theme::TEXT, true);
-                            p.utext(rect.left + 28, rect.top + 23, &fit(&said, rect.width() - 34), theme::TEXT_DIM, false);
+                            p.utext(rect.left + 28, rect.top + 5, &fit(name, rect.width() - 34), theme::text(), true);
+                            p.utext(rect.left + 28, rect.top + 23, &fit(&said, rect.width() - 34), theme::text_dim(), false);
                         });
                     }
                 }
                 if rows.len() > VISIBLE {
                     let shown = format!("{}-{} of {}", self.scroll + 1, (self.scroll + VISIBLE).min(rows.len()), rows.len());
                     let y = top + HEADING + VISIBLE as i32 * ROW - 2;
-                    p.utext(right - glyphs::width(&shown), y, &shown, theme::TEXT_DIM, false);
+                    p.utext(right - glyphs::width(&shown), y, &shown, theme::text_dim(), false);
                 }
             }
         }
@@ -345,10 +345,10 @@ pub fn describe(facts: Facts, clock: &ClockFormat, local: &dyn Fn(i64) -> i64) -
 fn tick(p: &mut Painter<'_>, x: i32, y: i32, ticked: bool) {
     let rect = Rect::sized(x, y, 14, 14);
     if ticked {
-        theme::rounded(p, rect, 3, theme::ACCENT_STRONG);
+        theme::rounded(p, rect, 3, theme::accent_strong());
         check(p, x + 3, y + 3, 0xFFFFFF);
     } else {
-        theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, rect, 3, theme::well(), theme::border());
     }
 }
 
@@ -363,7 +363,7 @@ fn check(p: &mut Painter<'_>, x: i32, y: i32, color: u32) {
 /// A command link's glyph: a check (replace), an arrow past (skip), two
 /// pages (compare).
 fn glyph(p: &mut Painter<'_>, index: usize, x: i32, y: i32) {
-    let color = theme::ACCENT;
+    let color = theme::accent();
     match index {
         0 => {
             check(p, x + 2, y + 2, color);

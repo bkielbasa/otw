@@ -271,6 +271,11 @@ pub fn take(ctx: &ApiContext) -> bool {
                 message.kind, message.message, message.hwnd, message.from, message.wparam, message.lparam
             );
         }
+        // The system's look changed (#552): the frames follow, whatever
+        // the windows do with the message.
+        if crate::win32::theme::is_change(&message) {
+            crate::win32::theme::frames_follow(&mut shared.gui);
+        }
         // A broadcast reaches each top-level window here (a posted one
         // those no window owns; none reaches a message-only one, #871).
         let targets: Vec<u32> = if message.hwnd == BROADCAST {

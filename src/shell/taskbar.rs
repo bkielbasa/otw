@@ -167,22 +167,22 @@ impl Page {
 
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, top) = (r.left + 18, r.top + 14);
         let width = r.right - 18 - left;
-        p.utext(left, top, "Taskbar", theme::TEXT, true);
-        p.utext(left, top + 18, &fit("Which programs' icons show in the notification area.", width), theme::TEXT_DIM, false);
+        p.utext(left, top, "Taskbar", theme::text(), true);
+        p.utext(left, top + 18, &fit("Which programs' icons show in the notification area.", width), theme::text_dim(), false);
         let all = self.show_all_rect();
-        p.utext(left, all.top + 5, &fit("Always show all icons on the taskbar", all.left - 10 - left), theme::TEXT, false);
+        p.utext(left, all.top + 5, &fit("Always show all icons on the taskbar", all.left - 10 - left), theme::text(), false);
         panel::switch(p, all, self.show_all, true, on_off(self.show_all), Scale::NORMAL);
         if self.focus == 0 {
             panel::ring(p, all, Scale::NORMAL);
         }
-        p.utext(left, top + 84, "Other system tray icons", theme::TEXT, true);
+        p.utext(left, top + 84, "Other system tray icons", theme::text(), true);
         let note = if self.show_all { "Every icon shows on the taskbar while the switch above is on." } else { "On: the icon shows on the taskbar. Off: it waits behind ^ (show hidden icons)." };
-        p.utext(left, top + 102, &fit(note, width), theme::TEXT_DIM, false);
+        p.utext(left, top + 102, &fit(note, width), theme::text_dim(), false);
         if self.rows.is_empty() {
-            p.utext(left, self.first_row_top() + 4, &fit("No program has shown an icon in the notification area yet.", width), theme::TEXT_DIM, false);
+            p.utext(left, self.first_row_top() + 4, &fit("No program has shown an icon in the notification area yet.", width), theme::text_dim(), false);
             return;
         }
         for (index, row) in self.rows.iter().enumerate() {
@@ -190,9 +190,9 @@ impl Page {
             let icon = row.icon.clone().unwrap_or_else(|| icons::builtin(Builtin::Program));
             icons::draw(p, &icon, rect.left + 4, rect.top + (rect.height() - 16) / 2, 16, false);
             let text_w = switch.left - 10 - (rect.left + 30);
-            let color = if self.show_all { theme::TEXT_DIM } else { theme::TEXT };
+            let color = if self.show_all { theme::text_dim() } else { theme::text() };
             p.utext(rect.left + 30, rect.top + 2, &fit(&row.name, text_w), color, false);
-            p.utext(rect.left + 30, rect.top + 19, &fit(&row.detail, text_w), theme::TEXT_DIM, false);
+            p.utext(rect.left + 30, rect.top + 19, &fit(&row.detail, text_w), theme::text_dim(), false);
             panel::switch(p, switch, row.promoted || self.show_all, !self.show_all, on_off(row.promoted || self.show_all), Scale::NORMAL);
             if self.focus == index + 1 {
                 panel::ring(p, switch, Scale::NORMAL);
@@ -200,7 +200,7 @@ impl Page {
         }
         if self.scroll + self.visible() < self.rows.len() {
             let more = format!("{} more (Tab goes on)", self.rows.len() - self.scroll - self.visible());
-            p.utext(left, r.bottom - 20, &more, theme::TEXT_DIM, false);
+            p.utext(left, r.bottom - 20, &more, theme::text_dim(), false);
         }
     }
 }

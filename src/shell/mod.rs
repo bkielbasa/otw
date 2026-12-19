@@ -644,6 +644,9 @@ pub struct Shell {
     picture: Option<personalise::Picture>,
     /// The background changes (`win32::wallpaper`) the shell has seen.
     wallpaper_generation: u64,
+    /// When the shell last looked whether a program changed the look
+    /// (#552).
+    look_checked: Option<Instant>,
     /// The background's picture could not be read (the colour shows).
     wallpaper_unreadable: bool,
     /// The modifier keys held (Ctrl- and Shift-clicks select several).
@@ -996,6 +999,7 @@ impl Shell {
             wallpaper_view: None,
             picture: None,
             wallpaper_generation: 0,
+            look_checked: None,
             wallpaper_unreadable: false,
             mods: Mods::default(),
             desktop_marked: Vec::new(),
@@ -1021,6 +1025,7 @@ impl Shell {
             volume_saver: sound::Saver::default(),
         };
         shell.refresh();
+        shell.load_look();
         shell.load_wallpaper();
         shell.restore_volume();
         shell.load_layouts();
@@ -1163,7 +1168,8 @@ impl Shell {
         self.refresh_tray_places();
         // A new logon: its startup programs run (`startup`).
         self.logons += 1;
-        // Their own background.
+        // Their own look and background.
+        self.load_look();
         self.load_wallpaper();
         self.login = None;
         self.focus = Focus::Desktop;
@@ -3763,6 +3769,7 @@ impl Shell {
     pub fn poll_prompts(&mut self) -> bool {
         let mut changed = self.refresh_firewall();
         changed |= self.poll_wallpaper();
+        changed |= self.poll_look(crate::shell::now());
         changed |= self.tick_settings();
         changed |= self.tick_panel(crate::shell::now());
         changed |= self.tick_notice(crate::shell::now());
@@ -5317,9 +5324,9 @@ impl Shell {
                     Rect::new(hit.left, hit.top, hit.right, bottom.min(hit.bottom)),
                     4,
                     if self.focus == Focus::Desktop {
-                        theme::DESKTOP_SELECTION
+                        theme::desktop_selection()
                     } else {
-                        theme::DESKTOP_SELECTION_INACTIVE
+                        theme::desktop_selection_inactive()
                     },
                 );
             }
@@ -5346,7 +5353,7 @@ impl Shell {
                 let y = cell.top + 38 + line_index as i32 * 13;
                 // A shadow keeps labels readable on any background.
                 p.utext(x + 1, y + 1, &text, 0x000000, false);
-                p.utext(x, y, &text, theme::TEXT, false);
+                p.utext(x, y, &text, theme::desktop_text(), false);
             }
         }
         if let Some(rename) = self.rename.as_ref().filter(|r| r.place == Place::Desktop) {
@@ -5373,7 +5380,7 @@ impl Shell {
         active: bool,
         buttons: &[(Rect, u8)],
     ) {
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let fill = theme::caption(active);
         p.fill(
             Rect::new(r.left, r.top, r.right, caption.bottom),
@@ -5446,23 +5453,23 @@ impl Shell {
         };
         for (index, (rect, label)) in self.bar_rects().iter().zip(BAR_MENUS).enumerate() {
             if hot_bar == Some(index) {
-                theme::rounded(p, *rect, 3, theme::MENU_HOT);
+                theme::rounded(p, *rect, 3, theme::menu_hot());
             }
             p.umnemonic(
                 rect.left + 6,
                 rect.top + 2,
                 label,
-                theme::TEXT,
+                theme::text(),
             );
         }
         // Up button and address box.
         let up = Self::up_rect(e);
         let can_go_up = volume.and_then(|v| v.parent(&e.path)).is_some();
-        theme::rounded(p, up, 3, theme::RAISED);
+        theme::rounded(p, up, 3, theme::raised());
         let arrow = if can_go_up {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_DISABLED
+            theme::text_disabled()
         };
         let (ax, ay) = (up.left + up.width() / 2, up.top + 6);
         for i in 0..5 {
@@ -5470,9 +5477,9 @@ impl Shell {
             p.pixel(ax + i, ay + i, arrow);
         }
         p.vline(ax, ay, ay + 11, arrow);
-        p.utext(r.left + 40, up.top + 4, "Address", theme::TEXT_DIM, false);
+        p.utext(r.left + 40, up.top + 4, "Address", theme::text_dim(), false);
         let address = Self::address_rect(e);
-        theme::rounded_box(p, address, 3, theme::WELL, theme::BORDER);
+        theme::rounded_box(p, address, 3, theme::well(), theme::border());
         let address_text = volume.map(|v| v.guest_path(&e.path)).unwrap_or_default();
         with_clip(p, address.inflate(-3, -2), |p| {
             icons::draw(
@@ -5491,14 +5498,14 @@ impl Shell {
                 address.left + 24,
                 address.top + 4,
                 &address_text,
-                theme::TEXT,
+                theme::text(),
                 false,
             );
         });
         // List view.
         let list = Self::list_rect(e);
-        p.fill(list, theme::WELL);
-        p.hline(list.left, list.right, list.top, theme::BORDER);
+        p.fill(list, theme::well());
+        p.hline(list.left, list.right, list.top, theme::border());
         let inner = list.inflate(-2, -2);
         let rows = self.rows_rect(e);
         let name_width = self.name_width(e);
@@ -5511,17 +5518,17 @@ impl Shell {
         with_clip(p, inner, |p| {
             for (index, (label, left, _right)) in columns.into_iter().enumerate() {
                 if index > 0 {
-                    p.vline(left, header.top + 3, header.bottom - 3, theme::BORDER);
+                    p.vline(left, header.top + 3, header.bottom - 3, theme::border());
                 }
                 p.utext(
                     left + 6,
                     header.top + 2,
                     label,
-                    theme::TEXT_DIM,
+                    theme::text_dim(),
                     false,
                 );
             }
-            p.hline(header.left, header.right, header.bottom - 1, theme::BORDER);
+            p.hline(header.left, header.right, header.bottom - 1, theme::border());
         });
         let chosen = self.selected_indices(Place::Explorer);
         with_clip(p, rows, |p| {
@@ -5543,9 +5550,9 @@ impl Shell {
                         Rect::new(rows.left, top, rows.right - 2, top + ROW_HEIGHT),
                         3,
                         if active {
-                            theme::SELECTION
+                            theme::selection()
                         } else {
-                            theme::SELECTION_INACTIVE
+                            theme::selection_inactive()
                         },
                     );
                 }
@@ -5557,9 +5564,9 @@ impl Shell {
                 }
                 let name = fit(&entry.name, name_width - 26);
                 if !renaming {
-                    p.utext(rows.left + 23, top + 2, &name, theme::TEXT, false);
+                    p.utext(rows.left + 23, top + 2, &name, theme::text(), false);
                 }
-                let dim = if selected { theme::TEXT } else { theme::TEXT_DIM };
+                let dim = if selected { theme::text() } else { theme::text_dim() };
                 if !entry.is_dir {
                     let size = String::from(&size_text(entry.size));
                     p.utext(
@@ -5602,7 +5609,7 @@ impl Shell {
             r.right - 3,
             r.bottom - 3,
         );
-        p.hline(status.left, status.right, status.top, theme::BORDER);
+        p.hline(status.left, status.right, status.top, theme::border());
         let left = Rect::new(
             status.left,
             status.top + 2,
@@ -5610,7 +5617,7 @@ impl Shell {
             status.bottom,
         );
         let right = Rect::new(left.right + 2, status.top + 2, status.right, status.bottom);
-        p.vline(right.left - 1, right.top + 2, right.bottom - 2, theme::BORDER);
+        p.vline(right.left - 1, right.top + 2, right.bottom - 2, theme::border());
         let (count_text, size) = match e.selected.and_then(|i| e.entries.get(i)) {
             Some(_) if chosen.len() > 1 => (
                 format!("{} object(s) selected", chosen.len()),
@@ -5639,7 +5646,7 @@ impl Shell {
                 left.left + 6,
                 left.top + 2,
                 &count_text,
-                theme::TEXT_DIM,
+                theme::text_dim(),
                 false,
             );
         });
@@ -5648,7 +5655,7 @@ impl Shell {
                 right.left + 6,
                 right.top + 2,
                 &size,
-                theme::TEXT_DIM,
+                theme::text_dim(),
                 false,
             );
         });
@@ -5694,15 +5701,15 @@ impl Shell {
             let date = String::from(shown.date.as_deref().unwrap_or_default());
             let top = clock_rect.top + (clock_rect.height() - 2 * clock::TASKBAR_LINE) / 2;
             let right = clock_rect.right - 8;
-            p.utext(right - glyphs::width(&time), top, &time, theme::TEXT, true);
-            p.utext(right - glyphs::width(&date), top + clock::TASKBAR_LINE, &date, theme::TEXT_DIM, false);
+            p.utext(right - glyphs::width(&time), top, &time, theme::text(), true);
+            p.utext(right - glyphs::width(&date), top + clock::TASKBAR_LINE, &date, theme::text_dim(), false);
         } else {
             let y = clock_rect.top + (clock_rect.height() - 13) / 2;
             let time_x = clock_rect.right - 8 - glyphs::width(&time);
-            p.utext(time_x, y, &time, theme::TEXT, true);
+            p.utext(time_x, y, &time, theme::text(), true);
             if let Some(date) = &shown.date {
                 let date = String::from(date);
-                p.utext(time_x - 10 - glyphs::width(&date), y, &date, theme::TEXT_DIM, false);
+                p.utext(time_x - 10 - glyphs::width(&date), y, &date, theme::text_dim(), false);
             }
         }
 
@@ -5753,9 +5760,9 @@ impl Shell {
             let height = 23 + 16 * (lines.len() as i32 - 1);
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
             let rect = Rect::sized(left, tip_top - 7 - height, width, height);
-            theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+            theme::rounded_box(p, rect, 4, theme::raised(), theme::border());
             for (n, line) in lines.iter().enumerate() {
-                p.utext(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::TEXT, false);
+                p.utext(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::text(), false);
             }
         }
         self.paint_overflow_over(p);
@@ -5765,9 +5772,9 @@ impl Shell {
         let top = self.screen.1 - TASKBAR_HEIGHT;
         p.fill(
             Rect::new(0, top, self.screen.0, self.screen.1),
-            theme::TASKBAR,
+            theme::taskbar(),
         );
-        p.hline(0, self.screen.0, top, theme::TASKBAR_EDGE);
+        p.hline(0, self.screen.0, top, theme::taskbar_edge());
         // The Menu button: four squares and its name.
         let start = self.start_rect();
         let open = self
@@ -5775,17 +5782,17 @@ impl Shell {
             .as_ref()
             .is_some_and(|m| m.owner == MenuOwner::Start);
         if open {
-            theme::rounded(p, start, 4, theme::TASKBAR_ACTIVE);
+            theme::rounded(p, start, 4, theme::taskbar_active());
         }
         let (gx, gy) = (start.left + 9, start.top + start.height() / 2 - 5);
         for (dx, dy) in [(0, 0), (6, 0), (0, 6), (6, 6)] {
-            p.fill(Rect::sized(gx + dx, gy + dy, 5, 5), theme::ACCENT);
+            p.fill(Rect::sized(gx + dx, gy + dy, 5, 5), theme::accent());
         }
         p.utext(
             start.left + 28,
             start.top + (start.height() - 13) / 2,
             "Menu",
-            theme::TEXT,
+            theme::text(),
             true,
         );
 
@@ -5820,22 +5827,22 @@ impl Shell {
         for (((label, active, icon), rect), flash) in buttons.iter().zip(self.task_rects(buttons.len())).zip(flashing) {
             if flash && !*active {
                 // Wants the user's attention: lit until it is used.
-                theme::rounded(p, rect, 4, theme::TASKBAR_FLASH);
-                p.fill(Rect::new(rect.left + 4, rect.bottom - 2, rect.right - 4, rect.bottom), theme::TASKBAR_FLASH_LINE);
+                theme::rounded(p, rect, 4, theme::taskbar_flash());
+                p.fill(Rect::new(rect.left + 4, rect.bottom - 2, rect.right - 4, rect.bottom), theme::taskbar_flash_line());
             } else if *active {
-                theme::rounded(p, rect, 4, theme::TASKBAR_ACTIVE);
+                theme::rounded(p, rect, 4, theme::taskbar_active());
                 // The window in use: an accent line under its button.
                 let mid = rect.left + rect.width() / 2;
                 p.fill(
                     Rect::new(mid - 8, rect.bottom - 2, mid + 8, rect.bottom),
-                    theme::ACCENT,
+                    theme::accent(),
                 );
             } else {
                 // Running, not in use: a short grey line.
                 let mid = rect.left + rect.width() / 2;
                 p.fill(
                     Rect::new(mid - 3, rect.bottom - 2, mid + 3, rect.bottom),
-                    theme::TEXT_DISABLED,
+                    theme::text_disabled(),
                 );
             }
             icons::draw(
@@ -5851,7 +5858,7 @@ impl Shell {
                     rect.left + 29,
                     rect.top + (rect.height() - 13) / 2,
                     &fit(label, rect.width() - 36),
-                    if *active { theme::TEXT } else { theme::TEXT_DIM },
+                    if *active { theme::text() } else { theme::text_dim() },
                     false,
                 );
             });
@@ -5890,24 +5897,24 @@ impl Shell {
         let (left, top, right) = Self::chooser_area(dialog);
         for (index, (row, choice)) in chooser.rows(left, top, right).into_iter().zip(&chooser.choices).enumerate() {
             if index == chooser.selected {
-                theme::rounded(p, row.inflate(0, -2), 4, theme::SELECTION);
+                theme::rounded(p, row.inflate(0, -2), 4, theme::selection());
             }
             let program = parse_path(&crate::win32::assoc::split_command(&choice.command).0);
             let icon = self.icon_for(&program, false, 32, 0).0;
             icons::draw(p, &icon, row.left + 6, row.top + (row.height() - 32) / 2, 32, false);
             with_clip(p, row.inflate(-2, 0), |p| {
-                p.utext(row.left + 48, row.top + (row.height() - 13) / 2, &choice.name, theme::TEXT, index == chooser.selected);
+                p.utext(row.left + 48, row.top + (row.height() - 13) / 2, &choice.name, theme::text(), index == chooser.selected);
             });
         }
         let check = chooser.always_rect(left, top, right);
         let tick = Rect::sized(check.left, check.top + (check.height() - 14) / 2, 14, 14);
         if chooser.always {
-            theme::rounded(p, tick, 3, theme::ACCENT_STRONG);
+            theme::rounded(p, tick, 3, theme::accent_strong());
             p.utext(tick.left + 3, tick.top, "x", 0xFFFFFF, true);
         } else {
-            theme::rounded_box(p, tick, 3, theme::WELL, theme::BORDER);
+            theme::rounded_box(p, tick, 3, theme::well(), theme::border());
         }
-        p.umnemonic(tick.right + 8, check.top + (check.height() - 13) / 2, &chooser.always_label(), theme::TEXT);
+        p.umnemonic(tick.right + 8, check.top + (check.height() - 13) / 2, &chooser.always_label(), theme::text());
     }
 
     fn paint_dialog(&self, p: &mut Painter<'_>, dialog: &Dialog) {
@@ -5928,20 +5935,20 @@ impl Shell {
             // A prompt's first line is its headline; the program's name
             // and path are quieter.
             let (color, bold) = match (prompt, index) {
-                (true, 0) => (theme::TEXT, true),
-                (true, _) if line.starts_with("Name: ") || line.starts_with("Path: ") => (theme::TEXT_DIM, false),
-                _ => (theme::TEXT, false),
+                (true, 0) => (theme::text(), true),
+                (true, _) if line.starts_with("Name: ") || line.starts_with("Path: ") => (theme::text_dim(), false),
+                _ => (theme::text(), false),
             };
             p.utext(r.left + 16, y, line, color, bold);
             y += 15;
         }
         if prompt {
             // The accent bar of a security question.
-            p.fill(Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 6, r.bottom - 3), theme::ACCENT);
+            p.fill(Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 6, r.bottom - 3), theme::accent());
         }
         if let DialogKind::Run(run) = &dialog.kind {
             let rect = Self::dialog_edit_rect(dialog);
-            p.umnemonic(r.left + 16, rect.top + 4, "&Open:", theme::TEXT);
+            p.umnemonic(r.left + 16, rect.top + 4, "&Open:", theme::text());
             paint_edit_box(p, rect, &run.edit, false);
         }
         if let DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } = &dialog.kind {
@@ -5962,16 +5969,16 @@ impl Shell {
             let waiting = matches!(&dialog.kind, DialogKind::Conflict(ask) if button == DialogButton::Ok && !ask.can_continue());
             let default = index == 0 && !matches!(&dialog.kind, DialogKind::Conflict(ask) if ask.compare.is_none());
             let (fill, text) = if waiting {
-                (theme::RAISED, theme::TEXT_DISABLED)
+                (theme::raised(), theme::text_disabled())
             } else if default {
-                (theme::ACCENT_STRONG, 0xFFFFFF)
+                (theme::accent_strong(), 0xFFFFFF)
             } else {
-                (theme::RAISED, theme::TEXT)
+                (theme::raised(), theme::text())
             };
             if default && !waiting {
                 theme::rounded(p, rect, 4, fill);
             } else {
-                theme::rounded_box(p, rect, 4, fill, theme::BORDER);
+                theme::rounded_box(p, rect, 4, fill, theme::border());
             }
             let width = glyphs::mnemonic_width(label);
             let mut x = rect.left + (rect.width() - width) / 2;
@@ -5986,13 +5993,13 @@ impl Shell {
             let rows = Self::run_list_rects(dialog);
             if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
                 let frame = Rect::new(first.left, first.top - 1, first.right, last.bottom + 1);
-                theme::rounded_box(p, frame, 3, theme::RAISED, theme::BORDER);
+                theme::rounded_box(p, frame, 3, theme::raised(), theme::border());
                 for (index, (row, text)) in rows.iter().zip(&run.list).enumerate() {
                     if run.picked == Some(index) {
-                        p.fill(row.inflate(-1, 0), theme::SELECTION);
+                        p.fill(row.inflate(-1, 0), theme::selection());
                     }
                     with_clip(p, row.inflate(-2, 0), |p| {
-                        p.utext(row.left + 5, row.top + 2, text, theme::TEXT, false);
+                        p.utext(row.left + 5, row.top + 2, text, theme::text(), false);
                     });
                 }
             }
@@ -6004,8 +6011,8 @@ impl Shell {
 /// dots), the selection highlighted, the caret.
 fn paint_edit_box(p: &mut Painter<'_>, rect: Rect, edit: &Edit, border: bool) {
     let radius = if border { 2 } else { 3 };
-    theme::rounded_box(p, rect, radius, theme::WELL, theme::ACCENT);
-    with_clip(p, rect.inflate(-2, -1), |p| edit.paint(p, &Look::boxed(rect), theme::TEXT, true));
+    theme::rounded_box(p, rect, radius, theme::well(), theme::accent());
+    with_clip(p, rect.inflate(-2, -1), |p| edit.paint(p, &Look::boxed(rect), theme::text(), true));
 }
 
 #[cfg(test)]

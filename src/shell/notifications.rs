@@ -707,7 +707,7 @@ impl Shell {
     pub(super) fn paint_bell(&self, p: &mut Painter<'_>) {
         let Some(rect) = self.bell_rect() else { return };
         if self.notify.centre.is_some() {
-            theme::rounded(p, Rect::new(rect.left + 2, rect.top + 1, rect.right - 2, rect.bottom - 1), 4, theme::MENU_HOT);
+            theme::rounded(p, Rect::new(rect.left + 2, rect.top + 1, rect.right - 2, rect.bottom - 1), 4, theme::menu_hot());
         }
         let quiet = self.notify.quiet.is_some();
         let (x, y) = (rect.left + (rect.width() - 16) / 2 - 2, rect.top + (rect.height() - 16) / 2);
@@ -719,7 +719,7 @@ impl Shell {
             let label = if count > 99 { "99+".to_owned() } else { count.to_string() };
             let w = glyphs::width_sized(&label, true, 11) + 6;
             let badge = Rect::sized((x + 16 - w / 2).min(rect.right - w), rect.top, w.max(12), 12);
-            theme::rounded(p, badge, 6, theme::ACCENT_STRONG);
+            theme::rounded(p, badge, 6, theme::accent_strong());
             p.utext_sized(badge.left + (badge.width() - w + 6) / 2, badge.top, &label, 0xFFFFFF, true, 11);
         }
     }

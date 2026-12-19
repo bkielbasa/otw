@@ -311,10 +311,10 @@ impl Page {
     pub fn paint(&self, p: &mut Painter<'_>) {
         let r = self.rect;
         let s = Scale::NORMAL;
-        p.fill(r, theme::SURFACE);
+        p.fill(r, theme::surface());
         let (left, right) = (r.left + 18, r.right - 18);
-        p.utext(left, r.top + 14, "Keyboard", theme::TEXT, true);
-        p.utext(left, r.top + 32, &fit("Your keyboard layouts, and the keys that switch between them.", right - left), theme::TEXT_DIM, false);
+        p.utext(left, r.top + 14, "Keyboard", theme::text(), true);
+        p.utext(left, r.top + 32, &fit("Your keyboard layouts, and the keys that switch between them.", right - left), theme::text_dim(), false);
         let items = self.items();
         let focused = self.focus.ring.then_some(self.focus.id).flatten();
         let list = &self.prefs.layouts;
@@ -322,12 +322,12 @@ impl Page {
             let ir = item.rect;
             match item.id {
                 Part::Row(hkl) => {
-                    theme::rounded_box(p, ir, 6, theme::WELL, theme::BORDER);
+                    theme::rounded_box(p, ir, 6, theme::well(), theme::border());
                     let room = Rect::new(ir.left, ir.top, ir.right - 220, ir.bottom);
                     layouts::paint_row(p, room, list, hkl, false, s);
                 }
                 Part::Other(hkl) => {
-                    theme::rounded_box(p, ir, 6, theme::WELL, theme::BORDER);
+                    theme::rounded_box(p, ir, 6, theme::well(), theme::border());
                     layouts::paint_row(p, ir, &[hkl], hkl, false, s);
                 }
                 Part::Up(_) | Part::Down(_) | Part::Remove(_) | Part::Add(_) | Part::Prev | Part::Next => {
@@ -343,12 +343,12 @@ impl Page {
                 }
                 Part::AltShift | Part::CtrlShift | Part::PerWindow => {
                     let words = ir.left - 10 - left;
-                    p.utext(left, ir.top + 5, &fit(&item.name, words), theme::TEXT, false);
+                    p.utext(left, ir.top + 5, &fit(&item.name, words), theme::text(), false);
                     panel::switch(p, ir, item.state == "On", true, &item.state, s);
                 }
                 Part::Text(_) => {
                     let heading = !item.name.ends_with('.');
-                    p.utext(ir.left, ir.top, &item.name, if heading { theme::TEXT } else { theme::TEXT_DIM }, heading);
+                    p.utext(ir.left, ir.top, &item.name, if heading { theme::text() } else { theme::text_dim() }, heading);
                 }
             }
         }
@@ -357,7 +357,7 @@ impl Page {
             let (first, rows, count) = (self.first_row(), self.visible_rows(), list.len());
             let y = r.top + LIST_TOP + rows as i32 * ROW_PITCH + 2;
             let note = format!("{}-{} of {count} (the wheel or the keyboard scrolls)", first + 1, first + rows);
-            p.utext(left, y, &fit(&note, right - left), theme::TEXT_DIM, false);
+            p.utext(left, y, &fit(&note, right - left), theme::text_dim(), false);
         }
         if let Some(item) = items.iter().find(|i| Some(i.id) == focused) {
             panel::ring(p, item.rect, s);
@@ -559,7 +559,7 @@ mod tests {
         let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
         page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
-        assert_eq!(surface.get(page.rect.left + 2, page.rect.bottom - 2), Some(theme::SURFACE));
+        assert_eq!(surface.get(page.rect.left + 2, page.rect.bottom - 2), Some(theme::surface()));
     }
 
     #[test]
@@ -570,6 +570,6 @@ mod tests {
         let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
         page.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0, mirror: None });
-        assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::SURFACE));
+        assert_eq!(surface.get(page.rect.left + 2, page.rect.top + 2), Some(theme::surface()));
     }
 }

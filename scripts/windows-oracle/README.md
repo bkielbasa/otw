@@ -71,6 +71,7 @@ compare with it.
 | `uspprobe.c` rounds `sj1002`, `sj1002b`, `sj1002c` | (#943) ScriptJustify (iDx 89 or 34, iMinKashida 1 or 7) with two diacritics before a KASHIDA, SEEN or SEEN_M glyph and another word's point right before them, whose taker is the first diacritic too: every class of the point, the diacritics and the letter, the glyphs before, and words after the letter with and without a point; each line in a child process as `sj945` | `crates/otw-win32-core/src/win32/testdata/justify1002-windows.txt` (the 8274 lines in which two points share a taker), replayed by `lpk::tests::two_points_with_one_taker_are_windows` |
 | `tthint966.py` (Python with fontTools, ctypes; no build) | the TrueType interpreter's arithmetic (#966): a font it builds, one glyph per probe whose program measures one thing (GETINFO's answers; SPVTL, SFVTL, SDPVTL and SPVFS's vectors; GC and MD along slanted vectors; MSIRP, SHPIX, MDRP, MIRP and ALIGNRP along a slanted freedom vector; IUP and IP at sizes where a unit is not a whole 64th; SHP, SHC and SHZ by a reference point's move; the halves of each rounding; ALIGNPTS, ISECT, twilight points, MIAP and the super roundings), and GGO_NATIVE's points of each. What it showed: a unit vector from two points is rounded to the nearest 2.14 and SPVFS's is taken as given; a projection rounds each product on its own, halves up; a move along a freedom vector divides by its product with the projection vector, x biased by half the product before a cut-off division, y to the nearest, SHP's to the nearest; where that product is one (SFVTPV, an axis on itself, a product under 1/16 made one) the distance is multiplied instead; IUP interpolates in font units with one rounded division; ALIGNPTS gives the first point the half rounded down; GETINFO's version is 42 | `crates/otw-win32-core/src/win32/tthint/testdata/tthint966-windows.txt`, replayed by `tthint::windows_tests` |
 | `selawik966.py` (Python, ctypes; no build) | `fonts/selawk.ttf`, a font without instructions, at the heights where OTW's boxes were a pixel off (cells of 16 and 20, ems of 24, 10, 12 and 9) in lfQuality 3 and 4: TEXTMETRIC, GGO_METRICS, GGO_NATIVE and GGO_BITMAP of U+0021..U+007E (#966). What it showed: the outline is drawn at the em rounded to a whole pixel (12 for the cell of 16, whose widths are at 12.03), each point to the nearest 64th, halves up, a composite's components each scaled on their own before their transform and offset (a mirrored `)` is not `(`'s points mirrored and then rounded); lfQuality 4 gives the same outlines | `crates/otw-win32-core/src/win32/ttfont/testdata/selawik966-windows.txt` (the `font`, `m`, `b` lines and lfQuality 3's `o` lines in 64ths), compared by `ttfont/ink_tests.rs` |
+| `theme552.c` | the light and dark themes as programs see them (#552): the values under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` (names, types, data), what a Unicode and an ANSI top-level window get after a program writes `AppsUseLightTheme` and `SystemUsesLightTheme` and when `WM_SETTINGCHANGE` "ImmersiveColorSet" is broadcast with SendMessageTimeoutW, SendMessageTimeoutA and SendNotifyMessageW, and uxtheme's ShouldAppsUseDarkMode (ordinal 132) before and after | `crates/otw-win32-core/src/win32/testdata/theme552-windows.txt` (Server 2022), replayed by `theme::tests::the_values_and_the_message_are_windows` |
 
 Runs 50471923468 (2026-12-19, Windows Server 2025 and 2022, branch
 `ci-904`; the same on both but one pixel of DejaVu Sans' `v` at 16) and
@@ -1685,3 +1686,23 @@ UI's widths (one wider for "maximum"). What it settled:
   before. Version 6 sends the same, and when an item's text changes it
   first sends a series with an empty rectangle for that item (to measure
   it) before painting.
+
+`theme552.c` (run 50509463777, 2026-12-19, Windows Server 2022 and
+Server 2025, a workflow of its own on branch `ci-552`, `cl /nologo /W3
+theme552.c user32.lib advapi32.lib`): #552. The Server 2022 output is
+kept. What it settled:
+
+* `AppsUseLightTheme` and `SystemUsesLightTheme` are REG_DWORDs (1
+  light, 0 dark) beside `ColorPrevalence` and `EnableTransparency`; the
+  runners have apps light and the system dark (2022) or both light
+  (2025).
+* On Server 2022 a program's write of either value alone is followed
+  within the 3 s waited by WM_SETTINGCHANGE (wParam 0, lParam
+  "ImmersiveColorSet", two or three times) and
+  WM_DWMCOLORIZATIONCOLORCHANGED to every top-level window, and
+  ShouldAppsUseDarkMode answers the new value. Server 2025's runner
+  (no shell watching the key) sends nothing on a write.
+* A broadcast of the message reaches a Unicode and an ANSI window alike
+  with the text (converted for the ANSI one), from SendMessageTimeoutW,
+  SendMessageTimeoutA and SendNotifyMessageW.
+
