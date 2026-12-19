@@ -690,14 +690,14 @@ impl Viewer {
     pub fn paint(&self, p: &mut Painter<'_>, active: bool) {
         let s = self.scale;
         let r = self.rect;
-        theme::rounded_box(p, r, s.px(8), panel::FACE, if active { theme::ACCENT } else { theme::BORDER });
+        theme::rounded_box(p, r, s.px(8), theme::surface(), if active { theme::accent() } else { theme::border() });
         let items = self.items();
         let cap = self.caption_rect();
         let close_left = items.iter().find(|i| i.id == Part::Close).map_or(cap.right, |i| i.rect.left);
         let title = panel::fit(&self.title(), close_left - cap.left - s.px(20), true, TEXT, s);
-        panel::text_in(p, cap, cap.left + s.px(12), &title, if active { theme::TEXT } else { panel::DIM }, true, s);
+        panel::text_in(p, cap, cap.left + s.px(12), &title, if active { theme::text() } else { theme::text_secondary() }, true, s);
         let canvas = self.canvas();
-        p.fill(canvas, theme::WELL);
+        p.fill(canvas, theme::well());
         let clip = p.clip.clone();
         p.clip = clip.intersect_rect(&p.device(canvas));
         self.paint_picture(p);
@@ -707,7 +707,7 @@ impl Viewer {
         }
         let row = self.status_row();
         let line = self.message.clone().unwrap_or_else(|| self.status());
-        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&line, row.width() - s.px(PAD * 3), false, TEXT, s), if self.message.is_some() { theme::TEXT } else { panel::DIM }, false, s);
+        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&line, row.width() - s.px(PAD * 3), false, TEXT, s), if self.message.is_some() { theme::text() } else { theme::text_secondary() }, false, s);
         if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
             panel::ring(p, item.rect, s);
         } else if self.canvas_ring && self.focus.id.is_none() && active {
@@ -722,7 +722,7 @@ impl Viewer {
             let c = self.canvas();
             let text = panel::fit(words, c.width() - s.px(32), false, TEXT, s);
             let w = panel::width(&text, false, TEXT, s);
-            panel::text_in(p, c, c.left + (c.width() - w) / 2, &text, panel::DIM, false, s);
+            panel::text_in(p, c, c.left + (c.width() - w) / 2, &text, theme::text_secondary(), false, s);
             return;
         };
         let view = self.view();
@@ -753,7 +753,7 @@ impl Viewer {
                 }
             }
         }
-        p.outline(view.inflate(1, 1), theme::BORDER);
+        p.outline(view.inflate(1, 1), theme::border());
     }
 
     fn paint_item(&self, p: &mut Painter<'_>, item: &Item<Part>) {
@@ -761,17 +761,17 @@ impl Viewer {
         let hot = self.hot == Some(item.id) && item.enabled;
         match item.id {
             Part::Close => super::banner::paint_close(p, item.rect, hot, s),
-            Part::ZoomLevel => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::TEXT, false, s),
+            Part::ZoomLevel => panel::text_in(p, item.rect, item.rect.left + s.px(4), &item.name, theme::text(), false, s),
             part => {
                 let on = part == Part::Fit && self.zoom == Zoom::Fit;
                 panel::face(p, item.rect, on, hot, s);
-                let colour = if !item.enabled { theme::TEXT_DISABLED } else if on { panel::ON_TEXT } else { theme::TEXT };
+                let colour = if !item.enabled { theme::text_disabled() } else if on { theme::on_accent() } else { theme::text() };
                 let (label, key) = part.label();
                 let x = item.rect.left + s.px(10);
                 panel::text_in(p, item.rect, x, label, colour, false, s);
                 if self.tier() == 0 {
                     let x = x + panel::width(label, false, TEXT, s) + s.px(8);
-                    panel::text_in(p, item.rect, x, key, if on { 0xD8E4FF } else { panel::DIM }, false, s);
+                    panel::text_in(p, item.rect, x, key, if on { 0xD8E4FF } else { theme::text_secondary() }, false, s);
                 }
             }
         }

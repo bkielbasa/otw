@@ -2601,7 +2601,7 @@ impl Editor {
             let (bw, bh) = text_size(text, *size);
             let (l, t) = self.to_screen(*at);
             let (r, b) = self.to_screen((at.0 + bw, at.1 + bh));
-            p.outline(Rect::new(l, t, r.max(l + 1), b.max(t + 1)).inflate(s.px(3), s.px(2)), theme::ACCENT);
+            p.outline(Rect::new(l, t, r.max(l + 1), b.max(t + 1)).inflate(s.px(3), s.px(2)), theme::accent());
         }
         // The mark the eraser's keys picked.
         if let Some(r) = self.pick.filter(|_| self.prefs.tool == Tool::Eraser).and_then(|id| self.doc.shown().into_iter().find(|(i, _)| *i == id)).map(|(_, r)| r) {
@@ -2609,7 +2609,7 @@ impl Editor {
             let (rr, b) = self.to_screen((r.right, r.bottom));
             let screen = Rect::new(l, t, rr.max(l + 1), b.max(t + 1));
             p.outline(screen.inflate(2, 2), 0xFFFFFF);
-            p.outline(screen.inflate(3, 3), panel::ERROR);
+            p.outline(screen.inflate(3, 3), theme::error());
             p.outline(screen.inflate(4, 4), 0x000000);
         }
     }
