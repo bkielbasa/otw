@@ -129,9 +129,15 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     let shots = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let shot = |name: &str| shots.join(format!("ilspy-{name}.ppm"));
-    // The window is at (10, 10), 750 by 550 (ILSpy's first start); its
-    // assembly list is the runtime's eight assemblies, System.Private.Uri
-    // second, System.Linq third, WindowsBase sixth. A first click into the
+    // The window is at (10, 10), 750 by 550 (ILSpy's first start). Its
+    // frame is Windows' 8 with a caption of 23 (#896, measured on Windows
+    // Server 2022 and 2025, windows-oracle run 50521084241), so its
+    // client area, where every point below is, starts at (18, 41), and
+    // of the frame only the top and the one pixel next to the client area
+    // show: the desktop shows through the left, right and bottom 7 (#1070:
+    // the points were 4 to the left and up before, at OTW's old frame of
+    // 4). Its assembly list is the runtime's eight assemblies,
+    // System.Private.Uri second, System.Linq third, WindowsBase sixth. A first click into the
     // list (on WindowsBase) only makes its pane the active one, as on
     // Windows (#467): with nothing selected yet (a first start shows the
     // About page), ILSpy 9.1's AssemblyListPane focuses itself as its pane
@@ -183,16 +189,16 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // taken at once and the checks fail, the step named in the log,
     // rather than every later step waiting out its own deadline.
     let steps: [(&str, &str); 10] = [
-        ("f ILSpy 900; p 330 115 400 415 FFFFE1 124500 900; p 330 115 400 415 <300 3000 300; p 60 115 260 130 <300 1000 300; p 330 95 30 15 007ACC 200 300", "main"),
-        ("m 100 207; d; u; p 25 95 55 15 007ACC 400 300", "active"),
-        ("m 30 156; d; u; c 40 165 280 135 1500 300", "expand"),
-        ("m 100 156; d; u; p 60 150 210 13 3399FF 1000 300; p 330 115 400 415 000080 20 600", "select"),
-        ("k 40; p 80 166 55 14 3399FF 300 300; k 39; c 60 180 250 170 1500 300; p 328 115 120 14 <450 100 600", "keys"),
-        ("m 500 400; d; u; p 330 95 150 15 007ACC 200 300", "editor"),
-        ("m 100 139; d; u; p 25 95 55 15 007ACC 400 300; p 60 133 210 13 3399FF 1000 300; p 330 115 400 415 000080 20 600", "reselect"),
-        ("m 30 41; d; u; c 15 52 275 220 10000 300", "menu"),
-        ("k 27; c 15 52 275 220 10000 300", "closed"),
-        ("m 630 70; d; u; c 328 92 420 220 20000 300; m 450 124; d; u; k 85 U; k 82 r; k 73 i; p 346 117 4 16 <300 3 300; p 330 162 400 150 <300 800 600", "search"),
+        ("f ILSpy 900; p 334 119 400 415 FFFFE1 124500 900; p 334 119 400 415 <300 3000 300; p 64 119 260 130 <300 1000 300; p 334 99 30 15 007ACC 200 300", "main"),
+        ("m 104 211; d; u; p 29 99 55 15 007ACC 400 300", "active"),
+        ("m 34 160; d; u; c 44 169 280 135 1500 300", "expand"),
+        ("m 104 160; d; u; p 64 154 210 13 3399FF 1000 300; p 334 119 400 415 000080 20 600", "select"),
+        ("k 40; p 84 170 55 14 3399FF 300 300; k 39; c 64 184 250 170 1500 300; p 332 119 120 14 <450 100 600", "keys"),
+        ("m 504 404; d; u; p 334 99 150 15 007ACC 200 300", "editor"),
+        ("m 104 143; d; u; p 29 99 55 15 007ACC 400 300; p 64 137 210 13 3399FF 1000 300; p 334 119 400 415 000080 20 600", "reselect"),
+        ("m 34 45; d; u; c 19 56 275 220 10000 300", "menu"),
+        ("k 27; c 19 56 275 220 10000 300", "closed"),
+        ("m 634 74; d; u; c 332 96 420 220 20000 300; m 454 128; d; u; k 85 U; k 82 r; k 73 i; p 350 121 4 16 <300 3 300; p 334 166 400 150 <300 800 600", "search"),
     ];
     for (_, name) in steps {
         let _ = fs::remove_file(shot(name));
@@ -245,12 +251,14 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     let (menu, closed, search) = (read("menu"), read("closed"), read("search"));
 
     // The main window, drawn: its tree's text, and the about page's
-    // (dark text on the Light theme's text view).
-    let window = area(&main, [10, 10, 750, 550]);
+    // (dark text on the Light theme's text view). What shows of it is
+    // (17, 10) to (753, 553): its frame's invisible 7 at the left, right
+    // and bottom are the desktop's, as on Windows (#896, #1070).
+    let window = area(&main, [17, 10, 736, 543]);
     assert!(count(&window, |p| p != DESKTOP) > window.len() * 99 / 100, "the window covers its place");
-    let tree = [60, 115, 260, 130];
+    let tree = [64, 119, 260, 130];
     assert!(count(&area(&main, tree), |p| brightness(p) < 300) > 1000, "the assemblies' names");
-    let text_view = [330, 115, 400, 415];
+    let text_view = [334, 119, 400, 415];
     // The Light theme fills the text view with SystemColors.InfoColor,
     // the system's tooltip colour (COLOR_INFOBK): Windows' pale yellow,
     // not OTW's dark tooltip grey (#469).
@@ -262,14 +270,14 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // A click in the list: its pane's caption takes the active colour
     // (from the About page's tab).
     const ACTIVE: u32 = 0x007ACC;
-    let (caption, tab) = ([25, 95, 55, 15], [330, 95, 30, 15]);
+    let (caption, tab) = ([29, 99, 55, 15], [334, 99, 30, 15]);
     assert!(count(&area(&main, caption), |p| p == ACTIVE) < 50 && count(&area(&main, tab), |p| p == ACTIVE) > 200, "the About tab active");
     assert!(count(&area(&active, caption), |p| p == ACTIVE) > 400 && count(&area(&active, tab), |p| p == ACTIVE) < 50, "the Assemblies pane active");
     // A click on System.Linq's expander: its children under it.
-    let children = [40, 165, 280, 135];
+    let children = [44, 169, 280, 135];
     assert!(changed(&area(&active, children), &area(&expand, children)) > 1500, "System.Linq's children");
     // A click on System.Linq: selected, and decompiled into the text view.
-    let linq_row = [60, 150, 210, 13];
+    let linq_row = [64, 154, 210, 13];
     assert!(count(&area(&expand, linq_row), |p| p == SELECTED) < 50, "nothing selected yet");
     assert!(count(&area(&select, linq_row), |p| p == SELECTED) > 1000, "System.Linq selected");
     assert!(changed(&area(&expand, text_view), &area(&select, text_view)) > 5000, "System.Linq decompiled");
@@ -278,38 +286,38 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     const KEYWORD: u32 = 0x000080;
     assert!(count(&area(&select, text_view), |p| p == KEYWORD) >= 20, "System.Linq's decompiled code shown");
     // Down: its first child (Metadata) selected; Right: expanded.
-    let metadata_row = [80, 166, 55, 14];
+    let metadata_row = [84, 170, 55, 14];
     assert!(count(&area(&keys, linq_row), |p| p == SELECTED) < 50, "System.Linq no longer selected");
     assert!(count(&area(&keys, metadata_row), |p| p == SELECTED) > 300, "Metadata selected");
-    let below = [60, 180, 250, 170];
+    let below = [64, 184, 250, 170];
     assert!(changed(&area(&select, below), &area(&keys, below)) > 1500, "Metadata's children");
-    let first_line = [328, 115, 120, 14];
+    let first_line = [332, 119, 120, 14];
     assert!(count(&area(&keys, first_line), |p| brightness(p) < 450) > 100, "Metadata's page shown");
     assert!(count(&area(&keys, text_view), |p| p == KEYWORD) < 5, "System.Linq's code gone");
     // A click into the text view: its tab active, the Assemblies pane not.
-    let decompiled_tab = [330, 95, 150, 15];
+    let decompiled_tab = [334, 99, 150, 15];
     assert!(count(&area(&editor, caption), |p| p == ACTIVE) < 50 && count(&area(&editor, decompiled_tab), |p| p == ACTIVE) > 200, "the text view's tab active");
     // One click on System.Private.Uri: the pane active again, the row
     // selected and decompiled.
-    let uri_row = [60, 133, 210, 13];
+    let uri_row = [64, 137, 210, 13];
     assert!(count(&area(&editor, uri_row), |p| p == SELECTED) < 50, "System.Private.Uri not selected yet");
     assert!(count(&area(&reselect, caption), |p| p == ACTIVE) > 400, "the Assemblies pane active again");
     assert!(count(&area(&reselect, uri_row), |p| p == SELECTED) > 1000, "System.Private.Uri selected with one click");
     assert!(changed(&area(&editor, text_view), &area(&reselect, text_view)) > 5000, "System.Private.Uri decompiled");
     assert!(count(&area(&reselect, text_view), |p| p == KEYWORD) >= 20, "System.Private.Uri's decompiled code shown, not Metadata's page");
     // The File menu, open and closed.
-    let file_menu = [15, 52, 275, 220];
+    let file_menu = [19, 56, 275, 220];
     assert!(changed(&area(&reselect, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
     assert!(changed(&area(&menu, file_menu), &area(&closed, file_menu)) > 10000, "the File menu closed");
     // The search pane, with what was typed found.
-    let pane = [328, 92, 420, 220];
+    let pane = [332, 96, 420, 220];
     assert!(changed(&area(&closed, pane), &area(&search, pane)) > 20000, "the search pane");
-    let box_text = [332, 117, 220, 16];
+    let box_text = [336, 121, 220, 16];
     assert!(count(&area(&search, box_text), |p| brightness(p) < 450) > 20, "\"Uri\" in the search box");
     // Its last letter, black: not the watermark's grey, not "U" alone.
-    let last_letter = [346, 117, 4, 16];
+    let last_letter = [350, 121, 4, 16];
     assert!(count(&area(&search, last_letter), |p| brightness(p) < 300) >= 3, "the \"i\" of \"Uri\" in the search box");
-    let results = [330, 162, 400, 150];
+    let results = [334, 166, 400, 150];
     assert!(count(&area(&search, results), |p| brightness(p) < 300) > 800, "the search's results");
     let _ = fs::remove_dir_all(&drive);
 }

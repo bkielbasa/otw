@@ -462,6 +462,25 @@ fn the_frame_shows_one_pixel_and_the_desktop_through_the_rest() {
     assert_eq!(shown_bounds(child.shared.borrow().gui.window(HWND).unwrap()), Rect::new(0, 0, 200, 100));
 }
 
+/// #1070: a program that places its window by its window rectangle, as
+/// WPF does with Window.Left/Top/Width/Height (ILSpy's first start: 10,10,
+/// 750 by 550), has its client area 8 right and 31 down of it, and shows
+/// from 17,10 to 753,553: the desktop shows through the frame's invisible
+/// 7 at the left, right and bottom (frame896-windows.txt's 8,31 client
+/// origin and 7 0 193 93 shown part of a WS_OVERLAPPEDWINDOW). Before
+/// #896 the client area was at 14,37 and the window showed whole.
+#[test]
+fn a_window_placed_by_its_rectangle_has_its_client_area_inside_windows_frame() {
+    let ctx = ApiContext::default();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.screen = (1024, 768);
+    shared.gui.windows.push(GuestWindow { x: 10, y: 10, width: 750, height: 550, ..window(WS_OVERLAPPEDWINDOW, 0) });
+    assert_eq!(client_screen_origin(&shared.gui, HWND), (18, 41));
+    let w = shared.gui.window(HWND).unwrap();
+    assert_eq!(client_size(w), (734, 511));
+    assert_eq!(shown_rects(w, 750, 550), [Rect::new(17, 10, 753, 553)]);
+}
+
 /// The help button (WS_EX_CONTEXTHELP), and a dialog frame's caption
 /// without an icon unless it was given one (#896).
 #[test]
