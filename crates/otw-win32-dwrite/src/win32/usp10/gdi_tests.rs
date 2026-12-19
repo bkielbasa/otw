@@ -2353,3 +2353,80 @@ fn usp_guest_ssa_metafile_records_exttextoutw() {
     }
     assert!(texts >= 1, "SSA_METAFILE records ExtTextOutW: {texts} records in {size} bytes");
 }
+
+/// SCRIPT_STATE's fGcpClusters changes nothing in ScriptShape (#812).
+/// Windows Server 2025 10.0.26100.34034 (run 50468559694, uspprobe's
+/// `gcpshape` lines in `testdata/state-windows.txt`) shaped each item of
+/// Hebrew with points and Arabic with lam-alef and harakat in DejaVu
+/// Sans with the flag off and on, in visual and in logical order: the
+/// glyphs, the clusters (pwLogClust) and the SCRIPT_VISATTRs are the
+/// same both ways (as are ScriptPlace's advances and offsets and
+/// ScriptCPtoX, and ScriptShapeOpenType's; in Tahoma, Liberation Sans
+/// and on the System font too), and they are Uniscribe's own clusters,
+/// not GetCharacterPlacementW's lpOrder: lam, fatha, alef is clusters
+/// 1 1 1 where GCP_REORDER's lpOrder is 1 0 0. So the flag is read and
+/// ignored; here each of Windows' answers is OTW's, with the flag and
+/// without.
+#[test]
+fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let Some(hdc) = dc_with(&ctx, &mut memory, "DejaVu Sans", 24) else { return };
+    let numbers = |s: &str| s.split(' ').filter(|v| !v.is_empty()).map(|v| v.parse::<u16>().unwrap()).collect::<Vec<u16>>();
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    // Each (text, level, logical order)'s answer without the flag.
+    let mut plain: Vec<(String, (Vec<u16>, Vec<u16>, Vec<u16>))> = Vec::new();
+    for line in include_str!("testdata/state-windows.txt").lines() {
+        let Some(rest) = line.strip_prefix("gcpshape DejaVu Sans ") else { continue };
+        // "NAME level 0 item 0 (HEX) rtl 1 gcp 1 logical 0 ScriptShape hr=00000000 glyphs .. clusterstart .. diacritic .. zerowidth .. justification .. clusters .. place .."
+        let (name, rest) = rest.split_once(" (").unwrap();
+        let (text, rest) = rest.split_once(") ").unwrap();
+        let Some((how, rest)) = rest.split_once(" ScriptShape hr=00000000 glyphs") else { continue };
+        let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+        // The flag is of Arabic and Hebrew items.
+        if !text.iter().all(|&u| u == 0x20 || (0x590..=0x6FF).contains(&u)) || (0x660..=0x669).contains(&text[0]) {
+            continue;
+        }
+        let flags = numbers(&how.replace("rtl", "").replace("gcp", "").replace("logical", ""));
+        let (rtl, gcp, logical) = (flags[0] != 0, flags[1] != 0, flags[2] != 0);
+        let (glyphs, rest) = rest.split_once(" clusterstart").unwrap();
+        let (starts, rest) = rest.split_once(" diacritic").unwrap();
+        let (diacritics, rest) = rest.split_once(" zerowidth").unwrap();
+        let (zero, rest) = rest.split_once(" justification").unwrap();
+        let (_, rest) = rest.split_once(" clusters").unwrap();
+        let (clusters, _) = rest.split_once(" place").unwrap();
+        let attrs: Vec<u16> = numbers(starts).iter().zip(numbers(diacritics)).zip(numbers(zero)).map(|((&s, d), z)| s << 4 | d << 5 | z << 6).collect();
+        let expected = (numbers(glyphs), numbers(clusters), attrs);
+        // The item's analysis, with the flag in its state or not.
+        let items = itemize_with(&text, &Controls { control: Some(0), state: Some(u16::from(gcp) << 12) });
+        assert_eq!(items[0].analysis.rtl(), rtl, "{name}");
+        let analysis = items[0].analysis.0 | u32::from(logical) << 14;
+        assert_eq!(analysis & 1 << 28 != 0, gcp, "{name}");
+        let _ = memory.write_bytes(0x1000, &text.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<u8>>());
+        let _ = memory.write_u32(0x2200, 0);
+        let _ = memory.write_u32(0x2004, analysis);
+        let hr = usp(&ctx, &mut memory, "ScriptShape", &[hdc, 0x2200, 0x1000, text.len() as u32, 64, 0x2004, 0x5000, 0x5200, 0x5400, 0x5600]);
+        assert_eq!(hr, S_OK, "{name}");
+        let count = memory.read_u32(0x5600).unwrap();
+        let words = |memory: &mut Sparse, at: u32, n: u32| -> Vec<u16> { memory.read_bytes(at, n as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+        let got = (words(&mut memory, 0x5000, count), words(&mut memory, 0x5200, text.len() as u32), words(&mut memory, 0x5400, count).iter().map(|a| a & 0x70).collect::<Vec<u16>>());
+        // Not the flag's matter and not OTW's yet (#913, split from
+        // #812): a mark after a lam-alef is of the ligature's cluster on
+        // Windows, and a mark alone is shaped on a dotted circle.
+        let other = ["lam alef fatha ", "lam alef shadda fatha ", "fatha ", "sheva "].iter().any(|n| name.starts_with(n));
+        if !other {
+            checked += 1;
+            if got != expected {
+                wrong.push(format!("{name} ({how}): {got:?}, Windows {expected:?}"));
+            }
+        }
+        let key = format!("{name} {text:x?} {logical}");
+        match plain.iter().find(|(k, _)| *k == key) {
+            Some((_, without)) if gcp => assert_eq!(&got, without, "{name}: the flag changes nothing"),
+            None if !gcp => plain.push((key, got)),
+            _ => {}
+        }
+    }
+    assert!(checked >= 100, "{checked}");
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+}

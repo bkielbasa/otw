@@ -577,6 +577,57 @@ fn the_item_chain_on_a_raster_font_uses_its_characters() {
     assert_eq!(memory.read_u32(0x900), Some(16), "the System font's cell");
 }
 
+// ── #812: SCRIPT_STATE's fGcpClusters ──
+
+/// The SCRIPT_STATE each item carries (#812): ScriptItemize with each
+/// flag of the state alone, as Windows answered (run 50469329291,
+/// uspprobe's `stateitems` lines in `testdata/state-windows.txt`). The
+/// items of text with levels (a right-to-left paragraph, or Hebrew or
+/// Arabic in it) have the flag, fGcpClusters like the others; text all
+/// left to right at level 0 has items of state 0, but for
+/// fDigitSubstitute. fGcpClusters changes no item.
+#[test]
+fn each_item_carries_the_states_flags_as_on_windows() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in include_str!("testdata/state-windows.txt").lines() {
+        let Some(rest) = line.strip_prefix("stateitems ") else { continue };
+        // "NAME (HEX) level 1 fGcpClusters state 1001 ScriptItemize: hr=00000000 [0 script 24 rtl 1 layoutrtl 1 state 1001] ..."
+        let (name, rest) = rest.split_once(" (").unwrap();
+        let (text, rest) = rest.split_once(") ").unwrap();
+        let (how, items) = rest.split_once(" ScriptItemize: hr=00000000").unwrap();
+        let word = u16::from_str_radix(how.rsplit(' ').next().unwrap(), 16).unwrap();
+        let text: Vec<u16> = text.split(' ').map(|h| u16::from_str_radix(h, 16).unwrap()).collect();
+        let expected: Vec<(usize, bool, bool, u16)> = items
+            .split('[')
+            .skip(1)
+            .map(|item| {
+                let v: Vec<&str> = item.trim().trim_end_matches(']').split(' ').collect();
+                (v[0].parse().unwrap(), v[4] == "1", v[6] == "1", u16::from_str_radix(v[8], 16).unwrap())
+            })
+            .collect();
+        let got: Vec<(usize, bool, bool, u16)> =
+            itemize_with(&text, &Controls { control: Some(0), state: Some(word) }).into_iter().map(|it| (it.pos, it.analysis.rtl(), it.analysis.layout_rtl(), (it.analysis.0 >> 16) as u16)).collect();
+        // Not the flags' matter, and not OTW's yet (#914):
+        // European digits with fDigitSubstitute and no language are at
+        // level 2 on Windows, and a number under fOverrideDirection in
+        // a right-to-left paragraph lays out right to left.
+        if (how.contains("fDigitSubstitute") && how.contains("level 0") && text.contains(&0x31)) || (how.contains("fOverrideDirection") && how.contains("level 1") && name == "a 12") {
+            continue;
+        }
+        checked += 1;
+        if got != expected {
+            wrong.push(format!("{name} {how}: {got:x?}, Windows {expected:x?}"));
+        }
+    }
+    assert_eq!(checked, 159);
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
+    // The flag is the state's bit 12, an item's bit 28.
+    let items = itemize_with(&w("\u{5e9}\u{5b0}\u{5dc}"), &Controls { control: Some(0), state: Some(1 << 12) });
+    assert_eq!(items.len(), 1);
+    assert_ne!(items[0].analysis.0 & 1 << 28, 0);
+}
+
 // ── #806: paired brackets (UAX #9 N0, BD14-BD16) and fUseStandardBidi ──
 
 /// UAX #9's notation: capital letters are right-to-left (Hebrew letters

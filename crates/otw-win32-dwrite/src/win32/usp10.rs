@@ -1235,6 +1235,15 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>) -> V
     };
     let mut layout_rtl = false;
     // An item's analysis at character `at` of `script`.
+    // (The state's flags are the items' only when the text has levels:
+    // text all left to right in a left-to-right paragraph keeps
+    // fDigitSubstitute alone. Windows, #812, run 50469329291,
+    // `stateitems` lines: "abc", "a 12" and "a.b" at level 0 with
+    // fInhibitSymSwap, fCharShape, fInhibitLigate, fDisplayZWG,
+    // fArabicNumContext or fGcpClusters have items of state 0, with
+    // fDigitSubstitute of 0x100; at level 1, and beside Hebrew or
+    // Arabic at level 0, every item has the flag.)
+    let flags = if levels.is_some() { flags } else { flags & 1 << 24 };
     let make = |script: u16, at: usize, layout_rtl: bool| -> Analysis {
         let mut a = Analysis(default_analysis(script).0 | flags);
         if let Some(levels) = &levels {
@@ -3103,9 +3112,14 @@ fn script_itemize(memory: &mut dyn GuestMemory, a: &[u64], open_type: bool) -> u
 
 /// ScriptShape. SCRIPT_STATE's fGcpClusters ("generate the LogClust array
 /// the same way as GetCharacterPlacement does in Arabic and Hebrew
-/// Windows95") is read and changes nothing: neither Microsoft's
-/// documentation nor Wine (which ignores it) says how those clusters
-/// differ, and a guess would be worse than Uniscribe's own (#807).
+/// Windows95") is read and changes nothing, as on Windows (#812,
+/// measured on Windows Server 2025 10.0.26100.34034, run 50468559694:
+/// Hebrew with points and Arabic with lam-alef and harakat in four
+/// fonts shape, place and answer ScriptCPtoX the same with the flag and
+/// without, by ScriptShape and ScriptShapeOpenType, in visual and
+/// logical order; the clusters are Uniscribe's, not
+/// GetCharacterPlacementW's lpOrder). ScriptItemize copies the flag into
+/// its items like the state's others (`itemize_inner`).
 fn script_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     let (hdc, psc, chars, count, max_glyphs, psa, glyphs_at, clusters_at, visattrs_at, count_at) =
         (a[0] as u32, a[1], a[2], a[3] as u32 as i32, a[4] as u32 as i32, a[5], a[6], a[7], a[8], a[9]);
