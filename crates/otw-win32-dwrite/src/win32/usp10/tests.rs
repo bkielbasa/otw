@@ -76,6 +76,33 @@ fn the_paragraph_separator_is_a_control_item_at_the_paragraphs_level() {
     }
 }
 
+/// #948 (Windows, run 50498365137, `marks945` lines): a letter's Hebrew
+/// points in ScriptShape's order, and the pairs that put the second on
+/// a dotted circle; each character its own code as its glyph.
+#[test]
+fn hebrew_points_are_ordered_and_checked_as_on_windows() {
+    let shaped = |text: &str| -> (Vec<u16>, Vec<u16>) {
+        let units = w(text);
+        let logical = shape_logical_how(&units, Analysis::new(HEBREW, true, 1), 3, None, true, |_, code| LinkedGlyph { font: 0, glyph: code as u16, visible: true });
+        let clusters = logical.cluster_of.iter().map(|&c| c as u16).collect();
+        (logical.glyphs.iter().map(|g| g.glyph).collect(), clusters)
+    };
+    // Alef, sheva, dagesh: the dagesh first; holam after dagesh, before
+    // a vowel; ole after the vowel; etnahta and sheva kept.
+    assert_eq!(shaped("\u{5d0}\u{5b0}\u{5bc}").0, [0x5D0, 0x5BC, 0x5B0]);
+    assert_eq!(shaped("\u{5d1}\u{5b8}\u{5b9}\u{5bc}").0, [0x5D1, 0x5BC, 0x5B9, 0x5B8]);
+    assert_eq!(shaped("\u{5d1}\u{5ab}\u{5b0}").0, [0x5D1, 0x5B0, 0x5AB]);
+    assert_eq!(shaped("\u{5d1}\u{591}\u{5b0}").0, [0x5D1, 0x591, 0x5B0]);
+    // On a shin its dot goes first, whatever the order.
+    assert_eq!(shaped("\u{5e9}\u{5b8}\u{5bc}\u{5c1}").0, [0x5E9, 0x5C1, 0x5BC, 0x5B8]);
+    // A hataf after a vowel and a shin dot on a bet are on circles, and
+    // so is every point after that dot; sheva with hiriq is a pair.
+    assert_eq!(shaped("\u{5d1}\u{5b4}\u{5b1}"), (vec![0x5D1, 0x5B4, 0x25CC, 0x5B1], vec![0, 0, 2]));
+    assert_eq!(shaped("\u{5d1}\u{5c1}\u{5bc}"), (vec![0x5D1, 0x25CC, 0x5C1, 0x25CC, 0x5BC], vec![0, 1, 3]));
+    assert_eq!(shaped("\u{5d1}\u{5b0}\u{5b4}").0, [0x5D1, 0x5B0, 0x5B4]);
+    assert_eq!(shaped("\u{5d1}\u{5b9}\u{5ba}").0, [0x5D1, 0x5B9, 0x25CC, 0x5BA]);
+}
+
 #[test]
 fn a_combining_mark_and_a_joiner_join_their_neighbours() {
     // (The letters after the mark are the next item: #868.)

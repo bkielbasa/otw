@@ -2430,7 +2430,10 @@ fn gcp_clusters_changes_nothing_in_script_shape_as_on_windows() {
 /// a ligature is of the ligature's cluster (#913): every Arabic,
 /// Hebrew and Thai (#950) item of uspprobe's `circle9` lines (Windows Server 2025
 /// 10.0.26100.34034, run 50482272516, `testdata/circle913-windows.txt`)
-/// in DejaVu Sans and Liberation Sans, in visual and in logical order:
+/// and the Hebrew points of its `marks945` and `fonts945` lines (#948,
+/// run 50498365137, `testdata/hebrew948-windows.txt`: their order and
+/// which pairs take a circle) in DejaVu Sans and Liberation Sans, in
+/// visual and in logical order:
 /// ScriptShape's result, glyphs, clusters and each glyph's
 /// fClusterStart, fDiacritic and fZeroWidth.
 #[test]
@@ -2441,8 +2444,10 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
     let mut checked = 0;
     for face in ["DejaVu Sans", "Liberation Sans"] {
         let Some(hdc) = dc_with(&ctx, &mut memory, face, 24) else { return };
-        for line in include_str!("testdata/circle913-windows.txt").lines() {
-            let Some(rest) = line.strip_prefix("circle9 ").and_then(|l| l.strip_prefix(face)) else { continue };
+        let points = include_str!("testdata/hebrew948-windows.txt").lines();
+        for line in include_str!("testdata/circle913-windows.txt").lines().chain(points) {
+            let Some((_, rest)) = line.split_once(' ').filter(|(round, _)| matches!(*round, "circle9" | "marks945" | "fonts945")) else { continue };
+            let Some(rest) = rest.strip_prefix(face) else { continue };
             // " NAME level 0 item 0 (HEX) script 26 rtl 1 logical 0 ScriptShape hr=00000000 glyphs .. clusterstart .. diacritic .. zerowidth .. justification .. clusters .. place .."
             let Some((name, rest)) = rest.split_once(" (") else { continue };
             let (text, rest) = rest.split_once(") ").unwrap();
@@ -2456,9 +2461,6 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
                 31 => script::THAI,
                 _ => continue,
             };
-            if circle_unrelated(name, &text, script, rtl) {
-                continue;
-            }
             let (hr, rest) = rest.split_once(" glyphs").unwrap();
             let hr = u32::from_str_radix(hr, 16).unwrap();
             let analysis = Analysis::new(script, rtl, u8::from(rtl)).0 | u32::from(logical) << 14;
@@ -2491,13 +2493,6 @@ fn bare_marks_are_shaped_on_dotted_circles_as_on_windows() {
     }
     assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.join("\n"));
     assert!(checked >= 200, "{checked}");
-}
-
-/// Rows of `circle913-windows.txt` that are not OTW's yet (#948): a
-/// dagesh is put before the vowel point of its letter.
-fn circle_unrelated(name: &str, text: &[u16], script: u16, rtl: bool) -> bool {
-    let _ = (name, script, rtl);
-    text == [0x5D0, 0x5B0, 0x5BC]
 }
 
 /// The guest's kashida checks (#849, #833), all of them, as Windows

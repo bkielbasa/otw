@@ -1969,6 +1969,45 @@ fn hebrew_letter(code: u32) -> bool {
     matches!(code, 0x05C6 | 0x05D0..=0x05EA | 0x05F0..=0x05F2 | 0xFB1D | 0xFB1F..=0xFB4F)
 }
 
+/// Whether a Hebrew point cannot stand on `base` (a letter) with the
+/// points `before` it there, so that ScriptShape gives it a dotted
+/// circle of its own (#948; Windows Server 2025 10.0.26100, run
+/// 50498365137, uspprobe's `marks945` lines of bet with every two of 23
+/// points and accents, kept as `usp10/testdata/hebrew948-windows.txt`,
+/// DejaVu Sans and Liberation Sans): a shin or sin dot on any letter but
+/// shin, and every point after one there; a hataf vowel with another
+/// vowel (sheva, hiriq to qamats, qubuts, qamats qatan) and a vowel with
+/// a hataf, either way round (sheva with hiriq is a pair); holam with
+/// holam haser. The rest of the pairs are kept.
+fn hebrew_point_is_invalid(base: u32, before: &[u32], code: u32) -> bool {
+    let dot = |c: u32| matches!(c, 0x05C1 | 0x05C2);
+    let vowel = |c: u32| matches!(c, 0x05B0..=0x05B8 | 0x05BB | 0x05C7);
+    let hataf = |c: u32| matches!(c, 0x05B1..=0x05B3);
+    let holam = |c: u32| matches!(c, 0x05B9 | 0x05BA);
+    ((dot(code) || before.iter().any(|&c| dot(c))) && base != 0x05E9)
+        || (vowel(code) && before.iter().any(|&c| vowel(c) && (hataf(c) || hataf(code))))
+        || (holam(code) && before.iter().any(|&c| holam(c)))
+}
+
+/// Whether ScriptShape puts Hebrew point `later`, written after `earlier`
+/// on the same letter, before it (#948, the `marks945` lines as for
+/// `hebrew_point_is_invalid`; on a shin, `shin ...` lines): the shin and
+/// sin dots go first, then dagesh and rafe, then holam and holam haser;
+/// ole and the upper dot go after the vowels, meteg, dagesh, rafe and
+/// holam, and after the accents below (etnahta, merkha, lower dot). The
+/// other pairs keep their order (an accent below and a vowel either way
+/// round, ole and the upper dot; the other accents were not measured).
+fn hebrew_point_goes_before(earlier: u32, later: u32) -> bool {
+    let rank = |c: u32| match c {
+        0x05C1 | 0x05C2 => 0,
+        0x05BC | 0x05BF => 1,
+        0x05B9 | 0x05BA => 2,
+        _ => 3,
+    };
+    let point = |c: u32| matches!(c, 0x0591 | 0x05A5 | 0x05B0..=0x05BD | 0x05BF | 0x05C5 | 0x05C7);
+    rank(later) < 3 && rank(later) < rank(earlier) || (matches!(earlier, 0x05AB | 0x05C4) && point(later))
+}
+
 /// Whether ScriptShape puts dotted circles into a run of this script
 /// (`shape_logical_how`).
 fn shapes_circles(s: u16) -> bool {
@@ -2037,12 +2076,14 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
         });
         // Whether the character before can carry a mark.
         let mut based = false;
+        // The Hebrew letter the points are on, and its points so far.
+        let (mut letter, mut on_letter) = (0u32, Vec::new());
         for (k, &(at, code, units)) in points.iter().enumerate() {
             let unit = text[at];
             let bare = circles
                 && match analysis.script() {
                     script::ARABIC => !based && u16::try_from(code).is_ok_and(arabic_mark),
-                    script::HEBREW => !based && u16::try_from(code).is_ok_and(hebrew_mark),
+                    script::HEBREW => u16::try_from(code).is_ok_and(hebrew_mark) && (!based || hebrew_point_is_invalid(letter, &on_letter, code)),
                     // A Thai mark where the Thai engine finds it invalid
                     // (#950: mai han-akat alone, or before ko kai).
                     script::THAI => is_thai(code) && analyzer::is_mark(code) && thai_mark_is_invalid(&points[..k], code),
@@ -2050,9 +2091,14 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
                 };
             let circle = if bare { Some(glyph_of(at, DOTTED_CIRCLE)).filter(|g| g.glyph != 0) } else { None };
             based = match analysis.script() {
-                script::HEBREW => hebrew_letter(code) || (based && (u16::try_from(code).is_ok_and(|u| hebrew_mark(u) || is_joiner(u)))),
+                script::HEBREW => hebrew_letter(code) || (based && circle.is_none() && (u16::try_from(code).is_ok_and(|u| hebrew_mark(u) || is_joiner(u)))),
                 _ => circle.is_none(),
             };
+            if hebrew_letter(code) {
+                (letter, on_letter) = (code, Vec::new());
+            } else if based && u16::try_from(code).is_ok_and(hebrew_mark) {
+                on_letter.push(code);
+            }
             if let Some(circle) = circle {
                 // The circle starts the mark's cluster.
                 for c in cluster_of.iter_mut().skip(at).take(units) {
@@ -2170,6 +2216,25 @@ pub fn shape_logical_how(text: &[u16], analysis: Analysis, blank: u16, compose: 
             }
             for c in cluster_of.iter_mut().skip(at + 1).take(units - 1) {
                 *c = glyphs.len() - 1;
+            }
+        }
+    }
+    // A letter's Hebrew points in the order ScriptShape puts them, which
+    // the font's tables then see (#948: bet, sheva, dagesh in Liberation
+    // Sans is the bet-dagesh ligature and the sheva).
+    if circles && analysis.script() == script::HEBREW {
+        for g in 1..glyphs.len() {
+            let mut at = g;
+            let movable = |unit_of: &[usize], g: usize| attrs[g] == DIACRITIC && hebrew_mark(text[unit_of[g]]);
+            while at > 0
+                && movable(&unit_of, at)
+                && movable(&unit_of, at - 1)
+                && cluster_of[unit_of[at]] == cluster_of[unit_of[at - 1]]
+                && hebrew_point_goes_before(u32::from(text[unit_of[at - 1]]), u32::from(text[unit_of[at]]))
+            {
+                glyphs.swap(at - 1, at);
+                unit_of.swap(at - 1, at);
+                at -= 1;
             }
         }
     }
