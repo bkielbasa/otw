@@ -1,8 +1,9 @@
-//! The Network page of the Settings window, in four tabs: the card's
-//! status; its addresses (automatic or set by hand) and name servers; the
-//! computer's name, the hosts file and the DNS cache; the proxy.
+//! The Network page of the Settings window, in five tabs: the card's
+//! status; its addresses (automatic or set by hand) and name servers;
+//! DNS over HTTPS for each name server (#526); the computer's name, the
+//! hosts file and the DNS cache; the proxy.
 //!
-//! The addresses, the computer's name and the hosts file are the
+//! The addresses, DNS over HTTPS, the computer's name and the hosts file are the
 //! computer's: they change once an administrator agreed ("Change
 //! settings"). The proxy is the user's own (and, with an administrator's
 //! rights, WinHTTP's default too); anyone may flush the DNS cache. The
@@ -20,6 +21,7 @@ use super::form::{self, BUTTON_H, FIELD_H};
 use super::{fit, Edit, Key, Mods};
 use crate::platform::netcard::{CardConfig, CardStatus};
 use crate::win32::gfx::Rect;
+use crate::win32::netcfg::doh::{CardSetting, Mode as DohMode};
 use crate::win32::netcfg::{self, proxy::ProxySettings, Settings};
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -31,17 +33,19 @@ const LABEL: i32 = 150;
 pub enum Tab {
     Status,
     Addresses,
+    Dns,
     Names,
     Proxy,
 }
 
-pub const TABS: [Tab; 4] = [Tab::Status, Tab::Addresses, Tab::Names, Tab::Proxy];
+pub const TABS: [Tab; 5] = [Tab::Status, Tab::Addresses, Tab::Dns, Tab::Names, Tab::Proxy];
 
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Status => "Status",
             Self::Addresses => "Addresses",
+            Self::Dns => "DNS",
             Self::Names => "Names",
             Self::Proxy => "Proxy",
         }
@@ -61,9 +65,15 @@ pub enum Field {
     Server,
     Bypass,
     Script,
+    /// The DNS tab's templates, for the preferred and the alternate server.
+    Doh1,
+    Doh2,
 }
 
-const FIELDS: usize = 10;
+const FIELDS: usize = 12;
+
+/// The DNS tab's choices for a server, as Settings words them.
+pub const DOH_CHOICES: [(DohMode, &str); 3] = [(DohMode::Off, "Off"), (DohMode::On, "On"), (DohMode::OnWithFallback, "On, plain if it fails")];
 
 /// How the proxy is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +95,8 @@ pub enum Outcome {
     EditHosts,
     FlushDns,
     SaveProxy(ProxySettings),
+    /// Keep DNS over HTTPS for the first card's name servers.
+    SaveDoh(Vec<(Ipv4Addr, CardSetting)>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +106,8 @@ pub enum Hit {
     Dhcp(bool),
     DnsAuto(bool),
     Field(Field),
+    /// Server `0` or `1`'s DNS-over-HTTPS choice.
+    Doh(usize, DohMode),
     Apply,
     Rename,
     EditHosts,
@@ -127,6 +141,11 @@ pub struct Page {
     pub hosts: usize,
     pub cached: usize,
     pub message: Option<(String, bool)>,
+    /// The DNS tab: the first card's name servers (two at most), how each
+    /// is asked, and the template each has on the DoH list.
+    pub doh_servers: Vec<Ipv4Addr>,
+    pub doh: [DohMode; 2],
+    pub doh_listed: [Option<String>; 2],
 }
 
 fn field_index(field: Field) -> usize {
@@ -164,7 +183,52 @@ impl Page {
             hosts: 0,
             cached: 0,
             message: None,
+            doh_servers: Vec::new(),
+            doh: [DohMode::Off; 2],
+            doh_listed: [None, None],
         }
+    }
+
+    /// The DNS tab as the card has it: each name server, its own setting
+    /// (None: none) and the template on the list for it. A template field
+    /// starts with the card's own template, else the listed one.
+    pub fn show_doh(&mut self, servers: Vec<(Ipv4Addr, Option<CardSetting>, Option<String>)>) {
+        self.doh_servers.clear();
+        self.doh = [DohMode::Off; 2];
+        self.doh_listed = [None, None];
+        for (i, (server, setting, listed)) in servers.into_iter().take(2).enumerate() {
+            self.doh_servers.push(server);
+            self.doh[i] = setting.as_ref().map_or(DohMode::Off, |s| s.mode);
+            let text = setting.and_then(|s| s.template).or_else(|| listed.clone()).unwrap_or_default();
+            self.set_field([Field::Doh1, Field::Doh2][i], &text);
+            self.doh_listed[i] = listed;
+        }
+    }
+
+    /// What the DNS tab says for each server, or why it cannot be kept.
+    /// A template as listed is the automatic one (kept as none of its own).
+    pub fn typed_doh(&self) -> Result<Vec<(Ipv4Addr, CardSetting)>, String> {
+        if self.doh_servers.is_empty() {
+            return Err("The card has no name servers yet.".into());
+        }
+        let mut out = Vec::new();
+        for (i, &server) in self.doh_servers.iter().enumerate() {
+            let mode = self.doh[i];
+            let text = self.field([Field::Doh1, Field::Doh2][i]).text.trim().to_string();
+            let template = match mode {
+                DohMode::Off => None,
+                _ if text.is_empty() || Some(&text) == self.doh_listed[i].as_ref() => {
+                    if self.doh_listed[i].is_none() {
+                        return Err(format!("Type the DNS-over-HTTPS template of {server} (https://...)."));
+                    }
+                    None
+                }
+                _ if netcfg::doh::Template::parse(&text).is_none() => return Err(format!("{text} is not an https:// address.")),
+                _ => Some(text),
+            };
+            out.push((server, CardSetting { mode, template }));
+        }
+        Ok(out)
     }
 
     pub fn field(&self, field: Field) -> &Edit {
@@ -307,6 +371,8 @@ impl Page {
             (Tab::Proxy, Field::Server) => 1,
             (Tab::Proxy, Field::Bypass) => 2,
             (Tab::Proxy, Field::Script) => 3,
+            (Tab::Dns, Field::Doh1) if !self.doh_servers.is_empty() => 2,
+            (Tab::Dns, Field::Doh2) if self.doh_servers.len() > 1 => 5,
             _ => return None,
         };
         Some(Rect::sized(self.field_left(), self.form_row(row), width, FIELD_H))
@@ -316,6 +382,7 @@ impl Page {
     pub fn action_rect(&self) -> Rect {
         let row = match self.tab {
             Tab::Addresses => 8,
+            Tab::Dns => 6,
             Tab::Names => 1,
             Tab::Proxy => 5,
             _ => 4,
@@ -340,6 +407,7 @@ impl Page {
         match self.tab {
             Tab::Status => &[],
             Tab::Addresses => &[Field::Address, Field::Mask, Field::Gateway, Field::Dns1, Field::Dns2, Field::Suffix],
+            Tab::Dns => &[Field::Doh1, Field::Doh2],
             Tab::Names => &[Field::Name],
             Tab::Proxy => &[Field::Server, Field::Bypass, Field::Script],
         }
@@ -368,6 +436,16 @@ impl Page {
                     }
                 }
                 action.then_some(Hit::Apply)
+            }
+            Tab::Dns => {
+                for i in 0..self.doh_servers.len() {
+                    for (j, (mode, _)) in DOH_CHOICES.iter().enumerate() {
+                        if self.doh_choice_rect(i, j).contains(x, y) {
+                            return Some(Hit::Doh(i, *mode));
+                        }
+                    }
+                }
+                (action && !self.doh_servers.is_empty()).then_some(Hit::Apply)
             }
             Tab::Names => {
                 if self.edit_hosts_rect().contains(x, y) {
@@ -400,7 +478,15 @@ impl Page {
             Field::Suffix | Field::Name => self.unlocked,
             Field::Server | Field::Bypass => self.proxy == ProxyMode::Manual,
             Field::Script => self.proxy == ProxyMode::Script,
+            Field::Doh1 => self.unlocked && self.doh[0] != DohMode::Off,
+            Field::Doh2 => self.unlocked && self.doh[1] != DohMode::Off,
         }
+    }
+
+    /// Server `server`'s choice `choice` on the DNS tab.
+    pub fn doh_choice_rect(&self, server: usize, choice: usize) -> Rect {
+        let row = if server == 0 { 1 } else { 4 };
+        Rect::sized(self.field_left() + choice as i32 * 136, self.form_row(row), 130, BUTTON_H)
     }
 
     // ── Behaviour ────────────────────────────────────────────────────────
@@ -410,6 +496,8 @@ impl Page {
             Tab::Status => return Outcome::Nothing,
             Tab::Addresses if !self.unlocked => return Outcome::Unlock,
             Tab::Addresses => self.typed_settings().map(|s| Outcome::Apply(0, s)),
+            Tab::Dns if !self.unlocked => return Outcome::Unlock,
+            Tab::Dns => self.typed_doh().map(Outcome::SaveDoh),
             Tab::Names if !self.unlocked => return Outcome::Unlock,
             Tab::Names => {
                 let name = self.field(Field::Name).text.trim().to_string();
@@ -433,8 +521,8 @@ impl Page {
         let Some(hit) = self.hit(x, y) else {
             return Outcome::Nothing;
         };
-        let machine = matches!(hit, Hit::Dhcp(_) | Hit::DnsAuto(_) | Hit::Apply | Hit::Rename | Hit::EditHosts)
-            || matches!(hit, Hit::Field(f) if matches!(f, Field::Address | Field::Mask | Field::Gateway | Field::Dns1 | Field::Dns2 | Field::Suffix | Field::Name));
+        let machine = matches!(hit, Hit::Dhcp(_) | Hit::DnsAuto(_) | Hit::Doh(..) | Hit::Apply | Hit::Rename | Hit::EditHosts)
+            || matches!(hit, Hit::Field(f) if matches!(f, Field::Address | Field::Mask | Field::Gateway | Field::Dns1 | Field::Dns2 | Field::Suffix | Field::Name | Field::Doh1 | Field::Doh2));
         if machine && !self.unlocked {
             return Outcome::Unlock;
         }
@@ -456,6 +544,11 @@ impl Page {
             }
             Hit::DnsAuto(on) => {
                 self.dns_auto = on && self.dhcp;
+                Outcome::Redraw
+            }
+            Hit::Doh(server, mode) => {
+                self.doh[server] = mode;
+                self.message = None;
                 Outcome::Redraw
             }
             Hit::Field(field) => {
@@ -536,6 +629,7 @@ impl Page {
         match self.tab {
             Tab::Status => self.paint_status(p),
             Tab::Addresses => self.paint_addresses(p),
+            Tab::Dns => self.paint_dns(p),
             Tab::Names => self.paint_names(p),
             Tab::Proxy => self.paint_proxy(p),
         }
@@ -614,6 +708,26 @@ impl Page {
         form::button(p, self.action_rect(), "Apply", true, enabled);
     }
 
+    fn paint_dns(&self, p: &mut Painter<'_>) {
+        let width = self.rect.right - 18 - self.field_left();
+        if self.doh_servers.is_empty() {
+            self.label(p, 0, "Name servers");
+            p.utext(self.field_left(), self.form_row(0) + 5, &fit("None yet: DHCP has not given any.", width), theme::text(), false);
+            return;
+        }
+        for (i, server) in self.doh_servers.iter().enumerate() {
+            let row = i as i32 * 3;
+            self.label(p, row, if i == 0 { "Preferred server" } else { "Alternate server" });
+            p.utext(self.field_left(), self.form_row(row) + 5, &server.to_string(), theme::text(), false);
+            self.label(p, row + 1, "DNS over HTTPS");
+            for (j, (mode, label)) in DOH_CHOICES.iter().enumerate() {
+                form::choice(p, self.doh_choice_rect(i, j), label, self.doh[i] == *mode, self.unlocked);
+            }
+            self.label(p, row + 2, "Template");
+        }
+        form::button(p, self.action_rect(), "Apply", true, self.unlocked);
+    }
+
     fn paint_names(&self, p: &mut Painter<'_>) {
         let width = self.rect.right - 18 - self.field_left();
         self.label(p, 0, "Computer name");
@@ -687,6 +801,17 @@ impl Shell {
         let rights = token.elevated || token.is_legacy();
         let cards = netcfg::cards();
         let settings = cards.first().map(|c| netcfg::load(&netcfg::guid(&c.mac))).unwrap_or_default();
+        // DNS over HTTPS for the name servers the card uses (as set, else
+        // DHCP's), as the card and the DoH list have it.
+        let doh: Vec<_> = cards
+            .first()
+            .map(|card| {
+                let guid = netcfg::guid(&card.mac);
+                let servers = if settings.config.dns.is_empty() { card.dns.clone() } else { settings.config.dns.clone() };
+                let listed = |s: Ipv4Addr| netcfg::doh::entry(std::net::IpAddr::V4(s)).map(|e| e.template);
+                servers.into_iter().take(2).map(|s| (s, netcfg::doh::card_setting(&guid, s), listed(s))).collect()
+            })
+            .unwrap_or_default();
         let proxy = ProxySettings::load_user(&self.hkcu());
         let computer = netcfg::computer_name();
         let hosts = netcfg::hosts::entries().len();
@@ -698,6 +823,7 @@ impl Shell {
         page.show(cards, settings, &computer, &proxy);
         page.hosts = hosts;
         page.cached = cached;
+        page.show_doh(doh);
     }
 
     pub(super) fn network_page(&mut self) -> Option<&mut Page> {
@@ -727,7 +853,18 @@ impl Shell {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Unlock => self.elevate_then(Pending::Network, "Network settings", "OTW Network"),
-            Outcome::Apply(..) | Outcome::Rename(_) | Outcome::EditHosts if !unlocked => {}
+            Outcome::Apply(..) | Outcome::Rename(_) | Outcome::EditHosts | Outcome::SaveDoh(_) if !unlocked => {}
+            Outcome::SaveDoh(servers) => {
+                let Some(card) = netcfg::cards().first().cloned() else {
+                    return self.network_said("This computer has no network card OTW drives.".into(), true);
+                };
+                let guid = netcfg::guid(&card.mac);
+                for (server, setting) in &servers {
+                    netcfg::doh::save_card_setting(&guid, *server, setting);
+                }
+                netcfg::resolver::flush();
+                self.network_said("DNS over HTTPS was set for the name servers.".into(), false);
+            }
             Outcome::Apply(index, settings) => {
                 let Some(card) = netcfg::cards().get(index).cloned() else {
                     return self.network_said("This computer has no network card OTW drives.".into(), true);
@@ -931,6 +1068,49 @@ mod tests {
         let saved = ProxySettings { auto_detect: true, ..ProxySettings::default() };
         page.show(Vec::new(), Settings::default(), "OTW", &saved);
         assert!(page.auto_detect);
+    }
+
+    #[test]
+    fn each_name_server_has_its_dns_over_https_choice() {
+        // #526: off, on, or on with a plain fallback, for the card's
+        // servers; the template as the DoH list has it unless typed.
+        use crate::win32::netcfg::doh::{CardSetting, Mode};
+        let cloudflare = Ipv4Addr::new(1, 1, 1, 1);
+        let other = Ipv4Addr::new(192, 0, 2, 53);
+        let mut page = page(false);
+        page.show_doh(vec![(cloudflare, None, Some("https://cloudflare-dns.com/dns-query".into())), (other, None, None)]);
+        assert_eq!(click(&mut page, |page| page.tab_rect(Tab::Dns)), Outcome::Redraw);
+        assert_eq!(page.field(Field::Doh1).text, "https://cloudflare-dns.com/dns-query");
+        // The computer's: an administrator's.
+        assert_eq!(click(&mut page, |page| page.doh_choice_rect(0, 1)), Outcome::Unlock);
+        page.unlocked = true;
+        assert!(page.field_rect(Field::Doh1).is_some() && page.field_rect(Field::Doh2).is_some());
+        assert!(page.doh_choice_rect(0, 2).right <= page.rect.right && page.doh_choice_rect(1, 2).bottom < page.field_rect(Field::Doh2).unwrap().top);
+        assert_eq!(click(&mut page, |page| page.doh_choice_rect(0, 1)), Outcome::Redraw);
+        assert_eq!(page.doh, [Mode::On, Mode::Off]);
+        let Outcome::SaveDoh(saved) = click(&mut page, |page| page.action_rect()) else { panic!("saved") };
+        assert_eq!(saved, vec![(cloudflare, CardSetting { mode: Mode::On, template: None }), (other, CardSetting::default())]);
+        // A server not listed needs a template; one typed is kept.
+        click(&mut page, |page| page.doh_choice_rect(1, 2));
+        assert_eq!(page.submit(), Outcome::Redraw);
+        assert!(page.message.as_ref().unwrap().0.contains("192.0.2.53"));
+        retype(&mut page, Field::Doh2, "http://doh.example/q");
+        assert_eq!(page.submit(), Outcome::Redraw, "https only");
+        retype(&mut page, Field::Doh2, "https://doh.example/dns-query");
+        assert_eq!(
+            page.submit(),
+            Outcome::SaveDoh(vec![
+                (cloudflare, CardSetting { mode: Mode::On, template: None }),
+                (other, CardSetting { mode: Mode::OnWithFallback, template: Some("https://doh.example/dns-query".into()) })
+            ])
+        );
+        // Shown back as kept.
+        page.show_doh(vec![(cloudflare, Some(CardSetting { mode: Mode::OnWithFallback, template: Some("https://doh.example/a".into()) }), None)]);
+        assert_eq!((page.doh[0], page.field(Field::Doh1).text.as_str()), (Mode::OnWithFallback, "https://doh.example/a"));
+        assert!(page.field_rect(Field::Doh2).is_none(), "one server");
+        // No servers: nothing to keep.
+        page.show_doh(Vec::new());
+        assert_eq!(page.submit(), Outcome::Redraw);
     }
 
     #[test]
