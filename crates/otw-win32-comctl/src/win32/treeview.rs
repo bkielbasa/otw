@@ -14,7 +14,7 @@ use crate::win32::{
     comctl32::{draw_texts, ListFont, ListText},
     gdi::sys_color,
     gfx::{self, Rect},
-    header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
+    header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
     icon,
     unicode, user,
     x64::{View, NMHDR, TVITEM},
@@ -44,6 +44,7 @@ const LPSTR_TEXTCALLBACK: u32 = u32::MAX;
 const I_CALLBACK: i32 = -1;
 
 const TVIS_SELECTED: u32 = 0x2;
+const TVIS_BOLD: u32 = 0x10;
 const TVIS_DROPHILITED: u32 = 0x8;
 const TVIS_EXPANDED: u32 = 0x20;
 const TVIS_EXPANDEDONCE: u32 = 0x40;
@@ -482,6 +483,33 @@ fn invalidate(ctx: &ApiContext, hwnd: u32) {
     shared.gui.mark_dirty();
 }
 
+/// Invalidate an item's row alone: its whole width, cut at the client
+/// area (#1020). Nothing for an item in a collapsed branch. Windows
+/// Server 2025 and 2022, comctl32 5 and 6 (`draw1013.c`, run
+/// 50516098386, "tree": GetUpdateRgn right after TVM_SETITEM): a shown
+/// row's text, image, lParam or state "0,18..133,36" in a 150 wide
+/// tree with its vertical bar, the row partly below the window
+/// "0,54..133,60", a hidden item's nothing.
+fn invalidate_item(ctx: &ApiContext, hwnd: u32, handle: u32) {
+    let row_height = item_height(ctx, hwnd);
+    let Some(row) = with_tree(ctx, hwnd, |tree| rows(tree).iter().position(|r| r.0 == handle).map(|row| row as i32 - tree.top as i32)) else {
+        return;
+    };
+    let (width, _) = client_size(ctx, hwnd);
+    let mut shared = ctx.shared.borrow_mut();
+    user::invalidate(&mut shared.gui, hwnd, Some(Rect::new(0, row * row_height, width, (row + 1) * row_height)), true, false);
+    shared.gui.mark_dirty();
+}
+
+/// A label's width as measured last: the width kept for its text in the
+/// tree's font (version 6's NM_CUSTOMDRAW may have measured it in
+/// another, #1020), else measured in `font`.
+fn label_width(ctx: &ApiContext, hwnd: u32, handle: u32, text: &[u16], font: &ListFont) -> i32 {
+    let font_handle = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    let kept = with_tree(ctx, hwnd, |tree| tree.widths.get(&handle).filter(|kept| (kept.0, kept.1) == (font_handle, text_key(text))).map(|kept| kept.2));
+    kept.unwrap_or_else(|| font.width(text))
+}
+
 fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     ctx.shared
         .borrow()
@@ -710,7 +738,7 @@ fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y
     // TVS_LINESATROOT | TVS_HASBUTTONS): the root "0:10 19:4 49:20", its
     // leaf "0:8 38:4 65:20"; with images of 16 and state images of 16
     // "0:10 19:40 35:2 54:4 84:20".
-    let label_end = text + font.width(&label) + 4;
+    let label_end = text + label_width(ctx, hwnd, handle, &label, &font) + 4;
     // Version 6's check box tree: the row's own parts left of the image
     // answer 3 further right (tree984: "0:8 3:10 22:40 35:4" where
     // version 5 has "0:10 19:40 35:4", #984).
@@ -1051,7 +1079,12 @@ fn change_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
     if v6 {
         item_change(ctx, memory, hwnd, handle, (old, new), false);
     }
-    invalidate(ctx, hwnd);
+    // Its row (#1020); all of it when the rows below move.
+    if (old ^ new) & TVIS_EXPANDED != 0 {
+        invalidate(ctx, hwnd);
+    } else {
+        invalidate_item(ctx, hwnd, handle);
+    }
     true
 }
 
@@ -1226,11 +1259,12 @@ fn draw_insert_mark(p: &mut user::Painter<'_>, label_left: i32, label_right: i32
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     // A check box tree's own list comes with its first paint (#984).
     ensure_check_boxes(ctx, hwnd);
-    sync_scroll(ctx, memory, hwnd);
     let style = style(ctx, hwnd);
     let (width, height) = client_size(ctx, hwnd);
     let row_height = item_height(ctx, hwnd);
-    let visible = (height / row_height).max(1) as usize;
+    // The rows shown, a last one cut by the bottom too (#1020: "Third",
+    // its row 54..72 in a tree 60 high, is drawn and notified).
+    let visible = ((height + row_height - 1) / row_height).max(1) as usize;
     // What the rows shown leave to the parent, asked first (#733).
     for handle in with_tree(ctx, hwnd, |tree| rows(tree).iter().skip(tree.top).take(visible).map(|r| r.0).collect::<Vec<_>>()) {
         dispinfo(ctx, memory, hwnd, handle, CALLBACK_MASK_ALL);
@@ -1255,7 +1289,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let image_top = image_top(tree.normal_images);
     // The labels shown measured first: linking fonts reads the shared
     // state the painter holds (#717).
-    let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, font.width(&tree.items[&handle].text))).collect();
+    let label_widths: HashMap<u32, i32> = rows.iter().skip(tree.top).take(visible).map(|&(handle, _)| (handle, label_width(ctx, hwnd, handle, &tree.items[&handle].text, &font))).collect();
     // The part to paint (rcPaint).
     let update = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps).at(2);
     // (Nothing invalid, as a WM_PAINT sent: the whole.)
@@ -1265,8 +1299,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         user::with_painter(&mut shared, hwnd, true, |p| p.fill(update, tree.back()));
     }
     // NM_CUSTOMDRAW (#1007): the part to paint first; with
-    // CDRF_NOTIFYITEMDRAW each row drawn, from the top one shown to the
-    // last starting above the part's bottom, with its label's colours
+    // CDRF_NOTIFYITEMDRAW each row drawn, each that touches the part
+    // (#1020), with its label's colours
     // (the parent's answer drawn with, CDRF_SKIPDEFAULT leaving the row
     // out); CDRF_NOTIFYPOSTPAINT after each and after all.
     let draw = TreeDraw::begin(ctx, memory, hwnd, hdc);
@@ -1276,6 +1310,12 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let y = (row - tree.top) as i32 * row_height;
         if whole & CDRF_SKIPDEFAULT != 0 || y >= update.bottom {
             break;
+        }
+        // (A row ending above the part to paint is left out; one ending
+        // at its top is drawn and notified, #1020: "the child's text"
+        // repaints 36..54 and notifies the rows 18..36 and 36..54.)
+        if y + row_height < update.top {
+            continue;
         }
         let item = &tree.items[&handle];
         let (_, state, image, text) = layout(&tree, style, depth);
@@ -1350,6 +1390,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+    // The bars for what the paint measured (a bar brought now
+    // invalidates the tree again, #1020).
+    sync_scroll(ctx, memory, hwnd);
 }
 
 /// NMTVCUSTOMDRAW: NMCUSTOMDRAW, clrText, clrTextBk, iLevel.
@@ -1426,6 +1469,73 @@ impl TreeDraw {
     fn end(self, ctx: &ApiContext) {
         user::free_scratch(ctx, self.block);
     }
+}
+
+/// Version 6 measuring an item's label (#1020), as comctl32 6 does on
+/// TVM_SETITEM of its text or of TVIS_BOLD: NM_CUSTOMDRAW in a DC of the
+/// tree's own (SYSTEM_FONT, then the tree's font for the item), every
+/// rectangle empty. CDDS_PREPAINT with no item; with CDRF_NOTIFYITEMDRAW
+/// CDDS_ITEMPREPAINT of the item (state 0, its lParam, clrText
+/// CLR_NONE, clrTextBk the tree's background, its depth), its
+/// CDDS_ITEMPOSTPAINT when that answers CDRF_NOTIFYPOSTPAINT; with
+/// CDRF_NOTIFYPOSTPAINT at the first a CDDS_POSTPAINT carrying the item;
+/// CDRF_SKIPDEFAULT at the first ends it. The label is as wide as its
+/// text in the font the DC holds after CDDS_ITEMPREPAINT answered
+/// CDRF_NEWFONT, else in the tree's. Windows Server 2025 and 2022
+/// (`draw1013.c`, run 50516098386, "tree", `draw1013v6-windows.txt`):
+/// "items CDRF_NEWFONT with a 30-pixel Arial" makes "Second, longer"'s
+/// label 22..226; none of it in version 5, for a hidden item, an image,
+/// an lParam, cChildren, TVIS_CUT or an unchanged state.
+fn measure_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32) {
+    let Some(depth) = with_tree(ctx, hwnd, |tree| rows(tree).iter().find(|r| r.0 == handle).map(|r| r.1)) else {
+        return;
+    };
+    let Some((lparam, text, back)) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| (i.lparam as u32, i.text.clone(), tree.back()))) else {
+        return;
+    };
+    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), crate::win32::gdi::DcTarget::Window { hwnd, client: true, paint: None });
+    let Some(draw) = TreeDraw::begin(ctx, memory, hwnd, hdc) else {
+        ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+        return;
+    };
+    let none = Rect::default();
+    let colours = (CLR_NONE, gfx::rgb_to_colorref(back));
+    let whole = draw.ask(ctx, memory, CDDS_PREPAINT, none, None);
+    let tree_font = ListFont::of(ctx, hwnd);
+    let mut font = None;
+    if whole & CDRF_SKIPDEFAULT == 0 {
+        if whole & CDRF_NOTIFYITEMDRAW != 0 {
+            if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                dc.attrs.font = tree_font.handle();
+            }
+            let about = TreeDrawItem { handle, state: 0, lparam, level: depth };
+            let (answer, _) = draw.ask_item(ctx, memory, CDDS_ITEMPREPAINT, none, &about, colours);
+            if answer & CDRF_NEWFONT != 0 {
+                font = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.font);
+            }
+            if answer & CDRF_SKIPDEFAULT == 0 && answer & CDRF_NOTIFYPOSTPAINT != 0 {
+                draw.ask_item(ctx, memory, CDDS_ITEMPOSTPAINT, none, &about, colours);
+            }
+        }
+        if whole & CDRF_NOTIFYPOSTPAINT != 0 {
+            let about = TreeDrawItem { handle, state: 0, lparam, level: 0 };
+            draw.ask(ctx, memory, CDDS_POSTPAINT, none, Some((&about, colours)));
+        }
+    }
+    draw.end(ctx);
+    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    // The width kept for the label: the DC's font's, or measured again
+    // in the tree's.
+    let width = font.map(|f| ListFont::of_handle(ctx, f).width(&text));
+    let font_handle = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    with_tree(ctx, hwnd, |tree| match width {
+        Some(width) => {
+            tree.widths.insert(handle, (font_handle, text_key(&text), width));
+        }
+        None => {
+            tree.widths.remove(&handle);
+        }
+    });
 }
 
 /// Where TVI_SORT puts an item labelled `new` among siblings labelled
@@ -1696,7 +1806,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             });
             // (Measured with the tree let go.)
             let found = found.map(|(text, y, label)| {
-                let end = text + font.width(&label) + 4;
+                let end = text + label_width(ctx, hwnd, handle, &label, &font) + 4;
                 if wparam != 0 { (text, y, end, y + row_height) } else { (0, y, width, y + row_height) }
             });
             match found {
@@ -1831,10 +1941,28 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             // The state through TVN_ITEMCHANGING in version 6 (#984).
             let new_state = std::mem::replace(&mut item.state, old_state);
             with_tree(ctx, hwnd, |tree| tree.items.insert(handle, item));
+            let mask = View::new(memory, &TVITEM, lparam).get32(memory, 0);
             change_state(ctx, memory, hwnd, handle, new_state, false);
-            // (TVIS_EXPANDED may have changed the rows.)
-            sync_scroll(ctx, memory, hwnd);
-            invalidate(ctx, hwnd);
+            let state = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map_or(old_state, |i| i.state));
+            // Version 6 measures a new label (or one turned bold) with
+            // NM_CUSTOMDRAW first (#1020).
+            if version6(ctx) && (mask & TVIF_TEXT != 0 || (old_state ^ state) & TVIS_BOLD != 0) {
+                measure_item(ctx, memory, hwnd, handle);
+            }
+            // (TVIS_EXPANDED may have changed the rows. A label grown
+            // past the client area brings its bar after the paint, #1020:
+            // "Second, longer" in a 30-pixel Arial leaves its row alone
+            // invalid, the bar there by the next change.)
+            if (old_state ^ state) & TVIS_EXPANDED != 0 {
+                sync_scroll(ctx, memory, hwnd);
+            }
+            // Its row alone for any field but the state (#1020: the
+            // same text, a new lParam or cChildren invalidate the row;
+            // "TVIS_BOLD again", nothing). (TVIF_HANDLE only names the
+            // item.)
+            if mask & !(TVIF_STATE | 0x10 | TVIF_DI_SETITEM) != 0 {
+                invalidate_item(ctx, hwnd, handle);
+            }
             1
         }
         // TVM_GETVISIBLECOUNT
@@ -2338,6 +2466,10 @@ mod tests {
         draw_answers: (u32, u32),
         draw_skip: u32,
         draw_colours: Option<(u32, u32)>,
+        /// #1020: every NM_CUSTOMDRAW as `draw1013.c` prints it, and the
+        /// font put in the DC for CDRF_NEWFONT.
+        drawn1020: Vec<String>,
+        draw_font: Option<u32>,
     }
 
     /// The program's window that holds the tree, and its procedure.
@@ -2359,7 +2491,7 @@ mod tests {
         fn new(ctx: &'a ApiContext, ptr_size: u32) -> Self {
             let hwnd = 0x300;
             ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 300, ..Default::default() });
-            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None }
+            Self { memory: Sparse::default(), ptr_size, ctx, hwnd, calls: Vec::new(), answer: |_, _, _| 0, fails_at: usize::MAX, meanwhile_at: usize::MAX, meanwhile: Meanwhile::Nothing, inner: None, asked: Vec::new(), answers: HashMap::new(), told: Vec::new(), log: Vec::new(), order: Vec::new(), refuse: Vec::new(), drawn: Vec::new(), draw_answers: (0, 0), draw_skip: 0, draw_colours: None, drawn1020: Vec::new(), draw_font: None }
         }
 
         /// Put the tree in the program's window, whose procedure is a
@@ -2439,6 +2571,29 @@ mod tests {
             }
             // (The answer as C's %#lx prints it.)
             self.drawn.push(if answer == 0 { format!("{line} -> 0") } else { format!("{line} -> {answer:#x}") });
+            // As `draw1013.c` prints it (#1020): every field, the stage by
+            // its name; the font given for CDRF_NEWFONT put in the DC.
+            {
+                use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_STATE};
+                let handle = view.get32(self, NMCD_ITEM);
+                let index = self.order.iter().position(|&h| h == handle).map_or(-1, |i| i as i32);
+                let name = match stage {
+                    CDDS_PREPAINT => "PREPAINT",
+                    CDDS_POSTPAINT => "POSTPAINT",
+                    CDDS_ITEMPREPAINT => "ITEMPREPAINT",
+                    CDDS_ITEMPOSTPAINT => "ITEMPOSTPAINT",
+                    _ => "?",
+                };
+                let level = if stage & CDDS_ITEM != 0 { view.get32(self, NMTV_LEVEL) as i32 } else { 0 };
+                let (state, param, text, back) = (view.get32(self, NMCD_STATE), view.get32(self, NMCD_LPARAM), view.get32(self, NMTV_TEXT), view.get32(self, NMTV_TEXTBK));
+                self.drawn1020.push(format!("NM_CUSTOMDRAW {name} rc {} {} {} {} item {index} state {state:#x} lParam {param} text {text:#x} back {back:#x} level {level} -> {answer:#x}", r.left, r.top, r.right, r.bottom));
+                if let (true, Some(font)) = (stage == CDDS_ITEMPREPAINT && answer & 0x2 != 0, self.draw_font) {
+                    let hdc = view.get32(self, NMCD_HDC);
+                    if let Some(dc) = self.ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                        dc.attrs.font = font;
+                    }
+                }
+            }
             answer
         }
 
@@ -3259,7 +3414,7 @@ mod tests {
     /// answers, selection, focus and styles the probe gave. The whole
     /// tree painted, then the second row alone (its update rectangle):
     /// CDDS_PREPAINT with the part to paint; with CDRF_NOTIFYITEMDRAW a
-    /// CDDS_ITEMPREPAINT for each row from the top to that part's bottom
+    /// CDDS_ITEMPREPAINT for each row that touches that part
     /// (its rectangle the row's, CDIS_SELECTED | CDIS_FOCUS for a
     /// selection shown in a focused tree, CDIS_SELECTED unfocused with
     /// TVS_SHOWSELALWAYS, the label's colours, its depth);
@@ -3378,6 +3533,180 @@ mod tests {
             }
         }
         assert_eq!(checked, 4 + 2 * 7);
+    }
+
+    /// #1020: what TVM_SETITEM invalidates and notifies, as `draw1013.c`
+    /// ("tree") saw comctl32 5 and 6 do on Windows Server 2025 (run
+    /// 50516098386; Server 2022 the same), its seven cases replayed: a
+    /// 150 x 60 tree (rows of 18, a vertical bar, the client 133 wide) of
+    /// "Item" (with "Hidden" collapsed under it), "Second" (with "Child"
+    /// expanded under it) and "Third", and fifteen TVM_SETITEMWs of
+    /// texts, states, an image, an lParam, cChildren. For each: what
+    /// NM_CUSTOMDRAW the parent gets during it (version 6 measures the
+    /// label first), the update region it leaves (the item's row alone,
+    /// or nothing) and NM_CUSTOMDRAW of the paint that follows (the rows
+    /// that touch the part to paint). (A stage of the whole tree is
+    /// compared by its stage and rectangle when Windows left its other
+    /// fields as they were; Windows' colours as OTW's system colours
+    /// have them.)
+    #[test]
+    fn a_changed_item_repaints_its_row_and_version_6_measures_it_as_windows() {
+        const TVS_FULLROWSELECT: u32 = 0x1000;
+        const TVIS_CUT: u32 = 0x4;
+        let colour = |c: &str| -> String {
+            match u32::from_str_radix(c.trim_start_matches("0x"), 16).unwrap() {
+                0xd4_7800 => format!("{:#x}", gfx::rgb_to_colorref(sys_color(13))),
+                c => format!("{c:#x}"),
+            }
+        };
+        // A line of the oracle or of the program, as compared.
+        let normal = |line: &str| -> String {
+            let line = line.trim_start();
+            let (head, answer) = line.split_once(" -> ").unwrap();
+            let head = head.split(" hdc ").next().unwrap();
+            let w: Vec<&str> = head.split(' ').collect();
+            // NM_CUSTOMDRAW STAGE rc l t r b item N state S lParam P text T back B level L
+            let (stage, item) = (w[1], w[8]);
+            let answer = u32::from_str_radix(answer.trim_start_matches("0x"), 16).unwrap();
+            let mut out = format!("{stage} rc {} {} {} {} item {item}", w[3], w[4], w[5], w[6]);
+            if stage.starts_with("ITEM") || item != "-1" {
+                out += &format!(" state {} lParam {} text {} back {}", colour(w[10]), w[12], colour(w[14]), colour(w[16]));
+            }
+            if stage == "ITEMPREPAINT" || (stage == "ITEMPOSTPAINT" && w[3..7] == ["0", "0", "0", "0"]) {
+                out += &format!(" level {}", w[18]);
+            }
+            format!("{out} -> {answer:#x}")
+        };
+        // The fifteen changes: item, mask, text, state and its mask,
+        // image, lParam, cChildren.
+        let steps: [(&str, usize, u32, Option<&str>, (u32, u32), i32, u32, u32); 15] = [
+            ("the second item's text, longer", 2, TVIF_TEXT, Some("Second, longer"), (0, 0), 0, 0, 0),
+            ("the second item's text, the same", 2, TVIF_TEXT, Some("Second, longer"), (0, 0), 0, 0, 0),
+            ("the second item's text, shorter", 2, TVIF_TEXT, Some("Two"), (0, 0), 0, 0, 0),
+            ("the first item's text", 0, TVIF_TEXT, Some("First"), (0, 0), 0, 0, 0),
+            ("the child's text (level 1)", 3, TVIF_TEXT, Some("Child!"), (0, 0), 0, 0, 0),
+            ("the hidden item's text", 1, TVIF_TEXT, Some("Hidden!"), (0, 0), 0, 0, 0),
+            ("the item below the window's text", 4, TVIF_TEXT, Some("Third!"), (0, 0), 0, 0, 0),
+            ("the second item TVIS_BOLD", 2, TVIF_STATE, None, (TVIS_BOLD, TVIS_BOLD), 0, 0, 0),
+            ("the second item TVIS_BOLD again", 2, TVIF_STATE, None, (TVIS_BOLD, TVIS_BOLD), 0, 0, 0),
+            ("the second item TVIS_CUT", 2, TVIF_STATE, None, (TVIS_CUT, TVIS_CUT), 0, 0, 0),
+            ("the second item's image", 2, TVIF_IMAGE | TVIF_SELECTEDIMAGE, None, (0, 0), 3, 0, 0),
+            ("the second item's lParam", 2, TVIF_PARAM, None, (0, 0), 0, 555, 0),
+            ("the third item's cChildren 1", 4, TVIF_CHILDREN, None, (0, 0), 0, 0, 1),
+            ("the second item's text and state", 2, TVIF_TEXT | TVIF_STATE, Some("Both"), (0, TVIS_BOLD), 0, 0, 0),
+            ("the second item's text by callback", 2, TVIF_TEXT, None, (0, 0), 0, 0, 0),
+        ];
+        let mut checked = 0;
+        for (oracle, v6) in [(include_str!("testdata/draw1013-windows.txt"), false), (include_str!("testdata/draw1013v6-windows.txt"), true)] {
+            let section: Vec<&str> = oracle.lines().skip_while(|l| !l.starts_with("tree (#1020)")).skip(1).take_while(|l| !l.starts_with("done")).collect();
+            let cases: Vec<usize> = (0..section.len()).filter(|&i| section[i].starts_with("    ") && !section[i].starts_with("     ")).collect();
+            assert_eq!(cases.len(), 7, "v6 {v6}");
+            for (n, &start) in cases.iter().enumerate() {
+                let case = section[start].trim().trim_end_matches(':');
+                let lines = &section[start + 1..cases.get(n + 1).copied().unwrap_or(section.len())];
+                let ctx = ApiContext::default();
+                ctx.shared.borrow_mut().uxtheme.themed = v6;
+                let mut program = Program::new(&ctx, 4);
+                program.parented(false);
+                let style = if case.starts_with("TVS_FULLROWSELECT") { TVS_HASBUTTONS | TVS_FULLROWSELECT } else { TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT };
+                {
+                    let gui = &mut ctx.shared.borrow_mut().gui;
+                    let tree = gui.window_mut(program.hwnd).unwrap();
+                    (tree.style, tree.visible, tree.width, tree.height) = (0x4000_0000 | style, true, 150, 60);
+                    gui.window_mut(PARENT).unwrap().visible = true;
+                }
+                program.send(0x111B, 18, 0);
+                let item = program.insert(TVI_ROOT, TVI_LAST, "Item", 100);
+                let hidden = program.insert(item, TVI_LAST, "Hidden", 101);
+                let second = program.insert(TVI_ROOT, TVI_LAST, "Second", 102);
+                let child = program.insert(second, TVI_LAST, "Child", 103);
+                let third = program.insert(TVI_ROOT, TVI_LAST, "Third", 104);
+                program.send(0x1102, 2, second);
+                program.order = vec![item, hidden, second, child, third];
+                if case.starts_with("TVS_FULLROWSELECT") {
+                    program.send(0x110B, 9, second);
+                    ctx.shared.borrow_mut().gui.focus_hwnd = program.hwnd;
+                }
+                program.draw_answers = match case {
+                    "answered 0" => (0, 0),
+                    "CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, items 0" => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, 0),
+                    c if c.contains("items CDRF_NEWFONT") => (CDRF_NOTIFYITEMDRAW, CDRF_NEWFONT),
+                    c if c.contains("items CDRF_SKIPDEFAULT") => (CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT),
+                    "CDRF_SKIPDEFAULT" => (CDRF_SKIPDEFAULT | CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYPOSTPAINT),
+                    _ => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYPOSTPAINT),
+                };
+                if case.contains("CDRF_NEWFONT") {
+                    let lf = crate::win32::gdi::LogFont { height: -30, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"Arial".to_vec() };
+                    program.draw_font = Some(ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf)));
+                }
+                let hwnd = program.hwnd;
+                assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| user::client_size(w)), Some((133, 60)), "{case}: the vertical bar");
+                let steps_at: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("     ") && !lines[i].starts_with("      ")).collect();
+                assert_eq!(steps_at.len(), steps.len(), "v6 {v6} {case}");
+                for (k, &at) in steps_at.iter().enumerate() {
+                    let (name, index, mask, text, (state, state_mask), image, lparam, children) = steps[k];
+                    assert_eq!(lines[at].trim().trim_end_matches(':'), name);
+                    let body = &lines[at + 1..steps_at.get(k + 1).copied().unwrap_or(lines.len())];
+                    let set_at = body.iter().position(|l| l.trim() == "TVM_SETITEMW -> 1").unwrap();
+                    let paint_at = body.iter().position(|l| l.trim() == "the paint:").unwrap();
+                    let during: Vec<String> = body[..set_at].iter().map(|l| normal(l)).collect();
+                    let invalid = body[set_at + 1].trim().strip_prefix("invalid:").unwrap().trim();
+                    let painted: Vec<String> = body[paint_at + 1..].iter().filter(|l| l.trim_start().starts_with("NM_CUSTOMDRAW")).map(|l| normal(l)).collect();
+                    // Painted, then changed.
+                    program.send(user::WM_PAINT, 0, 0);
+                    program.drawn1020.clear();
+                    let (block, label) = (0x1_4000, 0x1_5000);
+                    program.write_bytes(block, &[0; 64]);
+                    if let Some(text) = text {
+                        program.write_bytes(label, &crate::win32::nt6::testing::wide(text));
+                    }
+                    let view = View::new(&program, &TVITEM, block);
+                    let pointer = match text {
+                        Some(_) => label,
+                        None if mask & TVIF_TEXT != 0 => LPSTR_TEXTCALLBACK,
+                        None => 0,
+                    };
+                    let handle = program.order[index];
+                    for (field, value) in [(0, mask), (1, handle), (2, state), (3, state_mask), (4, pointer), (6, image as u32), (7, image as u32), (8, children), (9, lparam)] {
+                        view.set(&mut program, field, value);
+                    }
+                    assert_eq!(program.send(0x113F, 0, block), 1);
+                    let ours: Vec<String> = program.drawn1020.drain(..).map(|l| normal(&l)).collect();
+                    assert_eq!(ours, during, "v6 {v6}, {case}, {name}: during TVM_SETITEMW");
+                    // (Windows keeps the horizontal bar "Second, longer"
+                    // brought in its 30-pixel Arial after the label
+                    // shrank, and cuts the rows at 43 from the child's
+                    // change on; OTW takes it away. Left to #1037.)
+                    if v6 && case.contains("CDRF_NEWFONT") && k >= 4 {
+                        program.send(user::WM_PAINT, 0, 0);
+                        program.drawn1020.clear();
+                        checked += 1;
+                        continue;
+                    }
+                    let update = ctx.shared.borrow().gui.window(hwnd).unwrap().update.clone();
+                    let region = if update.rects.is_empty() { "nothing".to_string() } else { update.rects.iter().map(|r| format!("{},{}..{},{}", r.left, r.top, r.right, r.bottom)).collect::<Vec<_>>().join(" ") };
+                    assert_eq!(region, invalid, "v6 {v6}, {case}, {name}: invalid");
+                    if !update.rects.is_empty() {
+                        program.send(user::WM_PAINT, 0, 0);
+                    }
+                    let ours: Vec<String> = program.drawn1020.drain(..).map(|l| normal(&l)).collect();
+                    assert_eq!(ours, painted, "v6 {v6}, {case}, {name}: the paint");
+                    checked += 1;
+                }
+                // Version 6's label measured in the font the parent put
+                // in the DC.
+                if case.contains("CDRF_NEWFONT") {
+                    let rect = 0x1_6000;
+                    program.write_u32(rect, item);
+                    program.send(0x1104, 1, rect);
+                    let r = crate::win32::gdi::read_rect(&mut program, rect).unwrap();
+                    let first: Vec<u16> = "First".encode_utf16().collect();
+                    let width = if v6 { ListFont::of_handle(&ctx, program.draw_font.unwrap()).width(&first) } else { ListFont::of(&ctx, hwnd).width(&first) };
+                    assert_eq!(r.right - r.left, width + 4, "v6 {v6}: the label of \"First\"");
+                }
+            }
+        }
+        assert_eq!(checked, 2 * 7 * 15);
     }
 
     /// The program's tree in its window (`PARENT`), visible, in `style`

@@ -1,0 +1,1141 @@
+draw1013 (comctl32 version 5): Windows 6.2.9200
+  COLOR_INFOBK 0xe1ffff, COLOR_INFOTEXT 0
+tip (#1013): tracked at 300,250; the child is at 150,150..450,350 on the screen
+    tracking, to the parent, answered 0:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, TTS_NOPREFIX, answered 0:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0xc20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x820 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x820 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x820 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0xc20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x820 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, to the child, answered 0:
+     shown:
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the child: WM_NOTIFY -521 from the tooltip
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the child: WM_NOTIFY -521 from the tooltip
+      the child: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the child: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NOTIFYPOSTPAINT:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x30
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NEWFONT, nothing put in the DC:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x2
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NEWFONT, a 30-pixel Arial and red put in the DC at both:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      shown, window 63 x 39, client 61 x 37; pixels: 1704 background, 258 red, 295 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NEWFONT, the font put at measuring only:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 63 x 39, client 61 x 37; pixels: 2121 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 59 36 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_NEWFONT, the font and red put at drawing only:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+      shown, window 31 x 19, client 29 x 17; pixels: 426 background, 30 red, 37 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Arial -30 text 0xff back 0xffffff mode 2 -> 0x2
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, red put in the DC without CDRF_NEWFONT:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xe1ffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xe1ffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 363 background, 15 red, 115 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xe1ffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0xff back 0xe1ffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_SKIPDEFAULT at both:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_SKIPDEFAULT at measuring only:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_SKIPDEFAULT at drawing only:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, CDRF_SKIPDEFAULT | CDRF_NOTIFYPOSTPAINT at drawing:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x14
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x14
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x14
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x14
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, TTM_SETMAXTIPWIDTH 60, answered 0:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 58 60 hdc set item 0 state 0 lParam 0 uDrawFlags 0x650 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 60 61 hdc set item 0 state 0 lParam 0 uDrawFlags 0x250 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 60 61 hdc set item 0 state 0 lParam 0 uDrawFlags 0x250 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 64 x 64, client 62 x 62; pixels: 2964 background, 0 red, 880 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 60 61 hdc set item 0 state 0 lParam 0 uDrawFlags 0x250 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 58 60 hdc set item 0 state 0 lParam 0 uDrawFlags 0x650 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 2 1 60 61 hdc set item 0 state 0 lParam 0 uDrawFlags 0x250 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    tracking, balloon, answered CDRF_NOTIFYPOSTPAINT:
+     shown:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      shown, window 51 x 46, client 51 x 46; pixels: 1370 background, 0 red, 976 other
+     repainted:
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     moved (TTM_TRACKPOSITION 320,260):
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 PREPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id 1 POSTPAINT rc 12 20 39 48 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+     hidden:
+      the parent: WM_NOTIFY -522 from the tooltip
+    the pointer, to the parent, answered 0:
+     the pointer on the child:
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     TTM_POP:
+      the parent: WM_NOTIFY -522 from the tooltip
+    the pointer, to the parent, CDRF_NOTIFYPOSTPAINT:
+     the pointer on the child:
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id the child POSTPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the parent: WM_NOTIFY -521 from the tooltip
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id the child POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      the parent: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      the parent: NM_CUSTOMDRAW from the tooltip id the child POSTPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xe1ffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     TTM_POP:
+      the parent: WM_NOTIFY -522 from the tooltip
+    the pointer, to the child, answered 0:
+     the pointer on the child:
+      the child: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 0 0 25 15 hdc set item 0 state 0 lParam 0 uDrawFlags 0x420 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the child: WM_NOTIFY -521 from the tooltip
+      the child: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      the child: NM_CUSTOMDRAW from the tooltip id the child PREPAINT rc 2 1 27 16 hdc set item 0 state 0 lParam 0 uDrawFlags 0x20 dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      shown, window 31 x 19, client 29 x 17; pixels: 357 background, 0 red, 136 other
+     TTM_POP:
+      the child: WM_NOTIFY -522 from the tooltip
+tree (#1020): 150 x 60 at 10,10; items 0 Item, 1 Hidden (under 0, collapsed), 2 Second, 3 Child (under 2), 4 Third
+    answered 0:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, items CDRF_NOTIFYPOSTPAINT:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level -2 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT, items 0:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    CDRF_NOTIFYITEMDRAW, items CDRF_NEWFONT with a 30-pixel Arial:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Arial -30 text 0 back 0xffffff mode 2 -> 0x2
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    CDRF_NOTIFYITEMDRAW, items CDRF_SKIPDEFAULT:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 102 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x20
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0 lParam 555 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x4
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    CDRF_SKIPDEFAULT:
+      labels: 0 19,0..47,18 1 hidden 2 19,18..62,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..47,18 1 hidden 2 19,18..102,36 3 38,36..70,54 4 19,54..51,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..47,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..70,54 4 19,54..51,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..51,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..46,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..47,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..48,36 3 38,36..73,54 4 19,54..54,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x34
+      labels: 0 19,0..45,18 1 hidden 2 19,18..23,36 3 38,36..73,54 4 19,54..54,72
+    TVS_FULLROWSELECT, the second selected and focused, all notified:
+      labels: 0 0,0..28,18 1 hidden 2 0,18..43,36 3 19,36..51,54 4 0,54..32,72
+     the second item's text, longer:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..28,18 1 hidden 2 0,18..83,36 3 19,36..51,54 4 0,54..32,72
+     the second item's text, the same:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..28,18 1 hidden 2 0,18..83,36 3 19,36..51,54 4 0,54..32,72
+     the second item's text, shorter:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..28,18 1 hidden 2 0,18..27,36 3 19,36..51,54 4 0,54..32,72
+     the first item's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,0..133,18
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 0 133 18 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..27,36 3 19,36..51,54 4 0,54..32,72
+     the child's text (level 1):
+      TVM_SETITEMW -> 1
+      invalid: 0,36..133,54
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 36 133 54 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..27,36 3 19,36..54,54 4 0,54..32,72
+     the hidden item's text:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 0,0..26,18 1 hidden 2 0,18..27,36 3 19,36..54,54 4 0,54..32,72
+     the item below the window's text:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..27,36 3 19,36..54,54 4 0,54..35,72
+     the second item TVIS_BOLD:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the second item TVIS_BOLD again:
+      TVM_SETITEMW -> 1
+      invalid: nothing
+      the paint:
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the second item TVIS_CUT:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the second item's image:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 102 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the second item's lParam:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the third item's cChildren 1:
+      TVM_SETITEMW -> 1
+      invalid: 0,54..133,60
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x36 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 36 133 54 item 3 state 0 lParam 103 text 0 back 0xffffff level 1 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 54 133 72 item 4 state 0 lParam 104 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 54 133 60 item -1 state 0 lParam 0 text 0 back 0x48 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..28,36 3 19,36..54,54 4 0,54..35,72
+     the second item's text and state:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..29,36 3 19,36..54,54 4 0,54..35,72
+     the second item's text by callback:
+      TVM_SETITEMW -> 1
+      invalid: 0,18..133,36
+      the paint:
+      NM_CUSTOMDRAW PREPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x12 level 0 hdc set dc font System 16 (SYSTEM_FONT) text 0 back 0xffffff mode 2 -> 0x30
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set dc font Segoe UI -12 text 0 back 0xffffff mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 0 133 18 item 0 state 0 lParam 100 text 0 back 0xffffff level 0 hdc set -> 0
+      NM_CUSTOMDRAW ITEMPREPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set dc font Segoe UI -12 text 0xffffff back 0xd47800 mode 2 -> 0x10
+      NM_CUSTOMDRAW ITEMPOSTPAINT rc 0 18 133 36 item 2 state 0x11 lParam 555 text 0xffffff back 0xd47800 level 0 hdc set -> 0
+      NM_CUSTOMDRAW POSTPAINT rc 0 18 133 36 item -1 state 0 lParam 0 text 0 back 0x24 level 0 hdc set -> 0
+      labels: 0 0,0..26,18 1 hidden 2 0,18..4,36 3 19,36..54,54 4 0,54..35,72
+done

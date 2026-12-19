@@ -47,6 +47,7 @@ compare with it.
 | `tabs968.c` (and built with `/DTABS_V6`) | a tab control's default tab sizes (#968): tabs labelled from 8 to 128 pixels wide in the default font, under TCM_SETMINTABWIDTH and TCM_SETPADDING (after and before the tabs), WM_SETFONT of six fonts, image lists of four sizes, TCS_BUTTONS, TCS_FLATBUTTONS, TCS_BOTTOM, TCS_FIXEDWIDTH and TCS_FORCELABELLEFT, with TCM_HITTEST along them (an image's TCHT_ONITEMICON, #969); TCM_SETMINTABWIDTH's answers; and a tracking balloon tooltip's size by its text, title and margin, TTM_ADJUSTRECT, put past the screen's bottom (#971) | `crates/otw-win32-comctl/src/win32/testdata/tabs968-windows.txt` and `tabs968v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `tabs980.c` (and built with `/DTABS_V6`) | what tabs968.c left open: a tab control's tabs under TCM_SETPADDING (#980) sent after the tabs (alone, after TCM_SETMINTABWIDTH, then a tab inserted, a label changed, a resize, WM_SETFONT, an image list) and before them (twenty paddings, then WM_SETFONT of three fonts, with an image list, TCS_BUTTONS, TCS_FIXEDWIDTH and owner-drawn tabs), with TCM_HITTEST along them; and a tracking balloon tooltip's size (#981) by its lines, its font, a title with and without an icon and TTM_SETMARGIN, beside the text's DT_CALCRECT and the title's extent in bold, and in version 6 the TOOLTIP theme's parts' fonts and content margins | `crates/otw-win32-comctl/src/win32/testdata/tabs980-windows.txt` and `tabs980v6-windows.txt` (replayed by the tests of `tabs.rs` and `tooltips.rs` there) |
 | `tips1003.c` (and built with `/DTIPS_V6`) | what a tooltip does that #981 and #985 left open: every DrawText, DrawTextEx, DrawThemeText(Ex) and GetThemeTextExtent comctl32 calls while it sizes and paints balloon and standard tips at fourteen TTM_SETMAXTIPWIDTHs (its import tables patched), with the words' widths (#1003); where a tip shows from the pointer under system cursors and made ones, with their hot spots and rows (#1009); a tree view's NM_CUSTOMDRAW for eleven sets of answers, items, selections and styles and a one-row repaint, with the labels' colours (#1007) | `crates/otw-win32-comctl/src/win32/testdata/tips1003-windows.txt` and `tips1003v6-windows.txt` (replayed by the tests of `tooltips.rs` and `treeview.rs`) |
+| `draw1013.c` (and built with `/DDRAW_V6`) | NM_CUSTOMDRAW that #1013 and #1020 left open: a tooltip's NMTTCUSTOMDRAW to its tool's window for tracking and pointer tips, answered CDRF_NOTIFYPOSTPAINT, CDRF_NOTIFYITEMDRAW, CDRF_NEWFONT (a font and a colour put in the DC), CDRF_SKIPDEFAULT at measuring or drawing, with the DC's font and colours, the tip's size and the colours it is left in ("tip", #1013); what TVM_SETITEM of a tree view's texts, states, image, lParam and cChildren invalidates (GetUpdateRgn) and the NM_CUSTOMDRAW sent during it and in the paint after it, for seven sets of answers, with the labels' rectangles ("tree", #1020) | `crates/otw-win32-comctl/src/win32/testdata/draw1013-windows.txt` and `draw1013v6-windows.txt` (replayed by the tests of `tooltips.rs` and `treeview.rs`) |
 | `tree984.c` (and built with `/DTREE_V6`) | a TVS_CHECKBOXES tree view's check boxes (#984): when its own state image list is made, its images (pixels, size, count), the items' states after insertion, after a click on a box (posted and SendInput), the space bar, Enter and TVM_SETITEM, what the parent is told (NM_CLICK, NM_TVSTATEIMAGECHANGING, TVN_ITEMCHANGING and TVN_ITEMCHANGED, the selection's) and how its answers change it, TVM_HITTEST along the rows, row 0's pixels unchecked and checked, where the box lies in rows 16 to 40 high, TVS_CHECKBOXES added and taken off with SetWindowLong, a program's state list, and a tree without the style | `crates/otw-win32-comctl/src/win32/testdata/tree984-windows.txt` and `tree984v6-windows.txt` (replayed by the tests of `treeview.rs`) |
 | `toast584.cpp` (`cl /EHsc toast584.cpp runtimeobject.lib shell32.lib`; run plain and as `toast584.exe aumid`) with `vtbl584.py` (the vtable order of the WinRT interfaces, from the SDK's C declarations) | WinRT toasts of an unpackaged program (#584): the IIDs of Windows.UI.Notifications' and Windows.Data.Xml.Dom's interfaces and delegates; what each factory and object answers and its runtime class name; `LoadXml` of good and bad XML and `GetXml`; `GetTemplateContent` of the eight legacy templates; `CreateToastNotifier()` with and without an explicit AppUserModelID, `...WithId` of an empty or null id; a notifier's `Setting`; `Show`, `Hide` (again, never shown) and the events they raise, on which thread; a tag too long; a toast of the same tag shown after another; an expired one; the history's methods with and without an id. Runs 50509517109, 50509656945, 50509897042 and 50510075904 (2026-12-19, Server 2025 and 2022, the same but for the 2022 SDK's lack of IToastActivatedEventArgs2; a workflow of its own on branch `ci-584`) | inline, in `crates/otw-win32-com/src/win32/toast/tests.rs` and `toast.rs`'s notes |
 | `dom1014.cpp` (`cl /EHsc dom1014.cpp runtimeobject.lib`) with `vtbl1014.py` (as `vtbl584.py`, for the headers named: `windows.foundation.h`'s `IPropertyValue`) | Windows.Data.Xml.Dom's DOM as toast programs fill a template in (#1014): the IIDs of IXmlNode, IXmlElement, IXmlAttribute, IXmlText, IXmlCharacterData, IXmlNodeList, IXmlNamedNodeMap, IXmlNodeSelector and the `IVectorView`/`IIterable`/`IIterator` of IXmlNode; what each kind of node and collection answers to and its runtime class name; `GetTemplateContent` filled in as the C++ sample does (texts appended, the image's `src` through its attribute map), as the C# one does (`NodeValue` of a boxed string) and with `SetAttribute`, `GetXml` after each; a node's name, type and boxed value by kind; `Item`/`GetAt` past the end; a live node list; `AppendChild` of a moved, foreign or null node, `RemoveChild` of a non-child; `GetElementsByTagName` case and `*`; `SelectSingleNode`/`SelectNodes`. Runs 50516028656 (vtables of windows.data.xml.dom.h; the probe did not build) and 50516260284 (2026-12-19, Windows Server 2025, a workflow of its own on branch `ci-1014`) | inline, in `crates/otw-win32-com/src/win32/toast/tests.rs` and `toast/dom.rs`'s notes |
@@ -1812,3 +1813,38 @@ windows-2025-vs2026 20261213.340.1, a trimmed copy of this workflow on
 branch `ci-624` building `oleaut624.c` for x64 and x86): #624. The second
 run's DispGetParam lines are wrong (its result VARIANT had a bad type, so
 every conversion failed with DISP_E_BADVARTYPE); the third's output is kept.
+
+Run 50516098386 (2026-12-19, Windows Server 2025 10.0.26100 and Server
+2022 10.0.20348, a workflow of its own on branch `ci-1013`: `cl /nologo
+/W3 draw1013.c user32.lib gdi32.lib comctl32.lib` and the same with
+`/DDRAW_V6 /Fedraw1013v6.exe`): #1020 and #1013. Server 2025's output of
+both builds is kept; Server 2022's is the same but for the fields
+NMTTCUSTOMDRAW leaves unset (dwItemSpec, uItemState, lItemlParam hold
+whatever was there; Server 2025's are 0). What it settled for the tree
+view (#1020):
+
+* TVM_SETITEM invalidates the item's row alone, the client area's
+  width (133 beside the vertical bar), cut at the bottom ("0,54..133,60"
+  for a row 54..72 in a tree 60 high): for a text (the same one too, or
+  LPSTR_TEXTCALLBACK), an image, an lParam, cChildren, or a state that
+  changes; nothing for an unchanged state or an item in a collapsed
+  branch. Both versions.
+* The paint after it notifies each row that touches the part to paint,
+  the one ending at its top included ("the child's text", 36..54,
+  notifies the rows 18..36 and 36..54), and the row the bottom cuts.
+* Version 6 measures the item during TVM_SETITEM of its text or of a
+  TVIS_BOLD that changes (not of TVIS_CUT, an image, an lParam,
+  cChildren, nor a hidden item's): NM_CUSTOMDRAW in a DC with
+  SYSTEM_FONT, every rectangle empty: CDDS_PREPAINT without an item;
+  with CDRF_NOTIFYITEMDRAW CDDS_ITEMPREPAINT of the item in the tree's
+  font (uItemState 0 though it is selected, its lParam, clrText
+  CLR_NONE, clrTextBk the background, iLevel its depth), and
+  CDDS_ITEMPOSTPAINT if that answers CDRF_NOTIFYPOSTPAINT; with
+  CDRF_NOTIFYPOSTPAINT at the first a CDDS_POSTPAINT carrying the item;
+  CDRF_SKIPDEFAULT at the first ends it. A CDRF_NEWFONT answer with a
+  font put in the DC makes the label that font's width ("Second,
+  longer" in a 30-pixel Arial: 22..226), kept until it is measured
+  again; version 5 measures in the tree's font.
+* A label grown past the client area does not bring the horizontal bar
+  during TVM_SETITEM (its row alone is invalid); the bar is there by the
+  next change, and stays after the label shrinks (#1037).
