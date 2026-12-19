@@ -726,6 +726,8 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
         let desktop = unsafe { &*desktop };
         program.borrow_mut().gui.screen = (desktop.width, desktop.height);
     }
+    // What it reads from the screen DC is what the desktop shows (#919).
+    program.borrow_mut().gdi.shown = Some(read_shown);
     let id = NEXT_RUNNING.fetch_add(1, Ordering::SeqCst);
     let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name));
     let (shown, pid, user) = {
@@ -2524,15 +2526,46 @@ fn copy_uncovered(frame: &mut Surface, background: &Surface, covered: &[(i32, i3
     }
 }
 
+/// The pixels on the screen (without the pointer) as the framebuffer has
+/// them, `width` to a row: the desktop's [`ScreenCopy`] writes them, and a
+/// program reading from the screen DC reads them ([`read_shown`], #919).
+/// Never held while waiting for a program's lock.
+struct Shown {
+    width: usize,
+    height: usize,
+    bgr: bool,
+    pixels: Vec<u32>,
+}
+
+static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new() });
+
+/// The screen as shown, for a program's reads from the screen DC
+/// (`GdiState::shown`): `surface` becomes the screen's size and gets its
+/// pixels of `rows` as 0x00RRGGBB. Called on the program's thread, with
+/// its lock.
+fn read_shown(surface: &mut Surface, rows: core::ops::Range<i32>) {
+    let shown = SHOWN.lock().unwrap();
+    let (width, height) = (shown.width as i32, shown.height as i32);
+    if (surface.width, surface.height, surface.bits_per_pixel) != (width, height, 24) {
+        *surface = Surface::new(width, height, 24);
+    }
+    let from = rows.start.clamp(0, height) as usize * shown.width;
+    let to = (rows.end.clamp(0, height) as usize * shown.width).max(from);
+    for (target, &p) in surface.pixels[from..to].iter_mut().zip(&shown.pixels[from..to]) {
+        // (0xFF00_0000 before the first frame: black.)
+        *target = if shown.bgr { p & 0xFF_FFFF } else { (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF) };
+    }
+}
+
 /// What is on the screen (without the pointer), so that a frame writes only
-/// the rows that changed, and the pointer moves without a frame.
+/// the rows that changed, and the pointer moves without a frame. Its copy
+/// of the pixels is [`SHOWN`]'s.
 struct ScreenCopy {
     framebuffer: *mut u32,
     width: usize,
     height: usize,
     stride: usize,
     bgr: bool,
-    pixels: Vec<u32>,
     row: Vec<u32>,
     pointer: (i32, i32),
     pointer_now: Pointer,
@@ -2540,14 +2573,14 @@ struct ScreenCopy {
 
 impl ScreenCopy {
     fn new(info: &crate::vga::Screen) -> Self {
+        // Nothing matches: the first frame is written whole.
+        *SHOWN.lock().unwrap() = Shown { width: info.width, height: info.height, bgr: info.bgr, pixels: vec![0xFF00_0000; info.width * info.height] };
         Self {
             framebuffer: info.framebuffer,
             width: info.width,
             height: info.height,
             stride: info.stride,
             bgr: info.bgr,
-            // Nothing matches: the first frame is written whole.
-            pixels: vec![0xFF00_0000; info.width * info.height],
             row: vec![0; info.width],
             pointer: (-100, -100),
             pointer_now: Shape::Arrow.into(),
@@ -2559,11 +2592,12 @@ impl ScreenCopy {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop show]")));
         let width = self.width.min(frame.width as usize);
         let mut changed = 0;
+        let mut shown = SHOWN.lock().unwrap();
         for y in 0..self.height.min(frame.height as usize) {
             let source = &frame.pixels[y * frame.width as usize..][..width];
             // The frame is 0x00RRGGBB: as it is for a BGR screen, swapped
             // for RGB.
-            let copy = &mut self.pixels[y * self.width..][..width];
+            let copy = &mut shown.pixels[y * self.width..][..width];
             if self.bgr {
                 if copy[..] == source[..] {
                     continue;
@@ -2578,11 +2612,11 @@ impl ScreenCopy {
                 }
                 copy.copy_from_slice(&self.row[..width]);
             }
-            self.write_row(y, 0, width);
+            self.write_row(&shown.pixels, y, 0, width);
             changed += 1;
         }
         // The rows under the old pointer may not have changed: restore them.
-        self.move_pointer(pointer, shape);
+        self.move_pointer_over(&shown.pixels, pointer, shape);
         changed
     }
 
@@ -2591,10 +2625,11 @@ impl ScreenCopy {
     fn show_rect(&mut self, frame: &Surface, rect: Rect, pointer: (i32, i32), shape: Pointer) {
         let x0 = rect.left.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
         let x1 = rect.right.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
+        let mut shown = SHOWN.lock().unwrap();
         if x1 > x0 {
             for y in rect.top.max(0) as usize..(rect.bottom.max(0) as usize).min(self.height).min(frame.height as usize) {
                 let source = &frame.pixels[y * frame.width as usize + x0..][..x1 - x0];
-                let copy = &mut self.pixels[y * self.width + x0..][..x1 - x0];
+                let copy = &mut shown.pixels[y * self.width + x0..][..x1 - x0];
                 if self.bgr {
                     copy.copy_from_slice(source);
                 } else {
@@ -2602,43 +2637,51 @@ impl ScreenCopy {
                         *target = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
                     }
                 }
-                self.write_row(y, x0, x1);
+                self.write_row(&shown.pixels, y, x0, x1);
             }
         }
-        self.move_pointer(pointer, shape);
+        self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 
     /// Put back what was under the pointer and draw it at `pointer` with
     /// `shape`.
     fn move_pointer(&mut self, pointer: (i32, i32), shape: Pointer) {
-        self.restore_pointer_area();
-        self.pointer = pointer;
-        self.pointer_now = shape;
-        self.draw_pointer();
+        let shown = SHOWN.lock().unwrap();
+        self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 
-    fn write_row(&self, y: usize, x0: usize, x1: usize) {
+    /// [`move_pointer`](Self::move_pointer) over the screen's `pixels`
+    /// ([`SHOWN`]'s, which the caller holds).
+    fn move_pointer_over(&mut self, pixels: &[u32], pointer: (i32, i32), shape: Pointer) {
+        self.restore_pointer_area(pixels);
+        self.pointer = pointer;
+        self.pointer_now = shape;
+        self.draw_pointer(pixels);
+    }
+
+    fn write_row(&self, pixels: &[u32], y: usize, x0: usize, x1: usize) {
+        debug_assert!(y * self.width + x1 <= pixels.len());
         unsafe {
             core::ptr::copy_nonoverlapping(
-                self.pixels.as_ptr().add(y * self.width + x0),
+                pixels.as_ptr().add(y * self.width + x0),
                 self.framebuffer.add(y * self.stride + x0),
                 x1 - x0,
             );
         }
     }
 
-    fn restore_pointer_area(&self) {
+    fn restore_pointer_area(&self, pixels: &[u32]) {
         let (x0, y0, x1, y1) = self.pointer_now.bounds(self.pointer);
         let x0 = x0.clamp(0, self.width as i32) as usize;
         let x1 = x1.clamp(0, self.width as i32) as usize;
         for y in y0.max(0)..y1.min(self.height as i32) {
             if x1 > x0 {
-                self.write_row(y as usize, x0, x1);
+                self.write_row(pixels, y as usize, x0, x1);
             }
         }
     }
 
-    fn draw_pointer(&self) {
+    fn draw_pointer(&self, pixels: &[u32]) {
         let (width, height) = (self.width as i32, self.height as i32);
         // The screen's pixels are 0x00RRGGBB on a BGR screen, swapped on
         // an RGB one: the pointer's images (a drag image's colours, a
@@ -2646,7 +2689,7 @@ impl ScreenCopy {
         let swap = |p: u32| if self.bgr { p } else { (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF) };
         let below = |x: i32, y: i32| {
             if x >= 0 && x < width && y >= 0 && y < height {
-                swap(self.pixels[y as usize * self.width + x as usize])
+                swap(pixels[y as usize * self.width + x as usize])
             } else {
                 0
             }

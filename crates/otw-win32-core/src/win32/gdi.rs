@@ -523,8 +523,18 @@ pub struct GdiState {
     next: u32,
     /// Backing surfaces of top-level windows, keyed by HWND.
     pub surfaces: HashMap<u32, Surface>,
-    /// Off-screen surface for GetDC(NULL) drawing.
+    /// The screen DC's surface (GetDC(NULL), CreateDC("DISPLAY")): the
+    /// screen as shown when a call last read from that DC
+    /// ([`read_screen`], #919). What a program draws on the screen DC
+    /// goes here and is not shown.
     pub screen: Surface,
+    /// How the host gives the screen as shown (every program's windows
+    /// and the desktop, without the pointer), for reading from the screen
+    /// DC: it makes the surface the screen's size and fills the rows
+    /// asked for (GetPixel reads one). None (the headless runner): the
+    /// program's own windows on the desktop's colour, as the runner's
+    /// screenshots are.
+    pub shown: Option<fn(&mut Surface, core::ops::Range<i32>)>,
     /// Big OpenGL frames over top-level windows' surfaces, by HWND
     /// (`present_layer`): what the desktop shows above the surface.
     pub layers: HashMap<u32, GlLayer>,
@@ -1037,6 +1047,7 @@ impl Default for GdiState {
             next: DYNAMIC_BASE,
             surfaces: HashMap::new(),
             screen: Surface::new(1, 1, 24),
+            shown: None,
             layers: HashMap::new(),
             emf: HashMap::new(),
             emf_play: HashMap::new(),
@@ -1471,6 +1482,25 @@ fn flatten_for_dc(shared: &mut SharedState, hdc: u32, reads: bool) {
     // draws on: only reading the pixels puts it into the surface.
     if shared.gdi.layers.get(&top).is_some_and(|layer| reads || (layer.window == window && layer.hosted == 0)) {
         flatten_layer(shared, top);
+    }
+}
+
+/// A call is about to read from DC `hdc`: when it is the screen's, its
+/// surface becomes the screen as shown now (#919). A program that takes a
+/// screenshot with `BitBlt(memory DC, ..., GetDC(0), ...)`, a magnifier or
+/// a colour picker with GetPixel read the windows, not a surface nothing
+/// was drawn on. `point`: the one logical point's row that is read, else
+/// the whole screen.
+fn read_screen(shared: &mut SharedState, hdc: u32, point: Option<(i32, i32)>) {
+    if !matches!(shared.gdi.dcs.get(&hdc), Some(Dc { target: DcTarget::Screen, .. })) {
+        return;
+    }
+    match shared.gdi.shown {
+        Some(read) => {
+            let rows = point.and_then(|(x, y)| Some(resolve(shared, hdc)?.ctx.pt(x, y).1)).map_or(0..i32::MAX, |y| y..y.saturating_add(1));
+            read(&mut shared.gdi.screen, rows)
+        }
+        None => shared.gdi.screen = crate::win32::user::screen_of(shared),
     }
 }
 
@@ -5372,6 +5402,7 @@ pub fn dispatch(
         }
         "GetPixel" => {
             let mut result = u32::MAX;
+            read_screen(&mut ctx.shared.borrow_mut(), args[0], Some((a(1), a(2))));
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let (x, y) = dctx.pt(a(1), a(2));
                 if target.clip.contains(x, y) {
@@ -6595,6 +6626,7 @@ fn with_two_surfaces(
     flatten_for_dc(shared, hdc, false);
     if uses_source {
         flatten_for_dc(shared, src_dc, true);
+        read_screen(shared, src_dc, None);
     }
     let Some(dst) = resolve(shared, hdc) else {
         return false;
@@ -7171,6 +7203,95 @@ mod tests {
         let shot = LayerShot { pixels: std::sync::Arc::new(vec![0x8080_0000; 4]), x: 0, y: 0, width: 2, height: 2, region: Region::from_rect(Rect::new(0, 0, 2, 1)), alpha: true, translucent: true };
         assert_eq!(shot.over(1, 0, 0x0000_00FF), 0x80_007F);
         assert_eq!(shot.over(1, 1, 0xFF00_00FF), 0x00_00FF, "outside where it shows");
+    }
+
+    /// #919: a read from the screen DC (GetDC(0), CreateDC("DISPLAY"))
+    /// gives the screen as shown: BitBlt, StretchBlt and GetPixel read a
+    /// window's pixels where it is on the screen and the desktop around
+    /// it, and what the window draws later is read by the next call.
+    #[test]
+    fn a_blit_from_the_screen_dc_reads_the_windows_as_shown() {
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        let top = 0x1_0010;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.screen = (320, 200);
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: top, x: 30, y: 40, width: 100, height: 50, style: 0x8000_0000, visible: true, ..Default::default() });
+            crate::win32::user::ensure_surface(&mut shared, top);
+            let surface = shared.gdi.surfaces.get_mut(&top).unwrap();
+            surface.pixels.fill(0x0012_3456);
+            surface.pixels[0] = 0x00FF_0000;
+        }
+        let screen = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Screen);
+        let pixel = |memory: &mut Reads, dc: u32, x: i32, y: i32| gdi(&ctx, memory, "GetPixel", &[dc, x as u32, y as u32]);
+        // (GetPixel gives COLORREF: 0x00BBGGRR.)
+        assert_eq!(pixel(&mut memory, screen, 30, 40), 0x0000_00FF, "the window's top left");
+        assert_eq!(pixel(&mut memory, screen, 129, 89), 0x0056_3412, "its bottom right");
+        assert_eq!(pixel(&mut memory, screen, 29, 40), 0x0080_8000, "the desktop left of it");
+        assert_eq!(pixel(&mut memory, screen, 130, 90), 0x0080_8000);
+        assert_eq!(pixel(&mut memory, screen, 319, 199), 0x0080_8000, "the screen's last pixel");
+        assert_eq!(pixel(&mut memory, screen, 320, 199), u32::MAX, "outside the screen");
+
+        // A screenshot: the whole screen into a bitmap.
+        let target = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[screen]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[screen, 320, 200]);
+        gdi(&ctx, &mut memory, "SelectObject", &[target, bitmap]);
+        assert_eq!(gdi(&ctx, &mut memory, "BitBlt", &[target, 0, 0, 320, 200, screen, 0, 0, 0x00CC_0020]), 1);
+        assert_eq!(pixel(&mut memory, target, 30, 40), 0x0000_00FF);
+        assert_eq!(pixel(&mut memory, target, 31, 40), 0x0056_3412);
+        assert_eq!(pixel(&mut memory, target, 29, 39), 0x0080_8000);
+        assert_eq!(pixel(&mut memory, target, 130, 40), 0x0080_8000);
+
+        // The window draws, and moves: the next read shows it.
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gdi.surfaces.get_mut(&top).unwrap().pixels.fill(0x0000_FF00);
+            shared.gui.window_mut(top).unwrap().x = 200;
+        }
+        // A part of the screen, to twice its size (a magnifier).
+        assert_eq!(gdi(&ctx, &mut memory, "StretchBlt", &[target, 0, 0, 20, 20, screen, 195, 40, 10, 10, 0x00CC_0020]), 1);
+        assert_eq!(pixel(&mut memory, target, 9, 0), 0x0080_8000, "screen (199, 40): the desktop");
+        assert_eq!(pixel(&mut memory, target, 10, 0), 0x0000_FF00, "screen (200, 40): the window");
+        assert_eq!(pixel(&mut memory, target, 19, 19), 0x0000_FF00);
+        assert_eq!(pixel(&mut memory, target, 30, 40), 0x0000_00FF, "the rest of the bitmap as it was");
+    }
+
+    /// #919: where a desktop composes the screen (bare metal), the screen
+    /// DC reads what it shows: every program's windows, not only this
+    /// one's.
+    #[test]
+    fn the_screen_dc_reads_what_the_host_shows() {
+        fn shown(surface: &mut Surface, rows: core::ops::Range<i32>) {
+            if surface.width != 64 {
+                *surface = Surface::new(64, 48, 24);
+            }
+            for y in rows.start.max(0)..rows.end.min(48) {
+                surface.pixels[y as usize * 64..][..64].fill(0x00AB_CDEF);
+            }
+            if rows.contains(&47) {
+                surface.pixels[47 * 64 + 63] = 0x0001_0203;
+            }
+        }
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        ctx.shared.borrow_mut().gdi.shown = Some(shown);
+        let screen = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Screen);
+        let target = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[screen]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[screen, 64, 48]);
+        gdi(&ctx, &mut memory, "SelectObject", &[target, bitmap]);
+        assert_eq!(gdi(&ctx, &mut memory, "BitBlt", &[target, 0, 0, 64, 48, screen, 0, 0, 0x00CC_0020]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[target, 0, 0]), 0x00EF_CDAB);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[target, 63, 47]), 0x0003_0201);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[screen, 63, 47]), 0x0003_0201);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[screen, 64, 47]), u32::MAX, "outside the screen");
+        // GetPixel asks the host for the row it reads only.
+        let screen = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Screen);
+        ctx.shared.borrow_mut().gdi.screen.pixels.fill(0);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[screen, 5, 7]), 0x00EF_CDAB);
+        let shared = ctx.shared.borrow();
+        let surface = &shared.gdi.screen;
+        assert_eq!((surface.pixels[6 * 64 + 5], surface.pixels[7 * 64 + 5], surface.pixels[8 * 64 + 5]), (0, 0x00AB_CDEF, 0));
     }
 
     #[test]
