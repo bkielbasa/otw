@@ -1,0 +1,2537 @@
+pointer size 8, screen 1024 x 768
+the smallest size of a window (#925)
+ metrics: SM_CXMIN 136 SM_CYMIN 39 SM_CXMINTRACK 136 SM_CYMINTRACK 39 SM_CXMAXTRACK 1044 SM_CYMAXTRACK 788 SM_CXMAXIMIZED 1040 SM_CYMAXIMIZED 736 SM_CXFULLSCREEN 1024 SM_CYFULLSCREEN 697 SM_CXSIZEFRAME 4 SM_CYSIZEFRAME 4 SM_CXFIXEDFRAME 3 SM_CYFIXEDFRAME 3 SM_CXPADDEDBORDER 4 SM_CXBORDER 1 SM_CXEDGE 2 SM_CYCAPTION 23 SM_CYSMCAPTION 23 SM_CXSIZE 36 SM_CYSIZE 22 SM_CXSMSIZE 22 SM_CYSMSIZE 22 SM_CXVIRTUALSCREEN 1024 SM_CYVIRTUALSCREEN 768 SM_CXMINIMIZED 160 SM_CYMINIMIZED 28
+ work area 0 0 1024 720
+ by style, the procedure DefWindowProc's:
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_OVERLAPPEDWINDOW with a menu bar (style 00cf0000 ex 00000000, a menu bar of 2, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_OVERLAPPED (style 00000000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_CAPTION (style 00c00000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_CAPTION | WS_SYSMENU (style 00c80000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX (style 00ca0000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_BORDER (style 00800000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_THICKFRAME (style 00040000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP (style 80000000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_BORDER (style 80800000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_DLGFRAME (style 80400000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_CAPTION | WS_SYSMENU (style 80c80000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_POPUP | WS_CAPTION | WS_THICKFRAME (style 80c40000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX (style 80cf0000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP, WS_EX_DLGMODALFRAME (style 80000000 ex 00000001, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP, WS_EX_TOOLWINDOW (style 80000000 ex 00000080, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_CAPTION, WS_EX_TOOLWINDOW (style 80c00000 ex 00000080, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, WS_EX_TOOLWINDOW (style 80cc0000 ex 00000080, mode 0):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 42 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 42 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 42 x 39
+   SetWindowPlacement 10 x 10: 42 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 42 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 42 x 39
+  WS_OVERLAPPEDWINDOW, WS_EX_TOOLWINDOW (style 00cf0000 ex 00000080, mode 0):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 42 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 42 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 42 x 39
+   SetWindowPlacement 10 x 10: 42 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 42 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 42 x 39
+  WS_CAPTION, WS_EX_TOOLWINDOW (style 00c00000 ex 00000080, mode 0):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 20 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 20 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 20 x 39
+   SetWindowPlacement 10 x 10: 20 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 20 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 20 x 39
+  WS_CAPTION | WS_SYSMENU, WS_EX_TOOLWINDOW (style 00c80000 ex 00000080, mode 0):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 42 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 42 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 42 x 39
+   SetWindowPlacement 10 x 10: 42 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 42 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 42 x 39
+  WS_POPUP | WS_CAPTION | WS_THICKFRAME, WS_EX_TOOLWINDOW (style 80c40000 ex 00000080, mode 0):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 20 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 20 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 20 x 39
+   SetWindowPlacement 10 x 10: 20 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 20 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 20 x 39
+  WS_POPUP | WS_THICKFRAME, WS_EX_TOOLWINDOW (style 80040000 ex 00000080, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_POPUP | WS_THICKFRAME, WS_EX_CLIENTEDGE (style 80040000 ex 00000200, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_POPUP | WS_THICKFRAME | WS_BORDER (style 80840000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP | WS_THICKFRAME | WS_DLGFRAME (style 80440000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP | WS_THICKFRAME | WS_SYSMENU (style 800c0000 ex 00000000, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_POPUP | WS_THICKFRAME | WS_VSCROLL | WS_HSCROLL (style 80340000 ex 00000000, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_OVERLAPPEDWINDOW, WS_EX_CLIENTEDGE (style 00cf0000 ex 00000200, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_POPUP, WS_EX_CLIENTEDGE (style 80000000 ex 00000200, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP, WS_EX_WINDOWEDGE (style 80000000 ex 00000100, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP, WS_EX_STATICEDGE (style 80000000 ex 00020000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_BORDER (style 40800000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_DLGFRAME (style 40400000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_CAPTION | WS_SYSMENU (style 40c80000 ex 00000000, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 0):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_CHILD | WS_CAPTION | WS_THICKFRAME (style 40c40000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_CHILD | WS_OVERLAPPEDWINDOW (style 40cf0000 ex 00000000, mode 0):
+   made 10 x 10: 136 x 39
+   SetWindowPos 10 x 10: 136 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 136 x 39
+   SetWindowPos 100 x 20: 136 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 136 x 39
+   SetWindowPlacement 10 x 10: 136 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 136 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 136 x 39
+  WS_CHILD | WS_CAPTION, WS_EX_TOOLWINDOW (style 40c00000 ex 00000080, mode 0):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ the messages:
+ mode 0 (DefWindowProc's):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+   SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 001c
+    WM_SIZE 0: 120 x 0
+   MoveWindow 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 1016
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10 again: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 10 x 10
+   made 10 x 10: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 200 x 150
+   SetWindowPos 200 x 150: window 200 x 150, client 200 x 150, style 84000000 ex 00000000
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 10 x 10
+   MoveWindow 10 x 10: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   SetWindowPos 100 x 20: window 100 x 20, client 100 x 20, style 84000000 ex 00000000
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   DeferWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   SetWindowPlacement 10 x 10: window 10 x 10, client 10 x 10, style 84000000 ex 00000000
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 30000 x 30000
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 30000 x 30000, style 84000000 ex 00000000
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 94000000 ex 00000000
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 10 x 10, style 94000000 ex 00000000
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 10 x 10, style 94000000 ex 00000000
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 10 x 10, style 94000000 ex 00000000
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+   SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 1816
+   SetWindowPos 10 x 10 again: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 84c00000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 84 x 0, style 84c00000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   DeferWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   SetWindowPlacement 10 x 10: window 10 x 10, client 0 x 0, style 84c00000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 29984 x 29961
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 29984 x 29961, style 84c00000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 94c00000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94c00000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94c00000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 0 x 0, style 94c00000 ex 00000100
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 40040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+   SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 40040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 40040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 14 x 14, client 0 x 0, style 40040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 40040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 40040000 ex 00000100
+   DeferWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 40040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 14 x 14, client 0 x 0, style 40040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 40040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 50040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 183f
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 50040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 081d
+   moved alone: window 10 x 10, client 0 x 0, style 50040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 598 x 475 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 181e
+   SetWindowPos 10 x 10 again: window 14 x 14, client 0 x 0, style 50040000 ex 00000100
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+    WM_NCCALCSIZE 1
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 40c00000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 0 x 0
+    WM_NCCALCSIZE 1
+   MoveWindow 10 x 10: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 84 x 0, style 40c00000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   DeferWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   SetWindowPlacement 10 x 10: window 10 x 10, client 0 x 0, style 40c00000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 29984 x 29961
+    WM_NCCALCSIZE 1
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 29984 x 29961, style 40c00000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 50c00000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 183f
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 50c00000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 081d
+   moved alone: window 10 x 10, client 0 x 0, style 50c00000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 0 x 0, style 50c00000 ex 00000100
+  WS_CHILD (style 40000000 ex 00000000, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 10 x 10
+   made 10 x 10: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 200 x 150
+   SetWindowPos 200 x 150: window 200 x 150, client 200 x 150, style 40000000 ex 00000000
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 10 x 10
+   MoveWindow 10 x 10: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   SetWindowPos 100 x 20: window 100 x 20, client 100 x 20, style 40000000 ex 00000000
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   DeferWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   SetWindowPlacement 10 x 10: window 10 x 10, client 10 x 10, style 40000000 ex 00000000
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 30000 x 30000
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 30000 x 30000, style 40000000 ex 00000000
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 10 x 10, style 50000000 ex 00000000
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 183f
+   SWP_FRAMECHANGED alone: window 10 x 10, client 10 x 10, style 50000000 ex 00000000
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 081d
+   moved alone: window 10 x 10, client 10 x 10, style 50000000 ex 00000000
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_WINDOWPOSCHANGING after DefWindowProc 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 10 x 10, style 50000000 ex 00000000
+ mode 1 (WM_GETMINMAXINFO: ptMinTrackSize 20 x 20):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 1):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 20 x 20, client 4 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 101e
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 001c
+    WM_SIZE 0: 120 x 0
+   MoveWindow 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 1016
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10 again: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 1):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 1):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 6 x 6
+   made 10 x 10: window 20 x 20, client 6 x 6, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 20 x 20 flags 0016
+   SetWindowPos 10 x 10: window 20 x 20, client 6 x 6, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 20 x 20 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 20 x 20 flags 001c
+    WM_SIZE 0: 6 x 6
+   MoveWindow 10 x 10: window 20 x 20, client 6 x 6, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 20 x 20, client 6 x 6, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 20 x 20, client 6 x 6, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 20 x 20, client 6 x 6, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 20 x 20 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 20 x 20 flags 1016
+    WM_SIZE 0: 6 x 6
+   SetWindowPos 10 x 10 again: window 20 x 20, client 6 x 6, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 1):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 1):
+   made 10 x 10: 20 x 20
+   SetWindowPos 10 x 10: 20 x 20
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 20 x 20
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 20 x 20
+   SetWindowPlacement 10 x 10: 20 x 20
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 20 x 20
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 20 x 20
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 1):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 1):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 2 (WM_GETMINMAXINFO: ptMinTrackSize 300 x 250):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 2):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+   SetWindowPos 10 x 10: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+   SetWindowPos 200 x 150: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0014
+    WM_WINDOWPOSCHANGED 300 x 250 flags 081d
+   MoveWindow 10 x 10: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 300 x 250, client 284 x 211, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 300 x 250, client 284 x 211, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 300 x 250 flags 1016
+    WM_SIZE 0: 284 x 211
+   SetWindowPos 10 x 10 again: window 300 x 250, client 284 x 211, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 2):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 2):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 286 x 236
+   made 10 x 10: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+   SetWindowPos 10 x 10: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+   SetWindowPos 200 x 150: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0014
+    WM_WINDOWPOSCHANGED 300 x 250 flags 081d
+   MoveWindow 10 x 10: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 300 x 250, client 286 x 236, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 300 x 250, client 286 x 236, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 300 x 250 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 300 x 250 flags 1016
+    WM_SIZE 0: 286 x 236
+   SetWindowPos 10 x 10 again: window 300 x 250, client 286 x 236, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 2):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 2):
+   made 10 x 10: 300 x 250
+   SetWindowPos 10 x 10: 300 x 250
+   SetWindowPos 200 x 150: 300 x 250
+   MoveWindow 10 x 10: 300 x 250
+   SetWindowPos 100 x 20: 300 x 250
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 300 x 250
+   SetWindowPlacement 10 x 10: 300 x 250
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 300 x 250
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 300 x 250
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 2):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 2):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 3 (WM_WINDOWPOSCHANGING answered without DefWindowProc):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 3):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 101e
+    WM_SIZE 0: 0 x 0
+   SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 84 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 29984 x 29961
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 29984 x 29961, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 3):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 3):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 181e
+   SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 30000 x 30000 flags 101e
+    WM_SIZE 0: 29986 x 29986
+   SetWindowPos 30000 x 30000: window 30000 x 30000, client 29986 x 29986, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+   SetWindowPos 10 x 10 again: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 3):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 3):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 3):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 3):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 4 (WM_GETMINMAXINFO: ptMaxTrackSize 150 x 120):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 4):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+   SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 150 x 120 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 150 x 120 flags 101e
+    WM_SIZE 0: 134 x 81
+   SetWindowPos 200 x 150: window 150 x 120, client 134 x 81, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 001c
+    WM_SIZE 0: 120 x 0
+   MoveWindow 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 150 x 120 flags 0016
+   SetWindowPos 30000 x 30000: window 150 x 120, client 134 x 81, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 1016
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10 again: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 4):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 4):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+   SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 150 x 120 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 150 x 120 flags 101e
+    WM_SIZE 0: 136 x 106
+   SetWindowPos 200 x 150: window 150 x 120, client 136 x 106, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 150 x 120 flags 0016
+   SetWindowPos 30000 x 30000: window 150 x 120, client 136 x 106, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 1816
+   SetWindowPos 10 x 10 again: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 4):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 4):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 150 x 120
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 150 x 120
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 4):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 4):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 5 (WM_GETMINMAXINFO answered without DefWindowProc):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 5):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+   SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 001c
+    WM_SIZE 0: 120 x 0
+   MoveWindow 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 1016
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10 again: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 5):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 5):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+   SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 1816
+   SetWindowPos 10 x 10 again: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 5):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 5):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 5):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 5):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 6 (WM_GETMINMAXINFO: ptMinTrackSize 500 x 400, ptMaxTrackSize 150 x 120):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 6):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 10 x 10: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 200 x 150: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0014
+    WM_WINDOWPOSCHANGED 500 x 400 flags 081d
+   MoveWindow 10 x 10: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 30000 x 30000: window 500 x 400, client 484 x 361, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 500 x 400, client 484 x 361, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 500 x 400 flags 1016
+    WM_SIZE 0: 484 x 361
+   SetWindowPos 10 x 10 again: window 500 x 400, client 484 x 361, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 6):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 6):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 486 x 386
+   made 10 x 10: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 10 x 10: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 200 x 150: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0014
+    WM_WINDOWPOSCHANGED 500 x 400 flags 081d
+   MoveWindow 10 x 10: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+   SetWindowPos 30000 x 30000: window 500 x 400, client 486 x 386, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 500 x 400, client 486 x 386, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 500 x 400 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 500 x 400 flags 1016
+    WM_SIZE 0: 486 x 386
+   SetWindowPos 10 x 10 again: window 500 x 400, client 486 x 386, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 6):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 6):
+   made 10 x 10: 500 x 400
+   SetWindowPos 10 x 10: 500 x 400
+   SetWindowPos 200 x 150: 500 x 400
+   MoveWindow 10 x 10: 500 x 400
+   SetWindowPos 100 x 20: 500 x 400
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 500 x 400
+   SetWindowPlacement 10 x 10: 500 x 400
+   SetWindowPos 30000 x 30000: 500 x 400
+   shown, SetWindowPos 10 x 10: 500 x 400
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 500 x 400
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 6):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 6):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ mode 7 (WM_GETMINMAXINFO: ptMinTrackSize 5 x 5):
+  WS_OVERLAPPEDWINDOW (style 00cf0000 ex 00000000, mode 7):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 16 x 16, client 0 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 101e
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 001c
+    WM_SIZE 0: 120 x 0
+   MoveWindow 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 100 x 20: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000100
+   DeferWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   SetWindowPlacement 10 x 10: window 136 x 39, client 120 x 0, style 04cf0000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 136 x 39 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 136 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 136 x 39 flags 1016
+    WM_SIZE 0: 120 x 0
+   SetWindowPos 10 x 10 again: window 136 x 39, client 120 x 0, style 14cf0000 ex 00000100
+  WS_POPUP (style 80000000 ex 00000000, mode 7):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_POPUP | WS_THICKFRAME (style 80040000 ex 00000000, mode 7):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+    WM_SIZE 0: 0 x 0
+   made 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+   SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 186 x 136
+   SetWindowPos 200 x 150: window 200 x 150, client 186 x 136, style 84040000 ex 00000100
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 001c
+    WM_SIZE 0: 0 x 0
+   MoveWindow 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPos 100 x 20: window 100 x 20, client 86 x 6, style 84040000 ex 00000100
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 84040000 ex 00000100
+   DeferWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   SetWindowPlacement 10 x 10: window 14 x 14, client 0 x 0, style 84040000 ex 00000100
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1030 x 774
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1030 x 774, style 84040000 ex 00000100
+   shown, SetWindowPos 10 x 10: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 94040000 ex 00000100
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1038 x 782 at -7,-7; track 14 x 14 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 14 x 14 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 14 x 14 flags 1816
+   SetWindowPos 10 x 10 again: window 14 x 14, client 0 x 0, style 94040000 ex 00000100
+  WS_POPUP | WS_CAPTION (style 80c00000 ex 00000000, mode 7):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD | WS_THICKFRAME (style 40040000 ex 00000000, mode 7):
+   made 10 x 10: 14 x 14
+   SetWindowPos 10 x 10: 14 x 14
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 14 x 14
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 14 x 14
+   SetWindowPlacement 10 x 10: 14 x 14
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 14 x 14
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 14 x 14
+  WS_CHILD | WS_CAPTION (style 40c00000 ex 00000000, mode 7):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+  WS_CHILD (style 40000000 ex 00000000, mode 7):
+   made 10 x 10: 10 x 10
+   SetWindowPos 10 x 10: 10 x 10
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 10 x 10
+   SetWindowPos 100 x 20: 100 x 20
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 10 x 10
+   SetWindowPlacement 10 x 10: 10 x 10
+   SetWindowPos 30000 x 30000: 30000 x 30000
+   shown, SetWindowPos 10 x 10: 10 x 10
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 10 x 10
+ a tool window's messages:
+  WS_OVERLAPPEDWINDOW, WS_EX_TOOLWINDOW (style 00cf0000 ex 00000080, mode 0):
+   (CreateWindowEx 10 x 10)
+    HCBT_CREATEWND 10 x 10
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_NCCREATE 10 x 10
+    WM_NCCALCSIZE 0
+    WM_CREATE 10 x 10
+   made 10 x 10: window 16 x 16, client 0 x 0, style 04cf0000 ex 00000180
+   (SetWindowPos 10 x 10, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 42 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 42 x 39 flags 101e
+    WM_SIZE 0: 26 x 0
+   SetWindowPos 10 x 10: window 42 x 39, client 26 x 0, style 04cf0000 ex 00000180
+   (SetWindowPos 200 x 150)
+    WM_WINDOWPOSCHANGING given 200 x 150 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 200 x 150 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 200 x 150 flags 101e
+    WM_SIZE 0: 184 x 111
+   SetWindowPos 200 x 150: window 200 x 150, client 184 x 111, style 04cf0000 ex 00000180
+   (MoveWindow 60,60 10 x 10)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0014
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 42 x 39 flags 0014
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 42 x 39 flags 001c
+    WM_SIZE 0: 26 x 0
+   MoveWindow 10 x 10: window 42 x 39, client 26 x 0, style 04cf0000 ex 00000180
+   SetWindowPos 100 x 20: window 100 x 39, client 84 x 0, style 04cf0000 ex 00000180
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: window 10 x 10, client 0 x 0, style 04cf0000 ex 00000180
+   DeferWindowPos 10 x 10: window 42 x 39, client 26 x 0, style 04cf0000 ex 00000180
+   SetWindowPlacement 10 x 10: window 42 x 39, client 26 x 0, style 04cf0000 ex 00000180
+   (SetWindowPos 30000 x 30000)
+    WM_WINDOWPOSCHANGING given 30000 x 30000 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 1044 x 788 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 1044 x 788 flags 101e
+    WM_SIZE 0: 1028 x 749
+   SetWindowPos 30000 x 30000: window 1044 x 788, client 1028 x 749, style 04cf0000 ex 00000180
+   shown, SetWindowPos 10 x 10: window 42 x 39, client 26 x 0, style 14cf0000 ex 00000180
+   (10 x 10 by SWP_NOSENDCHANGING; SetWindowPos SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0037
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0037
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 10 x 10 flags 1837
+   SWP_FRAMECHANGED alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000180
+   (SetWindowPos to 70,70, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+    WM_WINDOWPOSCHANGING given 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGING after DefWindowProc 0 x 0 flags 0015
+    WM_WINDOWPOSCHANGED 10 x 10 flags 0815
+   moved alone: window 10 x 10, client 0 x 0, style 14cf0000 ex 00000180
+   (SetWindowPos 10 x 10, the size it has)
+    WM_WINDOWPOSCHANGING given 10 x 10 flags 0016
+    WM_GETMINMAXINFO given: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_GETMINMAXINFO after DefWindowProc: max size 1040 x 784 at -8,-8; track 16 x 16 to 1044 x 788
+    WM_WINDOWPOSCHANGING after DefWindowProc 42 x 39 flags 0016
+    WM_NCCALCSIZE 1
+    WM_WINDOWPOSCHANGED 42 x 39 flags 1016
+    WM_SIZE 0: 26 x 0
+   SetWindowPos 10 x 10 again: window 42 x 39, client 26 x 0, style 14cf0000 ex 00000180
+  WS_OVERLAPPEDWINDOW, WS_EX_TOOLWINDOW (style 00cf0000 ex 00000080, mode 7):
+   made 10 x 10: 16 x 16
+   SetWindowPos 10 x 10: 42 x 39
+   SetWindowPos 200 x 150: 200 x 150
+   MoveWindow 10 x 10: 42 x 39
+   SetWindowPos 100 x 20: 100 x 39
+   SetWindowPos 10 x 10 SWP_NOSENDCHANGING: 10 x 10
+   DeferWindowPos 10 x 10: 42 x 39
+   SetWindowPlacement 10 x 10: 42 x 39
+   SetWindowPos 30000 x 30000: 1044 x 788
+   shown, SetWindowPos 10 x 10: 42 x 39
+   SWP_FRAMECHANGED alone: 10 x 10
+   moved alone: 10 x 10
+   SetWindowPos 10 x 10 again: 42 x 39
+ made 30000 x 30000:
+  style 00cf0000, mode 0:
+   made 30000 x 30000: 1044 x 788
+  style 80040000, mode 0:
+   made 30000 x 30000: 1044 x 788
+  style 40040000, mode 0:
+   made 30000 x 30000: 1044 x 788
+  style 80000000, mode 0:
+   made 30000 x 30000: 30000 x 30000
+  style 00cf0000, mode 4:
+   made 30000 x 30000: 150 x 120
+  style 80040000, mode 4:
+   made 30000 x 30000: 150 x 120
+  style 40040000, mode 4:
+   made 30000 x 30000: 150 x 120
+  style 80000000, mode 4:
+   made 30000 x 30000: 30000 x 30000
+  style 00cf0000, mode 3:
+   made 30000 x 30000: 1044 x 788
+  style 80040000, mode 3:
+   made 30000 x 30000: 1044 x 788
+  style 40040000, mode 3:
+   made 30000 x 30000: 1044 x 788
+  style 80000000, mode 3:
+   made 30000 x 30000: 30000 x 30000
+MenuItemFromPoint over a popup menu (#922): TrackPopupMenu at 300,300 of One, a separator, Two\tCtrl+T, Three (grayed), More (a submenu), owned by a WS_OVERLAPPEDWINDOW window at 100,100 200 x 200 with a bar of File Edit
+  before it opens:
+   MenuItemFromPoint(owner, popup) along y = 310: 95..305=-1
+   MenuItemFromPoint(0, popup) along y = 310: 95..305=-1
+   MenuItemFromPoint(owner, its bar) along y = 140: 95..108=-1 108..140=0 140..174=1 174..305=-1
+   MenuItemFromPoint(0, the bar) along y = 140: 95..305=-1
+   MenuItemFromPoint(the desktop, the bar) along y = 140: 95..305=-1
+   MenuItemFromPoint(owner, 0) along y = 140: 95..305=-1
+   MenuItemFromPoint(owner, its bar) along x = 120: 95..131=-1 131..150=0 150..305=-1
+  open:
+  the popup's window 300 300 462 403; items 0: 303 303 459 325 1: 303 325 459 334 2: 303 334 459 356 3: 303 356 459 378 4: 303 378 459 400
+   MenuItemFromPoint(owner, popup) along x = 381: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(owner, popup) along x = 300: 295..408=-1
+   MenuItemFromPoint(owner, popup) along x = 301: 295..408=-1
+   MenuItemFromPoint(owner, popup) along x = 303: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(owner, popup) along x = 461: 295..408=-1
+   MenuItemFromPoint(owner, popup) along x = 458: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(owner, popup) along y = 314: 295..303=-1 303..459=0 459..467=-1
+   MenuItemFromPoint(owner, popup) along y = 329: 295..303=-1 303..459=1 459..467=-1
+   MenuItemFromPoint(owner, popup) along y = 345: 295..303=-1 303..459=2 459..467=-1
+   MenuItemFromPoint(owner, popup) along y = 367: 295..303=-1 303..459=3 459..467=-1
+   MenuItemFromPoint(owner, popup) along y = 389: 295..303=-1 303..459=4 459..467=-1
+   MenuItemFromPoint(0, popup) along x = 381: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(0, popup) along y = 314: 295..303=-1 303..459=0 459..467=-1
+   MenuItemFromPoint(the popup's window, popup) along x = 381: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(the desktop, popup) along x = 381: 295..303=-1 303..325=0 325..334=1 334..356=2 356..378=3 378..400=4 400..408=-1
+   MenuItemFromPoint(owner, a submenu not open) along x = 381: 295..408=-1
+   MenuItemFromPoint(owner, another popup menu, not open) along x = 381: 295..408=-1
+   MenuItemFromPoint(owner, 0) along x = 381: 295..408=-1
+   MenuItemFromPoint(owner, not a menu) along x = 381: 295..408=-1
+   MenuItemFromPoint(owner, its bar) while the popup is open along y = 140: 95..108=-1 108..140=0 140..174=1 174..305=-1
+   MenuItemFromPoint(owner, popup) over the owner's bar along y = 140: 95..305=-1
+  TrackPopupMenu gave 0
+  closed again:
+   MenuItemFromPoint(owner, popup) along y = 310: 95..305=-1
+done

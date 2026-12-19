@@ -41,6 +41,7 @@ compare with it.
 | `trackbar916.c` | the trackbar, msctls_trackbar32 (#916): every TBM_ message's answer and the state after it, the thumb's and channel's rectangles for 19 styles and every height from 0 to 40, the keys in ten styles and extended styles, the wheel, presses at every pixel along and across, a held press, the thumb dragged pixel by pixel, buddies, the tooltip, NM_CUSTOMDRAW and pictures of the control; built twice, plain (comctl32 5) and with `/DTRACK_V6` (the version 6 manifest) | `crates/otw-win32-comctl/src/win32/testdata/trackbar916-windows.txt` (version 5) |
 | `tabs917.c` | a tab control whose tabs do not fit in one row (#917): when its up-down comes and goes, its place, style, id and range, the tabs' rectangles after a click on its buttons (and what the control and its parent are told), TCM_SETCURSEL, the keys, a click on a tab it cuts off, TCM_SETCURFOCUS, WM_HSCROLL from the program, tabs deleted and the control resized while scrolled, TCM_HITTEST along the tabs; and the hit tests and places of #918: HDM_HITTEST along headers of eleven sets of widths, a tree view's label rectangles and TVM_HITTEST along its rows with eleven sets of styles and image lists of several sizes, TB_HITTEST over ten toolbars, tracking tooltips' windows, where a date picker's calendar drops (DTS_RIGHTALIGN, borders); all in an unmirrored and a WS_EX_LAYOUTRTL window | `crates/otw-win32-comctl/src/win32/testdata/tabs917-windows.txt` (replayed by the tests of `tabs.rs`, `header.rs`, `treeview.rs`, `commctrl.rs`, `datetime.rs` and `tooltips.rs` there) |
 | `lvicon927.c` | a list view's icon views past wrap897.c (#918, #927), comctl32 version 5, the system font: large and small icons with no image list and with images of 16, 32 and 48 (LVM_GETITEMSPACING, each item's LVM_GETITEMRECT parts, the scroll bars, LVM_GETVIEWRECT, a line and a page of each bar, the wheel), LVM_SETICONSPACING with nine spacings before and after the items, labels wider than a cell (with LVS_NOLABELWRAP too), LVS_ALIGNLEFT item by item, a resize with and without LVS_AUTOARRANGE (an item added, one deleted, LVM_ARRANGE, report view and back), a list view's columns with LVM_SETCOLUMNWIDTH and LVS_NOSCROLL, and the list's codes after a program's own SetScrollInfo | `crates/otw-win32-comctl/src/win32/testdata/lvicon927-windows.txt` |
+| `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
 
 ## Running it
 
@@ -833,3 +834,48 @@ labels890.c built both ways as above): #918's list view lines, #921 and
   change of view (51 for a label of 39), LVM_GETTOPINDEX of icons
   scrolled out of their items, the 2 pixels LVM_ENSUREVISIBLE goes
   across for the last item.
+
+Runs 50481279292, 50481463548, 50481603954 and 50481905052 (2026-12-19,
+Windows Server 2025 10.0.26100.34034 and Server 2022 10.0.20348.6019,
+`cl /nologo /W3 track925.c user32.lib gdi32.lib`, run as `track925.exe`,
+x64, from a workflow of its own on branch `ci-925` with both runners in
+a matrix): #925 and #922. The last run's Server 2025 output is kept;
+Server 2022's differs in the work area's height and in a popup menu's
+widths and its separator's height. What it settled:
+
+* A window's size is held when it has WS_THICKFRAME or is neither
+  WS_POPUP nor WS_CHILD; a WS_POPUP or WS_CHILD window without a sizing
+  frame, captioned or not, a tool window or not, takes any size and is
+  sent no WM_GETMINMAXINFO.
+* DefWindowProc's WM_WINDOWPOSCHANGING does it, for a placement without
+  SWP_NOSIZE (also one that asks for the size the window has): it sends
+  WM_GETMINMAXINFO and writes the held size into the WINDOWPOS. A
+  window that answers WM_WINDOWPOSCHANGING itself, and
+  SWP_NOSENDCHANGING, get the size asked for. MoveWindow,
+  DeferWindowPos and SetWindowPlacement are held like SetWindowPos.
+* WM_GETMINMAXINFO comes filled in: ptMaxSize the screen (a child's: its
+  parent's client area) and the window's two frames, ptMaxPosition
+  minus a frame, ptMinTrackSize SM_CXMINTRACK x SM_CYMINTRACK (136 x 39:
+  a caption over a client area 120 wide) for a captioned window, the two
+  frames for a tool window (16 x 16) and an uncaptioned one (14 x 14: a
+  sizing frame without a caption is 7), ptMaxTrackSize SM_CXMAXTRACK x
+  SM_CYMAXTRACK (the screen, two frames and 4: 1044 x 788).
+  DefWindowProc changes nothing in it.
+* The held size is no more than ptMaxTrackSize and no less than
+  ptMinTrackSize, the smallest winning (at least 500 x 400 and at most
+  150 x 120: 500 x 400), nor less than a floor the window cannot lower:
+  136 x 39 for a window with either bit of WS_CAPTION (WS_POPUP |
+  WS_THICKFRAME | WS_BORDER too), 42 x 39 for a tool window with a
+  system menu and 20 x 39 without, 14 x 14 without a caption.
+* CreateWindowEx sends WM_GETMINMAXINFO to the same windows, after
+  HCBT_CREATEWND and before WM_NCCREATE (whose CREATESTRUCT still says
+  the size asked for), and holds the size between what the window left
+  there, with the two frames as the only floor: a window that says 20 x
+  20 is made 20 x 20 and held to 136 x 39 at its first SetWindowPos; a
+  tool window is made 16 x 16.
+* MenuItemFromPoint: the item whose rectangle (GetMenuItemRect's) holds
+  the point; an open popup menu's whatever the window given (its owner,
+  none, the popup's own, the desktop), a separator and a grayed item
+  like any other, -1 on the popup's edge; a menu bar's only for the
+  window that has it; -1 for a popup menu that is not open, for no menu
+  and for what is no menu.

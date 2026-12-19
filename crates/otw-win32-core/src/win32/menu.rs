@@ -805,6 +805,35 @@ pub fn item_rect(shared: &crate::win32::SharedState, hwnd: u32, menu: u32, item:
     Some(row)
 }
 
+/// MenuItemFromPoint(hwnd, menu, a point on the screen): the item whose
+/// rectangle (GetMenuItemRect's) holds the point, or -1. Windows Server
+/// 2022 and 2025:
+///
+/// * a window's menu bar, over every row of a wrapped one; -1 on the
+///   frame, right of a row's last item and on the line under the rows
+///   (#897's run 50468784227, testdata/wrap897-windows.txt), and -1 for
+///   a bar asked of no window or of another (run 50481463548,
+///   testdata/track925-windows.txt);
+/// * an open popup menu, whatever `hwnd` (its owner, none, the popup's
+///   own window, the desktop): its items, the separator and the grayed
+///   one too, -1 on its frame; -1 for a popup menu that is not open, for
+///   no menu and for what is no menu (the same run).
+pub fn item_from_point(shared: &crate::win32::SharedState, hwnd: u32, menu: u32, x: i32, y: i32) -> i32 {
+    let rects = if shared.gui.window(hwnd).is_some_and(|window| window.menu != 0 && window.menu == menu) {
+        bar_rects(shared, hwnd)
+    } else if let Some(&(_, popup, _)) = shared.gui.open_menus.iter().find(|m| m.0 == menu) {
+        popup_rows(shared, popup, menu)
+    } else {
+        return -1;
+    };
+    rect_at(&rects, x, y)
+}
+
+/// The first of `rects` that holds the point, or -1.
+fn rect_at(rects: &[Rect], x: i32, y: i32) -> i32 {
+    rects.iter().position(|rect| rect.contains(x, y)).map_or(-1, |index| index as i32)
+}
+
 /// An open popup's items on the screen (a mirrored popup's from its
 /// right).
 fn popup_rows(shared: &crate::win32::SharedState, popup: u32, menu: u32) -> Vec<Rect> {
@@ -2314,13 +2343,15 @@ pub fn dispatch(
                     return ok(0);
                 };
                 window.menu = args[1];
-            }
+                frame
+            };
             // The client area changed: same as SWP_FRAMECHANGED.
             user::set_window_pos(
                 ctx,
                 memory,
                 args[0],
                 0,
+                let frame = user::nc_insets(window);
                 0,
                 0,
                 0,
@@ -3089,6 +3120,101 @@ mod tracking {
         assert_eq!(rects[0].right, 120 + width - 4, "File at the right");
         assert_eq!(rects[1].right, rects[0].left);
         assert_eq!(rects[2], Rect::sized(120 + width - 4 - one_row[2].width(), top + 19, one_row[2].width(), 19), "View under File");
+    /// #922: MenuItemFromPoint is the item whose rectangle holds the
+    /// point. Every run Windows printed (Server 2022 and 2025; a menu
+    /// bar of three rows in run 50468784227, an open popup with a
+    /// separator and a grayed item in run 50481905052), answered from the
+    /// items' rectangles it printed with them: -1 on the frame, right of
+    /// a row's last item, on the line under the bar's rows and on a
+    /// popup's edge of 3.
+    #[test]
+    fn menu_item_from_point_is_the_item_whose_rectangle_holds_the_point() {
+        let numbers = |text: &str| text.split(|c: char| !c.is_ascii_digit() && c != '-').filter_map(|word| word.parse::<i32>().ok()).collect::<Vec<i32>>();
+        // "… items 0: L T R B 1: L T R B …".
+        let items = |line: &str| numbers(&format!("0: {}", line.split_once("items 0: ").unwrap().1)).chunks_exact(5).map(|item| Rect::new(item[1], item[2], item[3], item[4])).collect::<Vec<Rect>>();
+        // "… along y = 40: 0..8=-1 8..40=0 …": each run's points.
+        let replay = |rects: &[Rect], line: &str| {
+            let (head, runs) = line.rsplit_once(": ").unwrap();
+            let (horizontal, at) = (head.contains("along y = "), *numbers(head.rsplit_once("= ").unwrap().1).first().unwrap());
+            let mut points = 0;
+            for run in runs.split(' ') {
+                let (range, item) = run.split_once('=').unwrap();
+                let (from, to) = range.split_once("..").unwrap();
+                for along in from.parse::<i32>().unwrap()..to.parse::<i32>().unwrap() {
+                    let (x, y) = if horizontal { (along, at) } else { (at, along) };
+                    assert_eq!(rect_at(rects, x, y), item.parse::<i32>().unwrap(), "{x},{y} of {line}");
+                    points += 1;
+                }
+            }
+            points
+        };
+        // The bar: the window's first lines (its rectangles and the
+        // runs are from the window's corner).
+        let bar: Vec<&str> = include_str!("testdata/wrap897-windows.txt").lines().take(20).collect();
+        let rects = items(bar.iter().find(|line| line.trim_start().starts_with("as made:")).unwrap());
+        let runs: Vec<&&str> = bar.iter().filter(|line| line.trim_start().starts_with("MenuItemFromPoint along")).collect();
+        assert_eq!(runs.len(), 5);
+        assert_eq!(runs.iter().map(|line| replay(&rects, line)).sum::<usize>(), 5 * 200);
+        // The popup, asked of its owner, of no window, of its own window
+        // and of the desktop: the same.
+        let popup: Vec<&str> = include_str!("testdata/track925-windows.txt").lines().skip_while(|line| line.trim() != "open:").take_while(|line| !line.contains("TrackPopupMenu gave")).collect();
+        let rects = items(popup.iter().find(|line| line.contains("the popup's window")).unwrap());
+        assert_eq!(rects.len(), 5);
+        let runs: Vec<&&str> = popup.iter().filter(|line| line.contains(", popup) along")).collect();
+        assert_eq!(runs.len(), 15);
+        assert!(["(owner, popup)", "(0, popup)", "(the popup's window, popup)", "(the desktop, popup)"].iter().all(|who| runs.iter().any(|line| line.contains(who))));
+        assert!(runs.iter().map(|line| replay(&rects, line)).sum::<usize>() > 1500);
+        // What is not there: -1 everywhere.
+        let none: Vec<&str> = include_str!("testdata/track925-windows.txt").lines().skip_while(|line| !line.starts_with("MenuItemFromPoint over a popup")).filter(|line| line.contains("=-1") && !line.contains("=0")).collect();
+        for who in ["(owner, popup) along y = 310", "(0, the bar)", "(the desktop, the bar)", "(owner, 0)", "(owner, a submenu not open)", "(owner, another popup menu, not open)", "(owner, not a menu)", "(owner, popup) over the owner's bar"] {
+            assert!(none.iter().any(|line| line.contains(who)), "{who}");
+        }
+    }
+
+    /// #922: the same of OTW's own menus. A window's bar is asked of
+    /// that window only; an open popup of any; a menu that is not open,
+    /// no menu and what is no menu are -1. Through USER32, a point is
+    /// two arguments (one in a 64-bit program, split by `x64`).
+    #[test]
+    fn menu_item_from_point_tells_a_bar_and_an_open_popup() {
+        let ctx = framed(false);
+        {
+            let shared = ctx.shared.borrow();
+            let rects = bar_rects(&shared, 0x10);
+            for (index, rect) in rects.iter().enumerate() {
+                assert_eq!(item_from_point(&shared, 0x10, BAR, rect.left, rect.top), index as i32);
+                assert_eq!(item_from_point(&shared, 0x10, BAR, rect.right - 1, rect.bottom - 1), index as i32);
+                assert_eq!(item_from_point(&shared, 0x10, BAR, rect.left, rect.bottom), -1, "the line under the row");
+                assert_eq!(item_from_point(&shared, 0, BAR, rect.left, rect.top), -1, "of no window");
+                assert_eq!(item_from_point(&shared, 0x77, BAR, rect.left, rect.top), -1, "of another window");
+                assert_eq!(item_from_point(&shared, 0x10, 0, rect.left, rect.top), -1, "no menu");
+                assert_eq!(item_from_point(&shared, 0x10, FILE, rect.left, rect.top), -1, "a popup that is not open");
+            }
+            assert_eq!(item_from_point(&shared, 0x10, BAR, rects[0].left - 1, rects[0].top), -1, "the frame");
+            assert_eq!(item_from_point(&shared, 0x10, BAR, rects[2].right, rects[2].top), -1, "right of the last item");
+        }
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let rect = bar_rects(&ctx.shared.borrow(), 0x10)[1];
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, x: i32, y: i32| crate::win32::xp_user::dispatch(&ctx, memory, "MenuItemFromPoint", &[0x10, BAR, x as u32, y as u32]).unwrap();
+        let answer = call(&mut memory, rect.left + 1, rect.top + 1);
+        assert_eq!((answer.value, answer.arg_count), (1, 4));
+        assert_eq!(call(&mut memory, rect.left + 1, rect.top - 1).value, u32::MAX);
+        // An open popup: its rows, whatever the window; its edge: -1.
+        let (ctx, ..) = with_popup(false);
+        let shared = ctx.shared.borrow();
+        for item in 0..3 {
+            let row = item_rect(&shared, 0, 0x500, item).unwrap();
+            for hwnd in [0x10, 0, 0x90, 0x77] {
+                assert_eq!(item_from_point(&shared, hwnd, 0x500, row.left, row.top), item as i32);
+                assert_eq!(item_from_point(&shared, hwnd, 0x500, row.right - 1, row.bottom - 1), item as i32);
+                assert_eq!(item_from_point(&shared, hwnd, 0x500, row.left - 1, row.top), -1, "the popup's edge");
+            }
+        }
+        assert_eq!(item_from_point(&shared, 0x10, 0x500, 300, 200), -1, "its corner");
+        assert_eq!(item_from_point(&shared, 0x10, 0x501, 310, 210), -1, "a submenu that is not open");
+        assert_eq!(item_from_point(&shared, 0x10, 0x12345, 310, 210), -1, "no menu");
+    }
+
     }
 
     /// The ring itself; a window with no system menu goes round its

@@ -71,7 +71,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "StartDocW" | "MapVirtualKeyA" | "MapVirtualKeyW" => 2,
         "MapVirtualKeyExW" | "MapVirtualKeyExA" | "GetKeyNameTextW" | "GetKeyNameTextA" | "AttachThreadInput"
         | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
-        "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
+        "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo" | "MenuItemFromPoint"
         | "DrawFrameControl" | "GetSystemPaletteEntries"
         | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
@@ -576,6 +576,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => ok(0),
             }
         }
+        // MenuItemFromPoint(hwnd, menu, POINT on the screen): the item
+        // there, or -1 (#922).
+        "MenuItemFromPoint" => ok(crate::win32::menu::item_from_point(&ctx.shared.borrow(), args[0], args[1], args[2] as i32, args[3] as i32) as u32),
         // GetMenuBarInfo(hwnd, object, item, MENUBARINFO*).
         "GetMenuBarInfo" => {
             // (OBJID_SYSMENU: the system menu is made when first asked for.)

@@ -251,6 +251,7 @@ fn split_args(name: &str) -> &'static [usize] {
         "MonitorFromPoint" | "WindowFromPoint" => &[0],
         "PtInRect" | "ChildWindowFromPoint" | "ChildWindowFromPointEx" | "RealChildWindowFromPoint"
         | "DragDetect" => &[1],
+        "MenuItemFromPoint" => &[2],
         "HitTestThemeBackground" => &[7],
         "VerifyVersionInfoW" | "VerifyVersionInfoA" | "RtlVerifyVersionInfo" => &[2],
         "LockFileEx" | "UnlockFileEx" => &[],
@@ -1135,6 +1136,8 @@ mod tests {
         // register each: the subsystem's Stm_Seek reads the offset's two
         // halves, then origin and the pointer (#648).
         assert_eq!(split_args("Stm_Seek"), [1]);
+        // (MenuItemFromPoint's POINT: its third argument, #922.)
+        assert_eq!(split_args("MenuItemFromPoint"), [2]);
         assert_eq!(split_args("Stm_CopyTo"), [2]);
         assert_eq!(split_args("Stm_LockRegion"), [1, 2]);
         assert_eq!((split_args("Stm_Read"), split_args("Lkb_ReadAt")), (&[][..], &[1][..]));
