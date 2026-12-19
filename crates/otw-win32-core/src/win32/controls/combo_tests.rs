@@ -1093,8 +1093,8 @@ fn a_held_press_presses_outside_and_translated_keys_are_as_on_windows() {
 /// most the rows the combo was made with room for (all the room with
 /// CBS_NOINTEGRALHEIGHT, which its list has as LBS_NOINTEGRALHEIGHT),
 /// that room's rows when it is empty; over the field, its bottom at the
-/// combo's top, when the screen has no room below. (A combo made no
-/// higher than its field: Windows' list has no row, OTW's ten at most.)
+/// combo's top, when the screen has no room below; no row for a combo
+/// made no higher than its field (#938).
 #[test]
 fn a_list_drops_where_and_as_high_as_on_windows() {
     let line = |ctx: &ApiContext, program: &mut Program<'_>, what: &str, style: u32, made: i32, count: usize| {
@@ -1121,7 +1121,7 @@ fn a_list_drops_where_and_as_high_as_on_windows() {
     let mut program = program(&ctx);
     let lines = section_of(DROP, "where the list drops");
     let (plain, whole) = ("CBS_DROPDOWNLIST", "CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT");
-    for (what, style, made, count) in [(plain, 3, 120, 3), (plain, 3, 45, 3), (plain, 3, 120, 40), (plain, 3, 120, 0), (whole, 3 | 0x400, 120, 3), (whole, 3 | 0x400, 120, 40)] {
+    for (what, style, made, count) in [(plain, 3, 120, 3), (plain, 3, 45, 3), (plain, 3, 120, 40), (plain, 3, 120, 0), (whole, 3 | 0x400, 120, 3), (whole, 3 | 0x400, 120, 40), (plain, 3, 24, 3), (plain, 3, 24, 40), (plain, 3, 30, 3)] {
         let here = line(&ctx, &mut program, what, style, made, count);
         assert!(lines.iter().any(|line| *line == here), "{here}");
     }
@@ -1132,10 +1132,86 @@ fn a_list_drops_where_and_as_high_as_on_windows() {
         let here = line(&ctx, &mut program, plain, 3, 120, count);
         assert!(lines.iter().any(|line| *line == here), "{here}");
     }
-    // (Windows: "the list at 0 24 150 26", no row.)
-    ctx.shared.borrow_mut().gui.window_mut(TOP).unwrap().y = 100;
-    assert!(line(&ctx, &mut program, plain, 3, 24, 40).contains("the list at 0 24 150 186 of the combo box, client 148 x 160"));
-    assert_eq!([combo_drop_height(0, 3, 16, true), combo_drop_height(6, 40, 16, true), combo_drop_height(21, 3, 16, true), combo_drop_height(96, 40, 16, false)], [50, 162, 18, 96]);
+    assert_eq!([combo_drop_height(0, 3, 16, true, None), combo_drop_height(6, 40, 16, true, None), combo_drop_height(21, 3, 16, true, None), combo_drop_height(96, 40, 16, false, None)], [2, 2, 18, 96]);
+    assert_eq!([combo_drop_height(0, 3, 16, true, Some(30)), combo_drop_height(0, 40, 16, true, Some(30)), combo_drop_height(96, 0, 16, true, Some(30)), combo_drop_height(96, 40, 16, false, Some(30))], [50, 482, 82, 96]);
+}
+
+/// #938: how high the list drops without comctl32 6 and with it (a
+/// themed program), as user940.c's "how high the list drops" lines say
+/// for four kinds of combo made 24, 30, 45 and 120 high with 0, 3 and 40
+/// items: CB_GETMINVISIBLE, CB_GETDROPPEDCONTROLRECT, where the list is
+/// and its client area; then CB_SETMINVISIBLE 1, 5 and 50 (a list too
+/// high for either side of the combo starts at the top of the screen).
+#[test]
+fn a_list_drops_as_high_as_with_comctl32_5_and_6() {
+    const V6: &str = include_str!("../testdata/user940-v6-windows.txt");
+    for (data, themed) in [(USER940, false), (V6, true)] {
+        let lines: Vec<&str> = data.lines().skip_while(|line| *line != " how high the list drops:").skip(1).take_while(|line| line.starts_with("  ")).collect();
+        let ctx = context();
+        ctx.shared.borrow_mut().uxtheme.themed = themed;
+        let mut program = program(&ctx);
+        let rect = |program: &mut Program<'_>, combo: u32| {
+            send(&ctx, program, combo, 0x0152, 0, BUFFER);
+            let r: Vec<i32> = (0..4).map(|i| program.memory.read_u32(BUFFER + 4 * i).unwrap() as i32).collect();
+            let (x, y) = user::window_screen_origin(&ctx.shared.borrow().gui, combo);
+            (r[0] - x, r[1] - y, r[2] - x, r[3] - y)
+        };
+        let list_at = |combo: u32, list: u32| {
+            let shared = ctx.shared.borrow();
+            let (cx, cy) = user::window_screen_origin(&shared.gui, combo);
+            let (lx, ly) = user::window_screen_origin(&shared.gui, list);
+            let w = shared.gui.window(list).unwrap();
+            let (cw, ch) = client_size(w);
+            (format!("{} {} {} {}", lx - cx, ly - cy, lx - cx + w.width, ly - cy + w.height), format!("{cw} x {ch}"))
+        };
+        let mut checked = 0;
+        for (kind, style) in [("CBS_DROPDOWNLIST", 3), ("CBS_DROPDOWN", 2), ("CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT", 3 | 0x400), ("CBS_DROPDOWNLIST | WS_VSCROLL", 3 | user::WS_VSCROLL)] {
+            for made in [24, 30, 45, 120] {
+                for count in [0, 3, 40] {
+                    if style != 3 && made != 24 && made != 120 {
+                        continue;
+                    }
+                    let params = CreateParams { class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | style, x: 10, y: 150, width: 150, height: made, parent: TOP, menu: 40, wide: true, ..Default::default() };
+                    let combo = user::create_window(&ctx, &mut program, params);
+                    let list = ctx.shared.borrow().gui.window(combo).unwrap().control.combo_list;
+                    for i in 0..count {
+                        send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+                    }
+                    let min_visible = send(&ctx, &mut program, combo, 0x1702, 0, 0);
+                    let dropped = rect(&mut program, combo);
+                    send(&ctx, &mut program, combo, 0x014F, 1, 0);
+                    let (at, client) = list_at(combo, list);
+                    let here = format!(
+                        "  {kind}, made {made} high, {count} items: CB_GETMINVISIBLE {min_visible}, CB_GETDROPPEDCONTROLRECT {} {} {} {}; the list at {at} of the combo box, client {client}, rows of 16",
+                        dropped.0, dropped.1, dropped.2, dropped.3
+                    );
+                    assert!(lines.contains(&here.as_str()), "themed {themed}: {here}");
+                    checked += 1;
+                    send(&ctx, &mut program, combo, 0x014F, 0, 0);
+                    user::destroy_window(&ctx, &mut program, combo);
+                }
+            }
+        }
+        for made in [24, 120] {
+            for rows in [1, 5, 50] {
+                let params = CreateParams { class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, x: 10, y: 150, width: 150, height: made, parent: TOP, menu: 40, wide: true, ..Default::default() };
+                let combo = user::create_window(&ctx, &mut program, params);
+                let list = ctx.shared.borrow().gui.window(combo).unwrap().control.combo_list;
+                for i in 0..40 {
+                    send_text(&mut program, combo, 0x0143, 0, &format!("item {i:02}"));
+                }
+                let set = send(&ctx, &mut program, combo, 0x1701, rows, 0);
+                send(&ctx, &mut program, combo, 0x014F, 1, 0);
+                let (at, _) = list_at(combo, list);
+                let here = format!("  CBS_DROPDOWNLIST, made {made} high, 40 items, CB_SETMINVISIBLE {rows} returned {set}, CB_GETMINVISIBLE {}: the list at {at} of the combo box", send(&ctx, &mut program, combo, 0x1702, 0, 0));
+                assert!(lines.contains(&here.as_str()), "themed {themed}: {here}");
+                checked += 1;
+                send(&ctx, &mut program, combo, 0x014F, 0, 0);
+                user::destroy_window(&ctx, &mut program, combo);
+            }
+        }
+        assert_eq!(checked, lines.len(), "every line");
+    }
 }
 
 /// An owner-drawn combo's list is an owner-drawn list box of the same

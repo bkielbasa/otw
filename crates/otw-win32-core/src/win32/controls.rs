@@ -3674,8 +3674,11 @@ fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         let (_, ch) = client_size(w);
         let height = lb_item_height(w);
         let count = w.control.items.len() as i32;
+        // (A combo's list of no row has no scroll bar, whatever it
+        // holds: #938, run 50496517569.)
+        let rowless = w.control.combo_of != 0 && ch < height;
         let visible = (ch / height).max(1);
-        (count > visible || w.style & LBS_DISABLENOSCROLL != 0, (0, (count - 1).max(0), w.control.top, visible as u32))
+        (!rowless && (count > visible || w.style & LBS_DISABLENOSCROLL != 0), (0, (count - 1).max(0), w.control.top, visible as u32))
     };
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
         w.scroll[1] = range;
@@ -5268,17 +5271,32 @@ fn combo_list_item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
 /// that fit); an empty list drops as high as the room's rows, 82; made
 /// 45 high, 3 items drop 18 (one row). With CBS_NOINTEGRALHEIGHT 40
 /// items take the whole room, 96. A combo made no higher than its field
-/// (24, 30) drops a list of no row there, 2 high, whatever it holds,
-/// which no program means: OTW shows ten rows at most then, as before.
-fn combo_drop_height(room: i32, count: i32, item_height: i32, integral: bool) -> i32 {
-    let fit = combo_list_rows(room, 2, item_height);
-    if fit == 0 {
-        return count.min(10) * item_height + 2;
+/// (24, 30) drops a list of no row, 2 high, whatever it holds (#938).
+/// With comctl32 6 (`min_visible`: CB_GETMINVISIBLE, 30 unless
+/// CB_SETMINVISIBLE changed it) a list with items drops as many rows as
+/// it has, up to that many, whatever the room (#938, user940.c, run
+/// 50496517569: made 24, 45 or 120 high, 3 items drop 50 and 40 items
+/// 482); an empty one, and one with CBS_NOINTEGRALHEIGHT, as without it.
+fn combo_drop_height(room: i32, count: i32, item_height: i32, integral: bool, min_visible: Option<i32>) -> i32 {
+    if let Some(rows) = min_visible.filter(|_| integral && count > 0) {
+        return count.min(rows) * item_height + 2;
     }
+    let fit = combo_list_rows(room, 2, item_height);
     if count == 0 {
         return if integral { fit * item_height + 2 } else { room };
     }
     if integral { count.min(fit) * item_height + 2 } else { (count * item_height + 2).min(room) }
+}
+
+/// A combo box's CB_GETMINVISIBLE: with comctl32 6 (a themed program)
+/// the rows its list drops at most, 30 unless CB_SETMINVISIBLE said
+/// otherwise; None without it (comctl32 5's combo answers 0, #938).
+fn combo_min_visible(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
+    if !crate::win32::uxtheme::themed(ctx) {
+        return None;
+    }
+    let set = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.control.min_visible);
+    Some(if set > 0 { set } else { 30 })
 }
 
 /// Drop a combo box's list (CB_SHOWDROPDOWN TRUE, F4, or `pressed`: a
@@ -5316,13 +5334,14 @@ fn combo_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pressed
     }
     let item_height = (part_send(ctx, memory, list, 0x01A1, 0, 0) as i32).max(1);
     let count = part_send(ctx, memory, list, 0x018B, 0, 0) as i32;
-    let height = combo_drop_height(room, count, item_height, style & CBS_NOINTEGRALHEIGHT == 0);
+    let height = combo_drop_height(room, count, item_height, style & CBS_NOINTEGRALHEIGHT == 0, combo_min_visible(ctx, hwnd));
     let closed = combo_closed_height(ctx, hwnd);
     let (sx, sy) = user::window_screen_origin(&ctx.shared.borrow().gui, hwnd);
     let screen = ctx.shared.borrow().gui.screen.1 as i32;
     // (Windows, a combo at 718 of a screen 768 high: the list's bottom
-    // is the combo's top.)
-    let top = if sy + closed + height > screen && sy - height >= 0 { sy - height } else { sy + closed };
+    // is the combo's top; a list too high for either side starts at
+    // the top of the screen: 642 high under a combo at 250, #938.)
+    let top = if sy + closed + height > screen { (sy - height).max(0) } else { sy + closed };
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(w) = shared.gui.window_mut(hwnd) {
@@ -5849,11 +5868,33 @@ fn combo_proc(
             1
         }
         0x0157 => u32::from(dropped),
+        // CB_GETDROPPEDCONTROLRECT: the combo as high as it was made
+        // (its field and the room under it); with comctl32 6 and items,
+        // its field and the list it drops (#938, run 50496517569).
         0x0152 => {
-            let rect = user::window_screen_rect(&ctx.shared.borrow().gui, hwnd);
+            let mut rect = user::window_screen_rect(&ctx.shared.borrow().gui, hwnd);
+            let (style, room) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.style, w.control.drop_height));
+            let count = if list != hwnd { part_send(ctx, memory, list, 0x018B, 0, 0) as i32 } else { 0 };
+            let integral = style & CBS_NOINTEGRALHEIGHT == 0;
+            rect.bottom += match combo_min_visible(ctx, hwnd) {
+                Some(_) if integral && count > 0 && style & 3 != CBS_SIMPLE => combo_drop_height(room, count, combo_list_item_height(ctx, hwnd), integral, combo_min_visible(ctx, hwnd)),
+                _ => room,
+            };
             let _ = gdi::write_rect(memory, lparam, rect);
             1
         }
+        // CB_SETMINVISIBLE, CB_GETMINVISIBLE: comctl32 6's (#938); its
+        // version 5 answers 0 and keeps nothing.
+        0x1701 => match combo_min_visible(ctx, hwnd) {
+            Some(_) if wparam as i32 > 0 => {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.min_visible = wparam as i32;
+                }
+                1
+            }
+            _ => 0,
+        },
+        0x1702 => combo_min_visible(ctx, hwnd).map_or(0, |rows| rows as u32),
         // The focus is its edit's; a CBS_DROPDOWNLIST keeps it, and its
         // parent hears CBN_SETFOCUS and, when it goes, CBN_SELENDCANCEL
         // and CBN_KILLFOCUS (#861).

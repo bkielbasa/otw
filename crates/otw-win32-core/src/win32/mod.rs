@@ -751,6 +751,9 @@ pub struct ControlState {
     /// A combo box's list: the selection it had as the combo dropped
     /// it, which it has again when the drop is cancelled (#861).
     pub drop_selected: i32,
+    /// COMBOBOX with comctl32 6: the rows its list drops at most
+    /// (CB_SETMINVISIBLE; 0: 30), #938.
+    pub min_visible: i32,
     /// EDIT and COMBOBOX: its text as UTF-16, one unit for each byte of
     /// the window's ANSI `text` (which holds '?' where the code page lacks
     /// the character), #668, #677. Stale (and not used) once `text` was
