@@ -2174,8 +2174,9 @@ fn edit_align(style: u32, ex_style: u32) -> u32 {
 /// reach past their cells there (its least side bearing, when negative:
 /// `EditFont::bearings`), half the average character width (of a-z and
 /// A-Z) at most. A control whose formatting rectangle (`room` wide
-/// between its borders; 0: not known) is narrower than "'**'" and the
-/// two margins keeps the margins it has (`current`).
+/// between its borders; None: its client area is empty) is narrower
+/// than the two margins and two average characters keeps the margins it
+/// has (`current`).
 ///
 /// Measured (#862: Windows Server 2022 and 2025, run 50367855888; the
 /// bearings are gdi32's GetCharWidthInfo's): Arial at 16 pixels,
@@ -2183,25 +2184,38 @@ fn edit_align(style: u32, ex_style: u32) -> u32 {
 /// and 11. Courier New at 13, bearings -2 and -1: 2 and 1; at 24, -3
 /// and -2: 3 and 2. Consolas at 13, -6 and -3, average 7: 3 and 3.
 /// Georgia at 16, -3 and -3, average 9: 3 and 3. Microsoft Sans Serif
-/// and Lucida Console, bearings 0: none. Arial at 16 ("'**'" 18 wide)
-/// in a client-edged control with a client area 28 wide: 4 and 4; one
-/// 27 wide or less: none (it had none). One 150 wide made 24 wide and
+/// and Lucida Console, bearings 0: none. One 150 wide made 24 wide and
 /// given the font again keeps 4 and 4.
-fn font_margins(font: &EditFont, room: i32, current: (i32, i32)) -> Option<(i32, i32)> {
+///
+/// The room they need (#986: run 50504227192, both images the same,
+/// `scripts/windows-oracle/margin987.c`, kept in
+/// `testdata/margin987-windows.txt`): every width from 2 to 90 with no
+/// border, WS_BORDER and WS_EX_CLIENTEDGE, nine fonts at six sizes, by
+/// WM_SETFONT, EC_USEFONTINFO and EC_USEFONTINFO after shrinking: the
+/// margins come where the room between the borders is at least the two
+/// margins and twice the average (DejaVu Sans at 16, 5 and 5, average
+/// 10: 30; Arial at 16: 4 + 4 + 18 = 26; Courier New at 16, 2 and 1,
+/// average 10: 23), and in a control whose client area is empty.
+fn font_margins(font: &EditFont, room: Option<i32>, current: (i32, i32)) -> Option<(i32, i32)> {
     if !font.truetype {
         return None;
     }
     let half = font.average / 2;
     let side = |bearing: i32| if bearing < 0 { (-bearing).min(half) } else { 0 };
     let (left, right) = (side(font.bearings.0), side(font.bearings.1));
-    let least = 2 * font.advance(b'\'') + 2 * font.advance(b'*') + left + right;
-    Some(if room > 0 && room < least { current } else { (left, right) })
+    let least = left + right + 2 * font.average;
+    Some(match room {
+        Some(room) if room < least => current,
+        _ => (left, right),
+    })
 }
 
 /// The width of an edit control's client area between its borders'
-/// insets: what `font_margins` needs room in.
-fn edit_room(w: &crate::win32::GuestWindow) -> i32 {
-    client_size(w).0 - 2 * edit_inset(w)
+/// insets: what `font_margins` needs room in (None: the client area is
+/// empty).
+fn edit_room(w: &crate::win32::GuestWindow) -> Option<i32> {
+    let client = client_size(w).0;
+    (client > 0).then(|| client - 2 * edit_inset(w))
 }
 
 /// The lines an edit control shows: one for a single-line control; a
@@ -9985,12 +9999,13 @@ mod tests {
     /// #862 (Windows Server 2022 and 2025, run 50367855888): a TrueType
     /// font's margins are its least side bearings (when negative), half
     /// the average character width at most; a raster font gives none; a
-    /// control narrower than "'**'" and the margins keeps what it has.
+    /// control narrower than the margins and two average characters
+    /// keeps what it has (#986).
     #[test]
     fn a_truetype_fonts_margins_are_its_side_bearings_up_to_half_a_character() {
         let ctx = ApiContext::default();
         let system = || EditFont::of(&ctx.shared.borrow(), 0);
-        assert_eq!(font_margins(&system(), 0, (5, 9)), None, "a raster font");
+        assert_eq!(font_margins(&system(), None, (5, 9)), None, "a raster font");
         let font = |average: i32, bearings: (i32, i32)| EditFont { truetype: true, average, bearings, ..system() };
         // Arial -16, -12, -24, -40; Courier New -13, -24; Consolas -13;
         // Verdana -11; Georgia -16; Microsoft Sans Serif -11.
@@ -10006,15 +10021,82 @@ mod tests {
             (9, (-3, -3), (3, 3)),
             (6, (0, 0), (0, 0)),
         ] {
-            assert_eq!(font_margins(&font(average, bearings), 0, (0, 0)), Some(margins), "average {average}, bearings {bearings:?}");
+            assert_eq!(font_margins(&font(average, bearings), None, (0, 0)), Some(margins), "average {average}, bearings {bearings:?}");
         }
-        // Arial -16 ("'**'" 18 wide there): 26 between the borders is
-        // room for 4 and 4, 25 is not.
+        // Arial -16 (average 9): 26 between the borders is room for 4
+        // and 4, 25 is not (#986).
         let arial = font(9, (-11, -11));
-        let quoted = 2 * arial.advance(b'\'') + 2 * arial.advance(b'*');
-        assert_eq!(font_margins(&arial, quoted + 8, (0, 0)), Some((4, 4)));
-        assert_eq!(font_margins(&arial, quoted + 7, (0, 0)), Some((0, 0)), "too narrow: the margins it had");
-        assert_eq!(font_margins(&arial, quoted + 7, (4, 4)), Some((4, 4)));
+        assert_eq!(font_margins(&arial, Some(26), (0, 0)), Some((4, 4)));
+        assert_eq!(font_margins(&arial, Some(25), (0, 0)), Some((0, 0)), "too narrow: the margins it had");
+        assert_eq!(font_margins(&arial, Some(25), (4, 4)), Some((4, 4)));
+        assert_eq!(font_margins(&arial, Some(-1), (0, 0)), Some((0, 0)));
+    }
+
+    /// #986 (run 50504227192, `testdata/margin987-windows.txt`): Windows'
+    /// edits 2 to 90 wide with no border, WS_BORDER and WS_EX_CLIENTEDGE,
+    /// nine fonts at six sizes, given the font by WM_SETFONT, then
+    /// EC_USEFONTINFO, and EC_USEFONTINFO after being shrunk: the margins
+    /// `font_margins` gives each from the font's measured metrics (its
+    /// least side bearings, the width of a-z and A-Z) and the room
+    /// between the borders, against EM_GETMARGINS at every width.
+    #[test]
+    fn a_narrow_edit_keeps_its_fonts_margins_as_on_windows() {
+        let ctx = ApiContext::default();
+        let mut fonts = std::collections::HashMap::new();
+        let (mut checked, mut failures) = (0, Vec::new());
+        let pair = |text: &str| -> (i32, i32) {
+            let (a, b) = text.split_once(',').unwrap();
+            (a.parse().unwrap(), b.parse().unwrap())
+        };
+        for line in include_str!("testdata/margin987-windows.txt").lines() {
+            let words: Vec<&str> = line.split('"').collect();
+            if line.starts_with("font ") {
+                // font "FACE" SIZE "GOT" tm H AVG PF cwi LSB RSB quoted Q
+                // apos A star S letters L margins L,R
+                let fields: Vec<&str> = words[4].split_whitespace().collect();
+                let field = |name: &str| fields[fields.iter().position(|f| *f == name).unwrap() + 1];
+                let bearings = (field("cwi").parse().unwrap(), fields[fields.iter().position(|f| *f == "cwi").unwrap() + 2].parse().unwrap());
+                let letters: i32 = field("letters").parse().unwrap();
+                let font = EditFont { truetype: true, average: (letters + 26) / 52, bearings, ..EditFont::of(&ctx.shared.borrow(), 0) };
+                let size: i32 = words[2].trim().parse().unwrap();
+                checked += 1;
+                if font_margins(&font, None, (0, 0)) != Some(pair(field("margins"))) {
+                    failures.push(format!("{line}\n    OTW: {:?}", font_margins(&font, None, (0, 0))));
+                }
+                fonts.insert((words[1].to_string(), size), font);
+                continue;
+            }
+            let Some((way, kind)) = words[0].split_once(' ') else { continue };
+            if !matches!(way, "set" | "use" | "shrunk") {
+                continue;
+            }
+            let inset = match kind.trim() {
+                "plain" => 0,
+                "border" => 2,
+                _ => 1,
+            };
+            let mut numbers = words[2].split_whitespace();
+            let size: i32 = numbers.next().unwrap().parse().unwrap();
+            let font = &fonts[&(words[1].to_string(), size)];
+            let own = font_margins(font, None, (0, 0)).unwrap();
+            let rest: Vec<&str> = numbers.skip(1).collect();
+            for cell in rest.chunks(2) {
+                // W: C,L,R,ML,MR
+                let width = cell[0].trim_end_matches(':');
+                let values: Vec<i32> = cell[1].split(',').map(|v| v.parse().unwrap()).collect();
+                let room = (values[0] > 0).then(|| values[0] - 2 * inset);
+                // Shrunk, it had the font's margins; made at that width,
+                // none.
+                let current = if way == "shrunk" { own } else { (0, 0) };
+                checked += 1;
+                let got = font_margins(font, room, current);
+                if got != Some((values[3], values[4])) {
+                    failures.push(format!("{way} {kind} {} {size} width {width}: Windows {:?}, OTW {got:?}", words[1], (values[3], values[4])));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{} of {checked} differ:\n{}", failures.len(), failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+        assert_eq!(checked, 54 + 54 * 9 * 89);
     }
 
     /// #862 (run 50366315121): EM_SETMARGINS in the System font: one side
@@ -10135,7 +10217,7 @@ mod tests {
             // WM_SETFONT gave it too).
             edit_proc(&ctx, &mut memory, hwnd, WM_SETFONT, handle, 0);
             let edit_font = EditFont::of(&ctx.shared.borrow(), handle);
-            let sides = font_margins(&edit_font, 0, (0, 0)).unwrap();
+            let sides = font_margins(&edit_font, None, (0, 0)).unwrap();
             assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(sides.0, sides.1));
             edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0, 0));
             edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0xFFFF, 0xFFFF));

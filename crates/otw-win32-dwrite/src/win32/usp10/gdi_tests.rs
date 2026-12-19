@@ -3021,12 +3021,8 @@ fn a_single_line_edit_scrolls_sideways_as_windows_does() {
         core_user::destroy_window(&ctx, &mut memory, hwnd);
     }
     assert!(checked > 10_000, "{checked}");
-    // (The edits 30 wide with no border keep their margins on Windows,
-    // which OTW drops: #986.)
-    let (known, other): (Vec<&String>, Vec<&String>) = wrong.iter().partition(|line| line.starts_with("plain 30 "));
-    let configs: std::collections::BTreeSet<&str> = other.iter().map(|line| line.split('"').next().unwrap()).collect();
-    assert!(other.is_empty(), "{} of {checked} in {configs:?}:\n{}", other.len(), other.iter().take(40).map(|line| line.as_str()).collect::<Vec<_>>().join("\n"));
-    assert_eq!(known.len(), 374);
+    let configs: std::collections::BTreeSet<&str> = wrong.iter().map(|line| line.split('"').next().unwrap()).collect();
+    assert!(wrong.is_empty(), "{} of {checked} in {configs:?}:\n{}", wrong.len(), wrong.iter().take(40).map(|line| line.as_str()).collect::<Vec<_>>().join("\n"));
 }
 
 /// A multiline edit wraps its kerned lines as Windows' does (#965):
