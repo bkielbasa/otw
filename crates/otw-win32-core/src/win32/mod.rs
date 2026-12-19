@@ -1198,6 +1198,11 @@ pub struct GuiState {
     /// (GetAsyncKeyState; `keystate`).
     pub async_keys: Vec<u8>,
     pub capture: u32,
+    /// The window ShowWindow is maximizing (#954): once its
+    /// WM_WINDOWPOSCHANGING is answered, a rectangle from the screen's
+    /// corner or above and as large as the screen becomes the work area
+    /// and its frame.
+    pub fit_maximized: u32,
     pub hooks: Vec<GuestHook>,
     /// The hooks being called now, innermost last (#793).
     pub running_hooks: Vec<RunningHook>,
@@ -1387,6 +1392,7 @@ impl Default for GuiState {
             keys: vec![0; 256],
             async_keys: vec![0; 256],
             capture: 0,
+            fit_maximized: 0,
             hooks: Vec::new(),
             running_hooks: Vec::new(),
             foreign_send: 0,

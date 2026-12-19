@@ -1248,6 +1248,7 @@ owner-drawn fixed combo's second WM_MEASUREITEM carries. What it settled:
   ptMaxTrackSize (the far edge stays). Maximizing sends WM_GETMINMAXINFO
   (every window, a WS_POPUP one too) and places the window at
   ptMaxPosition, ptMaxSize, held at WM_WINDOWPOSCHANGING like any
-  placement; a top-level window that is not WS_POPUP and whose maximized
-  rectangle covers the screen ends up over the work area with its frame
-  outside it instead.
+  placement; a top-level window that is not WS_POPUP and whose held
+  rectangle starts at or above the screen's corner and is at least as
+  large as the screen ends up over the work area with its frame outside
+  it instead.

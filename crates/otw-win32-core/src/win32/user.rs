@@ -4894,18 +4894,34 @@ fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd
                     ));
                 }
             }
+            // (#954, run 50496517569: WM_GETMINMAXINFO, every window
+            // asked; it is placed at the ptMaxPosition and ptMaxSize it
+            // left, held at WM_WINDOWPOSCHANGING as any placement; a
+            // window that is not WS_POPUP and then is as large as the
+            // screen from its corner or above fills the work area, its
+            // frame outside it.)
             let frame = frame_width(style, 0);
+            let info = min_max_info(ctx, memory, hwnd).unwrap_or(MinMaxInfo {
+                max_size: (sw + 2 * frame, sh + 2 * frame),
+                max_position: (-frame, -frame),
+                min_track: (0, 0),
+                max_track: (0, 0),
+            });
+            if style & WS_POPUP == 0 {
+                ctx.shared.borrow_mut().gui.fit_maximized = hwnd;
+            }
             set_window_pos(
                 ctx,
                 memory,
                 hwnd,
                 0,
-                -frame,
-                -frame,
-                sw + 2 * frame,
-                sh - TASKBAR_HEIGHT + 2 * frame,
+                info.max_position.0,
+                info.max_position.1,
+                info.max_size.0,
+                info.max_size.1,
                 0x0004 | 0x0020,
             );
+            ctx.shared.borrow_mut().gui.fit_maximized = 0;
         }
         2 | 6 | 7 if !child => {
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
@@ -5751,30 +5767,63 @@ const SYSTEM_FRAME: i32 = SIZE_FRAME + PADDED_BORDER;
 /// track sizes of `given_min_track` and SM_CXMAXTRACK). None: a window
 /// that is not held (it is sent nothing).
 pub fn ask_min_max(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Option<((i32, i32), (i32, i32))> {
+    let style = ctx.shared.borrow().gui.window(hwnd)?.style;
+    if !tracks_size(style) {
+        return None;
+    }
+    let info = min_max_info(ctx, memory, hwnd)?;
+    Some((info.min_track, info.max_track))
+}
+
+/// What a window left in the MINMAXINFO of a WM_GETMINMAXINFO.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MinMaxInfo {
+    pub max_size: (i32, i32),
+    pub max_position: (i32, i32),
+    pub min_track: (i32, i32),
+    pub max_track: (i32, i32),
+}
+
+/// WM_GETMINMAXINFO sent to any window, held or not (maximizing asks
+/// every window, a WS_POPUP one too: #954, run 50496517569), filled in
+/// as `ask_min_max` says. None: no such window.
+pub fn min_max_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Option<MinMaxInfo> {
     let (style, ex_style, area, screen) = {
         let shared = ctx.shared.borrow();
         let window = shared.gui.window(hwnd)?;
         let area = if window.style & WS_CHILD != 0 { shared.gui.window(window.parent).map_or(shared.gui.screen, client_size) } else { shared.gui.screen };
         (window.style, window.ex_style, area, shared.gui.screen)
     };
-    if !tracks_size(style) {
-        return None;
-    }
     let frame = frame_width(style, ex_style);
     let min = given_min_track(style, ex_style, SYSTEM_FRAME, frame);
     let max = max_track_metric(screen, SYSTEM_FRAME);
     // MINMAXINFO: ptReserved, ptMaxSize, ptMaxPosition, ptMinTrackSize,
     // ptMaxTrackSize; the same in both layouts.
-    let info = scratch(ctx, 40);
-    if info == 0 {
-        return Some((min, max));
-    }
     let given = [0, 0, area.0 + 2 * frame, area.1 + 2 * frame, -frame, -frame, min.0, min.1, max.0, max.1];
-    let _ = memory.write_bytes(info, &given.iter().flat_map(|v: &i32| v.to_le_bytes()).collect::<Vec<u8>>());
-    send(ctx, memory, hwnd, WM_GETMINMAXINFO, 0, info);
-    let left: Vec<i32> = memory.read_bytes(info, 40).map_or(given.to_vec(), |bytes| bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect());
-    free_scratch(ctx, info);
-    Some(((left[6], left[7]), (left[8], left[9])))
+    let info = scratch(ctx, 40);
+    let left: Vec<i32> = if info == 0 {
+        given.to_vec()
+    } else {
+        let _ = memory.write_bytes(info, &given.iter().flat_map(|v: &i32| v.to_le_bytes()).collect::<Vec<u8>>());
+        send(ctx, memory, hwnd, WM_GETMINMAXINFO, 0, info);
+        let left = memory.read_bytes(info, 40).map_or(given.to_vec(), |bytes| bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect());
+        free_scratch(ctx, info);
+        left
+    };
+    Some(MinMaxInfo { max_size: (left[2], left[3]), max_position: (left[4], left[5]), min_track: (left[6], left[7]), max_track: (left[8], left[9]) })
+}
+
+/// The track sizes a sizing loop holds the window between (#954: the
+/// sizing drag and the keyboard's Size ask WM_GETMINMAXINFO once, after
+/// WM_SYSCOMMAND, and hold the dragged edge so the window stays between
+/// ptMinTrackSize and ptMaxTrackSize; never smaller than DefWindowProc
+/// leaves a window, #925).
+fn sizing_track(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> ((i32, i32), (i32, i32)) {
+    let least = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), least_size_of);
+    match ask_min_max(ctx, memory, hwnd) {
+        Some((min, max)) => ((min.0.max(least.0), min.1.max(least.1)), max),
+        None => (least, (i32::MAX / 4, i32::MAX / 4)),
+    }
 }
 
 /// SetCapture: the mouse goes to `hwnd` (none: ReleaseCapture), and the
@@ -5887,6 +5936,19 @@ pub fn set_window_pos_framed(
             None => cy,
         };
         new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
+    }
+    // (A window maximized over the whole screen fills the work area,
+    // whatever its WM_WINDOWPOSCHANGING left, #954.)
+    if ctx.shared.borrow().gui.fit_maximized == hwnd {
+        ctx.shared.borrow_mut().gui.fit_maximized = 0;
+        let (sw, sh) = ctx.shared.borrow().gui.screen;
+        // (Windows: one placed at or above the screen's corner and at
+        // least as large, -30,-40 1044 x 788 too; not 10,20 1040 x 784
+        // nor -8,-8 300 x 200.)
+        if new.left <= 0 && new.top <= 0 && new.width() >= sw && new.height() >= sh {
+            let frame = frame_width(style, 0);
+            new = Rect::sized(-frame, -frame, sw + 2 * frame, sh - TASKBAR_HEIGHT + 2 * frame);
+        }
     }
     let moved = new.left != old.left || new.top != old.top;
     let sized = new.width() != old.width() || new.height() != old.height();
@@ -8730,19 +8792,23 @@ fn keyboard_move_size(
         );
         flush_paints(ctx, memory);
     };
-    // (No smaller than DefWindowProc then leaves it, #925.)
-    let least = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), least_size_of);
-    let adjust = |rect: Rect, dx: i32, dy: i32| {
-        if size {
-            Rect::new(
-                rect.left,
-                rect.top,
-                (rect.right + dx).max(rect.left + least.0),
-                (rect.bottom + dy).max(rect.top + least.1),
-            )
-        } else {
-            rect.offset(dx, dy)
-        }
+    // (Sizing: held between its track sizes, #954; the first arrow
+    // picks the edge that moves, as on Windows, where Left and then
+    // Right moves the left edge. Unpicked, the bottom right corner.)
+    let (min, max) = if size { sizing_track(ctx, memory, hwnd) } else { ((0, 0), (0, 0)) };
+    let mut edges: (Option<i32>, Option<i32>) = (None, None);
+    let mut moved_by = (0, 0);
+    let held = |edges: (Option<i32>, Option<i32>), (dx, dy): (i32, i32)| {
+        let hit = match edges {
+            (Some(HTLEFT), Some(HTTOP)) => HTTOPLEFT,
+            (Some(HTLEFT), Some(_)) => HTBOTTOMLEFT,
+            (Some(HTLEFT), None) => HTLEFT,
+            (Some(_), Some(HTTOP)) => HTTOPRIGHT,
+            (Some(_), Some(_)) | (None, None) => HTBOTTOMRIGHT,
+            (Some(_), None) => HTRIGHT,
+            (None, Some(edge)) => edge,
+        };
+        crate::win32::cursor::resized_held(start, hit, dx, dy, min, max)
     };
     while let Some(event) = next_raw_input(ctx, memory) {
         // The message filter hooks first (MSGF_SIZE, #802).
@@ -8758,7 +8824,29 @@ fn keyboard_move_size(
                         0x27 => (8, 0),
                         _ => (0, 8),
                     };
-                    rect = adjust(rect, dx, dy);
+                    if size {
+                        let picked = if dx != 0 { &mut edges.0 } else { &mut edges.1 };
+                        if picked.is_none() {
+                            *picked = Some(match vk {
+                                0x25 => HTLEFT,
+                                0x26 => HTTOP,
+                                0x27 => HTRIGHT,
+                                _ => HTBOTTOM,
+                            });
+                            continue;
+                        }
+                        moved_by = (moved_by.0 + dx, moved_by.1 + dy);
+                        // (No further than the edge can go: a key that
+                        // moves it no more is not counted.)
+                        let next = held(edges, moved_by);
+                        if next == rect {
+                            moved_by = (moved_by.0 - dx, moved_by.1 - dy);
+                            continue;
+                        }
+                        rect = next;
+                    } else {
+                        rect = rect.offset(dx, dy);
+                    }
                     apply(ctx, memory, rect);
                 }
                 0x0D => break,
@@ -8771,7 +8859,7 @@ fn keyboard_move_size(
             },
             RawInput::Move { x, y } => {
                 let (ax, ay) = *anchor.get_or_insert((x, y));
-                let moved = adjust(start, x - ax, y - ay);
+                let moved = if size { held(edges, (x - ax, y - ay)) } else { start.offset(x - ax, y - ay) };
                 if moved != rect {
                     rect = moved;
                     apply(ctx, memory, rect);
@@ -8821,6 +8909,7 @@ pub(crate) fn move_size_loop(
     if hit == HTCAPTION {
         loop_lost_capture(ctx, memory, hwnd);
     }
+    let (min, max) = if hit == HTCAPTION { ((0, 0), (0, 0)) } else { sizing_track(ctx, memory, hwnd) };
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
     let mut current = start;
     while let Some(event) = next_raw_input_held(ctx, memory) {
@@ -8833,8 +8922,8 @@ pub(crate) fn move_size_loop(
                 let mut rect = start;
                 match hit {
                     HTCAPTION => rect = rect.offset(dx, dy),
-                    // (No smaller than DefWindowProc then leaves it, #925.)
-                    _ => rect = crate::win32::cursor::resized(start, hit, dx, dy, ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), least_size_of)),
+                    // (Between its track sizes, #925, #954.)
+                    _ => rect = crate::win32::cursor::resized_held(start, hit, dx, dy, min, max),
                 }
                 // Keep the caption reachable.
                 let rect = if hit == HTCAPTION {

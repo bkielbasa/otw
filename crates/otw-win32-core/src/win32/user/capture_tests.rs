@@ -383,3 +383,117 @@ fn create_window_adds_styles_as_windows_does() {
     }
     assert_eq!(checked, 58);
 }
+
+/// The window's place and size.
+fn placed(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
+    ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap()
+}
+
+/// #954: the sizing drag asks WM_GETMINMAXINFO once, before the window
+/// moves, and holds the dragged edge so the window stays between its
+/// track sizes, the far edge where it was: user940.c's left edge dragged
+/// from 102 to 350 of a window 100..500 goes to 348, and stops at 200
+/// for a window whose ptMinTrackSize is 300 x 250; the bottom right
+/// corner dragged to 150,150 is held at 300 x 250 then.
+#[test]
+fn the_sizing_drag_holds_the_window_between_its_track_sizes() {
+    let lines = |heading: &str| windows_after(heading);
+    for (mode, heading) in [(0, " mode 0 (DefWindowProc's):"), (1, " mode 1 (ptMinTrackSize 300 x 250):")] {
+        let windows = ORACLE.lines().skip_while(|line| *line != heading).nth(1).unwrap();
+        assert!(windows.contains("a press on the left edge"), "{windows}");
+        let ctx = context(0x00CF_0000);
+        let mut program = program(&ctx);
+        program.mode = mode;
+        let least = ctx.shared.borrow().gui.window(TOP).map(least_size_of).unwrap();
+        ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
+        for event in [RawInput::Move { x: 150, y: 250 }, RawInput::Move { x: 250, y: 250 }, RawInput::Move { x: 350, y: 250 }, RawInput::Button { x: 350, y: 250, button: 0, down: false }] {
+            ctx.shared.borrow_mut().gui.push_input(event);
+        }
+        move_size_loop(&ctx, &mut program, TOP, HTLEFT, 102, 250);
+        // WM_GETMINMAXINFO first, before any placement.
+        assert!(program.lines[0].starts_with("the window: WM_GETMINMAXINFO"), "{:?}", program.lines);
+        // (Mode 0: 152 wide, more than the least.)
+        let width = if mode == 0 { 152.max(least.0) } else { 300 };
+        assert_eq!(placed(&ctx, TOP), (500 - width, 100, width, 300), "mode {mode}");
+        let windows = lines(&format!("{heading}"));
+        assert!(windows.iter().any(|line| line == &format!("then: window {} 100 500 400, zoomed 0, placement show 1 max at -1,-1, normal {} 100 500 400, GetCapture none", if mode == 0 { 348 } else { 200 }, if mode == 0 { 348 } else { 200 })));
+        if mode == 1 {
+            // The bottom right corner of a window 400 x 300 at 100,100
+            // dragged to 150,150.
+            set_window_pos(&ctx, &mut program, TOP, 0, 100, 100, 400, 300, 0x4 | 0x10);
+            ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
+            for event in [RawInput::Move { x: 300, y: 300 }, RawInput::Move { x: 150, y: 150 }, RawInput::Button { x: 150, y: 150, button: 0, down: false }] {
+                ctx.shared.borrow_mut().gui.push_input(event);
+            }
+            move_size_loop(&ctx, &mut program, TOP, HTBOTTOMRIGHT, 497, 397);
+            assert_eq!(placed(&ctx, TOP), (100, 100, 300, 250));
+        }
+    }
+}
+
+/// #954: the keyboard's Size asks WM_GETMINMAXINFO too; Left picks the
+/// left edge, and Right moves it no further than the window's least
+/// width allows (Windows: 364 of 500, 136 wide; 200 with a
+/// ptMinTrackSize of 300).
+#[test]
+fn the_keyboards_size_picks_an_edge_and_holds_the_window() {
+    for mode in [0, 1] {
+        let ctx = context(0x00CF_0000);
+        let mut program = program(&ctx);
+        program.mode = mode;
+        let least = ctx.shared.borrow().gui.window(TOP).map(least_size_of).unwrap();
+        for vk in std::iter::once(0x25).chain(std::iter::repeat(0x27).take(40)).chain(std::iter::once(0x0D)) {
+            for down in [true, false] {
+                ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
+            }
+        }
+        send(&ctx, &mut program, TOP, WM_SYSCOMMAND, 0xF000, 0);
+        assert!(program.lines[0].starts_with("the window: WM_GETMINMAXINFO"), "{:?}", program.lines);
+        let width = if mode == 0 { least.0 } else { 300 };
+        assert_eq!(placed(&ctx, TOP), (500 - width, 100, width, 300), "mode {mode}");
+    }
+}
+
+/// #954: maximizing asks WM_GETMINMAXINFO (a WS_POPUP window too) and
+/// places the window at the ptMaxPosition and ptMaxSize it left, held at
+/// WM_WINDOWPOSCHANGING as any placement; a window that is not WS_POPUP
+/// and then is as large as the screen from its corner or above fills the work area with its frame outside
+/// it (Windows: -8,-8 to 1032,728 over a work area 1024 x 720), whatever
+/// its WM_WINDOWPOSCHANGING left; a WS_POPUP one takes the screen.
+#[test]
+fn maximizing_asks_the_window_where_and_how_large() {
+    const OVERLAPPED: u32 = 0x00CF_0000;
+    for (style, mode, sees) in [
+        (OVERLAPPED, 0, None),
+        (OVERLAPPED, 2, Some((50, 60, 500, 400))),
+        (OVERLAPPED, 4, Some((-1, -1, 300, 200))),
+        (OVERLAPPED, 5, None),
+        (OVERLAPPED, 6, None),
+        (WS_POPUP, 0, Some((0, 0, 1024, 768))),
+        (WS_POPUP, 2, Some((50, 60, 500, 400))),
+        (WS_POPUP, 4, Some((0, 0, 1024, 768))),
+    ] {
+        let ctx = context(style);
+        let mut program = program(&ctx);
+        program.mode = mode;
+        let frame = frame_width(style, 0);
+        ctx.shared.borrow_mut().gui.window_mut(TOP).unwrap().wndproc = PROC;
+        crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", ImportName::named("ShowWindow"), &[TOP, 3], 0);
+        assert!(program.lines.first().is_some_and(|line| line.starts_with("the window: WM_GETMINMAXINFO")), "{style:x} mode {mode}: {:?}", program.lines);
+        let expected = match sees {
+            None => (-frame, -frame, 1024 + 2 * frame, 768 - TASKBAR_HEIGHT + 2 * frame),
+            Some((-1, -1, w, h)) => (-frame, -frame, w, h),
+            Some(rect) => rect,
+        };
+        assert_eq!(placed(&ctx, TOP), expected, "{style:x} mode {mode}: {:?}", program.lines);
+        assert!(ctx.shared.borrow().gui.window(TOP).unwrap().maximized);
+    }
+    // Mode 3 (ptMaxPosition 10,20): where it says, not over the screen.
+    let ctx = context(OVERLAPPED);
+    let mut program = program(&ctx);
+    program.mode = 3;
+    let frame = frame_width(OVERLAPPED, 0);
+    crate::win32::dispatch_with_memory(&ctx, &mut program, "USER32.dll", ImportName::named("ShowWindow"), &[TOP, 3], 0);
+    assert_eq!(placed(&ctx, TOP), (10, 20, 1024 + 2 * frame, 768 + 2 * frame));
+    assert!(windows_after(" WS_OVERLAPPEDWINDOW, mode 3 (ptMaxPosition 10,20): ShowWindow SW_MAXIMIZE").iter().any(|line| line.starts_with("then: window 10 20 1050 804")));
+}

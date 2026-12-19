@@ -799,19 +799,25 @@ pub fn frame_hit(rect: Rect, x: i32, y: i32, border: i32, corner: i32) -> Option
 /// `start` with the edges a resize border `hit` names moved by (dx, dy),
 /// no smaller than `min` (width, height): the opposite edges stay.
 pub fn resized(start: Rect, hit: i32, dx: i32, dy: i32, min: (i32, i32)) -> Rect {
+    resized_held(start, hit, dx, dy, min, (i32::MAX / 4, i32::MAX / 4))
+}
+
+/// `resized`, and no larger than `max` either (the window's
+/// ptMaxTrackSize, #954); `min` wins over `max`, as DefWindowProc's.
+pub fn resized_held(start: Rect, hit: i32, dx: i32, dy: i32, min: (i32, i32), max: (i32, i32)) -> Rect {
     use crate::win32::user::*;
     let mut rect = start;
     if matches!(hit, HTLEFT | HTTOPLEFT | HTBOTTOMLEFT) {
-        rect.left = (start.left + dx).min(start.right - min.0);
+        rect.left = (start.left + dx).max(start.right - max.0).min(start.right - min.0);
     }
     if matches!(hit, HTRIGHT | HTTOPRIGHT | HTBOTTOMRIGHT) {
-        rect.right = (start.right + dx).max(start.left + min.0);
+        rect.right = (start.right + dx).min(start.left + max.0).max(start.left + min.0);
     }
     if matches!(hit, HTTOP | HTTOPLEFT | HTTOPRIGHT) {
-        rect.top = (start.top + dy).min(start.bottom - min.1);
+        rect.top = (start.top + dy).max(start.bottom - max.1).min(start.bottom - min.1);
     }
     if matches!(hit, HTBOTTOM | HTBOTTOMLEFT | HTBOTTOMRIGHT) {
-        rect.bottom = (start.bottom + dy).max(start.top + min.1);
+        rect.bottom = (start.bottom + dy).min(start.top + max.1).max(start.top + min.1);
     }
     rect
 }
