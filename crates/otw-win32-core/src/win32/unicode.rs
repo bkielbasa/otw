@@ -5731,9 +5731,10 @@ mod wctomb_guest {
         }
     }
 
-    /// #838: what compose.py measured on Windows Server 2025 (10.0.26100.34034,
-    /// windows-oracle runs 50469959640, 50470889578 and 50471739821; the
-    /// file's first lines say which is kept).
+    /// #838, #935: what compose.py measured on Windows Server 2025
+    /// (10.0.26100.34034, windows-oracle runs 50469959640, 50470889578,
+    /// 50471739821 and 50482772179; the file's first lines say which is
+    /// kept).
     const COMPOSE_WINDOWS: &str = include_str!("unicode/testdata/compose-windows.txt");
     /// The code pages OTW has, in the order of the file's B lines.
     const MEASURED_PAGES: [u32; 7] = [1250, 1251, 1252, 437, 850, 852, 866];
@@ -5879,7 +5880,7 @@ mod wctomb_guest {
         let mut guest = Guest { ctx, m: Sparse::new(4), x64: false, lines: Vec::new() };
         let mut texts: std::collections::HashMap<&str, Vec<u8>> = std::collections::HashMap::new();
         let mut sizes: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-        let mut calls = 0;
+        let (mut calls, mut small) = (0, 0);
         for line in COMPOSE_WINDOWS.lines() {
             let fields: Vec<&str> = line.split_whitespace().collect();
             match fields.first().copied() {
@@ -5893,7 +5894,7 @@ mod wctomb_guest {
                     }
                     let name = fields[1].trim_start_matches("mb-");
                     let (name, kind) = match name.rsplit_once('-') {
-                        Some((text, kind)) if kind == "size" || kind == "small" || kind == "nul" || kind.starts_with("room") => (text, kind),
+                        Some((text, kind)) if kind == "size" || kind == "small" || kind == "nul" || kind.starts_with("room") || kind.starts_with("plainroom") => (text, kind),
                         _ => (name, ""),
                     };
                     let bytes = texts.get(name).unwrap_or_else(|| panic!("{line}: no text")).clone();
@@ -5920,6 +5921,19 @@ mod wctomb_guest {
                             assert_eq!(got, rest[0].parse::<u32>().unwrap(), "{line}");
                             assert_eq!(buffer(&mut guest, got as usize), hex_units(&rest[2..].join(" ")), "{line}");
                         }
+                        _ if kind.starts_with("plainroom") => {
+                            // #935: "ret 0 error 122 : the buffer" (CCCC
+                            // before the call), with room for N units,
+                            // fewer than the text has, and no
+                            // MB_COMPOSITE: what fits is written.
+                            let room: usize = kind["plainroom".len()..].parse().unwrap();
+                            let expected = hex_units(&rest[5..].join(" "));
+                            guest.m.write_bytes(OUT, &vec![0xCC; 2 * expected.len()]).unwrap();
+                            let (got, error) = guest.call_clean("KERNEL32.dll", "MultiByteToWideChar", &[code_page, flags, TEXT, bytes.len() as u32, OUT, room as u32]);
+                            assert_eq!((got, error), (rest[1].parse().unwrap(), rest[3].parse().unwrap()), "{line}");
+                            assert_eq!(buffer(&mut guest, expected.len()), expected, "{line}");
+                            small += 1;
+                        }
                         _ => {
                             // "ret R error E : the buffer", with room for
                             // one unit less than needed or for N units.
@@ -5936,5 +5950,6 @@ mod wctomb_guest {
             }
         }
         assert!(calls > 150, "{calls}");
+        assert!(small > 40, "{small}");
     }
 }

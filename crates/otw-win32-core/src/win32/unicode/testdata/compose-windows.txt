@@ -1,10 +1,14 @@
 # What Windows composes (WideCharToMultiByte's WC_COMPOSITECHECK) and
-# decomposes (MultiByteToWideChar's MB_COMPOSITE), #838: the output of
-# scripts/windows-oracle/compose.py (which explains the lines) on Windows
-# Server 2025 Datacenter 24H2, build 10.0.26100.34034, runner image
-# win25-vs2026 20261213.340.1, on 2026-12-19 09:40 UTC, in GitHub Actions
-# run https://github.com/bkielbasa/otw/actions/runs/50471739821 (the N, C
-# and D lines the same in runs 50469959640 and 50470889578).
+# decomposes (MultiByteToWideChar's MB_COMPOSITE), #838, and what
+# MultiByteToWideChar leaves in a buffer too small with no MB_COMPOSITE
+# (the "plainroom" lines, #935): the output of
+# scripts/windows-oracle/compose.py (which explains the lines), but its G
+# lines (FoldStringW, which OTW has not), on Windows Server 2025
+# Datacenter 24H2, build 10.0.26100.34034, runner image win25-vs2026
+# 20261213.340.1, on 2026-12-19 11:42 UTC, in GitHub Actions run
+# https://github.com/bkielbasa/otw/actions/runs/50482772179 (the N, B, C,
+# D, T, X lines and the other F lines the same in runs 50469959640,
+# 50470889578 and 50471739821).
 # scripts/gen-compose.py makes unicode/compose.rs from the N, C and D
 # lines; the tests of unicode.rs replay the B and F lines.
 # code pages: 1252 1250 1251 1253 1254 1255 1256 1257 1258 874 437 850 852 866 737 775 855 857 860 861 862 863 864 865 869 932 936 949 950 1361 28591 28592 28595 28597 10000 10006 10007 10029
@@ -3102,6 +3106,14 @@ F mb-caf-room2 1252 2 : ret 0 error 122 : 0063 0061 0000 0000 0000 0000
 F mb-caf-room3 1252 2 : ret 0 error 122 : 0063 0061 0066 0000 0000 0000
 F mb-caf-room4 1252 2 : ret 0 error 122 : 0063 0061 0066 0065 0000 0000
 F mb-caf-room5 1252 2 : ret 0 error 122 : 0063 0061 0066 0065 0301 0000
+F mb-caf-plainroom1 1252 0 : ret 0 error 122 : 0063 cccc cccc cccc cccc cccc
+F mb-caf-plainroom2 1252 0 : ret 0 error 122 : 0063 0061 cccc cccc cccc cccc
+F mb-caf-plainroom3 1252 0 : ret 0 error 122 : 0063 0061 0066 cccc cccc cccc
+F mb-caf-plainroom4 1252 0 : ret 0 error 122 : 0063 0061 0066 00e9 cccc cccc
+F mb-caf-plainroom1 1252 8 : ret 0 error 122 : 0063 cccc cccc cccc cccc cccc
+F mb-caf-plainroom2 1252 8 : ret 0 error 122 : 0063 0061 cccc cccc cccc cccc
+F mb-caf-plainroom3 1252 8 : ret 0 error 122 : 0063 0061 0066 cccc cccc cccc
+F mb-caf-plainroom4 1252 8 : ret 0 error 122 : 0063 0061 0066 00e9 cccc cccc
 F mb-caf-nul 1252 2 : 7 : 0063 0061 0066 0065 0301 0021 0000
 M two 1252 : e9e0
 F mb-two 1252 0 : 00e9 00e0
@@ -3115,6 +3127,8 @@ F mb-two-small 1252 2 : ret 3 error 0 : 0065 0301 0061 0000
 F mb-two-room1 1252 2 : ret 0 error 122 : 0065 0000 0000 0000
 F mb-two-room2 1252 2 : ret 0 error 122 : 0065 0301 0000 0000
 F mb-two-room3 1252 2 : ret 3 error 0 : 0065 0301 0061 0000
+F mb-two-plainroom1 1252 0 : ret 0 error 122 : 00e9 cccc cccc
+F mb-two-plainroom1 1252 8 : ret 0 error 122 : 00e9 cccc cccc
 F mb-two-nul 1252 2 : 5 : 0065 0301 0061 0300 0000
 M spacing 1252 : 65b4
 F mb-spacing 1252 0 : 0065 00b4
@@ -3126,6 +3140,8 @@ F mb-spacing 1252 3 : !1004
 F mb-spacing-size 1252 2 : 2
 F mb-spacing-small 1252 2 : ret 0 error 122 : 0065 0000
 F mb-spacing-room1 1252 2 : ret 0 error 122 : 0065 0000
+F mb-spacing-plainroom1 1252 0 : ret 0 error 122 : 0065 cccc cccc
+F mb-spacing-plainroom1 1252 8 : ret 0 error 122 : 0065 cccc cccc
 F mb-spacing-nul 1252 2 : 3 : 0065 00b4 0000
 M ascii 1252 : 616263
 F mb-ascii 1252 0 : 0061 0062 0063
@@ -3138,6 +3154,10 @@ F mb-ascii-size 1252 2 : 3
 F mb-ascii-small 1252 2 : ret 0 error 122 : 0061 0062 0000
 F mb-ascii-room1 1252 2 : ret 0 error 122 : 0061 0000 0000
 F mb-ascii-room2 1252 2 : ret 0 error 122 : 0061 0062 0000
+F mb-ascii-plainroom1 1252 0 : ret 0 error 122 : 0061 cccc cccc cccc
+F mb-ascii-plainroom2 1252 0 : ret 0 error 122 : 0061 0062 cccc cccc
+F mb-ascii-plainroom1 1252 8 : ret 0 error 122 : 0061 cccc cccc cccc
+F mb-ascii-plainroom2 1252 8 : ret 0 error 122 : 0061 0062 cccc cccc
 F mb-ascii-nul 1252 2 : 4 : 0061 0062 0063 0000
 M oem 437 : 828e01
 F mb-oem 437 0 : 00e9 00c4 0001
@@ -3152,6 +3172,10 @@ F mb-oem-room1 437 2 : ret 0 error 122 : 0065 0000 0000 0000 0000
 F mb-oem-room2 437 2 : ret 0 error 122 : 0065 0301 0000 0000 0000
 F mb-oem-room3 437 2 : ret 0 error 122 : 0065 0301 0041 0000 0000
 F mb-oem-room4 437 2 : ret 0 error 122 : 0065 0301 0041 0308 0000
+F mb-oem-plainroom1 437 0 : ret 0 error 122 : 00e9 cccc cccc cccc
+F mb-oem-plainroom2 437 0 : ret 0 error 122 : 00e9 00c4 cccc cccc
+F mb-oem-plainroom1 437 8 : ret 0 error 122 : 00e9 cccc cccc cccc
+F mb-oem-plainroom2 437 8 : ret 0 error 122 : 00e9 00c4 cccc cccc
 F mb-oem-nul 437 2 : 6 : 0065 0301 0041 0308 0001 0000
 M oem-850 850 : 82b5
 F mb-oem-850 850 0 : 00e9 00c1
@@ -3165,6 +3189,8 @@ F mb-oem-850-small 850 2 : ret 3 error 0 : 0065 0301 0041 0000
 F mb-oem-850-room1 850 2 : ret 0 error 122 : 0065 0000 0000 0000
 F mb-oem-850-room2 850 2 : ret 0 error 122 : 0065 0301 0000 0000
 F mb-oem-850-room3 850 2 : ret 3 error 0 : 0065 0301 0041 0000
+F mb-oem-850-plainroom1 850 0 : ret 0 error 122 : 00e9 cccc cccc
+F mb-oem-850-plainroom1 850 8 : ret 0 error 122 : 00e9 cccc cccc
 F mb-oem-850-nul 850 2 : 5 : 0065 0301 0041 0301 0000
 M cyr 1251 : e9b8
 F mb-cyr 1251 0 : 0439 0451
@@ -3178,6 +3204,8 @@ F mb-cyr-small 1251 2 : ret 3 error 0 : 0438 0306 0435 0000
 F mb-cyr-room1 1251 2 : ret 0 error 122 : 0438 0000 0000 0000
 F mb-cyr-room2 1251 2 : ret 0 error 122 : 0438 0306 0000 0000
 F mb-cyr-room3 1251 2 : ret 3 error 0 : 0438 0306 0435 0000
+F mb-cyr-plainroom1 1251 0 : ret 0 error 122 : 0439 cccc cccc
+F mb-cyr-plainroom1 1251 8 : ret 0 error 122 : 0439 cccc cccc
 F mb-cyr-nul 1251 2 : 5 : 0438 0306 0435 0308 0000
 M cyr-866 866 : a9f1
 F mb-cyr-866 866 0 : 0439 0451
@@ -3191,6 +3219,8 @@ F mb-cyr-866-small 866 2 : ret 3 error 0 : 0438 0306 0435 0000
 F mb-cyr-866-room1 866 2 : ret 0 error 122 : 0438 0000 0000 0000
 F mb-cyr-866-room2 866 2 : ret 0 error 122 : 0438 0306 0000 0000
 F mb-cyr-866-room3 866 2 : ret 3 error 0 : 0438 0306 0435 0000
+F mb-cyr-866-plainroom1 866 0 : ret 0 error 122 : 0439 cccc cccc
+F mb-cyr-866-plainroom1 866 8 : ret 0 error 122 : 0439 cccc cccc
 F mb-cyr-866-nul 866 2 : 5 : 0438 0306 0435 0308 0000
 M ee 1250 : bfb9ea
 F mb-ee 1250 0 : 017c 0105 0119
@@ -3206,6 +3236,10 @@ F mb-ee-room2 1250 2 : ret 0 error 122 : 007a 0307 0000 0000 0000 0000
 F mb-ee-room3 1250 2 : ret 0 error 122 : 007a 0307 0061 0000 0000 0000
 F mb-ee-room4 1250 2 : ret 0 error 122 : 007a 0307 0061 0328 0000 0000
 F mb-ee-room5 1250 2 : ret 5 error 0 : 007a 0307 0061 0328 0065 0000
+F mb-ee-plainroom1 1250 0 : ret 0 error 122 : 017c cccc cccc cccc
+F mb-ee-plainroom2 1250 0 : ret 0 error 122 : 017c 0105 cccc cccc
+F mb-ee-plainroom1 1250 8 : ret 0 error 122 : 017c cccc cccc cccc
+F mb-ee-plainroom2 1250 8 : ret 0 error 122 : 017c 0105 cccc cccc
 F mb-ee-nul 1250 2 : 7 : 007a 0307 0061 0328 0065 0328 0000
 M viet 1258 : e2f2d5
 F mb-viet 1258 0 : 00e2 0323 01a0
@@ -3220,6 +3254,10 @@ F mb-viet-room1 1258 2 : ret 0 error 122 : 0061 0000 0000 0000 0000
 F mb-viet-room2 1258 2 : ret 0 error 122 : 0061 0302 0000 0000 0000
 F mb-viet-room3 1258 2 : ret 0 error 122 : 0061 0302 0323 0000 0000
 F mb-viet-room4 1258 2 : ret 4 error 0 : 0061 0302 0323 004f 0000
+F mb-viet-plainroom1 1258 0 : ret 0 error 122 : 00e2 cccc cccc cccc
+F mb-viet-plainroom2 1258 0 : ret 0 error 122 : 00e2 0323 cccc cccc
+F mb-viet-plainroom1 1258 8 : ret 0 error 122 : 00e2 cccc cccc cccc
+F mb-viet-plainroom2 1258 8 : ret 0 error 122 : 00e2 0323 cccc cccc
 F mb-viet-nul 1258 2 : 6 : 0061 0302 0323 004f 031b 0000
 M kana 932 : 82aa8370
 F mb-kana 932 0 : 304c 30d1
@@ -3233,6 +3271,8 @@ F mb-kana-small 932 2 : ret 3 error 0 : 304b ff9e 30cf 0000
 F mb-kana-room1 932 2 : ret 0 error 122 : 304b 0000 0000 0000
 F mb-kana-room2 932 2 : ret 0 error 122 : 304b ff9e 0000 0000
 F mb-kana-room3 932 2 : ret 3 error 0 : 304b ff9e 30cf 0000
+F mb-kana-plainroom1 932 0 : ret 0 error 122 : 304c cccc cccc
+F mb-kana-plainroom1 932 8 : ret 0 error 122 : 304c cccc cccc
 F mb-kana-nul 932 2 : 5 : 304b ff9e 30cf ff9f 0000
 M utf8 65001 : c3a9
 F mb-utf8 65001 0 : 00e9
@@ -3263,6 +3303,8 @@ F mb-nul-size 1252 2 : 3
 F mb-nul-small 1252 2 : ret 0 error 122 : 0065 0301 0000
 F mb-nul-room1 1252 2 : ret 0 error 122 : 0065 0000 0000
 F mb-nul-room2 1252 2 : ret 0 error 122 : 0065 0301 0000
+F mb-nul-plainroom1 1252 0 : ret 0 error 122 : 00e9 cccc cccc
+F mb-nul-plainroom1 1252 8 : ret 0 error 122 : 00e9 cccc cccc
 F mb-nul-nul 1252 2 : 3 : 0065 0301 0000
 M angstrom 1252 : c5
 F mb-angstrom 1252 0 : 00c5
@@ -3286,6 +3328,8 @@ F mb-then-plain-size 1252 2 : 3
 F mb-then-plain-small 1252 2 : ret 0 error 122 : 0065 0301 0000
 F mb-then-plain-room1 1252 2 : ret 0 error 122 : 0065 0000 0000
 F mb-then-plain-room2 1252 2 : ret 0 error 122 : 0065 0301 0000
+F mb-then-plain-plainroom1 1252 0 : ret 0 error 122 : 00e9 cccc cccc
+F mb-then-plain-plainroom1 1252 8 : ret 0 error 122 : 00e9 cccc cccc
 F mb-then-plain-nul 1252 2 : 4 : 0065 0301 0021 0000
 M twice 1252 : e9e9
 F mb-twice 1252 0 : 00e9 00e9
@@ -3299,6 +3343,8 @@ F mb-twice-small 1252 2 : ret 3 error 0 : 0065 0301 0065 0000
 F mb-twice-room1 1252 2 : ret 0 error 122 : 0065 0000 0000 0000
 F mb-twice-room2 1252 2 : ret 0 error 122 : 0065 0301 0000 0000
 F mb-twice-room3 1252 2 : ret 3 error 0 : 0065 0301 0065 0000
+F mb-twice-plainroom1 1252 0 : ret 0 error 122 : 00e9 cccc cccc
+F mb-twice-plainroom1 1252 8 : ret 0 error 122 : 00e9 cccc cccc
 F mb-twice-nul 1252 2 : 5 : 0065 0301 0065 0301 0000
 M thrice 1252 : e9e9e921
 F mb-thrice 1252 0 : 00e9 00e9 00e9 0021
@@ -3315,6 +3361,12 @@ F mb-thrice-room3 1252 2 : ret 0 error 122 : 0065 0301 0065 0000 0000 0000 0000
 F mb-thrice-room4 1252 2 : ret 0 error 122 : 0065 0301 0065 0301 0000 0000 0000
 F mb-thrice-room5 1252 2 : ret 0 error 122 : 0065 0301 0065 0301 0065 0000 0000
 F mb-thrice-room6 1252 2 : ret 0 error 122 : 0065 0301 0065 0301 0065 0301 0000
+F mb-thrice-plainroom1 1252 0 : ret 0 error 122 : 00e9 cccc cccc cccc cccc
+F mb-thrice-plainroom2 1252 0 : ret 0 error 122 : 00e9 00e9 cccc cccc cccc
+F mb-thrice-plainroom3 1252 0 : ret 0 error 122 : 00e9 00e9 00e9 cccc cccc
+F mb-thrice-plainroom1 1252 8 : ret 0 error 122 : 00e9 cccc cccc cccc cccc
+F mb-thrice-plainroom2 1252 8 : ret 0 error 122 : 00e9 00e9 cccc cccc cccc
+F mb-thrice-plainroom3 1252 8 : ret 0 error 122 : 00e9 00e9 00e9 cccc cccc
 F mb-thrice-nul 1252 2 : 8 : 0065 0301 0065 0301 0065 0301 0021 0000
 M viet-plain 1258 : e2f221
 F mb-viet-plain 1258 0 : 00e2 0323 0021
@@ -3328,4 +3380,105 @@ F mb-viet-plain-small 1258 2 : ret 0 error 122 : 0061 0302 0323 0000
 F mb-viet-plain-room1 1258 2 : ret 0 error 122 : 0061 0000 0000 0000
 F mb-viet-plain-room2 1258 2 : ret 0 error 122 : 0061 0302 0000 0000
 F mb-viet-plain-room3 1258 2 : ret 0 error 122 : 0061 0302 0323 0000
+F mb-viet-plain-plainroom1 1258 0 : ret 0 error 122 : 00e2 cccc cccc cccc
+F mb-viet-plain-plainroom2 1258 0 : ret 0 error 122 : 00e2 0323 cccc cccc
+F mb-viet-plain-plainroom1 1258 8 : ret 0 error 122 : 00e2 cccc cccc cccc
+F mb-viet-plain-plainroom2 1258 8 : ret 0 error 122 : 00e2 0323 cccc cccc
 F mb-viet-plain-nul 1258 2 : 5 : 0061 0302 0323 0021 0000
+M kana-long 932 : 4182a082aa42
+F mb-kana-long 932 0 : 0041 3042 304c 0042
+F mb-kana-long 932 1 : 0041 3042 304c 0042
+F mb-kana-long 932 2 : 0041 3042 304b ff9e 0042
+F mb-kana-long 932 6 : 0041 3042 304b ff9e 0042
+F mb-kana-long 932 a : 0041 3042 304b ff9e 0042
+F mb-kana-long 932 3 : !1004
+F mb-kana-long-size 932 2 : 5
+F mb-kana-long-small 932 2 : ret 0 error 122 : 0041 3042 304b ff9e 0000
+F mb-kana-long-room1 932 2 : ret 0 error 122 : 0041 0000 0000 0000 0000
+F mb-kana-long-room2 932 2 : ret 0 error 122 : 0041 3042 0000 0000 0000
+F mb-kana-long-room3 932 2 : ret 0 error 122 : 0041 3042 304b 0000 0000
+F mb-kana-long-room4 932 2 : ret 0 error 122 : 0041 3042 304b ff9e 0000
+F mb-kana-long-plainroom1 932 0 : ret 0 error 122 : 0041 cccc cccc cccc cccc
+F mb-kana-long-plainroom2 932 0 : ret 0 error 122 : 0041 3042 cccc cccc cccc
+F mb-kana-long-plainroom3 932 0 : ret 0 error 122 : 0041 3042 304c cccc cccc
+F mb-kana-long-plainroom1 932 8 : ret 0 error 122 : 0041 cccc cccc cccc cccc
+F mb-kana-long-plainroom2 932 8 : ret 0 error 122 : 0041 3042 cccc cccc cccc
+F mb-kana-long-plainroom3 932 8 : ret 0 error 122 : 0041 3042 304c cccc cccc
+F mb-kana-long-nul 932 2 : 6 : 0041 3042 304b ff9e 0042 0000
+M hangul 949 : b0a1b0a2
+F mb-hangul 949 0 : ac00 ac01
+F mb-hangul 949 1 : ac00 ac01
+F mb-hangul 949 2 : ac00 ac01
+F mb-hangul 949 6 : ac00 ac01
+F mb-hangul 949 a : ac00 ac01
+F mb-hangul 949 3 : !1004
+F mb-hangul-size 949 2 : 2
+F mb-hangul-small 949 2 : ret 0 error 122 : ac00 0000
+F mb-hangul-room1 949 2 : ret 0 error 122 : ac00 0000
+F mb-hangul-plainroom1 949 0 : ret 0 error 122 : ac00 cccc cccc
+F mb-hangul-plainroom1 949 8 : ret 0 error 122 : ac00 cccc cccc
+F mb-hangul-nul 949 2 : 3 : ac00 ac01 0000
+M han 936 : d6d041
+F mb-han 936 0 : 4e2d 0041
+F mb-han 936 1 : 4e2d 0041
+F mb-han 936 2 : 4e2d 0041
+F mb-han 936 6 : 4e2d 0041
+F mb-han 936 a : 4e2d 0041
+F mb-han 936 3 : !1004
+F mb-han-size 936 2 : 2
+F mb-han-small 936 2 : ret 0 error 122 : 4e2d 0000
+F mb-han-room1 936 2 : ret 0 error 122 : 4e2d 0000
+F mb-han-plainroom1 936 0 : ret 0 error 122 : 4e2d cccc cccc
+F mb-han-plainroom1 936 8 : ret 0 error 122 : 4e2d cccc cccc
+F mb-han-nul 936 2 : 3 : 4e2d 0041 0000
+M big5 950 : a4a441
+F mb-big5 950 0 : 4e2d 0041
+F mb-big5 950 1 : 4e2d 0041
+F mb-big5 950 2 : 4e2d 0041
+F mb-big5 950 6 : 4e2d 0041
+F mb-big5 950 a : 4e2d 0041
+F mb-big5 950 3 : !1004
+F mb-big5-size 950 2 : 2
+F mb-big5-small 950 2 : ret 0 error 122 : 4e2d 0000
+F mb-big5-room1 950 2 : ret 0 error 122 : 4e2d 0000
+F mb-big5-plainroom1 950 0 : ret 0 error 122 : 4e2d cccc cccc
+F mb-big5-plainroom1 950 8 : ret 0 error 122 : 4e2d cccc cccc
+F mb-big5-nul 950 2 : 3 : 4e2d 0041 0000
+M lone-lead 932 : 4182
+F mb-lone-lead 932 0 : 0041 30fb
+F mb-lone-lead 932 1 : 0041 30fb
+F mb-lone-lead 932 2 : 0041 30fb
+F mb-lone-lead 932 6 : 0041 30fb
+F mb-lone-lead 932 a : !1113
+F mb-lone-lead 932 3 : !1004
+F mb-lone-lead-size 932 2 : 2
+F mb-lone-lead-small 932 2 : ret 0 error 122 : 0041 0000
+F mb-lone-lead-room1 932 2 : ret 0 error 122 : 0041 0000
+F mb-lone-lead-plainroom1 932 0 : ret 0 error 122 : 0041 cccc cccc
+F mb-lone-lead-plainroom1 932 8 : ret 0 error 122 : 0041 cccc cccc
+F mb-lone-lead-nul 932 2 : 3 : 0041 30fb 0000
+M utf8-long 65001 : 61c3a9e4b8adf09f988062
+F mb-utf8-long 65001 0 : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long 65001 1 : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long 65001 2 : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long 65001 6 : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long 65001 a : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long 65001 3 : 0061 00e9 4e2d d83d de00 0062
+F mb-utf8-long-size 65001 2 : 6
+F mb-utf8-long-small 65001 2 : ret 0 error 122 : 0061 00e9 4e2d d83d de00 0000
+F mb-utf8-long-room1 65001 2 : ret 0 error 122 : 0061 0000 0000 0000 0000 0000
+F mb-utf8-long-room2 65001 2 : ret 0 error 122 : 0061 00e9 0000 0000 0000 0000
+F mb-utf8-long-room3 65001 2 : ret 0 error 122 : 0061 00e9 4e2d 0000 0000 0000
+F mb-utf8-long-room4 65001 2 : ret 0 error 122 : 0061 00e9 4e2d d83d 0000 0000
+F mb-utf8-long-room5 65001 2 : ret 0 error 122 : 0061 00e9 4e2d d83d de00 0000
+F mb-utf8-long-plainroom1 65001 0 : ret 0 error 122 : 0061 cccc cccc cccc cccc cccc cccc
+F mb-utf8-long-plainroom2 65001 0 : ret 0 error 122 : 0061 00e9 cccc cccc cccc cccc cccc
+F mb-utf8-long-plainroom3 65001 0 : ret 0 error 122 : 0061 00e9 4e2d cccc cccc cccc cccc
+F mb-utf8-long-plainroom4 65001 0 : ret 0 error 122 : 0061 00e9 4e2d d83d cccc cccc cccc
+F mb-utf8-long-plainroom5 65001 0 : ret 0 error 122 : 0061 00e9 4e2d d83d de00 cccc cccc
+F mb-utf8-long-plainroom1 65001 8 : ret 0 error 122 : 0061 cccc cccc cccc cccc cccc cccc
+F mb-utf8-long-plainroom2 65001 8 : ret 0 error 122 : 0061 00e9 cccc cccc cccc cccc cccc
+F mb-utf8-long-plainroom3 65001 8 : ret 0 error 122 : 0061 00e9 4e2d cccc cccc cccc cccc
+F mb-utf8-long-plainroom4 65001 8 : ret 0 error 122 : 0061 00e9 4e2d d83d cccc cccc cccc
+F mb-utf8-long-plainroom5 65001 8 : ret 0 error 122 : 0061 00e9 4e2d d83d de00 cccc cccc
+F mb-utf8-long-nul 65001 2 : 7 : 0061 00e9 4e2d d83d de00 0062 0000

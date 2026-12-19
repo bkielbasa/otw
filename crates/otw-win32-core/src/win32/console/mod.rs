@@ -106,6 +106,12 @@ pub struct Console {
     pub output_cp: u32,
     /// The start of a UTF-8 character a write cut short.
     utf8: Vec<u8>,
+    /// WriteConsoleInputA's lead byte of a double-byte code page, waiting
+    /// for the record with the character's second byte (#935).
+    input_lead: Option<u8>,
+    /// The bytes of a character ReadConsoleInputA had no room for: the
+    /// records the next one begins with (#935).
+    input_rest: VecDeque<Record>,
     /// The window showing it (in the host's process), when there is one.
     pub window: u32,
     /// The host process, once started; whether one was asked for.
@@ -146,6 +152,8 @@ impl Console {
             input_cp: codepage::OEM,
             output_cp: codepage::OEM,
             utf8: Vec::new(),
+            input_lead: None,
+            input_rest: VecDeque::new(),
             window: 0,
             host: None,
             wants_host: false,
@@ -182,6 +190,82 @@ impl Console {
     /// Bytes in the output code page as UTF-16.
     pub fn decode_output(&mut self, bytes: &[u8]) -> Vec<u16> {
         codepage::decode(self.output_cp, bytes, &mut self.utf8)
+    }
+
+    /// A record WriteConsoleInputA was given, its character a byte of
+    /// the input code page, as the record the console keeps; None for a
+    /// double-byte code page's lead byte, which waits for the record
+    /// after it (in another call too, and through
+    /// FlushConsoleInputBuffer): the two are one record. As Windows
+    /// Server 2025's console did it (oemfit.py's N lines, windows-oracle
+    /// run 50482772179; #935):
+    /// - only the low byte of the record's character counts ("N 65001
+    ///   high-word wcia 1 | peekw 1 : 0041" of 0x1141, "N 932 pair-word
+    ///   ... f8f0" of 0x82A0);
+    /// - in code page 65001 a byte outside ASCII is U+FFFD, the bytes of
+    ///   a character's UTF-8 form each ("N 65001 utf8 wcia 2 | peekw 2 :
+    ///   fffd fffd");
+    /// - any other code page: the byte's character ("N 437 82 ... 00e9",
+    ///   "N 437 01 ... 0001", "N 932 kana ... ff71"), and of a lead byte
+    ///   and the byte after it the two bytes' ("N 932 pair wcia 1 | peekw
+    ///   1 : 3042", "N 932 lead wcia 0 | peekw 0 :", then "N 932 lead
+    ///   wcia 1 | peeka 2 : 0082 0082"), the default character when they
+    ///   are none ("N 932 lead-letter ... 30fb").
+    fn wide_record(&mut self, record: Record) -> Option<Record> {
+        let Record::Key(mut key) = record else { return Some(record) };
+        let byte = key.ch as u8;
+        let cp = self.input_cp;
+        key.ch = match (crate::win32::unicode::dbcs(cp), self.input_lead.take()) {
+            (Some(table), Some(lead)) => table.next(&[lead, byte]).unit,
+            (Some(table), None) if table.is_lead(byte) => {
+                self.input_lead = Some(byte);
+                return None;
+            }
+            _ => codepage::decode_cell(cp, byte),
+        };
+        Some(Record::Key(key))
+    }
+
+    /// Up to `length` records for ReadConsoleInputA (PeekConsoleInputA
+    /// with `keep`: they stay): a key's character as its byte in the
+    /// input code page, and a record for each byte when it has more than
+    /// one ("N 932 w-kana wciw 1 | peeka 2 : 0082 00a0", "N 65001 w-han
+    /// wciw 1 | peeka 3 : 00e4 00b8 00ad"); a character the code page
+    /// lacks is its best fit or '?' ("N 932 w-e9 ... 0065", "N 437 w-kana
+    /// ... 003f"), half a surrogate pair as well (in 65001 U+FFFD's three
+    /// bytes: "N 65001 w-pair wciw 2 | peeka 6 : 00ef 00bf 00bd 00ef 00bf
+    /// 00bd"), oemfit.py's N lines, #935. (Not measured: a read with no
+    /// room for all of a character's bytes. The rest are kept here for
+    /// the next read.)
+    fn narrow_records(&mut self, length: usize, keep: bool) -> Vec<Record> {
+        let cp = self.input_cp;
+        let mut out: Vec<Record> = self.input_rest.iter().take(length).copied().collect();
+        let mut taken = 0;
+        let mut rest = Vec::new();
+        for record in &self.input {
+            if out.len() >= length {
+                break;
+            }
+            taken += 1;
+            let Record::Key(key) = *record else {
+                out.push(*record);
+                continue;
+            };
+            for byte in codepage::encode(cp, &[key.ch]) {
+                let one = Record::Key(input::Key { ch: u16::from(byte), ..key });
+                match out.len() < length {
+                    true => out.push(one),
+                    false => rest.push(one),
+                }
+            }
+        }
+        if !keep {
+            let served = self.input_rest.len().min(length);
+            self.input_rest.drain(..served);
+            self.input.drain(..taken);
+            self.input_rest.extend(rest);
+        }
+        out
     }
 
     /// The same, with what WriteConsoleA says it wrote
@@ -1283,15 +1367,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let no_wait = name.contains("Ex") && p(4) & 2 != 0;
             let length = p(2) as usize;
             loop {
-                let (records, cp) = with(|s| {
-                    let Some(c) = s.consoles.get_mut(&console) else { return (Vec::new(), codepage::OEM) };
+                let records = with(|s| {
+                    let Some(c) = s.consoles.get_mut(&console) else { return Vec::new() };
+                    let keep = peek || (name.contains("Ex") && p(4) & 1 != 0);
+                    if !wide {
+                        return c.narrow_records(length, keep);
+                    }
                     let n = length.min(c.input.len());
-                    let records: Vec<Record> = if peek || (name.contains("Ex") && p(4) & 1 != 0) {
-                        c.input.iter().take(n).copied().collect()
-                    } else {
-                        c.input.drain(..n).collect()
-                    };
-                    (records, c.input_cp)
+                    match keep {
+                        true => c.input.iter().take(n).copied().collect(),
+                        false => c.input.drain(..n).collect(),
+                    }
                 });
                 if records.is_empty() && !peek && !no_wait && length > 0 {
                     if memory.stopping() || crate::win32::kobj::terminated(me) {
@@ -1305,9 +1391,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     nap(ctx, memory, 10);
                     continue;
                 }
-                let narrow = |unit: u16| if wide { unit } else { codepage::encode_unit(cp, unit) as u16 };
                 for (i, record) in records.iter().enumerate() {
-                    let _ = memory.write_bytes(p(1) + 20 * i as u32, &record.to_bytes(narrow));
+                    let _ = memory.write_bytes(p(1) + 20 * i as u32, &record.to_bytes(|unit| unit));
                 }
                 if p(3) != 0 {
                     let _ = memory.write_u32(p(3), records.len() as u32);
@@ -1320,11 +1405,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let bytes = memory.read_bytes(p(1), 20 * p(2) as usize).unwrap_or_default();
             let n = with(|s| {
                 let Some(c) = s.consoles.get_mut(&console) else { return 0 };
-                let cp = c.input_cp;
                 let mut n = 0;
                 for chunk in bytes.chunks_exact(20) {
-                    let wide_char = |unit: u16| if wide { unit } else { codepage::decode_byte(cp, unit as u8) };
-                    if let Some(record) = Record::from_bytes(chunk, wide_char) {
+                    let Some(record) = Record::from_bytes(chunk, |unit| unit) else { continue };
+                    let record = match wide {
+                        true => Some(record),
+                        false => c.wide_record(record),
+                    };
+                    if let Some(record) = record {
                         c.input.push_back(record);
                         n += 1;
                     }
@@ -1338,7 +1426,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetNumberOfConsoleInputEvents" => {
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let n = with(|s| s.consoles.get(&console).map(|c| c.input.len())).unwrap_or(0);
+            let n = with(|s| s.consoles.get(&console).map(|c| c.input_rest.len() + c.input.len())).unwrap_or(0);
             let _ = memory.write_u32(p(1), n as u32);
             ok(1)
         }
@@ -1347,6 +1435,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             with(|s| {
                 if let Some(c) = s.consoles.get_mut(&console) {
                     c.input.clear();
+                    c.input_rest.clear();
                     c.ready.clear();
                 }
             });

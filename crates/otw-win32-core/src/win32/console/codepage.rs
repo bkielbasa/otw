@@ -208,11 +208,19 @@ pub fn decode_rect_row(cp: u32, row: &[(u8, u16)]) -> Vec<Cell> {
 }
 
 /// The character of ScrollConsoleScreenBufferA's fill byte in code page
-/// `cp`: the byte alone (`decode_byte`; a double-byte code page's lead
+/// `cp`: the byte alone (`decode_cell`; a double-byte code page's lead
 /// byte: its default character, "K 932 scrolla-82 ... row 30fb:0107
-/// 30fb:0207", "K 936 scrolla-d6 ... 003f"), #934.
+/// 30fb:0207", "K 936 scrolla-d6 ... 003f", #934), and a control byte
+/// the character it is drawn as in whatever code page ("L scrolla 437
+/// 01 ... 263a", "L scrolla 1252 01 ... 263a", "L scrolla 65001 7f ...
+/// 2302", "L scrolla 932 7f ... 2302"; "L scrolla 65001 e9 ... fffd"),
+/// measured for 01 and 7F on Windows Server 2025 (windows-oracle run
+/// 50482772179), #935.
 pub fn decode_fill(cp: u32, byte: u8) -> u16 {
-    decode_byte(cp, byte)
+    match byte {
+        0x01..=0x1F | 0x7F => crate::win32::unicode::cp_glyph_unit(OEM, byte),
+        _ => decode_cell(cp, byte),
+    }
 }
 
 /// The characters of `bytes` in code page `cp`, each with what it
@@ -450,6 +458,10 @@ mod tests {
         assert_eq!((decode_cell(932, 0xB1), decode_cell(932, 0x80), decode_cell(932, 0xA0), decode_cell(932, 0x82)), (0xFF71, 0x80, 0xF8F0, 0x30FB));
         assert_eq!((decode_cell(936, 0xD0), decode_cell(936, 0x80), decode_cell(936, 0xFF), decode_cell(949, 0x41)), (0x3F, 0x20AC, 0xF8F5, 0x41));
         assert_eq!((decode_fill(932, 0x82), decode_fill(936, 0xD6), decode_fill(932, 0xB1)), (0x30FB, 0x3F, 0xFF71));
+        // #935: ScrollConsoleScreenBufferA's fill byte ("L scrolla").
+        assert_eq!((decode_fill(UTF8, 0xE9), decode_fill(UTF8, 0x41), decode_fill(UTF8, 0x01), decode_fill(UTF8, 0x7F)), (0xFFFD, 0x41, 0x263A, 0x2302));
+        assert_eq!((decode_fill(437, 0x82), decode_fill(437, 0x01), decode_fill(437, 0x7F), decode_fill(1252, 0xE9), decode_fill(1252, 0x01)), (0xE9, 0x263A, 0x2302, 0xE9, 0x263A));
+        assert_eq!((decode_fill(932, 0x01), decode_fill(932, 0x7F)), (0x263A, 0x2302));
         // WriteConsoleOutputCharacterA: "woca 4", "woca-lead 3 | rcw 5 :
         // 30fb 0042", "woca-lead-last 4" (932) and "3" (936),
         // "woca-lead-space 7" and "6", "narrow-de woca 5".

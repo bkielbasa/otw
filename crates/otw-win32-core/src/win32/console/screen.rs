@@ -917,6 +917,14 @@ impl Screen {
             },
             None => (0, 0, self.width - 1, self.height - 1),
         };
+        // A clip rectangle the source has no cell in: nothing is done,
+        // though the destination be inside it ("L scroll-plain-apart 1
+        // error 0 | ... row 0041 0042 0043 0044 002e ...", "L
+        // scroll-clip-from10", "L scroll-clip-one", windows-oracle run
+        // 50482772179; #935).
+        if src.0.max(clip.0) > src.2.min(clip.2) || src.1.max(clip.1) > src.3.min(clip.3) {
+            return true;
+        }
         let (_, cells) = self.read_rect(src).unwrap_or_default();
         let w = src.2 - src.0 + 1;
         let inside = |x: i32, y: i32| x >= clip.0 && x <= clip.2 && y >= clip.1 && y <= clip.3;
@@ -928,9 +936,23 @@ impl Screen {
         let mut row = None;
         for (i, cell) in cells.iter().enumerate() {
             let (x, y) = (src.0 + i as i32 % w + dx, src.1 + i as i32 / w + dy);
-            if self.contains(x, y) && inside(x, y) {
-                self.place(x, y, *cell, row != Some(y), false);
-                row = Some(y);
+            if !self.contains(x, y) {
+                continue;
+            }
+            let first = row != Some(y);
+            row = Some(y);
+            // A double-width character with either half inside the clip
+            // rectangle is written whole, the other half outside it ("L
+            // scroll-clip-12 ... 0042:0007 4e2d:0107 4e2d:0207 002e", "L
+            // scroll-clip-left2 ... row 0020:0007 4e2d:0107 4e2d:0207",
+            // #935).
+            let other = match cell.attr & LVB_HALVES {
+                COMMON_LVB_LEADING_BYTE => x + 1,
+                COMMON_LVB_TRAILING_BYTE => x - 1,
+                _ => x,
+            };
+            if inside(x, y) || inside(other, y) {
+                self.place(x, y, *cell, first, false);
             }
         }
         self.changed();
@@ -2286,6 +2308,93 @@ mod tests {
             self.cp = 437;
         }
 
+        /// L: what #837's measurements left open (#935).
+        fn leftover(&mut self) {
+            const W: u16 = 0x4E2D;
+            let width = Self::WIDTH;
+            self.cp = 437;
+            self.lines.push("L setmode 1".into());
+            let cases: [(&str, i32, i32, &str); 13] = [
+                ("ich-end", 2, 0, "[1@"), ("ich2-end3", 3, 0, "[2@"), ("ich3-end4", 4, 0, "[3@"), ("ich2-end2", 2, 0, "[2@"), ("ich-near", 2, -4, "[1@"),
+                ("ich-at-lead", 2, -2, "[1@"), ("ich-at-trail", 2, -1, "[1@"), ("dch-at-lead", 2, -2, "[1P"), ("dch-at-trail", 2, -1, "[1P"),
+                ("ech-at-trail", 2, -1, "[1X"), ("ech-at-lead", 2, -2, "[1X"), ("ich-two", 4, 0, "[1@"), ("ich-two3", 4, 0, "[3@"),
+            ];
+            for (name, back, x, text) in cases {
+                let y = self.fresh();
+                self.fresh();
+                self.s.write_chars_at(width - back, y, if name.starts_with("ich-two") { &[W, W] } else { &[W] });
+                let units: Vec<u16> = [0x1B].into_iter().chain(text.encode_utf16()).collect();
+                let done = self.console_w(&units, if x >= 0 { x } else { width + x }, y);
+                self.lines.push(format!("L {name} {done} | end {} | next {}", self.rows(y, 6, width - 6), self.rows(y + 1, 4, 0)));
+            }
+            self.lines.push("L setmode-back 1".into());
+            let row = [W, 0x41, W, 0x42, W, 0x43];
+            let hash = Cell::new(0x23, 7);
+            for (name, source, dest) in [
+                ("last-lead", (0, 1), 9), ("last-pair", (0, 1), 8), ("last-run", (0, 8), 2), ("last-run3", (0, 8), 3), ("last-run1", (0, 8), 1), ("last-mid", (3, 4), 9), ("last-trail", (1, 1), 9),
+            ] {
+                let y = self.fresh();
+                self.fresh();
+                let x0 = width - 10;
+                self.s.write_chars_at(x0, y, &row);
+                let ok = self.s.scroll_rect((x0 + source.0, y, x0 + source.1, y), None, (x0 + dest, y), hash);
+                self.lines.push(format!("L scroll-{name} {} | end {} | next {}", ok as u8, self.rows(y, 12, width - 12), self.rows(y + 1, 4, 0)));
+            }
+            for (name, source, dest, clip) in [
+                ("clip-12", (0, 8), 6, (0, 12)), ("clip-9", (0, 8), 6, (0, 9)), ("clip-6", (0, 8), 6, (0, 6)), ("clip-from7", (0, 8), 6, (7, 20)), ("clip-from10", (0, 8), 6, (10, 20)),
+                ("clip-left1", (2, 8), 0, (1, 20)), ("clip-left2", (2, 8), 0, (2, 20)), ("clip-left4", (2, 8), 0, (0, 4)), ("clip-fill1", (0, 8), 12, (1, 20)), ("clip-fill3", (0, 8), 12, (0, 3)),
+                ("clip-inside", (0, 8), 6, (7, 12)), ("clip-one", (0, 8), 6, (10, 10)), ("clip-wide-all", (0, 8), 12, (0, 40)), ("clip-wide-even", (0, 8), 12, (2, 20)), ("clip-wide-odd", (0, 8), 12, (1, 20)),
+            ] {
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &row);
+                let fill = if name.starts_with("clip-wide") { Cell::new(0x3042, 7) } else { hash };
+                let ok = self.s.scroll_rect((source.0, y, source.1, y), Some((clip.0, y, clip.1, y)), (dest, y), fill);
+                self.lines.push(format!("L scroll-{name} {} | {}", ok as u8, self.rows(y, 22, 0)));
+            }
+            for (name, source, dest, clip) in [
+                ("plain-apart", (0, 3), 10, (8, 20)), ("plain-touch", (0, 3), 10, (3, 20)), ("plain-dest-out", (0, 3), 10, (0, 5)), ("plain-all", (0, 3), 10, (0, 20)), ("plain-apart-left", (10, 13), 2, (0, 8)),
+            ] {
+                let y = self.fresh();
+                self.s.write_chars_at(source.0, y, &[0x41, 0x42, 0x43, 0x44]);
+                let ok = self.s.scroll_rect((source.0, y, source.1, y), Some((clip.0, y, clip.1, y)), (dest, y), hash);
+                self.lines.push(format!("L scroll-{name} {} error 0 | {}", ok as u8, self.rows(y, 22, 0)));
+            }
+            let y = self.fresh();
+            self.s.write_chars_at(0, y, &[W, 0x3042, 0x41]);
+            let line = format!(
+                "L read-cut roa@0 {} | roa@1 {} | row@0 {} | row@1 {}",
+                self.read_rect_at(false, 0, y, 3), self.read_rect_at(false, 1, y, 4), self.read_rect_at(true, 0, y, 3), self.read_rect_at(true, 1, y, 4)
+            );
+            self.lines.push(line);
+            // ScrollConsoleScreenBufferA's fill byte.
+            for (cp, byte) in [(65001, 0xE9u8), (65001, 0x41), (65001, 0x01), (437, 0x82), (437, 0x01), (1252, 0xE9), (437, 0x7F), (1252, 0x01), (65001, 0x7F), (932, 0x01), (932, 0x7F)] {
+                let y = self.fresh();
+                self.s.write_chars_at(0, y, &[0x41, 0x42, 0x43, 0x44]);
+                let ok = self.s.scroll_rect((0, y, 3, y), None, (6, y), Cell::new(super::super::codepage::decode_fill(cp, byte), 7));
+                self.lines.push(format!("L scrolla {cp} {byte:02x} {} error 0 | {}", ok as u8, self.rows(y, 12, 0)));
+            }
+            // A surrogate pair in two calls of WriteConsoleW.
+            let cases: [(&str, i32, &[u16], &[u16]); 7] = [
+                ("split", 0, &[0x41, 0xD83D], &[0xDE00, 0x42]), ("split-alone", 0, &[0xD83D], &[0xDE00]), ("high-then-letter", 0, &[0x41, 0xD83D], &[0x42]), ("low-first", 0, &[0x41], &[0xDE00, 0x42]),
+                ("split-edge", -2, &[0x41, 0xD83D], &[0xDE00, 0x42]), ("split-han", 0, &[0xD840], &[0xDC00, 0x42]), ("high-high-low", 0, &[0xD83D], &[0xD83D, 0xDE00]),
+            ];
+            for (name, x, first, second) in cases {
+                let y = self.fresh();
+                self.fresh();
+                let one = self.console_w(first, if x >= 0 { x } else { width + x }, y);
+                self.s.write(second);
+                let two = format!("{} cursor {}", second.len(), self.cursor());
+                match x >= 0 {
+                    true => self.lines.push(format!("L pair-{name} {one} then {two} | {}", self.rows(y, 6, 0))),
+                    false => self.lines.push(format!("L pair-{name} {one} then {two} | end {} | next {}", self.rows(y, 4, width - 4), self.rows(y + 1, 4, 0))),
+                }
+            }
+            let y = self.fresh();
+            let one = self.s.write_chars_at(0, y, &[0x41, 0xD83D]);
+            let two = self.s.write_chars_at(2, y, &[0xDE00, 0x42]);
+            self.lines.push(format!("L pair-woc {one} then {two} | {}", self.rows(y, 6, 0)));
+        }
+
         fn no_wrap(&mut self) {
             const W: u16 = 0x4E2D;
             const O: u16 = 0x3042;
@@ -2349,6 +2458,7 @@ mod tests {
         probe.double_byte();
         probe.no_wrap();
         probe.double_byte_more();
+        probe.leftover();
         let measured: Vec<&str> = include_str!("testdata/console-cells-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
         let mut wrong = Vec::new();
         for (index, line) in measured.iter().enumerate() {

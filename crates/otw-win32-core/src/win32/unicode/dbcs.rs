@@ -120,6 +120,21 @@ impl Dbcs {
         (units, valid)
     }
 
+    /// How many characters of `bytes` come before the first that is
+    /// none of the code page (all of them when each is one).
+    pub fn valid_before(&self, bytes: &[u8]) -> usize {
+        let (mut at, mut count) = (0, 0);
+        while at < bytes.len() {
+            let next = self.next(&bytes[at..]);
+            if !next.valid {
+                break;
+            }
+            at += next.bytes;
+            count += 1;
+        }
+        count
+    }
+
     /// The bytes of each character the code page has (0: none), by
     /// UTF-16 unit: the first form in the tables, but for `exact`.
     fn reverse(&self) -> &'static [u16] {

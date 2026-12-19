@@ -1,0 +1,66 @@
+# What Windows' console does with WriteConsoleInputA's bytes and gives
+# PeekConsoleInputA in the input code pages 65001, 437, 1252, 932 and 936
+# (#935): the N lines of console-wide.txt, the output of
+# scripts/windows-oracle/oemfit.py (its console_wide_file explains the
+# lines) on Windows Server 2025 Datacenter 24H2, build 10.0.26100.34034,
+# runner image win25-vs2026 20261213.340.1, on 2026-12-19 11:39 UTC, in
+# GitHub Actions run
+# https://github.com/bkielbasa/otw/actions/runs/50482772179. The test
+# `console_input_in_the_input_code_page` of tests.rs does what the probe
+# did and expects these lines.
+N 65001 set 1 now 65001
+N 65001 e9 wcia 1 | peekw 1 : fffd
+N 65001 e9 wcia 1 | peeka 3 : 00ef 00bf 00bd
+N 65001 utf8 wcia 2 | peekw 2 : fffd fffd
+N 65001 utf8 wcia 2 | peeka 6 : 00ef 00bf 00bd 00ef 00bf 00bd
+N 65001 ascii wcia 1 | peekw 1 : 0041
+N 65001 ascii wcia 1 | peeka 1 : 0041
+N 65001 high-word wcia 1 | peekw 1 : 0041
+N 65001 high-word wcia 1 | peeka 1 : 0041
+N 65001 w-e9 wciw 1 | peeka 2 : 00c3 00a9 | peekw 1 : 00e9
+N 65001 w-kana wciw 1 | peeka 3 : 00e3 0081 0082 | peekw 1 : 3042
+N 65001 w-han wciw 1 | peeka 3 : 00e4 00b8 00ad | peekw 1 : 4e2d
+N 65001 w-pair wciw 2 | peeka 6 : 00ef 00bf 00bd 00ef 00bf 00bd | peekw 2 : d83d de00
+N 65001 w-half wciw 1 | peeka 3 : 00ef 00bd 00b1 | peekw 1 : ff71
+N 437 set 1 now 437
+N 437 82 wcia 1 | peekw 1 : 00e9
+N 437 82 wcia 1 | peeka 1 : 0082
+N 437 01 wcia 1 | peekw 1 : 0001
+N 437 01 wcia 1 | peeka 1 : 0001
+N 437 w-e9 wciw 1 | peeka 1 : 0082 | peekw 1 : 00e9
+N 437 w-kana wciw 1 | peeka 1 : 003f | peekw 1 : 3042
+N 437 w-han wciw 1 | peeka 1 : 003f | peekw 1 : 4e2d
+N 437 w-pair wciw 2 | peeka 2 : 003f 003f | peekw 2 : d83d de00
+N 437 w-half wciw 1 | peeka 1 : 003f | peekw 1 : ff71
+N 1252 set 1 now 1252
+N 1252 e9 wcia 1 | peekw 1 : 00e9
+N 1252 e9 wcia 1 | peeka 1 : 00e9
+N 1252 w-e9 wciw 1 | peeka 1 : 00e9 | peekw 1 : 00e9
+N 1252 w-kana wciw 1 | peeka 1 : 003f | peekw 1 : 3042
+N 1252 w-han wciw 1 | peeka 1 : 003f | peekw 1 : 4e2d
+N 1252 w-pair wciw 2 | peeka 2 : 003f 003f | peekw 2 : d83d de00
+N 1252 w-half wciw 1 | peeka 1 : 003f | peekw 1 : ff71
+N 932 set 1 now 932
+N 932 pair wcia 1 | peekw 1 : 3042
+N 932 pair wcia 1 | peeka 2 : 0082 00a0
+N 932 kana wcia 1 | peekw 1 : ff71
+N 932 kana wcia 1 | peeka 1 : 00b1
+N 932 lead wcia 0 | peekw 0 :
+N 932 lead wcia 1 | peeka 2 : 0082 0082
+N 932 lead-letter wcia 1 | peekw 1 : 30fb
+N 932 lead-letter wcia 1 | peeka 2 : 0081 0045
+N 932 pair-word wcia 1 | peekw 1 : f8f0
+N 932 pair-word wcia 1 | peeka 1 : 00a0
+N 932 w-e9 wciw 1 | peeka 1 : 0065 | peekw 1 : 00e9
+N 932 w-kana wciw 1 | peeka 2 : 0082 00a0 | peekw 1 : 3042
+N 932 w-han wciw 1 | peeka 2 : 0092 0086 | peekw 1 : 4e2d
+N 932 w-pair wciw 2 | peeka 2 : 003f 003f | peekw 2 : d83d de00
+N 932 w-half wciw 1 | peeka 1 : 00b1 | peekw 1 : ff71
+N 936 set 1 now 936
+N 936 pair wcia 1 | peekw 1 : 4e2d
+N 936 pair wcia 1 | peeka 2 : 00d6 00d0
+N 936 w-e9 wciw 1 | peeka 2 : 00a8 00a6 | peekw 1 : 00e9
+N 936 w-kana wciw 1 | peeka 2 : 00a4 00a2 | peekw 1 : 3042
+N 936 w-han wciw 1 | peeka 2 : 00d6 00d0 | peekw 1 : 4e2d
+N 936 w-pair wciw 2 | peeka 2 : 003f 003f | peekw 2 : d83d de00
+N 936 w-half wciw 1 | peeka 1 : 003f | peekw 1 : ff71

@@ -1139,3 +1139,73 @@ fn a_64_bit_ctrl_handler_above_4_gib_is_called_at_its_whole_address() {
     assert_eq!(memory.calls, vec![(HIGH, vec![u64::from(CTRL_C_EVENT)])]);
     process_ended(pid);
 }
+
+/// #935: WriteConsoleInputA's bytes in the input code page, and the
+/// records PeekConsoleInputA gives, as Windows Server 2025's console
+/// answered oemfit.py's probe (testdata/console-input-windows.txt,
+/// windows-oracle run 50482772179): what the probe did, line for line.
+#[test]
+fn console_input_in_the_input_code_page() {
+    let (ctx, mut memory, _console) = process();
+    let records = |chars: &[u16]| -> Vec<u8> {
+        chars.iter().flat_map(|&ch| Record::Key(Key { down: true, repeat: 1, vk: 0, scan: 0, ch, state: 0 }).to_bytes(|unit| unit)).collect()
+    };
+    let peek = |ctx: &ApiContext, memory: &mut Sparse, wide: bool| -> String {
+        call(ctx, memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]);
+        if memory.read_u32(OUT) == Some(0) {
+            return "0 :".into();
+        }
+        let read = BUFFER + 0x400;
+        assert_eq!(call(ctx, memory, if wide { "PeekConsoleInputW" } else { "PeekConsoleInputA" }, &[STD_INPUT, read, 16, OUT]), 1);
+        let got = memory.read_u32(OUT).unwrap();
+        let units: Vec<String> = (0..got).map(|i| format!("{:04x}", u16::from_le_bytes(memory.read_bytes(read + 20 * i + 14, 2).unwrap().try_into().unwrap()))).collect();
+        format!("{got} : {}", units.join(" "))
+    };
+    let write = |ctx: &ApiContext, memory: &mut Sparse, name: &str, chars: &[u16]| -> u32 {
+        call(ctx, memory, "FlushConsoleInputBuffer", &[STD_INPUT]);
+        let _ = memory.write_bytes(BUFFER, &records(chars));
+        let _ = memory.write_u32(OUT, 0);
+        assert_eq!(call(ctx, memory, name, &[STD_INPUT, BUFFER, chars.len() as u32, OUT]), 1);
+        memory.read_u32(OUT).unwrap()
+    };
+    let cases: [(u32, &[(&str, &[u16])]); 5] = [
+        (65001, &[("e9", &[0xE9]), ("utf8", &[0xC3, 0xA9]), ("ascii", &[0x41]), ("high-word", &[0x1141])]),
+        (437, &[("82", &[0x82]), ("01", &[0x01])]),
+        (1252, &[("e9", &[0xE9])]),
+        (932, &[("pair", &[0x82, 0xA0]), ("kana", &[0xB1]), ("lead", &[0x82]), ("lead-letter", &[0x82, 0x41]), ("pair-word", &[0x82A0])]),
+        (936, &[("pair", &[0xD6, 0xD0])]),
+    ];
+    let wides: [(&str, &[u16]); 5] = [("w-e9", &[0xE9]), ("w-kana", &[0x3042]), ("w-han", &[0x4E2D]), ("w-pair", &[0xD83D, 0xDE00]), ("w-half", &[0xFF71])];
+    let mut lines = Vec::new();
+    for (cp, cases) in cases {
+        let set = call(&ctx, &mut memory, "SetConsoleCP", &[cp]);
+        lines.push(format!("N {cp} set {set} now {}", call(&ctx, &mut memory, "GetConsoleCP", &[])));
+        for (name, chars) in cases {
+            for wide in [true, false] {
+                let wrote = write(&ctx, &mut memory, "WriteConsoleInputA", chars);
+                lines.push(format!("N {cp} {name} wcia {wrote} | peek{} {}", if wide { 'w' } else { 'a' }, peek(&ctx, &mut memory, wide)));
+            }
+        }
+        for (name, units) in wides {
+            let wrote = write(&ctx, &mut memory, "WriteConsoleInputW", units);
+            lines.push(format!("N {cp} {name} wciw {wrote} | peeka {} | peekw {}", peek(&ctx, &mut memory, false), peek(&ctx, &mut memory, true)));
+        }
+    }
+    let measured: Vec<&str> = include_str!("testdata/console-input-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+    let ours: Vec<&str> = lines.iter().map(|line| line.trim_end()).collect();
+    assert_eq!(ours, measured);
+    // Not measured, and so only that nothing is lost: a read with no
+    // room for all of a character's bytes leaves the rest for the next.
+    call(&ctx, &mut memory, "SetConsoleCP", &[932]);
+    assert_eq!(write(&ctx, &mut memory, "WriteConsoleInputW", &[0x3042, 0x41]), 2);
+    let read = BUFFER + 0x400;
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        assert_eq!(call(&ctx, &mut memory, "ReadConsoleInputA", &[STD_INPUT, read, 1, OUT]), 1);
+        assert_eq!(memory.read_u32(OUT), Some(1));
+        got.push(memory.read_bytes(read + 14, 1).unwrap()[0]);
+    }
+    assert_eq!(got, [0x82, 0xA0, 0x41]);
+    call(&ctx, &mut memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]);
+    assert_eq!(memory.read_u32(OUT), Some(0));
+}

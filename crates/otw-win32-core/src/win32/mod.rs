@@ -4632,15 +4632,30 @@ mod kernel32_base {
                         units.truncate(capacity as usize);
                     }
                     let needed = units.len() as u32;
-                    if !valid && args[1] & crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 {
+                    // (In a double-byte code page a buffer that is full
+                    // before the bytes that are no character is too
+                    // small, not that error: "F mb-lone-lead-plainroom1
+                    // 932 8 : ret 0 error 122 : 0041 cccc" of "A" and a
+                    // lead byte, beside "F mb-lone-lead 932 a : !1113",
+                    // compose-windows.txt, #935. Not measured elsewhere.)
+                    let full_first = capacity != 0
+                        && args[1] & 2 == 0
+                        && crate::win32::unicode::dbcs(args[0]).is_some_and(|table| capacity as usize <= table.valid_before(&source));
+                    if !valid && args[1] & crate::win32::unicode::MB_ERR_INVALID_CHARS != 0 && !full_first {
                         ctx.shared.borrow_mut().last_error = 1113; // ERROR_NO_UNICODE_TRANSLATION
                         ApiOutcome::new(0, count)
                     } else if capacity == 0 {
                         ApiOutcome::new(needed, count)
                     } else if capacity < needed || destination == 0 {
-                        // (With MB_COMPOSITE what fits is written all the
-                        // same, as measured; without it: not measured.)
-                        if destination != 0 && !utf8 && args[1] & 2 != 0 {
+                        // What fits is written all the same, with
+                        // MB_COMPOSITE (#838) and without it, in UTF-8
+                        // too, be it the first half of a surrogate pair:
+                        // "F mb-caf-plainroom2 1252 0 : ret 0 error 122 :
+                        // 0063 0061 cccc", "F mb-utf8-long-plainroom4
+                        // 65001 0 : ... 0061 00e9 4e2d d83d cccc"
+                        // (compose-windows.txt, windows-oracle run
+                        // 50482772179; #935).
+                        if destination != 0 {
                             let wide: Vec<u8> = units[..capacity as usize].iter().flat_map(|u| u.to_le_bytes()).collect();
                             let _ = memory.write_bytes(destination, &wide);
                         }
