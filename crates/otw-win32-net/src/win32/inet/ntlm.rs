@@ -119,6 +119,42 @@ const AV_CHANNEL_BINDINGS: u16 = 10;
 /// MsvAvFlags: the AUTHENTICATE message has a MIC.
 const AV_FLAG_MIC: u32 = 0x2;
 
+/// NTLMSSP_NEGOTIATE_OEM_DOMAIN_SUPPLIED and _OEM_WORKSTATION_SUPPLIED.
+pub const NEGOTIATE_OEM_SUPPLIED: u32 = 0x0000_3000;
+
+/// The workgroup a computer that is in no domain is in: the domain
+/// Windows names in its NEGOTIATE message for the logged-on user
+/// (measured: `WORKGROUP` on the runner, NetGetJoinInformation's
+/// NetSetupWorkgroupName).
+pub const WORKGROUP: &str = "WORKGROUP";
+
+/// The client's first message with the logged-on user's credentials:
+/// Windows' flags plus OEM_DOMAIN_SUPPLIED and OEM_WORKSTATION_SUPPLIED
+/// (0xE208B297), the computer's NetBIOS name (`workstation`, in upper
+/// case) and its workgroup in OEM characters, the workstation's first
+/// (measured, `scripts/windows-oracle/auth1005.cpp`: the same message
+/// under NTLM, under Negotiate in SPNEGO, to a server and to a proxy).
+pub fn negotiate_default(workstation: &str, domain: &str) -> Vec<u8> {
+    let workstation = workstation.to_uppercase();
+    let domain = domain.to_uppercase();
+    let header = 40;
+    let mut m = Vec::with_capacity(header + workstation.len() + domain.len());
+    m.extend_from_slice(SIGNATURE);
+    m.extend_from_slice(&1u32.to_le_bytes());
+    m.extend_from_slice(&(NEGOTIATE_FLAGS | NEGOTIATE_OEM_SUPPLIED).to_le_bytes());
+    let field = |m: &mut Vec<u8>, length: usize, offset: usize| {
+        m.extend_from_slice(&(length as u16).to_le_bytes());
+        m.extend_from_slice(&(length as u16).to_le_bytes());
+        m.extend_from_slice(&(offset as u32).to_le_bytes());
+    };
+    field(&mut m, domain.len(), header + workstation.len());
+    field(&mut m, workstation.len(), header);
+    m.extend_from_slice(&VERSION);
+    m.extend_from_slice(workstation.as_bytes());
+    m.extend_from_slice(domain.as_bytes());
+    m
+}
+
 /// The client's first message.
 pub fn negotiate() -> Vec<u8> {
     let mut m = Vec::with_capacity(40);
@@ -274,6 +310,12 @@ pub fn lm_v2_response(response_key: &[u8; 16], server_challenge: &[u8; 8], clien
 /// The AUTHENTICATE message answering `challenge_message` (which
 /// answered `negotiate_message`).
 pub fn authenticate(negotiate_message: &[u8], challenge_message: &[u8], identity: &Identity, context: &Context) -> Option<Vec<u8>> {
+    authenticate_keyed(negotiate_message, challenge_message, identity, context).map(|(message, _)| message)
+}
+
+/// The AUTHENTICATE message, and the session's keys and flags (for
+/// signing what follows: SPNEGO's mechListMIC).
+pub fn authenticate_keyed(negotiate_message: &[u8], challenge_message: &[u8], identity: &Identity, context: &Context) -> Option<(Vec<u8>, Session)> {
     let challenge = Challenge::parse(challenge_message)?;
     let negotiated = u32::from_le_bytes(negotiate_message.get(12..16)?.try_into().ok()?);
     let flags = (challenge.flags & negotiated) | (challenge.flags & NEGOTIATE_TARGET_INFO);
@@ -323,7 +365,50 @@ pub fn authenticate(negotiate_message: &[u8], challenge_message: &[u8], identity
     }
     let code = hmac_md5(&exported, &[negotiate_message, challenge_message, &m]);
     m[72..88].copy_from_slice(&code);
-    Some(m)
+    Some((m, Session { flags, exported_session_key: exported }))
+}
+
+/// NTLMSSP_NEGOTIATE_128 and _56: the sealing key's length.
+const NEGOTIATE_128: u32 = 0x2000_0000;
+const NEGOTIATE_56: u32 = 0x8000_0000;
+
+/// An authenticated session: its flags and exported session key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub flags: u32,
+    pub exported_session_key: [u8; 16],
+}
+
+impl Session {
+    /// The client's signature of `message`, sequence number `sequence`
+    /// (MS-NLMP 3.4.4.2, extended session security): version 1, the
+    /// first eight bytes of HMAC-MD5 under the client's signing key,
+    /// sealed with RC4 under the client's sealing key when keys were
+    /// exchanged, and the sequence number. The RC4 state is the
+    /// session's, so this is right for the session's first signature,
+    /// which is what SPNEGO's mechListMIC is.
+    pub fn client_signature(&self, message: &[u8], sequence: u32) -> [u8; 16] {
+        let key = &self.exported_session_key;
+        let signing = md5(&[key, b"session key to client-to-server signing key magic constant\0"]);
+        let sealing_key: &[u8] = if self.flags & NEGOTIATE_128 != 0 {
+            key
+        } else if self.flags & NEGOTIATE_56 != 0 {
+            &key[..7]
+        } else {
+            &key[..5]
+        };
+        let sealing = md5(&[sealing_key, b"session key to client-to-server sealing key magic constant\0"]);
+        let sequence = sequence.to_le_bytes();
+        let mut checksum = hmac_md5(&signing, &[&sequence, message])[..8].to_vec();
+        if self.flags & NEGOTIATE_KEY_EXCH != 0 {
+            checksum = rc4(&sealing, &checksum);
+        }
+        let mut signature = [0u8; 16];
+        signature[..4].copy_from_slice(&1u32.to_le_bytes());
+        signature[4..12].copy_from_slice(&checksum);
+        signature[12..].copy_from_slice(&sequence);
+        signature
+    }
 }
 
 /// A random client context for an exchange with `host`, from the

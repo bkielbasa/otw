@@ -41,6 +41,7 @@ pub mod handshake;
 pub mod handles;
 pub mod http;
 pub mod ntlm;
+pub mod spnego;
 pub mod tls;
 pub mod url;
 pub mod websocket;

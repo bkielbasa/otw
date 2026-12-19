@@ -159,9 +159,14 @@ pub fn sides(auth: &Auth, server_host: &str, proxy_host: Option<String>, policy:
         last_challenges: challenges.clone(),
         host: host.to_string(),
         local: local.to_string(),
+        spnego: false,
+        logon_anywhere: false,
     };
     let proxy_host = proxy_host.unwrap_or_default();
-    (side(&auth.server, &auth.server_challenges, server_host), side(&auth.proxy, &auth.proxy_challenges, &proxy_host))
+    // Negotiate with default credentials goes in SPNEGO to a server, as
+    // raw NTLM to a proxy (measured, #1006).
+    let server = Side { spnego: true, ..side(&auth.server, &auth.server_challenges, server_host) };
+    (server, side(&auth.proxy, &auth.proxy_challenges, &proxy_host))
 }
 
 /// WINHTTP_OPTION_USERNAME... on a request (taken on other handles).
