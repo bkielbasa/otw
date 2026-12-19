@@ -2684,6 +2684,19 @@ fn with_dc_as<R>(
     Some(result)
 }
 
+/// Where TA_UPDATECP leaves the current position after text `width`
+/// wide drawn from it: past its end with TA_LEFT, at its start with
+/// TA_RIGHT (the text ends at the position), where it was with
+/// TA_CENTER. Mirrored DC or not, in logical units (Windows Server 2022
+/// and 2025, the MIRROR guest's "leftovers", run 50497192720, #843).
+pub fn updated_pos(align: u32, (x, y): (i32, i32), width: i32) -> (i32, i32) {
+    match align & 6 {
+        2 => (x - width, y),
+        6 => (x, y),
+        _ => (x + width, y),
+    }
+}
+
 fn update_pos(ctx: &ApiContext, hdc: u32, pos: (i32, i32)) {
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.pos = pos;
@@ -6087,7 +6100,7 @@ pub fn dispatch(
                 };
                 text_run_rising(&mut sub, dctx, sx, sy, &text, dx.as_deref(), &rises, opaque);
                 if align & 1 != 0 {
-                    new_pos = Some((lx + width, ly));
+                    new_pos = Some(updated_pos(align, (lx, ly), width));
                 }
             });
             if let Some(pos) = new_pos {

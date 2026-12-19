@@ -42,6 +42,15 @@
  * the unit tests of otw-win32-comctl's tabs.rs, treeview.rs,
  * listselect.rs and monthcal.rs that cite run 50470740686 or 50469810356.
  *
+ * "leftovers" (#843, #845; "MIRROR.EXE self leftovers" runs it alone),
+ * printed and not checked: TextOutA / ExtTextOutA with bytes past ASCII
+ * in fonts of other character sets on a mirrored DC, lpDx with
+ * TA_UPDATECP, ILC_MIRROR and ILD_MIRROR, owner-draw and custom-draw
+ * rectangles, a rebar band's chevron, a status bar's size grip by
+ * WM_NCHITTEST and a hover tooltip, in an unmirrored and a mirrored
+ * window. OTW's side: the unit tests citing runs 50496433591 and
+ * 50497192720.
+ *
  * No test runs it under OTW (#893): what it checks is held by unit tests,
  * the DC sections ported as the_mirror_guests_* in the core's
  * gdi/mirror/tests.rs, the windows' in user/rtl/tests.rs, controls.rs,
@@ -52,6 +61,7 @@
 #include <commctrl.h>
 #include <prsht.h>
 #include <usp10.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -4308,6 +4318,409 @@ static void family_checks(int mirrored) {
     ctl = 0;
 }
 
+/* ---- #843, #845: what was left (run as "MIRROR.EXE self leftovers" for
+ * this section alone) --------------------------------------------------- */
+
+/* TextOutA and ExtTextOutA with bytes past ASCII on a mirrored DC, in a
+ * font of a character set whose code page is not the runner's (1252):
+ * is the A text laid out as a right-to-left paragraph as the W text is,
+ * a double-byte character kept whole? */
+static void leftover_text_a(void) {
+    static const struct {
+        const WCHAR *face;
+        int charset;
+        const char *bytes;
+    } cases[] = {
+        {L"Arial", ANSI_CHARSET, "caf\xE9:"},       {L"Arial", ANSI_CHARSET, "Hi\xA0"},        {L"Arial", ANSI_CHARSET, "Hi \xAB"},
+        {L"Arial", GREEK_CHARSET, "\xE1\xE2:"},     {L"Arial", GREEK_CHARSET, "\xE1 \xE2 "},  {L"Arial", GREEK_CHARSET, "Hi\xB7"},
+        {L"MS Gothic", SHIFTJIS_CHARSET, "\x82\xA0:"}, {L"MS Gothic", SHIFTJIS_CHARSET, "Hi\x81\x40"}, {L"MS Gothic", SHIFTJIS_CHARSET, "Hi\x81\x5B:"},
+        {L"MS Gothic", SHIFTJIS_CHARSET, "\x83\x5B\x83\x5D"}, {L"MS Gothic", SHIFTJIS_CHARSET, "1\x81\x40" "2"}, {L"MS Gothic", SHIFTJIS_CHARSET, "Hi\xB1:"},
+    };
+    DWORD *bits;
+    HDC dc = dib(&bits);
+    printf("leftovers (#843): TextOutA / ExtTextOutA with bytes past ASCII on a mirrored DC (profile: first inked column, black pixels a column)\n");
+    for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
+        LOGFONTW lf = {0};
+        lf.lfHeight = -16;
+        lf.lfWeight = FW_NORMAL;
+        lf.lfQuality = NONANTIALIASED_QUALITY;
+        lf.lfCharSet = (BYTE)cases[i].charset;
+        wcscpy(lf.lfFaceName, cases[i].face);
+        HFONT f = CreateFontIndirectW(&lf);
+        HGDIOBJ old = SelectObject(dc, f);
+        WCHAR face[64] = {0};
+        GetTextFaceW(dc, 64, face);
+        CHARSETINFO csi = {0};
+        int charset = GetTextCharset(dc);
+        TranslateCharsetInfo((DWORD *)(INT_PTR)charset, &csi, TCI_SRCCHARSET);
+        const char *s = cases[i].bytes;
+        int n = (int)strlen(s);
+        WCHAR w[16];
+        int wn = MultiByteToWideChar(csi.ciACP, 0, s, n, w, 16);
+        printf("  %ls (charset %d, code page %u, asked %ls %d) bytes", face, charset, csi.ciACP, cases[i].face, cases[i].charset);
+        for (int k = 0; k < n; k++)
+            printf(" %02x", (unsigned char)s[k]);
+        printf(" = units");
+        for (int k = 0; k < wn; k++)
+            printf(" %04x", w[k]);
+        printf("\n");
+        char a_line[W + 32], w_line[W + 32];
+        for (int how = 0; how < 6; how++) {
+            static const char *const names[] = {"unmirrored TextOutA at 10", "mirrored TextOutA at 10", "mirrored TextOutW of its units at 10", "mirrored ExtTextOutA, a cell of 20 a byte, at 10",
+                                                "mirrored ExtTextOutW, a cell of 20 a unit, at 10", "mirrored TA_RTLREADING TextOutA at 10"};
+            PatBlt(dc, 0, 0, W, H, WHITENESS);
+            SetLayout(dc, how ? LAYOUT_RTL : 0);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextAlign(dc, how == 5 ? TA_RTLREADING : TA_LEFT);
+            INT dx[16];
+            for (int k = 0; k < 16; k++)
+                dx[k] = 20;
+            BOOL ok = how == 0 || how == 1 || how == 5 ? TextOutA(dc, 10, 4, s, n) : how == 2 ? TextOutW(dc, 10, 4, w, wn) : how == 3 ? ExtTextOutA(dc, 10, 4, 0, 0, s, n, dx) : ExtTextOutW(dc, 10, 4, 0, 0, w, wn, dx);
+            SetTextAlign(dc, TA_LEFT);
+            GdiFlush();
+            const char *p = profile(bits);
+            if (how == 1)
+                strcpy(a_line, p);
+            if (how == 2)
+                strcpy(w_line, p);
+            printf("    %s: %s%s\n", names[how], p, ok ? "" : " (failed)");
+        }
+        printf("    TextOutA and TextOutW the same: %s\n", strcmp(a_line, w_line) ? "no" : "yes");
+        SelectObject(dc, old);
+        DeleteObject(f);
+    }
+    /* lpDx with TA_UPDATECP when the first character on the screen is
+     * one placed right to left: where the position ends. */
+    printf("leftovers (#843): mirrored ExtTextOutW with cells of 20 and TA_UPDATECP from 10\n");
+    static const WCHAR *const texts[] = {L"Hi", L"Hi:", L"Hi ", L"L..."};
+    for (int face = 0; face < 2; face++) {
+        HFONT f = face ? (HFONT)GetStockObject(SYSTEM_FONT) : font(L"Arial", -16);
+        SelectObject(dc, f);
+        for (int i = 0; i < 4; i++) {
+            for (int align = 0; align < 8; align++) {
+                /* (4, 5: the same unmirrored; 6, 7: TA_RIGHT and
+                 * TA_CENTER at 100 without TA_UPDATECP, mirrored.) */
+                static const UINT aligns[] = {TA_UPDATECP, TA_UPDATECP | TA_RIGHT, TA_UPDATECP | TA_CENTER, 0, TA_UPDATECP | TA_RIGHT, TA_UPDATECP | TA_CENTER, TA_RIGHT, TA_CENTER};
+                static const char *const names[] = {"TA_UPDATECP", "TA_UPDATECP | TA_RIGHT", "TA_UPDATECP | TA_CENTER", "", "unmirrored TA_UPDATECP | TA_RIGHT", "unmirrored TA_UPDATECP | TA_CENTER", "TA_RIGHT", "TA_CENTER"};
+                if (align == 3)
+                    continue;
+                INT dx[8] = {20, 20, 20, 20, 20, 20, 20, 20};
+                PatBlt(dc, 0, 0, W, H, WHITENESS);
+                SetLayout(dc, align == 4 || align == 5 ? 0 : LAYOUT_RTL);
+                MoveToEx(dc, align ? 100 : 10, 4, 0);
+                SetTextAlign(dc, aligns[align]);
+                ExtTextOutW(dc, align >= 6 ? 100 : 0, align >= 6 ? 4 : 0, 0, 0, texts[i], (UINT)wcslen(texts[i]), dx);
+                POINT at;
+                GetCurrentPositionEx(dc, &at);
+                SetTextAlign(dc, TA_LEFT);
+                SetLayout(dc, 0);
+                GdiFlush();
+                printf("  %s \"%ls\" %s %s %d: %s; the position then %ld\n", face ? "System" : "Arial", texts[i], names[align], align >= 6 ? "at" : "from", align ? 100 : 10, profile(bits), at.x);
+            }
+        }
+    }
+    DeleteDC(dc);
+}
+
+/* ILD_MIRROR and ILC_MIRROR: a 4 x 1 image R G B K drawn at 10,50 of the
+ * 200-wide DIB, unmirrored and mirrored. */
+static void leftover_image_lists(void) {
+    DWORD *bits;
+    HDC dc = dib(&bits);
+    printf("leftovers (#845): image lists, a 4 x 1 image RGBK drawn at 10,50 of a DC 200 wide (comctl32 %s)\n", GetProcAddress(GetModuleHandleW(L"comctl32.dll"), "TaskDialog") ? "6" : "5");
+    for (int made = 0; made < 3; made++) {
+        UINT flags = ILC_COLOR32 | (made == 1 ? 0x2000 /* ILC_MIRROR */ : made == 2 ? 0x8000 /* ILC_PERITEMMIRROR */ : 0);
+        HIMAGELIST il = ImageList_Create(4, 1, flags, 1, 1);
+        BITMAPINFO bi = {0};
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = 4;
+        bi.bmiHeader.biHeight = -1;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        DWORD *ib;
+        HBITMAP image = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&ib, 0, 0);
+        ib[0] = 0xFF0000, ib[1] = 0x00FF00, ib[2] = 0x0000FF, ib[3] = 0;
+        int added = ImageList_Add(il, image, 0);
+        DeleteObject(image);
+        for (int mirrored = 0; mirrored < 2; mirrored++)
+            for (int draw = 0; draw < 2; draw++) {
+                PatBlt(dc, 0, 0, W, H, WHITENESS);
+                SetLayout(dc, mirrored ? LAYOUT_RTL : 0);
+                BOOL ok = ImageList_Draw(il, 0, dc, 10, 50, ILD_NORMAL | (draw ? 0x2000 /* ILD_MIRROR */ : 0));
+                SetLayout(dc, 0);
+                GdiFlush();
+                int l, r;
+                span(bits, 50, 51, &l, &r);
+                printf("  made with %s (added %d): %s DC, ImageList_Draw %s: %d, at %d %s\n", made == 1 ? "ILC_MIRROR" : made == 2 ? "ILC_PERITEMMIRROR" : "no mirror flag", added, mirrored ? "a mirrored" : "an unmirrored",
+                       draw ? "ILD_MIRROR" : "ILD_NORMAL", ok, l, l >= 0 && l < W ? letters(bits, 50, l, l + 4) : "-");
+            }
+        ImageList_Destroy(il);
+    }
+    DeleteDC(dc);
+}
+
+static int left_said[16];
+
+static LRESULT CALLBACK leftover_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_MEASUREITEM:
+        ((MEASUREITEMSTRUCT *)lp)->itemHeight = 18;
+        return TRUE;
+    case WM_DRAWITEM: {
+        DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)lp;
+        if (d->CtlType == ODT_LISTBOX && d->itemID == 1 && !left_said[0]++)
+            printf("    WM_DRAWITEM of the owner-drawn list box's item 1: rcItem %ld %ld %ld %ld, the DC's layout %lx\n", d->rcItem.left, d->rcItem.top, d->rcItem.right, d->rcItem.bottom, GetLayout(d->hDC));
+        if (d->CtlType == ODT_BUTTON && !left_said[1]++)
+            printf("    WM_DRAWITEM of the owner-drawn button: rcItem %ld %ld %ld %ld, the DC's layout %lx\n", d->rcItem.left, d->rcItem.top, d->rcItem.right, d->rcItem.bottom, GetLayout(d->hDC));
+        FillRect(d->hDC, &d->rcItem, (HBRUSH)GetStockObject(GRAY_BRUSH));
+        return TRUE;
+    }
+    case WM_NOTIFY: {
+        NMHDR *hdr = (NMHDR *)lp;
+        if (hdr->code == (UINT)NM_CUSTOMDRAW) {
+            NMCUSTOMDRAW *cd = (NMCUSTOMDRAW *)lp;
+            int which = (int)hdr->idFrom - 100; /* 0 list view, 1 tree view, 2 toolbar */
+            if (which < 0 || which > 2)
+                return 0;
+            static const char *const names[] = {"the list view (LVS_LIST)", "the tree view", "the toolbar"};
+            if (cd->dwDrawStage == CDDS_PREPAINT) {
+                if (!left_said[2 + which]++)
+                    printf("    NM_CUSTOMDRAW of %s, CDDS_PREPAINT: rc %ld %ld %ld %ld, the DC's layout %lx\n", names[which], cd->rc.left, cd->rc.top, cd->rc.right, cd->rc.bottom, GetLayout(cd->hdc));
+                return CDRF_NOTIFYITEMDRAW;
+            }
+            if (cd->dwDrawStage == CDDS_ITEMPREPAINT) {
+                if (!left_said[5 + which]++)
+                    printf("    NM_CUSTOMDRAW of %s, CDDS_ITEMPREPAINT of its first item: rc %ld %ld %ld %ld, the DC's layout %lx\n", names[which], cd->rc.left, cd->rc.top, cd->rc.right, cd->rc.bottom,
+                           GetLayout(cd->hdc));
+                return CDRF_DODEFAULT;
+            }
+            return 0;
+        }
+        if (hdr->code == (UINT)RBN_CHEVRONPUSHED) {
+            NMREBARCHEVRON *ch = (NMREBARCHEVRON *)lp;
+            printf("    RBN_CHEVRONPUSHED of band %u: rc %ld %ld %ld %ld, lParamNM %ld\n", ch->uBand, ch->rc.left, ch->rc.top, ch->rc.right, ch->rc.bottom, (long)ch->lParamNM);
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void leftover_windows(int mirrored) {
+    HINSTANCE inst = GetModuleHandleW(0);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = leftover_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"MirrorLeft";
+    wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    wc.hCursor = LoadCursor(0, IDC_ARROW);
+    RegisterClassW(&wc);
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_WIN95_CLASSES | ICC_COOL_CLASSES | ICC_BAR_CLASSES};
+    InitCommonControlsEx(&icc);
+    memset(left_said, 0, sizeof left_said);
+    printf("leftovers (#845): %s WS_OVERLAPPEDWINDOW at 100,100, 420 x 340\n", mirrored ? "a WS_EX_LAYOUTRTL" : "an unmirrored");
+    HWND top = CreateWindowExW(mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorLeft", L"MirrorLeft", WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN, 100, 100, 420, 340, 0, 0, inst, 0);
+    SetForegroundWindow(top);
+    RECT r, wr;
+    GetClientRect(top, &r);
+    printf("  its client area %ld x %ld\n", r.right, r.bottom);
+    /* Owner-drawn list box and button; custom-drawn list view, tree view
+     * and toolbar. */
+    HWND lb = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS, 10, 10, 150, 60, top, (HMENU)90, inst, 0);
+    SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)L"one");
+    SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)L"two");
+    CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 170, 10, 80, 24, top, (HMENU)91, inst, 0);
+    HWND lv = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_LIST, 10, 80, 150, 60, top, (HMENU)100, inst, 0);
+    LVITEMW item = {0};
+    item.mask = LVIF_TEXT;
+    item.pszText = (WCHAR *)L"Item";
+    SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    HWND tv = CreateWindowExW(0, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT, 170, 80, 150, 60, top, (HMENU)101, inst, 0);
+    TVINSERTSTRUCTW ins = {0};
+    ins.hInsertAfter = TVI_LAST;
+    ins.item.mask = TVIF_TEXT;
+    ins.item.pszText = (WCHAR *)L"Root";
+    SendMessageW(tv, TVM_INSERTITEMW, 0, (LPARAM)&ins);
+    HWND tb = CreateWindowExW(0, TOOLBARCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE | CCS_NODIVIDER | TBSTYLE_LIST, 10, 150, 300, 28, top, (HMENU)102, inst, 0);
+    SendMessageW(tb, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    SendMessageW(tb, TB_SETBITMAPSIZE, 0, MAKELONG(0, 0));
+    {
+        TBBUTTON buttons[2];
+        memset(buttons, 0, sizeof buttons);
+        buttons[0].iBitmap = I_IMAGENONE, buttons[0].idCommand = 1, buttons[0].fsState = TBSTATE_ENABLED, buttons[0].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE, buttons[0].iString = (INT_PTR)L"First";
+        buttons[1].iBitmap = I_IMAGENONE, buttons[1].idCommand = 2, buttons[1].fsState = TBSTATE_ENABLED, buttons[1].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE, buttons[1].iString = (INT_PTR)L"Second";
+        SendMessageW(tb, TB_ADDBUTTONSW, 2, (LPARAM)buttons);
+    }
+    UpdateWindow(top);
+    spin(300);
+    SendMessageW(tb, TB_GETITEMRECT, 0, (LPARAM)&r);
+    printf("    the toolbar's TB_GETITEMRECT 0: %ld %ld %ld %ld\n", r.left, r.top, r.right, r.bottom);
+    {
+        RECT ir = {LVIR_BOUNDS, 0, 0, 0};
+        SendMessageW(lv, LVM_GETITEMRECT, 0, (LPARAM)&ir);
+        printf("    the list view's LVM_GETITEMRECT 0: %ld %ld %ld %ld\n", ir.left, ir.top, ir.right, ir.bottom);
+    }
+    DestroyWindow(lb);
+    DestroyWindow(lv);
+    DestroyWindow(tv);
+    DestroyWindow(tb);
+
+    /* A rebar band with a chevron: the band narrower than its ideal size. */
+    HWND rebar = CreateWindowExW(0, REBARCLASSNAMEW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | CCS_NODIVIDER | CCS_NOPARENTALIGN | CCS_NORESIZE | RBS_BANDBORDERS, 10, 190, 380, 26, top, (HMENU)103, inst, 0);
+    for (int i = 0; i < 2; i++) {
+        HWND kid = CreateWindowExW(0, L"BUTTON", i ? L"B" : L"A", WS_CHILD | WS_VISIBLE, 0, 0, 60, 20, rebar, (HMENU)(INT_PTR)(110 + i), inst, 0);
+        REBARBANDINFOW band;
+        memset(&band, 0, sizeof band);
+        /* (comctl32 5 takes no band of version 6's size.) */
+        band.cbSize = offsetof(REBARBANDINFOW, rcChevronLocation);
+        band.fMask = RBBIM_CHILD | RBBIM_CHILDSIZE | RBBIM_SIZE | RBBIM_STYLE | RBBIM_IDEALSIZE | RBBIM_LPARAM;
+        band.fStyle = RBBS_GRIPPERALWAYS | RBBS_CHILDEDGE | (i ? 0 : RBBS_USECHEVRON);
+        band.hwndChild = kid;
+        band.cxMinChild = 40;
+        band.cyMinChild = 20;
+        band.cx = 150;
+        band.cxIdeal = i ? 0 : 300;
+        band.lParam = 7 + i;
+        SendMessageW(rebar, RB_INSERTBANDW, (WPARAM)-1, (LPARAM)&band);
+    }
+    UpdateWindow(top);
+    spin(200);
+    printf("  the rebar has %d bands\n", (int)SendMessageW(rebar, RB_GETBANDCOUNT, 0, 0));
+    SendMessageW(rebar, RB_GETRECT, 0, (LPARAM)&r);
+    printf("  a rebar (logical 10..390) whose first band, 150 wide, would be 300 (RBBS_USECHEVRON): RB_GETRECT 0 is %ld %ld %ld %ld\n", r.left, r.top, r.right, r.bottom);
+    printf("    RB_HITTEST along x at y 12 (flags, band):");
+    {
+        UINT last_flags = 0xFFFF;
+        int last_band = -9;
+        for (int x = 0; x < 380; x++) {
+            RBHITTESTINFO ht = {{x, 12}, 0, 0};
+            SendMessageW(rebar, RB_HITTEST, 0, (LPARAM)&ht);
+            if (ht.flags != last_flags || ht.iBand != last_band) {
+                printf(" %d:%x,%d", x, ht.flags, ht.iBand);
+                last_flags = ht.flags, last_band = ht.iBand;
+            }
+        }
+        printf("\n");
+    }
+    SendMessageW(rebar, WM_USER + 43 /* RB_PUSHCHEVRON */, 0, 33);
+    spin(100);
+    {
+        /* Its dark pixels on the screen, rows 4..22: where the chevron is drawn. */
+        int dl, dr, ml, mr, width;
+        UpdateWindow(rebar);
+        client_spans(rebar, 4, 22, GetSysColor(COLOR_HIGHLIGHT), &dl, &dr, &ml, &mr, &width);
+        printf("    its dark pixels on the screen: columns %d-%d of %d\n", dl, dr, width);
+    }
+    DestroyWindow(rebar);
+
+    /* A status bar's size grip: WM_NCHITTEST along its last rows. */
+    HWND status = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, top, (HMENU)104, inst, 0);
+    UpdateWindow(top);
+    GetWindowRect(status, &wr);
+    printf("  a status bar with SBARS_SIZEGRIP: on the screen %ld..%ld (%ld wide), %ld high\n", wr.left, wr.right, wr.right - wr.left, wr.bottom - wr.top);
+    for (int dy = 1; dy <= wr.bottom - wr.top; dy = dy == 1 ? 12 : dy == 12 ? (int)(wr.bottom - wr.top) : 999) {
+        printf("    WM_NCHITTEST along its row %ld from the bottom, by screen x from its left (x:code):", (long)dy);
+        LRESULT last = -99;
+        for (int x = 0; x < wr.right - wr.left; x++) {
+            LRESULT hit = SendMessageW(status, WM_NCHITTEST, 0, MAKELPARAM(wr.left + x, wr.bottom - dy));
+            if (hit != last) {
+                printf(" %d:%d", x, (int)hit);
+                last = hit;
+            }
+        }
+        printf("\n");
+        printf("    the top window's WM_NCHITTEST there (x:code):");
+        last = -99;
+        for (int x = 0; x < wr.right - wr.left; x++) {
+            LRESULT hit = SendMessageW(top, WM_NCHITTEST, 0, MAKELPARAM(wr.left + x, wr.bottom - dy));
+            if (hit != last) {
+                printf(" %d:%d", x, (int)hit);
+                last = hit;
+            }
+        }
+        printf("\n");
+    }
+    {
+        int dl, dr, ml, mr, width;
+        GetClientRect(status, &r);
+        client_spans(status, r.bottom - 6, r.bottom - 2, GetSysColor(COLOR_BTNSHADOW), &dl, &dr, &ml, &mr, &width);
+        printf("    COLOR_BTNSHADOW pixels in its rows %ld..%ld: columns %d-%d of %d on the screen\n", r.bottom - 6, r.bottom - 2, ml, mr, width);
+    }
+    DestroyWindow(status);
+    {
+        /* The same in a frameless (not sizable) window. */
+        HWND plain = CreateWindowExW(mirrored ? WS_EX_LAYOUTRTL : 0, L"MirrorLeft", L"MirrorPlain", WS_POPUP | WS_VISIBLE, 150, 150, 300, 200, 0, 0, inst, 0);
+        status = CreateWindowExW(0, STATUSCLASSNAMEW, L"Ready", WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP, 0, 0, 0, 0, plain, (HMENU)104, inst, 0);
+        UpdateWindow(plain);
+        GetWindowRect(status, &wr);
+        printf("  a status bar with SBARS_SIZEGRIP in a WS_POPUP window: on the screen %ld..%ld, %ld high; WM_NCHITTEST along its row 1 from the bottom (x:code):", wr.left, wr.right, wr.bottom - wr.top);
+        LRESULT last = -99;
+        for (int x = 0; x < wr.right - wr.left; x++) {
+            LRESULT hit = SendMessageW(status, WM_NCHITTEST, 0, MAKELPARAM(wr.left + x, wr.bottom - 1));
+            if (hit != last) {
+                printf(" %d:%d", x, (int)hit);
+                last = hit;
+            }
+        }
+        printf("\n");
+        DestroyWindow(plain);
+    }
+
+    /* A hover tooltip beside a tool (a static child at client 200,240,
+     * 80 x 20), the pointer moved onto the tool's middle. */
+    HWND tool = CreateWindowExW(0, L"STATIC", L"tool", WS_CHILD | WS_VISIBLE | SS_NOTIFY, 200, 240, 80, 20, top, (HMENU)105, inst, 0);
+    HWND tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, L"", WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, top, 0, inst, 0);
+    {
+        TOOLINFOW ti;
+        memset(&ti, 0, sizeof ti);
+        ti.cbSize = TTTOOLINFOW_V1_SIZE;
+        ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        ti.hwnd = top;
+        ti.uId = (UINT_PTR)tool;
+        ti.lpszText = (WCHAR *)L"A tip";
+        SendMessageW(tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+        UpdateWindow(top);
+        GetWindowRect(tool, &wr);
+        int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+        POINT p = {(wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2};
+        if (self_drive) {
+            INPUT in;
+            memset(&in, 0, sizeof in);
+            in.type = INPUT_MOUSE;
+            for (int step = 0; step < 3; step++) {
+                int x = p.x - 2 + step * 2;
+                in.mi.dx = (x * 65536 + cx - 1) / cx;
+                in.mi.dy = (p.y * 65536 + cy - 1) / cy;
+                in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+                SendInput(1, &in, sizeof in);
+                spin(60);
+            }
+        }
+        spin(2000);
+        POINT cur;
+        GetCursorPos(&cur);
+        RECT tr;
+        GetWindowRect(tip, &tr);
+        printf("  a hover tooltip: the tool on the screen %ld..%ld, top %ld; the pointer at %ld,%ld; the tip visible %d at %ld..%ld, top %ld (from the pointer: %ld..%ld, %ld), LAYOUTRTL %d\n", wr.left, wr.right, wr.top,
+               cur.x, cur.y, IsWindowVisible(tip) != 0, tr.left, tr.right, tr.top, tr.left - cur.x, tr.right - cur.x, tr.top - cur.y, (GetWindowLongW(tip, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0);
+    }
+    DestroyWindow(tip);
+    DestroyWindow(tool);
+    DestroyWindow(top);
+}
+
+static void leftover_checks(void) {
+    leftover_text_a();
+    fflush(stdout);
+    leftover_image_lists();
+    fflush(stdout);
+    leftover_windows(0);
+    leftover_windows(1);
+    fflush(stdout);
+}
+
 int main(int argc, char **argv) {
     /* "self": the program clicks and types for itself (on Windows, where
      * no test script does). */
@@ -4315,6 +4728,11 @@ int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     printf("pointer size %d\n", (int)sizeof(void *));
     printf("screen %d x %d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    if (argc > 2 && strcmp(argv[2], "leftovers") == 0) {
+        leftover_checks();
+        printf("done\n");
+        return 0;
+    }
     DWORD *bits;
     HDC dc = dib(&bits);
     memory_dc_checks(dc, bits);
@@ -4351,6 +4769,7 @@ int main(int argc, char **argv) {
     family_checks(1);
     fflush(stdout);
     probes();
+    leftover_checks();
     GdiFlush();
     char path[MAX_PATH];
     GetModuleFileNameA(0, path, MAX_PATH);

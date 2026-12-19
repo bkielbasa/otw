@@ -484,7 +484,7 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
             }
         }
         if align & 1 != 0 {
-            new_pos = Some((lx + width, ly));
+            new_pos = Some(gdi::updated_pos(align, (lx, ly), width));
         }
     });
     if let Some(pos) = new_pos {

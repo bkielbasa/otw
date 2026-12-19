@@ -1522,7 +1522,15 @@ pub fn layout_linked(fonts: &[Font], dc_attrs: &DcAttrs, x: i32, y: i32, glyphs:
         pen_x += advance.0;
         pen_y += advance.1;
     }
-    let end = update.then(|| ((dc_attrs.pos.0 as f32 + if dc_attrs.text_align & 6 == 0 { total } else { 0.0 }).round() as i32, dc_attrs.pos.1));
+    let end = update.then(|| {
+        // (`gdi::updated_pos`: TA_RIGHT leaves it at the text's start.)
+        let moved = match dc_attrs.text_align & 6 {
+            0 => total,
+            2 => -total,
+            _ => 0.0,
+        };
+        ((dc_attrs.pos.0 as f32 + moved).round() as i32, dc_attrs.pos.1)
+    });
     let cell = plain.then(|| {
         let (left, baseline) = gdipath::to_device(attrs, ox, oy);
         let (left, baseline) = (left.round() as i32, baseline.round() as i32);

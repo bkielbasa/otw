@@ -208,6 +208,35 @@ template has WS_EX_LAYOUTRTL is. The pictures (`MIRROR-FAM0A`, `0B`,
 `1A`, `1B`.BMP) show both windows. The guest's drag presses the button
 with the point still in dx and dy and no MOUSEEVENTF_MOVE: Windows
 presses under the cursor.
+Runs 50496433591 and 50497192720 (2026-12-19, Windows Server 2025
+10.0.26100.34034 and Server 2022 10.0.20348.6019, a trimmed copy of this
+workflow on branch `ci-843` running `guests.py REPO OUT MIRROR-left
+MIRROR32-left`, the guest's "leftovers" section alone, `MIRROR.EXE self
+leftovers`; the second is the binaries in binaries/guests) for #843 and
+#845. The 32- and 64-bit outputs and the two images' are the same but for
+a list view's CDDS_ITEMPREPAINT rectangle, which comctl32 5 leaves
+unset. What Windows does on a mirrored DC: TextOutA and ExtTextOutA with
+bytes past ASCII are laid out as the W call of their characters in the
+code page of the font's character set (Arial ANSI "café:", Greek "αβ:",
+MS Gothic Shift-JIS "あ:", "Hi　", "1　2", "Hiｱ:"), a double-byte
+character whole with its cells (one a byte); lpDx with TA_UPDATECP draws
+the run where it is drawn without the flag (a character placed right to
+left at the right of its cell) and moves the position by the cells as
+given: past the run with TA_LEFT, to its start with TA_RIGHT, not at all
+with TA_CENTER, as on an unmirrored DC. comctl32 5: an image list made
+with ILC_MIRROR draws its images unreflected on a mirrored DC,
+ILD_MIRROR changes nothing, ILC_PERITEMMIRROR lists take no image. In a
+WS_EX_LAYOUTRTL window an owner-drawn list box's and button's
+WM_DRAWITEM rcItem and the NM_CUSTOMDRAW rc of a list view, a tree view
+and a toolbar are the unmirrored ones (client coordinates), the DC
+mirrored (GetLayout 1). A rebar band's chevron is its last 12 columns
+and whole height, RBN_CHEVRONPUSHED's rc that, in logical coordinates
+mirrored or not. A status bar's SBARS_SIZEGRIP answers WM_NCHITTEST with
+HTBOTTOMRIGHT along its last 17 columns, its whole height, also in a
+window that is not sizable; mirrored with HTBOTTOMLEFT along the
+screen's first 18. A hover tooltip (TTF_SUBCLASS) of a tool in a
+mirrored window appears at the pointer, 18 below it, unmirrored, as for
+an unmirrored one.
 Runs 50307884638 and 50309333321 (2026-12-18, Windows Server 2025
 10.0.26100.34034, the Python steps alone on branch `ci-823`): WCTOMB with
 more cases, to settle #823 (WC_COMPOSITECHECK with each way of treating

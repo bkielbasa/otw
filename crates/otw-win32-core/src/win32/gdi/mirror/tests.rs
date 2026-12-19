@@ -1711,3 +1711,123 @@ fn the_mirror_guests_run_pieces_are_windows() {
     gdi(&ctx, &mut memory, "ExtTextOutW", &[dc, 10, 4, 0, 0, FIVE, n, 0x680]);
     assert_eq!(g_profile(&bits(&ctx, bitmap)), "146 4400aa1111aa00000000000099");
 }
+
+/// A font of `face` 16 high in character set `charset`
+/// (CreateFontIndirectW).
+fn charset_font(ctx: &ApiContext, memory: &mut Sparse, face: &str, charset: u8) -> u32 {
+    let mut lf = vec![0u8; 92];
+    lf[..4].copy_from_slice(&(-16i32).to_le_bytes());
+    lf[16..20].copy_from_slice(&400u32.to_le_bytes());
+    lf[23] = charset;
+    lf[26] = 3;
+    for (i, unit) in face.encode_utf16().enumerate() {
+        lf[28 + 2 * i..30 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+    }
+    let _ = memory.write_bytes(0x7000_3000, &lf);
+    gdi(ctx, memory, "CreateFontIndirectW", &[0x7000_3000])
+}
+
+/// #843, the MIRROR guest's "leftovers" (run 50496433591, Windows
+/// Server 2022 and 2025): TextOutA's bytes past ASCII on a mirrored DC
+/// are read in the code page of the font's character set and drawn as
+/// TextOutW draws their characters ("café:", Greek "αβ:", "Hi·", and in
+/// a Shift-JIS font "あ:", "Hi\u{3000}", "1\u{3000}2", "Hiｱ:": every
+/// line "TextOutA and TextOutW the same: yes").
+#[test]
+fn a_mirrored_dcs_a_text_is_laid_out_as_its_characters() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    gdi(&ctx, &mut memory, "SetLayout", &[dc, LAYOUT_RTL]);
+    let white = |memory: &mut Sparse| {
+        gdi(&ctx, memory, "PatBlt", &[dc, 0, 0, GW as u32, GH as u32, 0x00FF_0062]);
+    };
+    for (charset, bytes, text) in [(0u8, &b"caf\xE9:"[..], "café:"), (0, b"Hi \xAB", "Hi «"), (161, b"\xE1\xE2:", "αβ:"), (161, b"Hi\xB7", "Hi·")] {
+        let font = charset_font(&ctx, &mut memory, "Arial", charset);
+        let old = gdi(&ctx, &mut memory, "SelectObject", &[dc, font]);
+        let _ = memory.write_bytes(FIVE, bytes);
+        white(&mut memory);
+        gdi(&ctx, &mut memory, "TextOutA", &[dc, 10, 4, FIVE, bytes.len() as u32]);
+        let narrow = g_profile(&bits(&ctx, bitmap));
+        // The characters OTW draws for those bytes (the ANSI code page's).
+        let drawn: String = bytes.iter().map(|&b| char::from_u32(u32::from(crate::win32::unicode::cp_unit(1252, b))).unwrap()).collect();
+        let n = put_wide(&mut memory, FIVE, &drawn);
+        white(&mut memory);
+        gdi(&ctx, &mut memory, "TextOutW", &[dc, 10, 4, FIVE, n]);
+        assert_eq!(narrow, g_profile(&bits(&ctx, bitmap)), "{text}");
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, old]);
+    }
+    // In a Shift-JIS font a lead byte and its second byte are one
+    // character, kept whole, its cells (one a byte) with it; a colon
+    // placed right to left is at the right of its cell.
+    let font = charset_font(&ctx, &mut memory, "MS Gothic", 128);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, font]);
+    for i in 0..4 {
+        let _ = memory.write_u32(0x680 + 4 * i, 20);
+    }
+    let text = |memory: &mut Sparse, bytes: &[u8], dx: bool| -> Vec<u8> {
+        let _ = memory.write_bytes(FIVE, bytes);
+        let args = [dc, 10, 4, 0, 0, FIVE, bytes.len() as u32, if dx { 0x680 } else { 0 }];
+        let rewritten = super::super::rtlrun::rewrite(&ctx, memory, "ExtTextOutA", &args).expect("reordered");
+        let mut out = memory.read_bytes(rewritten.args[5], bytes.len()).unwrap();
+        if dx {
+            out.extend(memory.read_bytes(rewritten.args[7], bytes.len() * 4).unwrap().chunks(4).map(|c| c[0]));
+        }
+        out
+    };
+    let colon = crate::win32::ttfont::font_text_width(&ctx, font, &[0x3A]) as u8;
+    assert_eq!(text(&mut memory, b"\x82\xA0:", true), [b':', 0x82, 0xA0, colon, 20, 20]);
+    assert_eq!(text(&mut memory, b"1\x81\x402", false), b"2\x81\x401");
+    assert_eq!(text(&mut memory, b"Hi\xB1:", false), b":Hi\xB1");
+    assert_eq!(text(&mut memory, b"Hi\x81\x5B:", false), b":Hi\x81\x5B", "0x5B is a second byte, no bracket");
+}
+
+/// #843, the MIRROR guest's "leftovers" (run 50497192720), the System
+/// font: TA_UPDATECP with lpDx on a mirrored DC draws the run where it
+/// is drawn without the flag (a colon placed right to left at the right
+/// of its cell), and the position moves by the cells as given: past the
+/// run with TA_LEFT, to its start with TA_RIGHT, nowhere with TA_CENTER,
+/// as on an unmirrored DC.
+#[test]
+fn update_cp_with_cells_on_a_mirrored_dc_is_windows() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let (dc, bitmap) = guest_dc(&ctx, &mut memory);
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, system]);
+    for i in 0..8 {
+        let _ = memory.write_u32(0x680 + 4 * i, 20);
+    }
+    let lines = [
+        ("Hi", 1, 10, true, "150 aa1111aa00000000000099", 50),
+        ("Hi", 3, 100, true, "100 aa1111aa00000000000099", 60),
+        ("Hi", 7, 100, true, "80 aa1111aa00000000000099", 100),
+        ("Hi", 3, 100, false, "61 aa1111aa00000000000099", 60),
+        ("Hi", 7, 100, false, "81 aa1111aa00000000000099", 100),
+        ("Hi:", 1, 10, true, "146 4400aa1111aa00000000000099", 70),
+        ("Hi:", 3, 100, true, "116 4400aa1111aa00000000000099", 40),
+        ("Hi:", 7, 100, true, "86 4400aa1111aa00000000000099", 100),
+        ("Hi:", 3, 100, false, "41 aa1111aa0000000000009900000000000000000044", 40),
+        ("Hi:", 2, 100, true, "116 4400aa1111aa00000000000099", 100),
+        ("Hi:", 6, 100, true, "86 4400aa1111aa00000000000099", 100),
+        ("Hi ", 3, 100, true, "120 aa1111aa00000000000099", 40),
+        ("L...", 1, 10, true, "126 22000000000000000000220000000000000000002200aa11111", 90),
+        ("L...", 3, 100, true, "116 22000000000000000000220000000000000000002200aa11111", 20),
+        ("L...", 7, 100, true, "76 22000000000000000000220000000000000000002200aa11111", 100),
+        ("L...", 3, 100, false, "21 aa111110000000000000220000000000000000002200000000000000000022", 20),
+    ];
+    for (text, align, from, mirrored, profile, then) in lines {
+        gdi(&ctx, &mut memory, "PatBlt", &[dc, 0, 0, GW as u32, GH as u32, 0x00FF_0062]);
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, if mirrored { LAYOUT_RTL } else { 0 }]);
+        gdi(&ctx, &mut memory, "MoveToEx", &[dc, from, 4, 0]);
+        gdi(&ctx, &mut memory, "SetTextAlign", &[dc, align]);
+        let n = put_wide(&mut memory, FIVE, text);
+        let (x, y) = if align & 1 == 0 { (from, 4) } else { (0, 0) };
+        gdi(&ctx, &mut memory, "ExtTextOutW", &[dc, x, y, 0, 0, FIVE, n, 0x680]);
+        gdi(&ctx, &mut memory, "GetCurrentPositionEx", &[dc, 0x700]);
+        gdi(&ctx, &mut memory, "SetTextAlign", &[dc, 0]);
+        let at = memory.read_u32(0x700).unwrap() as i32;
+        let then = if align & 1 == 0 { from } else { then };
+        assert_eq!((g_profile(&bits(&ctx, bitmap)), at), (profile.to_string(), then as i32), "{text:?} align {align} from {from} mirrored {mirrored}");
+    }
+}

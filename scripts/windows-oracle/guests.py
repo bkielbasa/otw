@@ -32,6 +32,9 @@ GUESTS = [
     ("ARGV32", "ARGV32.EXE", "OTW", r'"C:\OTW\ARGV32.EXE" "a b" c\"d e\\ Żółw.txt', []),
     ("MIRROR", "MIRROR.EXE", "OTW", r'"C:\OTW\MIRROR.EXE" self', []),
     ("MIRROR32", "MIRROR32.EXE", "OTW", r'"C:\OTW\MIRROR32.EXE" self', []),
+    # Its last section alone (#843, #845): `guests.py REPO OUT MIRROR-left`.
+    ("MIRROR-left", "MIRROR.EXE", "OTW", r'"C:\OTW\MIRROR.EXE" self leftovers', []),
+    ("MIRROR32-left", "MIRROR32.EXE", "OTW", r'"C:\OTW\MIRROR32.EXE" self leftovers', []),
     ("USP", "USP.EXE", "OTW", None, USP_FONTS),
     ("USP32", "USP32.EXE", "OTW", None, USP_FONTS),
     # Controls' labels against DrawTextW and TextOutW (#866), in DejaVu Sans.
