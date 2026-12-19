@@ -46,7 +46,7 @@
 //!   over http is sent without asking.
 //!
 //! The texts are OTW's own. View Certificate and More Info are there,
-//! as on Windows, and do nothing yet.
+//! as on Windows, and do nothing yet (#1054).
 
 #[allow(unused_imports)]
 use crate::platform as std;

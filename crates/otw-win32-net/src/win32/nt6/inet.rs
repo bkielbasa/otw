@@ -399,7 +399,7 @@ fn error_dialog(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handl
     let name = program(ctx);
     let file = name.rsplit(['\\', '/']).next().unwrap_or(&name);
     let program_name = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string();
-    let prompt = dialog::Prompt { program: program_name, host, kind };
+    let prompt = dialog::Prompt { program: program_name, host, kind, remember: proxy };
     let Some((user, password)) = dialog::ask(ctx, memory, hwnd, &prompt) else { return 0 };
     with_handles(ctx, |handles| {
         if let Some(Item::Request(request)) = handles.get_mut(handle).map(|e| &mut e.item) {

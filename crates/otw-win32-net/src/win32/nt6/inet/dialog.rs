@@ -21,6 +21,23 @@
 //! password with a label above each, a check box to remember them, and
 //! OK and Cancel side by side. OTW's dialog has the same rows at the
 //! same places (`layout`), in OTW's own words.
+//!
+//! The Remember check box (#1022; `auth1005.cpp` "w86", runs
+//! 50516904481 and 50518538358) is checked at first for a proxy's 407
+//! and not for a server's 401. What it keeps on Windows is the
+//! Credential Manager's: for a server's Basic or Digest a generic entry
+//! `Microsoft_WinInet_host:port/realm` (persisting on the machine, the
+//! password in a DPAPI blob), which a later process does not send by
+//! itself but fills its dialog in with (the name, and the box checked);
+//! for a proxy's Basic a generic entry named after the proxy with the
+//! name and password, for the logon session when the box is cleared and
+//! on the machine when it is checked, which a later process sends after
+//! the 407 without asking; for NTLM a domain password entry
+//! `Domain:target=host`, which a later process does not use. OTW has
+//! no Credential Manager and no per-user protected store yet (no
+//! CredWrite/CredRead, no CryptProtectData), so the box is shown as
+//! Windows has it and what is typed lasts as long as the process
+//! (`credentials`); a store of that kind is #1053.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -95,6 +112,8 @@ pub struct Prompt {
     /// The server or proxy asking.
     pub host: String,
     pub kind: Kind,
+    /// Whether Remember is checked at first: for a proxy (#1022).
+    pub remember: bool,
 }
 
 impl Prompt {
@@ -132,6 +151,7 @@ const ES_PASSWORD: u32 = 0x0020;
 const ES_AUTOHSCROLL: u32 = 0x0080;
 const BS_DEFPUSHBUTTON: u32 = 0x0001;
 const BS_AUTOCHECKBOX: u32 = 0x0003;
+const BM_SETCHECK: u32 = 0x00F1;
 
 /// Windows' margin, field width and button width.
 const MARGIN: i32 = 25;
@@ -239,6 +259,9 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, prompt
         );
         if font != 0 {
             user::send(ctx, memory, control, user::WM_SETFONT, font, 0);
+        }
+        if item.id == ID_REMEMBER && prompt.remember {
+            user::send(ctx, memory, control, BM_SETCHECK, 1, 0);
         }
     }
     ctx.shared.borrow_mut().ext.get_mut::<Open>().0 = dialog;

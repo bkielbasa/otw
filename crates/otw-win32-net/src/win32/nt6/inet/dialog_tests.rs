@@ -9,7 +9,7 @@ use super::*;
 use crate::win32::nt6::testing::Sparse;
 
 fn prompt(kind: Kind) -> Prompt {
-    Prompt { program: "auth1005".into(), host: "localhost".into(), kind }
+    Prompt { program: "auth1005".into(), host: "localhost".into(), kind, remember: false }
 }
 
 fn basic() -> Prompt {
@@ -95,6 +95,9 @@ fn ok_gives_the_fields_and_cancel_nothing() {
         assert_eq!((window.x, window.y, window.width, window.height), item.rect, "control {}", item.id);
         assert!(window.class.eq_ignore_ascii_case(item.class), "control {}", item.id);
     }
+    // Remember is not checked for a server (#1022).
+    let remember = controls::dialog_item_of(&ctx, dialog, ID_REMEMBER);
+    assert_eq!(user::send(&ctx, &mut m, remember, 0xF0, 0, 0), 0);
     let password = controls::dialog_item_of(&ctx, dialog, ID_PASSWORD);
     assert_ne!(ctx.shared.borrow().gui.window(password).unwrap().style & 0x20, 0, "ES_PASSWORD");
     for (id, text, at) in [(ID_USER, "Domain\\User", 0x5000u32), (ID_PASSWORD, "SecREt01", 0x5100)] {
@@ -111,4 +114,20 @@ fn ok_gives_the_fields_and_cancel_nothing() {
     assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_result, None);
     command(&ctx, dialog, ID_OK, 0);
     assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_result, Some(ID_OK));
+}
+
+#[test]
+fn remember_is_checked_at_first_for_a_proxy() {
+    // Measured (#1022): the box is checked in a proxy's dialog.
+    let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+        builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+        ..ApiContext::default()
+    };
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    let mut m = Sparse::new(4);
+    let dialog = create(&ctx, &mut m, 0, &Prompt { remember: true, ..basic() });
+    let remember = controls::dialog_item_of(&ctx, dialog, ID_REMEMBER);
+    assert_eq!(user::send(&ctx, &mut m, remember, 0xF0, 0, 0), 1);
 }
