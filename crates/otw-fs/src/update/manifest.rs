@@ -133,7 +133,7 @@ pub fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     for part in root.get("parts").and_then(Value::as_array).ok_or("no \"parts\"")? {
         let id = text(part, "id")?.to_string();
         let version = text(part, "version")?.to_string();
-        if Version::parse(&version).is_none() {
+        if Version::parse(&version).is_none() || !super::version::safe_version(&version) {
             return Err(format!("part {id}: bad version {version:?}"));
         }
         let mut files = Vec::new();
@@ -287,6 +287,14 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_development_builds_version_is_read() {
+        // Issue #1088: "+dev.15.gabc1234" is SemVer build metadata.
+        let text = manifest_text("v0.4.0-dev.15", &[("kernel", "0.4.0+dev.15.gabc1234", &[("otw-kernel.efi", b"kernel")])]);
+        let manifest = verify(text.as_bytes(), &sign(text.as_bytes()), &public()).unwrap();
+        assert_eq!(manifest.parts[0].version, "0.4.0+dev.15.gabc1234");
+    }
+
+    #[test]
     fn a_bad_signature_or_changed_byte_is_refused() {
         let text = manifest_text("v0.2.0", &[("kernel", "0.2.0", &[("otw-kernel.efi", b"kernel")])]);
         let signature = sign(text.as_bytes());
@@ -344,6 +352,14 @@ pub(crate) mod tests {
             manifest_text("v0.2.0", &[("kernel", "0.2.0", &[(".hidden", b"k")])]),
             manifest_text("v0.2/0", &[("kernel", "0.2.0", &[("k.efi", b"k")])]),
             manifest_text("v0.2.0", &[("kernel", "latest", &[("k.efi", b"k")])]),
+            // A version is written into the boot partition's marker: no
+            // line breaks, field or path separators, nothing too long
+            // (issue #1088).
+            manifest_text("v0.2.0", &[("kernel", "0.2.0+a b", &[("k.efi", b"k")])]),
+            manifest_text("v0.2.0", &[("kernel", "0.2.0+x/y", &[("k.efi", b"k")])]),
+            manifest_text("v0.2.0", &[("kernel", "0.2.0+x=y", &[("k.efi", b"k")])]),
+            manifest_text("v0.2.0", &[("kernel", "0.2.0+dev\\nsize=1", &[("k.efi", b"k")])]),
+            manifest_text("v0.2.0", &[("kernel", &format!("0.2.0+{}", "9".repeat(60)), &[("k.efi", b"k")])]),
             manifest_text("v0.2.0", &[("kernel", "0.2.0", &[])]),
             manifest_text("v0.2.0", &[("kernel", "0.2.0", &[("k.efi", b"k")]), ("app-center", "0.2.0", &[("K.EFI", b"k")])]),
             manifest_text("v0.2.0", &[("kernel", "0.2.0", &[("k.efi", b"k")])]).replace("\"format\": 1", "\"format\": 2"),

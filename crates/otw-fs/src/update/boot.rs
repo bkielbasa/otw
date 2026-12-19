@@ -213,7 +213,7 @@ impl<'a> MarkerRef<'a> {
         let text = core::str::from_utf8(bytes).ok()?;
         let field = |key: &str| text.lines().find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('=').map(str::trim));
         let version = field("version")?;
-        if version.is_empty() || !super::manifest::safe_name(version) {
+        if !super::version::safe_version(version) {
             return None;
         }
         Some(Self { version, size: field("size")?.parse().ok()?, sha256: sha256::from_hex::<32>(field("sha256")?)? })
@@ -290,6 +290,10 @@ pub fn stage(files: &dyn Files, kernel: &[u8], version: &str) -> Result<(), Stri
 /// kernel's ([`pairs`]) is left out. Returns whether the symbol file was
 /// staged.
 pub fn stage_with_symbols(files: &dyn Files, kernel: &[u8], symbols: Option<&[u8]>, version: &str) -> Result<bool, String> {
+    // The marker would not be read back (or would read as other fields).
+    if !super::version::safe_version(version) {
+        return Err(format!("{version:?} cannot be staged as a version"));
+    }
     files.make_dir(DIR);
     // An earlier staging is void before any of it is replaced.
     files.remove(MARKER)?;
@@ -535,6 +539,58 @@ pub(crate) mod tests {
         }
         assert_eq!(parse_attempts(b""), 0);
         assert_eq!(parse_attempts(b"nonsense"), 0);
+    }
+
+    #[test]
+    fn a_development_build_can_be_staged_installed_and_refused() {
+        // Issue #1088: a version with build metadata ('+') is a version.
+        let dev = "0.4.0+dev.15.gabc1234";
+        let esp = Memory::with(&[(BOOT_FILE, OLD)]);
+        stage(&esp, NEW, dev).unwrap();
+        let text = esp.files.borrow()[MARKER].clone();
+        let borrowed = MarkerRef::parse(&text).unwrap();
+        assert_eq!(borrowed.version, dev);
+        assert_eq!(staged(&esp).unwrap().version, dev);
+        // The kernel installed tries it; once it runs, it is itself.
+        assert_eq!(decide("0.4.0", false, Some(borrowed.version), 0), Decision::Try { attempts: 1 });
+        assert_eq!(decide(dev, false, Some(borrowed.version), 1), Decision::CleanUp);
+        install(&esp, dev).unwrap();
+        assert_eq!(Notice::parse(&esp.files.borrow()[NOTICE]), Some(Notice::Updated(dev.into())));
+        stage(&esp, NEW, "0.5.0+dev.1.g0123456").unwrap();
+        roll_back(&esp, "0.5.0+dev.1.g0123456").unwrap();
+        assert_eq!(refused(&esp), vec![String::from("0.5.0+dev.1.g0123456")]);
+    }
+
+    #[test]
+    fn a_version_unsafe_in_the_marker_is_neither_staged_nor_read() {
+        for bad in ["", "../x", "0.1/x", "0.1\\x", "0.1 x", "0.1=x", "0.1\nsize=1", "0.1+", "0.1+a+b", &"1".repeat(65)] {
+            let esp = Memory::with(&[(BOOT_FILE, OLD)]);
+            assert!(stage(&esp, NEW, bad).is_err(), "{bad:?}");
+            assert!(!esp.has(MARKER) && !esp.has(STAGED), "{bad:?}");
+            let text = format!("version={bad}\nsize=1\nsha256={}\n", sha256::hex(&[0; 32]));
+            assert!(MarkerRef::parse(text.as_bytes()).is_none_or(|m| m.version != bad), "{bad:?}");
+        }
+        // Read back, a field that is not a safe version is refused.
+        let zeros = sha256::hex(&[0; 32]);
+        for bad in ["0.1+", "../x", "0.1 x", "0.1+a+b", "0.1/x"] {
+            assert_eq!(MarkerRef::parse(format!("version={bad}\nsize=1\nsha256={zeros}\n").as_bytes()), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_longest_marker_fits_the_boot_paths_256_bytes() {
+        let version = format!("1.2.3+dev.{}", "9".repeat(crate::update::version::MAX_VERSION - 10));
+        assert_eq!(version.len(), crate::update::version::MAX_VERSION);
+        let mut marker = Marker { version: version.clone(), size: u64::MAX, sha256: [0xFF; 32], symbols: Some([0xEE; 32]) };
+        let text = marker.text();
+        assert!(text.len() <= 256, "{}", text.len());
+        let borrowed = MarkerRef::parse(text.as_bytes()).unwrap();
+        assert_eq!((borrowed.version, borrowed.size), (version.as_str(), u64::MAX));
+        assert_eq!(Marker::parse(text.as_bytes()), Some(marker.clone()));
+        // One byte longer is refused, by staging and by reading.
+        marker.version.push('9');
+        assert_eq!(MarkerRef::parse(marker.text().as_bytes()), None);
+        assert!(stage(&Memory::default(), NEW, &marker.version).is_err());
     }
 
     #[test]

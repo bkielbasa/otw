@@ -97,6 +97,33 @@ pub fn is_development(version: &str) -> bool {
     version.split_once('+').is_some_and(|(_, build)| build.split('.').next() == Some("dev"))
 }
 
+/// The longest version written in a marker, a notice or the refused
+/// list: `STAGED.TXT` is read at boot into 256 bytes, and with a version
+/// this long all its fields (version, size, sha256, symbols) still fit.
+pub const MAX_VERSION: usize = 64;
+
+/// Whether `text` is safe to keep as a version in OTW's update files
+/// (`STAGED.TXT`, `REFUSED.TXT`, `NOTICE.TXT`): SemVer's characters
+/// (ASCII letters and digits, '.', '-', and one '+' before build
+/// metadata such as a development build's "+dev.15.gabc1234"), '_' as
+/// before, at most [`MAX_VERSION`] bytes. Nothing that ends a line,
+/// separates a field ('=', spaces) or a path ('/', '\\', ':') gets
+/// through. Allocates nothing (the boot path reads markers before the
+/// kernel has a heap); whether it is a version at all is
+/// [`Version::parse`]'s question.
+pub fn safe_version(text: &str) -> bool {
+    let (release, build) = match text.split_once('+') {
+        Some((release, build)) => (release, Some(build)),
+        None => (text, None),
+    };
+    let allowed = |part: &str| part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    !release.is_empty()
+        && text.len() <= MAX_VERSION
+        && !text.starts_with('.')
+        && allowed(release)
+        && build.is_none_or(|build| !build.is_empty() && allowed(build))
+}
+
 /// Whether a development build knows the release it was made from:
 /// build.rs writes "+dev.<commits since>.<commit>" when it found the last
 /// release tag, only "+dev" when it found none.
@@ -194,6 +221,22 @@ mod tests {
         // Releases compare as before.
         assert!(is_offered("0.2.0", "0.1.0", false));
         assert!(!is_offered("0.2.0", "0.2.0", true));
+    }
+
+    #[test]
+    fn versions_safe_in_update_files() {
+        for good in ["0.2.0", "v0.1.0", "1.0.0-rc.1", "0.4.0+dev.15.gabc1234", "0.1.0+dev", "1.2.3-rc.1+build.5", "a_b", &"1".repeat(MAX_VERSION)] {
+            assert!(safe_version(good), "{good:?}");
+        }
+        for bad in [
+            "", ".", "..", ".1.0", "../x", "0.1/x", "0.1\\x", "c:0.1", "0.1 x", "0.1\tx", "0.1=x", "0.1\nsize=1", "0.1\r", "0.1+", "+dev",
+            "0.1++dev", "0.1+dev+x", "0.1+dev/x", "0.1+de=v", "0.1.0+dév", &"1".repeat(MAX_VERSION + 1),
+        ] {
+            assert!(!safe_version(bad), "{bad:?}");
+        }
+        // This build's own version (a development build's has '+') can be
+        // staged and named.
+        assert!(safe_version(crate::update::VERSION), "{}", crate::update::VERSION);
     }
 
     #[test]
