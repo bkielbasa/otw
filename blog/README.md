@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Where Windows puts a TrueType twilight point, and why MIRP's cut-in ignores the zone](2026-12-20-truetype-twilight-points-on-windows.md) (#1034)
 - [How Windows GDI widens a line: a polygon pen, half-pixel caps and a corner fill rule, read back in sixteenths of a pixel](2026-12-19-how-gdi-widens-a-line.md) (#1032, #1045)
 - [Is a pixel centre on the outline inside it? What the TrueType scan conversion rules leave open, measured on Windows](2026-12-19-truetype-scan-conversion-ties.md) (#1033)
 - [A thousand regions in Unicorn: the cost everyone blamed was a quarter of it, the rest was a search in squares](2026-12-19-a-thousand-regions-in-unicorn.md) (#498)
