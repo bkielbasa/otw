@@ -568,3 +568,26 @@ fn the_core_uses_no_leaf() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Every Windows oracle probe has a notes file whose front matter parses
+/// and whose kept_as paths exist (#1137): `scripts/windows-oracle/index.py
+/// --self-test` and `--check`, no compiler, well under a second.
+#[test]
+fn every_windows_oracle_probe_has_its_notes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let python = std::env::var("OTW_PYTHON").unwrap_or_else(|_| "python3".into());
+    for arg in ["--self-test", "--check"] {
+        let output = std::process::Command::new(&python)
+            .arg("-I")
+            .arg(root.join("scripts/windows-oracle/index.py"))
+            .arg(arg)
+            .output()
+            .unwrap_or_else(|e| panic!("{python} (set OTW_PYTHON to another): {e}"));
+        assert!(
+            output.status.success(),
+            "index.py {arg}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

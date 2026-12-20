@@ -8,7 +8,7 @@ real Windows (#781).
 No licensed table of the OEM code pages' best fits is published (unicode.org's
 WindowsBestFit folder has only the ANSI code pages), so OTW records what
 Windows itself does: the windows-oracle workflow
-(scripts/windows-oracle/windows-oracle.yml and README.md, oemfit.py there)
+(scripts/windows-oracle/windows-oracle.yml and notes/oemfit.md, oemfit.py there)
 calls WideCharToMultiByte for every BMP code point in each code page, with
 best fit on and with WC_NO_BEST_FIT_CHARS, and MultiByteToWideChar for every
 byte. MEASURED is that run's `oemfit` folder (meta.txt, cpNNN.txt from the

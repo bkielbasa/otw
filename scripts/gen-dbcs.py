@@ -8,7 +8,7 @@ Windows converts them (#934), and the single-byte code pages named with
     scripts/gen-dbcs.py --dir MEASURED [--single 1253 ...] [--out FILE]
 
 The tables are measurements, not a copy of anybody's file: the
-windows-oracle workflow (scripts/windows-oracle/README.md, oemfit.py
+windows-oracle workflow (scripts/windows-oracle/notes/oemfit.md, oemfit.py
 there) calls, on a GitHub Actions Windows runner and for each code page,
 
 - GetCPInfoExW (the lead-byte ranges, the default characters),

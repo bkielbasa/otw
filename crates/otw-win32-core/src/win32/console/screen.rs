@@ -454,7 +454,7 @@ impl Screen {
     ///   written began (`print_code`), also for the character with one
     ///   column left, which is then written there. When that is the last
     ///   column itself, the call did not return on Windows (not within
-    ///   the minutes four runs gave it; scripts/windows-oracle/README.md):
+    ///   the minutes four runs gave it; scripts/windows-oracle/notes/compose.md):
     ///   here the character is dropped.
     fn print_wide(&mut self, c: u32) {
         let wraps = self.mode & ENABLE_WRAP_AT_EOL_OUTPUT != 0;

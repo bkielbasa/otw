@@ -38,7 +38,7 @@
  * date picker's button, a month calendar's title, an up-down beside its
  * buddy, a rebar's bands and a dragged gripper, a status bar, a tracking
  * tooltip; MIRROR-FAM*.BMP), and wizards and owned property sheets. What
- * Windows answers is in scripts/windows-oracle/README.md; OTW's side is
+ * Windows answers is in scripts/windows-oracle/notes/guests-mirror.md; OTW's side is
  * the unit tests of otw-win32-comctl's tabs.rs, treeview.rs,
  * listselect.rs and monthcal.rs that cite run 50470740686 or 50469810356.
  *
