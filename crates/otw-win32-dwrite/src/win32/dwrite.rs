@@ -1206,9 +1206,18 @@ fn glyph_image_formats(data: &fonts::FaceData, glyph: u16) -> u32 {
 /// has none and which GDI rounds from 32, too (#967; the same run's `n`
 /// lines: all 50065 but DejaVu Sans' X at 24, 17 for its 16.44, as GDI).
 pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem: f32, natural: bool, fitted: bool) -> i32 {
+    match gdi_advance_pixels(data, glyph, design, ppem, natural, fitted) {
+        Some((pixels, whole)) => (pixels as f32 * f32::from(data.units_per_em) / whole as f32 + 0.5).floor() as i32,
+        None => design,
+    }
+}
+
+/// `gdi_advance` in whole pixels, with the whole number of pixels per
+/// em it is at (None: no such size).
+fn gdi_advance_pixels(data: &fonts::FaceData, glyph: u16, design: i32, ppem: f32, natural: bool, fitted: bool) -> Option<(i32, i32)> {
     let whole = (ppem + 0.5).floor();
     if ppem.is_nan() || !(1.0..=32767.0).contains(&whole) || data.units_per_em == 0 {
-        return design;
+        return None;
     }
     let units = f32::from(data.units_per_em);
     let pixels = match (fitted, natural) {
@@ -1219,7 +1228,65 @@ pub(super) fn gdi_advance(data: &fonts::FaceData, glyph: u16, design: i32, ppem:
         }
         (false, _) => (design as f32 * whole / units).round() as i32,
     };
-    (pixels as f32 * units / whole + 0.5).floor() as i32
+    Some((pixels, whole as i32))
+}
+
+/// GetGdiCompatibleGlyphMetrics' side bearings and heights: left, top,
+/// right and bottom, in design units of the whole number of pixels per
+/// em `whole` (#967; scripts/windows-oracle/dwgdi.cpp `boxes`, run
+/// 50496470681, `dwrite/testdata/dwgdi-boxes-windows.txt`). Across,
+/// Windows measures in sixths of a pixel: the glyph's points at the
+/// whole em, each to the nearest 64th as GDI scales them but not fitted,
+/// from the first sixth whose middle is at or right of the leftmost
+/// point to one past the last whose middle is at or left of the
+/// rightmost (the advance's `advance` pixels the other end); down, in
+/// whole pixels: the rows of GDI's black-and-white pixels of the glyph
+/// (fitted where the font's instructions fit it), from a vertical
+/// origin at OS/2's typographic ascent to a bottom at its descent, in
+/// whole pixels as below. A glyph without an outline is a point at its
+/// origin. Across, this is the rule of fonts whose instructions leave x
+/// alone (Caladea all of it; Carlito, Gelasio, Inconsolata and Selawik
+/// all but a sixth here and there); DejaVu's and Liberation's are
+/// fitted across in a way ClearType has and OTW does not. Down, the
+/// rows are those of every font but where Carlito, Caladea, Gelasio and
+/// Inconsolata draw a pixel higher or lower than GDI's black and white
+/// (Carlito's `[` at 9 pixels a row lower, its `,` at 14 a row lower):
+/// pinned in the tests, with 100130 boxes 12477, 714, 25025 and 496
+/// sides wrong for the design's 92484, 99974, 98074 and 98294.
+fn gdi_box(data: &fonts::FaceData, glyph: u16, whole: i32, advance: i32) -> Option<[i32; 4]> {
+    let units = i64::from(data.units_per_em);
+    if !(1..=4096).contains(&whole) || units == 0 {
+        return None;
+    }
+    let whole64 = i64::from(whole);
+    // Whole pixels and sixths of one in design units, halves up.
+    let pixels = |p: i32| (2 * i64::from(p) * units + whole64).div_euclid(2 * whole64) as i32;
+    let sixths = |k: i64| (2 * k * units + 6 * whole64).div_euclid(12 * whole64) as i32;
+    let word = |table: &[u8], at: usize| table.get(at..at + 2).map_or(0, |b| i64::from(i16::from_be_bytes([b[0], b[1]])));
+    let (os2, hhea) = (data.table(b"OS/2").unwrap_or(&[]), data.table(b"hhea").unwrap_or(&[]));
+    let (ascent, descent) = if os2.len() >= 72 { (word(os2, 68), -word(os2, 70)) } else { (word(hhea, 4), -word(hhea, 6)) };
+    // The ascent and the descent in 64ths of a pixel, at a 16.16 scale
+    // rounded and each product cut down; the ascent to the nearest pixel,
+    // the descent what the two together round to less that (Caladea at
+    // 10 pixels: 9 and 2 for its 9 and 2.5, Liberation Sans at 8: 6 and
+    // 1 for its 5.82 and 1.68; all 527 sizes measured).
+    let scale = (whole64 * 64 * 65536 * 2 + units).div_euclid(2 * units);
+    let (ascent, descent) = ((ascent * scale) >> 16, (descent * scale) >> 16);
+    let origin = ((ascent + 32) >> 6) as i32;
+    let bottom = ((ascent + descent + 32) >> 6) as i32 - origin;
+    let points = data.outline_in_64ths(glyph, whole);
+    let xs = points.iter().flatten().map(|p| p.0 as i64);
+    let (Some(min), Some(max)) = (xs.clone().min(), xs.max()) else {
+        return Some([0, pixels(origin), pixels(advance), pixels(bottom)]);
+    };
+    let (first, end) = ((min * 6 - 32 + 63).div_euclid(64), (max * 6 - 32).div_euclid(64) + 1);
+    let (contours, rule) = match data.hinted_outline(whole, glyph, false).filter(|o| !o.points.is_empty()) {
+        Some(outline) => (outline.contours(), outline.dropout),
+        None => (points.iter().map(|c| c.iter().map(|&(x, y, on)| (x as i32, y as i32, on)).collect()).collect(), Some(0)),
+    };
+    let rows = crate::win32::ttscan::scan(&contours, rule)?;
+    let (top, low) = (rows.top, rows.top - rows.height as i32);
+    Some([sixths(first), pixels(origin - top), sixths(i64::from(advance) * 6 - end), pixels(low + bottom)])
 }
 
 /// Each of the program's `count` glyphs at `indices` with the one after it
@@ -2415,7 +2482,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let glyph = u16::from_le_bytes([chunk[0], chunk[1]]);
                     let mut metrics = data.glyph_metrics_at(glyph, &coords);
                     if let Some((ppem, natural, fitted)) = gdi {
-                        metrics[1] = gdi_advance(&data, glyph, metrics[1], ppem, natural, fitted);
+                        let design = metrics[1];
+                        metrics[1] = gdi_advance(&data, glyph, design, ppem, natural, fitted);
+                        // The side bearings and heights as Windows
+                        // measures them at that size (#967), at the
+                        // font's own instance.
+                        let gdi_box = gdi_advance_pixels(&data, glyph, design, ppem, natural, fitted).filter(|_| fitted).and_then(|(pixels, whole)| gdi_box(&data, glyph, whole, pixels));
+                        if let Some([left, top, right, bottom]) = gdi_box {
+                            (metrics[0], metrics[2], metrics[3], metrics[5]) = (left, right, top, bottom);
+                        }
                     }
                     for value in metrics {
                         bytes.extend_from_slice(&value.to_le_bytes());
@@ -4328,7 +4403,9 @@ mod tests {
         assert_eq!(read(&mut x.inner, 0x300), [1418, 1733, 1260]);
         // GetGdiCompatibleGlyphMetrics (em size, pixels per dip,
         // transform, natural, indices, count, &metrics, sideways): the
-        // same advance widths, in the design's metrics.
+        // same advance widths, the side bearings and heights GDI's at 13
+        // pixels (`gdi_box`), the advance height and vertical origin the
+        // design's.
         let hr = super::call(&ctx, &mut x, "DW_Face_GetGdiCompatibleGlyphMetrics", &[face, 0, 0, 0, 0, 0x100, 3, 0x800, 0]);
         assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
         let mut m = x.inner;
@@ -4336,6 +4413,8 @@ mod tests {
             let got: Vec<i32> = (0..7).map(|k| m.read_u32(0x800 + i as u32 * 28 + k * 4).unwrap() as i32).collect();
             let mut design = data.glyph_metrics(g);
             design[1] = [1418, 1733, 1260][i];
+            let [left, top, right, bottom] = gdi_box(&data, g, 13, [9, 11, 8][i]).unwrap();
+            (design[0], design[2], design[3], design[5]) = (left, right, top, bottom);
             assert_eq!(got, design);
         }
         // Vertical variants: each glyph its own.
@@ -4436,6 +4515,70 @@ mod tests {
         // DejaVu Sans' X at 24, as GDI's CLEARTYPE_NATURAL_QUALITY
         // (`ttfont/advance_tests.rs`).
         assert_eq!(wrong, ["U+0058 at 24: 1365, Windows d1451"]);
+    }
+
+    /// GetGdiCompatibleGlyphMetrics' side bearings and heights (#967):
+    /// Windows Server 2025's for U+0020 to U+007E of each of OTW's fonts at
+    /// 31 sizes, GDI_CLASSIC (`C`) and GDI_NATURAL (`N`)
+    /// (scripts/windows-oracle/dwgdi.cpp `boxes`, run 50496470681), against
+    /// `gdi_box`. Its rule is the whole of Caladea's; the fonts whose
+    /// instructions fit them across (DejaVu, Liberation) are fitted on a
+    /// grid of their own OTW does not have, and the others' remaining
+    /// glyphs are mostly a sixth off at the edges: what each font still
+    /// has wrong, left, top, right, bottom, out of its 5890 boxes.
+    #[test]
+    fn gdi_boxes_are_windows() {
+        let (mut data, mut ppem) = (None, 0.0f32);
+        let mut wrong: Vec<(String, [usize; 4])> = Vec::new();
+        for line in include_str!("dwrite/testdata/dwgdi-boxes-windows.txt").lines() {
+            let mut words = line.split(' ');
+            match words.next() {
+                Some("font") => {
+                    let name = words.next().unwrap();
+                    data = Some(fonts::FaceData::parse(std::sync::Arc::new(committed_font(name)), 0));
+                    wrong.push((name.to_string(), [0; 4]));
+                }
+                Some("size") => ppem = words.map(|w| w.parse::<f32>().unwrap()).product(),
+                Some("box") => {
+                    let data = data.as_ref().unwrap();
+                    let natural = words.next() == Some("N");
+                    for (code, word) in (0x20u32..).zip(words) {
+                        let windows: Vec<i32> = word.split(',').map(|v| v.parse().unwrap()).collect();
+                        let glyph = data.glyph_index(code);
+                        let (pixels, whole) = gdi_advance_pixels(data, glyph, data.glyph_metrics(glyph)[1], ppem, natural, true).unwrap();
+                        let ours = gdi_box(data, glyph, whole, pixels).unwrap();
+                        let counts = &mut wrong.last_mut().unwrap().1;
+                        for side in 0..4 {
+                            counts[side] += usize::from(ours[side] != windows[side]);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let wrong: Vec<String> = wrong.iter().map(|(font, c)| format!("{font} {} {} {} {}", c[0], c[1], c[2], c[3])).collect();
+        assert_eq!(
+            wrong,
+            [
+                "DejaVuSans.ttf 1725 0 2497 0",
+                "DejaVuSans-Bold.ttf 1284 4 2285 0",
+                "DejaVuSans-Oblique.ttf 2018 0 2379 12",
+                "DejaVuSerif.ttf 2207 0 2801 0",
+                "DejaVuSansMono.ttf 2279 0 3279 0",
+                "LiberationSans-Regular.ttf 541 0 2377 0",
+                "LiberationSans-Bold.ttf 432 0 2416 0",
+                "LiberationSans-Italic.ttf 380 0 2124 0",
+                "LiberationSerif-Regular.ttf 742 0 2095 0",
+                "LiberationMono-Regular.ttf 705 0 2519 0",
+                "Carlito-Regular.ttf 36 182 46 52",
+                "Carlito-Bold.ttf 18 90 31 34",
+                "Carlito-Italic.ttf 38 178 45 62",
+                "Caladea-Regular.ttf 0 84 0 80",
+                "Gelasio-Regular.ttf 60 110 82 206",
+                "selawk.ttf 8 0 41 0",
+                "Inconsolata-SemiExpanded.ttf 4 66 8 50",
+            ]
+        );
     }
 
     /// A 64-bit caller with FLOAT arguments in XMM registers.

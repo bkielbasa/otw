@@ -118,7 +118,16 @@ a trimmed copy of this workflow on branch `ci-964`): `text964.c` (#964,
 #965), and `fontink.exe FONTS cleartype` with `dwgdi.exe FONTS boxes`
 (#966, #967: GGO_NATIVE in CLEARTYPE_QUALITY is lfQuality 3's for all
 846 outlines; DirectWrite's GDI-compatible side bearings at every size,
-in sixths of a pixel across, whose rule is not found yet).
+in sixths of a pixel across). Server 2025's `box` lines are kept in
+`crates/otw-win32-dwrite/src/win32/dwrite/testdata/dwgdi-boxes-windows.txt`
+and replayed by `dwrite::tests::gdi_boxes_are_windows` (#967): across,
+the unfitted outline at the whole em in 64ths, from the first sixth
+whose middle is at or right of its left edge to one past the last
+whose middle is at or left of its right edge; down, GDI's black-and-white
+rows from the typographic ascent, and a descent of what ascent and
+descent together round to less the ascent (16.16 scale rounded, each
+product cut down to a 64th). Fonts that fit x (DejaVu, Liberation) are
+fitted across by a ClearType rule OTW does not have.
 
 Runs 50512136039 and 50512458710 (2026-12-19, Windows Server 2025
 10.0.26100, a trimmed copy of this workflow on branch `ci-658`, built
