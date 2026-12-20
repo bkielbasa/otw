@@ -3743,7 +3743,6 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
 #[test]
 fn each_output_keeps_its_volume_the_choice_survives_a_restart_and_the_microphone_names_who_records() {
     use crate::audio::outputs::{Kind, Output, Outputs};
-    let _mixer = crate::win32::audio::TEST_MIXER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
     let offer = || {
         crate::audio::mixer::with(|m| {
@@ -3753,8 +3752,10 @@ fn each_output_keeps_its_volume_the_choice_survives_a_restart_and_the_microphone
             m.add_output(Output::new("hda:0:21", "Headphones", "HD Audio", Kind::Headphones, true));
         })
     };
-    offer();
+    // The fixture gives the test a mixer of its own (#1055); the outputs
+    // are offered on that one.
     let mut f = fixture("outputs");
+    offer();
     let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
     let item = |f: &Fixture, id: quick::Id| f.shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id:?}")).rect;
     // The arrow by the volume: the outputs; the headphones chosen.
