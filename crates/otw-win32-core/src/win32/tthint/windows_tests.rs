@@ -6,7 +6,9 @@
 //! roundings, GETINFO; #1034's fourth round: the super roundings of
 //! many distances in one glyph, ISECT of lines whose crossing is
 //! known; its fifth: ISECT along one number at a time, twilight points
-//! along other vectors), and the points
+//! along other vectors; its sixth and seventh: 5400 crossings, sixteen
+//! to a glyph, one line along an axis and one number swept, then lines
+//! the rule had not seen and lines of no length), and the points
 //! GetGlyphOutlineW(GGO_NATIVE) gave of it on Windows, kept in
 //! `testdata/tthint966-windows.txt`.
 
@@ -116,15 +118,49 @@ fn the_probes_are_windows() {
             wrong.push(format!("{}: {ours:?}\n  Windows {:?}", probe.name, probe.windows));
         }
     }
-    // Still not Windows' (#1034): ISECT's crossing (`x`; `X`: lines
-    // whose crossing is known; `I`: one number at a time, the slope of
-    // B, the length of A, B's ends, moved, turned, far and nearly
-    // parallel). Every other family is Windows' to the 64th: the super
-    // roundings (`r`, and `R` and `Q`: 72 distances for each period and
-    // phase, 50 for each threshold, the reserved period) and the twilight
-    // points (`t`, and `T`: 48 along x, y, a line or the projection
-    // vector, with control values far from the points' distances).
-    let known = [('x', 11), ('X', 34), ('I', 120)];
+    // Every family is Windows' to the 64th (#1034: the super roundings
+    // `r`, `R`, `Q`, the twilight points `t`, `T`, and ISECT's crossings
+    // `x`, `X`, `I`, `J`, `K`).
     let differ: Vec<(char, usize)> = by_kind.iter().filter(|k| k.2 != 0).map(|k| (k.0, k.2)).collect();
-    assert!(differ == known, "{differ:?} differ (known: {known:?}) of {by_kind:?}:\n{}", wrong.join("\n"));
+    assert!(differ.is_empty(), "{differ:?} differ of {by_kind:?}:\n{}", wrong.join("\n"));
+    let crossings: usize = by_kind.iter().filter(|k| "xXIJK".contains(k.0)).map(|k| k.1).sum();
+    assert_eq!(crossings, 20 + 108 + 307 + 270 + 71);
+}
+
+/// ISECT's crossing is the rasteriser's own, not the exact one (#1034):
+/// B's slope, rounded divisions, and what lines of no length give.
+#[test]
+fn a_crossing_goes_by_the_slope_of_b() {
+    let b = ((0, -37), (333, 111));
+    // B climbs 4 in 9 and crosses y = 0 at x = 83.25. A long A finds
+    // it to the 64th or nearly; a short one does not: its two 64ths
+    // against the slope are 8/9, taken for 1, and 37 times 2 is 74.
+    assert_eq!(crossing((-5000, 0), (5000, 0), b.0, b.1), (83, 0));
+    assert_eq!(crossing((-300, 0), (300, 0), b.0, b.1), (82, 0));
+    assert_eq!(crossing((-1, 0), (1, 0), b.0, b.1), (73, 0));
+    assert_eq!(crossing((0, 0), (2, 0), b.0, b.1), (74, 0));
+    assert_eq!(crossing((0, 0), (3, 0), b.0, b.1), (111, 0));
+    // The same turned: B's shorter side over its longer one.
+    assert_eq!(crossing((0, -1), (0, 1), (-37, 0), (111, 333)), (0, 73));
+    // A's direction the other way round: the same from its other end.
+    assert_eq!(crossing((300, 0), (-300, 0), b.0, b.1), (84, 0));
+    // Halves go away from zero (2.5 is 3, 355.5 from -300 is 56).
+    assert_eq!(crossing((-300, 0), (300, 0), (0, -37), (10, 111)), (3, 0));
+    assert_eq!(crossing((-300, 0), (300, 0), (0, -37), (222, 111)), (56, 0));
+    // A B along an axis is exact, a slanted A rounded once.
+    assert_eq!(crossing((0, 0), (512, 256), (15, -200), (15, 400)), (15, 8));
+    // Nearly parallel lines cross far away: x4 of the probes.
+    assert_eq!(crossing((340, -564), (482, 29), (88, 198), (78, 157)), (21072, 86014));
+    // A's two 64ths against a slope of 4 in 9 round to nothing at one
+    // 64th: no crossing, the middle of the middles (halves down).
+    assert_eq!(crossing((0, 0), (-1, 0), b.0, b.1), (82, 18));
+    assert_eq!(crossing((0, 0), (100, 50), (10, 5), (110, 55)), (55, 27));
+    // Lines of no length: a B of none is a line along x; an A of none
+    // meets a B along an axis at its own place, and no other B.
+    assert_eq!(crossing((-91, -41), (41, 70), (69, -50), (69, -50)), (-102, -50));
+    assert_eq!(crossing((-63, -11), (-63, -11), (-64, 28), (-64, 28)), (-63, 28));
+    assert_eq!(crossing((59, 4), (59, 4), (92, 63), (74, 63)), (59, 63));
+    assert_eq!(crossing((-36, -23), (-36, -23), (15, -72), (15, -32)), (15, -23));
+    assert_eq!(crossing((-67, 56), (-67, 56), (-21, 57), (-12, 66)), (-42, 58));
+    assert_eq!(crossing((-12, -92), (-41, -92), (10, 45), (10, 45)), (-9, -24));
 }

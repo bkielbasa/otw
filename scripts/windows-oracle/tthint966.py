@@ -406,6 +406,130 @@ def round_1034b():
         code += asm([1], "SZP1", [2], "MDRP_" + rng.choice(["00", "04", "0C"]), [3, rng.randrange(len(CVT))], "MIRP_" + rng.choice(["00", "04", "0D", "05"]))
         code += asm([4, rng.randrange(len(CVT))], "MIRP_" + rng.choice(["04", "05", "0C"]))
         probe(f"T{i}", 32, pts, code)
+    round_1034c()
+
+
+def round_1034c():
+    """#1034's sixth round: ISECT with one line along an axis and one
+    number swept densely (`J`), sixteen crossings to a glyph: five points
+    each (A's ends, B's ends, the point put at the crossing)."""
+    lines = []
+
+    def crossed(family, a0, a1, b0, b1):
+        lines.append((family, a0, a1, b0, b1))
+
+    b333 = ((0, -37), (333, 111))
+    # A along x about the origin, its half length swept; B as Xs9.
+    for length in range(1, 129):
+        crossed("a", (-length, 0), (length, 0), *b333)
+    # A from the origin along x, each way.
+    for n in list(range(1, 129)) + [-n for n in range(1, 129)]:
+        crossed("b", (0, 0), (n, 0), *b333)
+    # B's slope swept (Ia went to 100): crossing at x = k / 4.
+    for k in range(101, 613):
+        crossed("c", (-300, 0), (300, 0), (0, -37), (k, 111))
+    # A's half length by B's slope.
+    for length in (1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 32, 50, 64, 100, 150, 1000):
+        for k in range(8, 600, 16):
+            crossed("d", (-length, 0), (length, 0), (0, -37), (k, 111))
+    # B with powers of two for its heights (crossing at k / 4), and
+    # with the crossing in its middle (k / 2).
+    for length in (1, 2, 4, 8, 16, 64, 300):
+        for k in range(5, 400, 10):
+            crossed("e", (-length, 0), (length, 0), (0, -16), (k, 48))
+    for length in (2, 10, 300):
+        for k in range(3, 500, 7):
+            crossed("f", (-length, 0), (length, 0), (0, -50), (k, 50))
+    # The same turned: A along y.
+    for length in range(1, 65):
+        crossed("g", (0, -length), (0, length), (-37, 0), (111, 333))
+    for k in range(101, 613, 4):
+        crossed("g", (0, -300), (0, 300), (-37, 0), (111, k))
+    # B along x at y = c, A from the origin to (p, q): x = c p / q.
+    for q in (1, 2, 3, 5, 7, 8, 16, 31, 32, 64):
+        for p in range(1, 65):
+            crossed("h", (0, 0), (p, q), (-100, 10), (100, 10))
+    for q in (3, 7, 31):
+        for p in range(1, 65):
+            crossed("h", (0, 0), (p, q), (-100, 100), (100, 100))
+    # B along y at x = c, A from the origin to (p, q): y = c q / p.
+    for p in (1, 3, 7, 16, 31, 64):
+        for q in range(1, 65):
+            crossed("i", (0, 0), (p, q), (10, -100), (10, 100))
+    # Both slanted: A from the origin to (p, q), B as Xs9.
+    steps = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377)
+    for p in steps:
+        for q in steps:
+            crossed("j", (0, 0), (p, q), *b333)
+            crossed("j", (0, 0), (p, -q), *b333)
+    # B's length along one direction, A short and long.
+    for j in range(1, 41):
+        crossed("k", (-2, 0), (2, 0), (0, -37), (9 * j, -37 + 4 * j))
+        crossed("k", (-300, 0), (300, 0), (0, -30), (7 * j, -30 + 3 * j))
+    # Each line's ends the other way round.
+    for k in range(101, 613, 8):
+        crossed("l", (300, 0), (-300, 0), (0, -37), (k, 111))
+        crossed("l", (-300, 0), (300, 0), (k, 111), (0, -37))
+    # Random lines, long and short.
+    rng = random.Random(10343)
+    for i in range(300):
+        reach = 300 if i < 200 else 40
+        crossed("m", *[(rng.randint(-reach, reach), rng.randint(-reach, reach)) for _ in range(4)])
+
+    crossings("J", lines)
+    round_1034d()
+
+
+def crossings(letter, lines):
+    """A glyph for each sixteen crossings of a family."""
+    families = []
+    for line in lines:
+        if line[0] not in families:
+            families.append(line[0])
+    for family in families:
+        mine = [line[1:] for line in lines if line[0] == family]
+        for g in range(0, len(mine), 16):
+            pts, code = [], b""
+            for i, (a0, a1, b0, b1) in enumerate(mine[g:g + 16]):
+                pts += [a0, a1, b0, b1, (700 + i, 700)]
+                code += asm([5 * i + 4, 5 * i, 5 * i + 1, 5 * i + 2, 5 * i + 3], "ISECT")
+            probe(f"{letter}{family}{g // 16}", 32, pts, code)
+
+
+def round_1034d():
+    """#1034's seventh round (`K`): lines the rule read from the sixth
+    had not seen, to check it: random ones short, long and far, B at 45
+    degrees, nearly parallel, tiny (ties and no crossing), and lines of
+    no length."""
+    lines = []
+    rng = random.Random(10344)
+
+    def point(reach):
+        return (rng.randint(-reach, reach), rng.randint(-reach, reach))
+
+    for _ in range(400):
+        lines.append(("a", point(600), point(600), point(600), point(600)))
+    for _ in range(200):
+        lines.append(("b", point(5000), point(5000), point(5000), point(5000)))
+    for _ in range(96):
+        b0, d = point(300), rng.randint(-300, 300) or 1
+        lines.append(("c", point(300), point(300), b0, (b0[0] + d, b0[1] + d * rng.choice((1, -1)))))
+    for _ in range(96):
+        a0, b0 = point(200), point(200)
+        dx, dy, m = rng.randint(-60, 60) or 3, rng.randint(-60, 60) or 3, rng.randint(1, 6)
+        lines.append(("d", a0, (a0[0] + dx, a0[1] + dy), b0, (b0[0] + m * dx + rng.randint(-2, 2), b0[1] + m * dy + rng.randint(-2, 2))))
+    for _ in range(192):
+        lines.append(("e", point(8), point(8), point(8), point(8)))
+    for i in range(48):
+        a0, a1, b0, b1 = point(100), point(100), point(100), point(100)
+        lines.append(("f", a0, a0 if i % 3 != 1 else a1, b0, b0 if i % 3 != 0 else b1))
+    # Lines of no length against lines along an axis and slanted ones.
+    for i in range(96):
+        a0, b0 = point(100), point(100)
+        ends = [(0, 0), (rng.randint(-50, 50) or 9, 0), (0, rng.randint(-50, 50) or 9), (rng.randint(-50, 50) or 9, rng.randint(-50, 50) or 9)]
+        da, db = ends[i % 4], ends[i // 4 % 4]
+        lines.append(("g", a0, (a0[0] + da[0], a0[1] + da[1]), b0, (b0[0] + db[0], b0[1] + db[1])))
+    crossings("K", lines)
 
 
 def font_path(path):

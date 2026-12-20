@@ -52,13 +52,9 @@
 //! SROUND, 256ths of one for S45ROUND) (#1034).
 //! A twilight point that MIAP, MIRP or MSIRP makes is put along the
 //! projection vector, whatever the freedom vector, and MIRP's cut-in
-//! holds between zones too (#1034). ISECT takes two lines for parallel
-//! where A's direction crossed with B's 2.14 unit vector, each product
-//! to the nearest 64th, is nothing, and then puts the point in the
-//! middle of the lines' middles.
-//! Still not Windows': ISECT's crossing (the lost 64ths depend on A's
-//! length and direction and on the angle, not on where B's ends are;
-//! #1034's remaining probes, pinned in `windows_tests`).
+//! holds between zones too (#1034). ISECT's crossing is not the exact
+//! one: it goes by B's slope, with three rounded divisions on the way
+//! (`crossing`).
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -162,6 +158,57 @@ fn normalize(x: i32, y: i32) -> Option<Point> {
         (if scaled < 0.0 { scaled - 0.5 } else { scaled + 0.5 }) as i32
     };
     Some((unit(fx), unit(fy)))
+}
+
+/// Where ISECT puts its point: the crossing of the line A (`a0` to
+/// `a1`) and the line B, as Windows works it out (#1034; 5835 crossings
+/// measured, `tthint/testdata/tthint966-windows.txt`). Not the exact
+/// crossing: B's slope (its shorter side over its longer one) turns the
+/// way from A's start to B's and A's own direction into two lengths in
+/// 64ths, each a rounded division, and the point is A's start plus A's
+/// direction times their ratio, rounded again. A short A so loses a
+/// good part of the answer (A two 64ths long along x against a B that
+/// climbs 4 in 9: the second length is 8/9 rounded to 1, and the point
+/// lands at 73 where the lines cross at 83.25). A B along an axis has
+/// no slope to round; lines that leave the second length at nothing
+/// are parallel, and the point is the middle of the two lines'
+/// middles, each halved rounding down.
+fn crossing(a0: Point, a1: Point, b0: Point, b1: Point) -> Point {
+    let wide = |p: Point| (p.0 as i64, p.1 as i64);
+    let ((ax, ay), (bx, by)) = (wide(a0), wide(b0));
+    let (dax, day) = (a1.0 as i64 - ax, a1.1 as i64 - ay);
+    let (dbx, dby) = (b1.0 as i64 - bx, b1.1 as i64 - by);
+    let (ex, ey) = (bx - ax, by - ay);
+    // a x b / c to the nearest, halves away from zero.
+    let ratio = |a: i64, b: i64, c: i64| {
+        let (n, d) = (a as i128 * b as i128, c as i128);
+        let q = (2 * n.abs() + d.abs()) / (2 * d.abs());
+        (if (n < 0) != (d < 0) { -q } else { q }) as i64
+    };
+    // How far along A the crossing is: `along` over `whole`.
+    let (along, whole) = if dby == 0 {
+        // B along x, or of no length. (An upright A, or one of no
+        // length, meets it at its own x.)
+        if dax == 0 {
+            return (a0.0, b0.1);
+        }
+        (-ey, -day)
+    } else if dbx == 0 {
+        if day == 0 {
+            return (b0.0, a0.1);
+        }
+        (ex, dax)
+    } else if dbx.abs() >= dby.abs() {
+        (ratio(ex, dby, dbx) - ey, ratio(dax, dby, dbx) - day)
+    } else {
+        (ex - ratio(ey, dbx, dby), dax - ratio(day, dbx, dby))
+    };
+    if whole == 0 {
+        let middle = |a: i64, b: i64| (a + b) >> 1;
+        let (ma, mb) = ((middle(ax, a1.0 as i64), middle(ay, a1.1 as i64)), (middle(bx, b1.0 as i64), middle(by, b1.1 as i64)));
+        return (middle(ma.0, mb.0) as i32, middle(ma.1, mb.1) as i32);
+    }
+    ((ax + ratio(dax, along, whole)) as i32, (ay + ratio(day, along, whole)) as i32)
 }
 
 /// A square root without the platform's (the kernel has no libm).
@@ -670,28 +717,7 @@ impl<'a> Exec<'a> {
                     let point = self.pop() as u32 as usize;
                     let (pa0, pa1) = (self.cur(self.gs.gep1, a0)?, self.cur(self.gs.gep1, a1)?);
                     let (pb0, pb1) = (self.cur(self.gs.gep0, b0)?, self.cur(self.gs.gep0, b1)?);
-                    let (dbx, dby) = (pb1.0.wrapping_sub(pb0.0), pb1.1.wrapping_sub(pb0.1));
-                    let (dax, day) = (pa1.0.wrapping_sub(pa0.0), pa1.1.wrapping_sub(pa0.1));
-                    let (dx, dy) = (pb0.0.wrapping_sub(pa0.0), pb0.1.wrapping_sub(pa0.1));
-                    let discriminant = mul_div(dax, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(day, dbx, 0x40));
-                    // Windows takes the lines for parallel where A's
-                    // direction crossed with B's unit vector (2.14, each
-                    // product to the nearest 64th) is nothing, whatever
-                    // their lengths: x4's lines (#1034's `Ik8`) are
-                    // parallel with the short one as B and cross the other
-                    // way round (`Ik0`); lines however nearly parallel
-                    // otherwise cross (`Xp`, `Xq`).
-                    let across = normalize(dbx, dby).map_or(0, |(ux, uy)| mul_fix14(dax, uy).wrapping_sub(mul_fix14(day, ux)));
-                    let at = if discriminant != 0 && across != 0 {
-                        let value = mul_div(dx, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(dy, dbx, 0x40));
-                        (pa0.0.wrapping_add(mul_div(value, dax, discriminant)), pa0.1.wrapping_add(mul_div(value, day, discriminant)))
-                    } else {
-                        // Parallel: the middle of the two lines' middles,
-                        // each halved rounding down (`Ik8`: -45.5 is -46).
-                        let middle = |a: i32, b: i32| ((a as i64 + b as i64) >> 1) as i32;
-                        let (ma, mb) = ((middle(pa0.0, pa1.0), middle(pa0.1, pa1.1)), (middle(pb0.0, pb1.0), middle(pb0.1, pb1.1)));
-                        (middle(ma.0, mb.0), middle(ma.1, mb.1))
-                    };
+                    let at = crossing(pa0, pa1, pb0, pb1);
                     let z = &mut self.zones[self.gs.gep2];
                     let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
                     *p = at;

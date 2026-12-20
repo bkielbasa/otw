@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [TrueType's ISECT on Windows is not the intersection: reading a fixed-point routine from 5835 outputs](2026-12-20-truetype-isect-on-windows.md) (#1034)
 - [Where Windows puts a TrueType twilight point, and why MIRP's cut-in ignores the zone](2026-12-20-truetype-twilight-points-on-windows.md) (#1034)
 - [Guest threads nested on one host stack: the wait that pinned everything under it, and coroutines that fixed it](2026-12-20-one-host-stack-pins-guest-threads.md) (#489)
 - [A 16-bit store and a 32-bit load: why counting instructions QEMU's way made a guest loop 2.4 times slower](2026-12-20-icount-store-forwarding.md) (#1107)

@@ -81,20 +81,14 @@ distance wins there too: the cut-in holds between zones.
 | `T`: twilight, each freedom vector, each instruction, then MDRP and MIRP (48) | n/a | 0 |
 | every other measured outline (846 glyphs of 17 fonts) | 0 wrong | 0 |
 
-## ISECT's parallel lines
+## ISECT
 
 The same round measured ISECT, which puts a point where two lines
-cross. Its crossing arithmetic is still not Windows' (the error
-depends on the first line's length and direction, not on where the
-second line's ends are), but the parallel case is now known:
-
-- Windows decides the lines are parallel when the first line's
-  direction crossed with the second line's 2.14 unit vector, each
-  product rounded to the nearest 64th, is zero. Nearly parallel lines
-  whose exact cross product is not zero can still count as parallel.
-- It then puts the point in the middle of the two lines' middles, each
-  middle halved with an arithmetic shift (rounding down), not at the
-  sum of the four ends divided by four.
+cross, and read a rule for parallel lines from it (A's direction
+crossed with B's 2.14 unit vector rounding to nothing). That rule
+fitted the round and was wrong: the next rounds found the whole
+routine, in which "parallel" is a rounded denominator of zero. See
+[TrueType's ISECT on Windows is not the intersection](2026-12-20-truetype-isect-on-windows.md).
 
 ## What to take from it
 
