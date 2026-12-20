@@ -1,0 +1,180 @@
+//! ComboBoxEx32: the extended combo box.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// Whether windows of class `name` are combo boxes (ComboBoxEx32 is one,
+/// with the extended messages on top).
+pub fn is_combo_class(name: &str) -> bool {
+    name.eq_ignore_ascii_case("ComboBox") || name.eq_ignore_ascii_case("ComboBoxEx32")
+}
+
+/// COMBOBOXEXITEM: mask, iItem, pszText, cchTextMax, iImage,
+/// iSelectedImage, iOverlay, iIndent, lParam.
+const COMBOBOXEXITEM: crate::win32::x64::Layout = crate::win32::x64::Layout::new(&[
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::P,
+    crate::win32::x64::F::P,
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::D,
+    crate::win32::x64::F::P,
+]);
+pub(super) const CBEIF_TEXT: u32 = 0x1;
+const CBEIF_LPARAM: u32 = 0x20;
+
+/// Whether notifications sent to `parent` should be the UTF-16 kind: as
+/// the program's window that gets them in the end wants (controls of the
+/// system's own, a rebar say, pass them on to their parents).
+pub fn notifies_wide(ctx: &ApiContext, parent: u32) -> bool {
+    let mut hwnd = parent;
+    for _ in 0..16 {
+        let Some((proc_va, up)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.wndproc, w.parent)) else {
+            return false;
+        };
+        if !ctx.procs.contains_key(&proc_va) {
+            return crate::win32::unicode::is_unicode_proc(ctx, proc_va);
+        }
+        hwnd = up;
+    }
+    false
+}
+
+/// Send CBEN_ENDEDITA/W (NMCBEENDEDIT: NMHDR, fChanged, iNewSelection,
+/// szText[260], iWhy) to the parent, in its character set.
+fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32) {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
+        _ => return,
+    };
+    let text = combo_text(ctx, hwnd);
+    let wide = notifies_wide(ctx, parent);
+    let x64 = memory.ptr_size() == 8;
+    let header = crate::win32::x64::NMHDR.size(x64);
+    let chars = 260u32;
+    let size = header + 8 + chars * if wide { 2 } else { 1 } + 4;
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    let code = if wide { -806i32 } else { -805i32 } as u32;
+    for (field, value) in [hwnd, id, code].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let _ = memory.write_u32(block + header, 1); // fChanged
+    let _ = memory.write_u32(block + header + 4, u32::MAX); // iNewSelection: typed
+    let mut text = text;
+    text.truncate(chars as usize - 1);
+    let at = block + header + 8;
+    if wide {
+        crate::win32::unicode::write_wide(memory, at, &crate::win32::unicode::ansi_to_wide(&text), true);
+    } else {
+        let _ = write_cstr(memory, at, &text);
+    }
+    let _ = memory.write_u32(at + chars * if wide { 2 } else { 1 }, why);
+    send(ctx, memory, parent, 0x004E, id, block);
+    user::free_scratch(ctx, block);
+}
+
+/// The extended combo box (`ComboBoxEx32`): a combo box (its own edit
+/// field, which CBEM_GETEDITCONTROL hands out) taking COMBOBOXEXITEMs.
+/// Item images are not drawn.
+pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    ensure_combo_parts(ctx, memory, hwnd, msg);
+    // (Its items are its list window's, #861.)
+    let list = list_of(ctx, hwnd);
+    let field = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
+    match msg {
+        // CBEM_GETCOMBOCONTROL: the control itself; CBEM_GETEDITCONTROL:
+        // its edit (#861).
+        0x0406 => hwnd,
+        0x0407 => edit_of(ctx, hwnd),
+        // CBEM_INSERTITEMA/W: the text, at iItem (-1: the end).
+        0x0401 | 0x040B => {
+            let wide = msg == 0x040B;
+            // (CBEM_INSERTITEMW's text whole, #677.)
+            let units = if field(memory, 0) & CBEIF_TEXT != 0 {
+                let va = field(memory, 2);
+                if va < 0x10000 || va == u32::MAX {
+                    Vec::new()
+                } else if wide {
+                    crate::win32::unicode::read_wstr(memory, va)
+                } else {
+                    crate::win32::unicode::ansi_to_wide(&read_cstr(memory, va))
+                }
+            } else {
+                Vec::new()
+            };
+            let index = field(memory, 1) as i32;
+            let data = if field(memory, 0) & CBEIF_LPARAM != 0 { field(memory, 8) } else { 0 };
+            let (text, data, wide_text) = list_item(units, data);
+            let at = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(list) else { return u32::MAX };
+                let at = if index < 0 { w.control.items.len() } else { (index as usize).min(w.control.items.len()) };
+                w.control.items.insert(at, (text, data, wide_text));
+                lb_insert_row(w, at, 0);
+                at
+            };
+            redraw(ctx, hwnd);
+            at as u32
+        }
+        // CBEM_GETITEMA/W: the text of iItem (-1: the edit field's).
+        0x0404 | 0x040D => {
+            let wide = msg == 0x040D;
+            if field(memory, 0) & CBEIF_TEXT == 0 {
+                return 1;
+            }
+            let index = field(memory, 1) as i32;
+            // (UTF-16 whole for CBEM_GETITEMW, #677.)
+            let units = if index < 0 {
+                combo_field_text(ctx, memory, hwnd).1
+            } else {
+                ctx.shared
+                    .borrow()
+                    .gui
+                    .window(list)
+                    .and_then(|w| w.control.items.get(index as usize).map(item_units))
+                    .unwrap_or_default()
+            };
+            let (va, capacity) = (field(memory, 2), field(memory, 3));
+            if va != 0 && capacity > 0 {
+                let mut units = units;
+                units.truncate(capacity as usize - 1);
+                if wide {
+                    crate::win32::unicode::write_wide(memory, va, &units, true);
+                } else {
+                    let _ = write_cstr(memory, va, &crate::win32::unicode::ansi_per_unit(&units));
+                }
+            }
+            1
+        }
+        // CBEM_SETITEMA/W, CBEM_SETIMAGELIST, CBEM_GETIMAGELIST,
+        // CBEM_SETEXSTYLE/SETEXTENDEDSTYLE, CBEM_GETEXSTYLE,
+        // CBEM_HASEDITCHANGED, CCM_SETUNICODEFORMAT, CCM_SETWINDOWTHEME:
+        // accepted (nothing before).
+        0x0405 | 0x040C => 1,
+        0x0402 | 0x0403 | 0x0408 | 0x040E | 0x0409 | 0x040A | 0x2005 | 0x200B => 0,
+        // CCM_GETUNICODEFORMAT
+        0x2006 => 1,
+        // Enter in the edit field ends editing: CBEN_ENDEDIT tells the
+        // parent the text (7-Zip goes to the path typed).
+        WM_KEYDOWN if wparam == 0x0D => {
+            combo_ex_end_edit(ctx, memory, hwnd, 2); // CBENF_RETURN
+            0
+        }
+        _ => combo_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
+    w.combo || is_combo_class(&w.class)
+}

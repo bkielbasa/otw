@@ -1,0 +1,241 @@
+//! Tests of the LISTBOX control.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use super::tests::*;
+
+/// #985: an LBS_OWNERDRAWFIXED list box asks its parent how high its
+/// rows are as it is made (WM_CREATE), as Windows Server 2022 and
+/// 2025 do (`scripts/windows-oracle/bars985.c`, run 50504366329:
+/// "WM_MEASUREITEM wParam 90: CtlType 2 CtlID 90 itemID 0 itemWidth 0
+/// itemHeight 16 itemData 0"), and keeps the answer: the MIRROR
+/// guest's "leftovers" list box answered 18 and its item 1's
+/// WM_DRAWITEM rcItem was 0 18 148 36 (runs 50496433591 and
+/// 50497192720). Left alone it stays 16; a fixed list in a combo box
+/// and a list that is not owner-drawn ask nothing.
+#[test]
+fn an_owner_drawn_fixed_list_box_asks_its_parent_for_its_row_height_as_it_is_made() {
+    let made = |style: u32, answer: u32| {
+        let ctx = ApiContext::default();
+        let mut program = DrawItems { answer, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd: 0x30,
+            parent: 0x20,
+            id: 90,
+            class: "ListBox".into(),
+            style: WS_CHILD | 0x40 | style, // LBS_HASSTRINGS
+            width: 150,
+            height: 60,
+            visible: true,
+            ..Default::default()
+        });
+        listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+        for (address, text) in [(0x1000, &b"one\0"[..]), (0x1010, b"two\0")] {
+            program.memory.write_bytes(address, text).unwrap();
+            listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, address); // LB_ADDSTRING
+        }
+        let height = listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0); // LB_GETITEMHEIGHT
+        listbox_proc(&ctx, &mut program, 0x30, 0x0198, 1, 0x2000); // LB_GETITEMRECT
+        let rect: Vec<i32> = (0..4).map(|i| program.memory.read_u32(0x2000 + i * 4).unwrap() as i32).collect();
+        (program.measured, height, rect)
+    };
+    let asked = (90, [ODT_LISTBOX, 90, 0, 0, 16, 0]);
+    assert_eq!(made(LBS_OWNERDRAWFIXED, 18), (vec![asked], 18, vec![0, 18, 150, 36]));
+    assert_eq!(made(LBS_OWNERDRAWFIXED, 0), (vec![asked], 16, vec![0, 16, 150, 32]), "left alone");
+    assert_eq!(made(0, 18), (vec![], 16, vec![0, 16, 150, 32]), "not owner-drawn");
+    assert_eq!(made(LBS_OWNERDRAWFIXED | LBS_COMBOBOX, 18).0, vec![], "a combo box's list");
+    // #1008 (bars985.c, run 50504366329; #997 made it so): an
+    // LBS_OWNERDRAWVARIABLE list asks nothing as it is made and asks
+    // for each item as it is added (item 0, then 1, height 16; its
+    // width and data are whatever the caller had there), keeping each
+    // answer: "LB_GETITEMHEIGHT 0: 18; LB_GETITEMRECT 1: 0 18 148 36".
+    let (asked, height, rect) = made(LBS_OWNERDRAWVARIABLE, 18);
+    assert_eq!(asked.iter().map(|(w, f)| (*w, f[0], f[1], f[2], f[4])).collect::<Vec<_>>(), [(90, ODT_LISTBOX, 90, 0, 16), (90, ODT_LISTBOX, 90, 1, 16)]);
+    assert_eq!((height, rect), (18, vec![0, 18, 150, 36]));
+}
+
+#[test]
+fn an_owner_drawn_list_box_has_its_parent_draw_each_item_that_shows() {
+    // WinForms' ListBox with DrawMode.OwnerDrawFixed and ItemHeight 20
+    // (LB_SETITEMHEIGHT): a WM_DRAWITEM for each item, in its row, with
+    // its state and data; the list draws no text of its own (#171).
+    let ctx = ApiContext::default();
+    let mut program = DrawItems::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+        hwnd: 0x30,
+        parent: 0x20,
+        id: 7,
+        class: "ListBox".into(),
+        style: WS_CHILD | LBS_OWNERDRAWFIXED | 0x40, // LBS_HASSTRINGS
+        width: 100,
+        height: 50,
+        visible: true,
+        ..Default::default()
+    });
+    listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), u32::MAX, "LB_GETCURSEL: a new list has no selection");
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), 16, "no font: the System font's cell (#549)");
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A0, 0, 20), 0, "LB_SETITEMHEIGHT");
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), 20);
+    for (address, text) in [(0x1000, &b"Red\0"[..]), (0x1010, b"Green\0"), (0x1020, b"Blue\0")] {
+        program.memory.write_bytes(address, text).unwrap();
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, address); // LB_ADDSTRING
+    }
+    listbox_proc(&ctx, &mut program, 0x30, 0x019A, 1, 0x55); // LB_SETITEMDATA
+    listbox_proc(&ctx, &mut program, 0x30, 0x0186, 1, 0); // LB_SETCURSEL
+    ctx.shared.borrow_mut().gui.focus_hwnd = 0x30;
+    let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
+    listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
+    // 50 pixels show the first three rows (the third in part).
+    assert_eq!(
+        program.drawn,
+        [
+            ([ODT_LISTBOX, 7, 0, ODA_DRAWENTIRE, 0], (0, 0, 100, 20), 0),
+            ([ODT_LISTBOX, 7, 1, ODA_DRAWENTIRE, ODS_SELECTED | ODS_FOCUS], (0, 20, 100, 40), 0x55),
+            ([ODT_LISTBOX, 7, 2, ODA_DRAWENTIRE, 0], (0, 40, 100, 60), 0),
+        ]
+    );
+    // A click in the second row of 20 pixels picks the second item.
+    listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, 25 << 16 | 5);
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), 1);
+}
+
+/// LBS_EXTENDEDSEL (#740: the file dialog's list with
+/// OFN_ALLOWMULTISELECT): a click selects one item, Ctrl+click adds
+/// or removes one, Shift+click the items from the anchor; LB_SETSEL,
+/// LB_GETSEL, LB_GETSELCOUNT, LB_GETSELITEMS and LB_SELITEMRANGE(EX)
+/// as Windows has them. LBS_MULTIPLESEL: a click toggles. Items
+/// inserted or deleted keep the selection on the same items.
+#[test]
+fn a_list_box_selects_several_items_with_ctrl_and_shift() {
+    let ctx = ApiContext::default();
+    let mut program = DrawItems::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+        hwnd: 0x30,
+        parent: 0x20,
+        class: "ListBox".into(),
+        style: WS_CHILD | LBS_EXTENDEDSEL | 0x40,
+        width: 100,
+        height: 200,
+        visible: true,
+        ..Default::default()
+    });
+    listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+    listbox_proc(&ctx, &mut program, 0x30, 0x01A0, 0, 20);
+    for (i, text) in [&b"a\0"[..], b"b\0", b"c\0", b"d\0", b"e\0"].iter().enumerate() {
+        program.memory.write_bytes(0x1000 + i as u32 * 16, text).unwrap();
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000 + i as u32 * 16);
+    }
+    let row = |i: u32| (i * 20 + 5) << 16 | 5;
+    let selected = |program: &mut DrawItems| {
+        let count = listbox_proc(&ctx, program, 0x30, 0x0190, 0, 0);
+        let got = listbox_proc(&ctx, program, 0x30, 0x0191, 10, 0x2000);
+        assert_eq!(count, got);
+        (0..got).map(|i| program.memory.read_u32(0x2000 + i * 4).unwrap()).collect::<Vec<u32>>()
+    };
+    listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, row(1));
+    assert_eq!(selected(&mut program), [1]);
+    listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x8, row(3)); // MK_CONTROL
+    assert_eq!(selected(&mut program), [1, 3]);
+    listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x4, row(4)); // MK_SHIFT: from the anchor (3)
+    assert_eq!(selected(&mut program), [3, 4]);
+    listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0x8, row(4));
+    assert_eq!(selected(&mut program), [3]);
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0187, 3, 0), 1, "LB_GETSEL");
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x019F, 0, 0), 4, "LB_GETCARETINDEX: the last clicked");
+    listbox_proc(&ctx, &mut program, 0x30, 0x0185, 1, u32::MAX); // LB_SETSEL every item
+    assert_eq!(selected(&mut program), [0, 1, 2, 3, 4]);
+    listbox_proc(&ctx, &mut program, 0x30, 0x019B, 0, 3 << 16 | 1); // LB_SELITEMRANGE off 1..=3
+    assert_eq!(selected(&mut program), [0, 4]);
+    listbox_proc(&ctx, &mut program, 0x30, 0x0183, 2, 1); // LB_SELITEMRANGEEX backwards: off
+    listbox_proc(&ctx, &mut program, 0x30, 0x0183, 1, 2); // on
+    assert_eq!(selected(&mut program), [0, 1, 2, 4]);
+    listbox_proc(&ctx, &mut program, 0x30, 0x0182, 1, 0); // LB_DELETESTRING b
+    assert_eq!(selected(&mut program), [0, 1, 3], "c and e moved up");
+    program.memory.write_bytes(0x1100, b"z\0").unwrap();
+    listbox_proc(&ctx, &mut program, 0x30, 0x0181, 0, 0x1100); // LB_INSERTSTRING at 0
+    assert_eq!(selected(&mut program), [1, 2, 4]);
+    listbox_proc(&ctx, &mut program, 0x30, 0x0184, 0, 0); // LB_RESETCONTENT
+    assert_eq!(selected(&mut program), Vec::<u32>::new());
+
+    // LBS_MULTIPLESEL: each click toggles its item.
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(0x30) {
+        w.style = WS_CHILD | LBS_MULTIPLESEL | 0x40;
+    }
+    for (i, text) in [&b"a\0"[..], b"b\0", b"c\0"].iter().enumerate() {
+        program.memory.write_bytes(0x1000 + i as u32 * 16, text).unwrap();
+        listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, 0x1000 + i as u32 * 16);
+    }
+    for i in [0, 2, 0] {
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, row(i));
+    }
+    assert_eq!(selected(&mut program), [2]);
+    // A list of one selection has none of these.
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(0x30) {
+        w.style = WS_CHILD | 0x40;
+    }
+    assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0191, 10, 0x2000), u32::MAX);
+}
+
+#[test]
+fn a_list_box_shows_its_scroll_bar_only_while_its_items_do_not_fit() {
+    // Windows hides a list box's WS_VSCROLL bar while every item shows
+    // (WinForms makes every ListBox with WS_VSCROLL, #171);
+    // LBS_DISABLENOSCROLL keeps it.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 500, height: 400, ..Default::default() });
+    for (hwnd, style) in [(0x30, 0), (0x31, LBS_DISABLENOSCROLL)] {
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd,
+            parent: 0x20,
+            class: "ListBox".into(),
+            style: WS_CHILD | user::WS_VSCROLL | 0x40 | style,
+            width: 100,
+            // Three rows of the System font's 16 pixels (no font, #549).
+            height: 3 * 16,
+            visible: true,
+            ..Default::default()
+        });
+        listbox_proc(&ctx, &mut memory, hwnd, WM_CREATE, 0, 0);
+    }
+    let shows = |ctx: &ApiContext, hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().style & user::WS_VSCROLL != 0;
+    assert!(!shows(&ctx, 0x30), "no items: no bar");
+    assert!(shows(&ctx, 0x31), "LBS_DISABLENOSCROLL");
+    memory.write_bytes(0x1000, b"item\0").unwrap();
+    for _ in 0..3 {
+        listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000);
+    }
+    assert!(!shows(&ctx, 0x30), "three items fit");
+    listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000);
+    assert!(shows(&ctx, 0x30), "a fourth does not");
+    assert_eq!(ctx.shared.borrow().gui.window(0x30).unwrap().scroll[1].1, 3, "the bar's range: the items");
+    listbox_proc(&ctx, &mut memory, 0x30, 0x0184, 0, 0); // LB_RESETCONTENT
+    assert!(!shows(&ctx, 0x30));
+}
+
+/// #700: a sorted list box (LBS_SORT) puts each LB_ADDSTRING where
+/// Windows' does, in CompareStringW(NORM_IGNORECASE)'s order: symbols
+/// before letters, "a" before "B", an accented letter beside its
+/// letter, hyphens counting last; after the items equal to it.
+#[test]
+fn a_sorted_list_box_sorts_as_compare_string() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::default();
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "ListBox".into(), style: WS_CHILD | 0x2 | 0x40, width: 100, height: 100, visible: true, ..Default::default() });
+    let added: [&[u8]; 11] = [b"file2", b"B", b"\xC9cole", b"_a", b"co-op", b"a", b"coop", b"file10", b"Ecole", b"egg", b"A"];
+    for text in added {
+        memory.write_bytes(0x1000, &[text, b"\0"].concat()).unwrap();
+        listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000); // LB_ADDSTRING
+    }
+    let items: Vec<Vec<u8>> = ctx.shared.borrow().gui.window(0x30).unwrap().control.items.iter().map(|(t, _, _)| t.clone()).collect();
+    let expected: [&[u8]; 11] = [b"_a", b"a", b"A", b"B", b"coop", b"co-op", b"Ecole", b"\xC9cole", b"egg", b"file10", b"file2"];
+    assert_eq!(items, expected.map(<[u8]>::to_vec));
+}

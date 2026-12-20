@@ -1,0 +1,1000 @@
+//! The LISTBOX class.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── List box ─────────────────────────────────────────────────────────────
+
+pub(super) const LB_ITEM_HEIGHT: i32 = 14;
+pub(super) const LBS_OWNERDRAWFIXED: u32 = 0x10;
+pub(super) const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
+pub(super) const LBS_DISABLENOSCROLL: u32 = 0x1000;
+pub(super) const ODT_LISTBOX: u32 = 2;
+pub(super) const ODT_COMBOBOX: u32 = 3;
+pub(super) const ODA_DRAWENTIRE: u32 = 1;
+pub(super) const ODS_SELECTED: u32 = 0x1;
+pub(super) const ODS_FOCUS: u32 = 0x10;
+
+/// A list box's item height: what LB_SETITEMHEIGHT gave, else the font's
+/// (a list box with no font is in the System font, 16 pixels, #549).
+fn lb_item_height(window: &crate::win32::GuestWindow) -> i32 {
+    if window.control.item_height > 0 {
+        window.control.item_height
+    } else if window.font == 0 {
+        LB_ITEM_HEIGHT.max(gfx::system_face().height)
+    } else {
+        LB_ITEM_HEIGHT
+    }
+}
+
+/// Whether a list box's items each have their own height
+/// (LBS_OWNERDRAWVARIABLE, #997).
+fn lb_variable(window: &crate::win32::GuestWindow) -> bool {
+    window.style & LBS_OWNERDRAWVARIABLE != 0
+}
+
+/// The height of a list box's item `index`: its own in a variable
+/// owner-drawn list (#997), else the list's.
+fn lb_row_height(window: &crate::win32::GuestWindow, index: i32) -> i32 {
+    let own = if lb_variable(window) && index >= 0 { window.control.row_heights.get(index as usize).copied().unwrap_or(0) } else { 0 };
+    if own > 0 { own } else { lb_item_height(window) }
+}
+
+/// Where item `index`'s row starts in a list box's client area: under
+/// the rows from its top item (above them for an item above it,
+/// negative). Windows (#997, user940.c `994`, run 50504955567): a
+/// variable list's rows 10, 16, 16, 22 and 28 high are at 0, 10, 26, 42
+/// and 64; scrolled to item 3, item 1 is at -32.
+fn lb_row_top(window: &crate::win32::GuestWindow, index: i32) -> i32 {
+    let top = window.control.top;
+    if !lb_variable(window) {
+        return (index - top) * lb_item_height(window);
+    }
+    if index >= top {
+        (top..index).map(|i| lb_row_height(window, i)).sum()
+    } else {
+        -(index..top).map(|i| lb_row_height(window, i)).sum::<i32>()
+    }
+}
+
+/// How many rows a list box shows whole from its top item (at least
+/// one).
+fn lb_rows_shown(window: &crate::win32::GuestWindow) -> i32 {
+    let (_, ch) = client_size(window);
+    if !lb_variable(window) {
+        return (ch / lb_item_height(window).max(1)).max(1);
+    }
+    let mut bottom = 0;
+    let mut rows = 0;
+    for index in window.control.top.max(0)..window.control.items.len() as i32 {
+        bottom += lb_row_height(window, index);
+        if bottom > ch {
+            break;
+        }
+        rows += 1;
+    }
+    rows.max(1)
+}
+
+/// The top item a list box may scroll to and still be full: the count
+/// less the rows that fit, a variable list's first item from which the
+/// rest fit (#997: items 3 and 4, 22 and 28 high, fill a list 50 high).
+fn lb_last_top(window: &crate::win32::GuestWindow) -> i32 {
+    let count = window.control.items.len() as i32;
+    let (_, ch) = client_size(window);
+    if !lb_variable(window) {
+        return (count - (ch / lb_item_height(window)).max(1)).max(0);
+    }
+    let mut room = ch;
+    let mut first = count;
+    while first > 0 && room - lb_row_height(window, first - 1) >= 0 {
+        room -= lb_row_height(window, first - 1);
+        first -= 1;
+    }
+    first.min(count - 1).max(0)
+}
+
+/// A variable list's item `index` added `height` high (none: the
+/// list's), its later rows moved down a place.
+pub(super) fn lb_insert_row(window: &mut crate::win32::GuestWindow, index: usize, height: i32) {
+    if !lb_variable(window) {
+        return;
+    }
+    let heights = &mut window.control.row_heights;
+    if heights.len() < index {
+        heights.resize(index, 0);
+    }
+    heights.insert(index, height);
+}
+
+/// LB_ITEMFROMPOINT's item under `y` of the client area (-1: under the
+/// last item, 0 above the first): Windows' walk down the rows from the
+/// top item, a variable list's by each row's height.
+pub(super) fn lb_item_from_point(window: &crate::win32::GuestWindow, y: i32) -> i32 {
+    let count = window.control.items.len() as i32;
+    if count == 0 {
+        return -1;
+    }
+    let mut index = window.control.top;
+    if lb_variable(window) {
+        let mut pos = 0;
+        if y >= 0 {
+            while index < count {
+                pos += lb_row_height(window, index);
+                if pos > y {
+                    break;
+                }
+                index += 1;
+            }
+        } else {
+            while index > 0 {
+                index -= 1;
+                pos -= lb_row_height(window, index);
+                if pos <= y {
+                    break;
+                }
+            }
+        }
+    } else {
+        index += y.div_euclid(lb_item_height(window).max(1));
+    }
+    if index < 0 {
+        0
+    } else if index >= count {
+        -1
+    } else {
+        index
+    }
+}
+
+/// WM_MEASUREITEM for a variable owner-drawn list's new item `index`:
+/// the list's parent is asked (ODT_LISTBOX, the list's id), a combo
+/// box's list's the combo's parent (ODT_COMBOBOX, the combo's id, its
+/// width), with the height of the font's row whatever the others were
+/// given (#997, run 50504955567); the height it leaves.
+fn lb_measure(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, data: u32) -> i32 {
+    let Some((combo, parent, id, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.control.combo_of, w.parent, w.id, client_size(w).0, lb_item_height(w))) else { return 0 };
+    if combo != 0 {
+        let font_row = combo_font_row_height(ctx, combo);
+        return combo_measure(ctx, memory, combo, index, font_row, data);
+    }
+    let at = user::scratch(ctx, 32);
+    if at == 0 || parent == 0 {
+        user::free_scratch(ctx, at);
+        return height;
+    }
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
+    for (field, value) in [ODT_LISTBOX, id, index as u32, width as u32, height as u32, data].into_iter().enumerate() {
+        view.set(memory, field, value);
+    }
+    send(ctx, memory, parent, WM_MEASUREITEM, id, at);
+    let answered = view.get32(memory, 4) as i32;
+    user::free_scratch(ctx, at);
+    answered
+}
+
+/// An LBS_OWNERDRAWFIXED list box (not a combo box's list) asks its
+/// parent how high its rows are as it is made, and keeps the answer
+/// whatever font it is given after. Windows Server 2022 and 2025 (#985;
+/// `scripts/windows-oracle/bars985.c`, run 50504366329): WM_MEASUREITEM
+/// with wParam the id, CtlType ODT_LISTBOX, CtlID the id, itemID 0 (2022
+/// leaves something else there), itemWidth 0, itemHeight the row's
+/// height it would have (16, the System font's) and itemData 0, before
+/// CreateWindowEx returns; an answer of 18 puts item 1 at 18..36, one
+/// left alone keeps 16. (An LBS_OWNERDRAWVARIABLE one asks of each item
+/// as it is added instead: not done here.)
+fn list_measure_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some((parent, id, height)) = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) == LBS_OWNERDRAWFIXED && w.style & LBS_COMBOBOX == 0 && w.control.combo_of == 0).map(|w| (w.parent, w.id, lb_item_height(w))) else {
+        return;
+    };
+    let at = user::scratch(ctx, 32);
+    if at == 0 || parent == 0 {
+        user::free_scratch(ctx, at);
+        return;
+    }
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MEASUREITEMSTRUCT, at);
+    for (index, value) in [ODT_LISTBOX, id, 0, 0, height as u32, 0].into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+    send(ctx, memory, parent, WM_MEASUREITEM, id, at);
+    let answered = view.get32(memory, 4) as i32;
+    user::free_scratch(ctx, at);
+    if (1..=255).contains(&answered) {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.item_height = answered;
+        }
+    }
+}
+
+/// A list box made with WS_VSCROLL shows its scroll bar only while its
+/// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
+/// bar's range is the items, its page the rows that show.
+pub(super) fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let (show, range) = {
+        let shared = ctx.shared.borrow();
+        let Some(w) = shared.gui.window(hwnd) else { return };
+        if !w.control.wants_vscroll {
+            return;
+        }
+        let (_, ch) = client_size(w);
+        let height = lb_item_height(w);
+        let count = w.control.items.len() as i32;
+        // (A combo's list of no row has no scroll bar, whatever it
+        // holds: #938, run 50496517569.)
+        let rowless = w.control.combo_of != 0 && ch < height;
+        let visible = lb_rows_shown(w);
+        (!rowless && (count > visible || w.style & LBS_DISABLENOSCROLL != 0), (0, (count - 1).max(0), w.control.top, visible as u32))
+    };
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.scroll[1] = range;
+    }
+    user::show_scroll_bar(ctx, memory, hwnd, 1, show);
+}
+
+/// Owner-drawn list boxes (LBS_OWNERDRAWFIXED/VARIABLE): the parent draws
+/// each item that shows through WM_DRAWITEM, the list only its
+/// background. WinForms' `DrawMode.OwnerDrawFixed` list (#171).
+pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32) {
+    let (cw, ch) = client_size(window);
+    let focused = ctx.shared.borrow().gui.focus_hwnd == window.hwnd;
+    // (A combo box's list: the combo's parent draws the combo's items,
+    // ODT_COMBOBOX, #861.)
+    let (to, kind, id, item) = match ctx.shared.borrow().gui.window(window.control.combo_of) {
+        Some(combo) if window.control.combo_of != 0 => (combo.parent, ODT_COMBOBOX, combo.id, combo.hwnd),
+        _ => (window.parent, ODT_LISTBOX, window.id, window.hwnd),
+    };
+    for (index, (_, data, _)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
+        let y = lb_row_top(window, index as i32);
+        let height = lb_row_height(window, index as i32);
+        if y >= ch {
+            break;
+        }
+        let selected = index as i32 == window.control.selected;
+        let state = if selected { ODS_SELECTED | if focused { ODS_FOCUS } else { 0 } } else { 0 };
+        send_draw_item_at(
+            ctx,
+            memory,
+            to,
+            [kind, id, index as u32, ODA_DRAWENTIRE, state, item, hdc],
+            Rect::new(0, y, cw, y + height),
+            *data,
+        );
+    }
+}
+
+pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
+    let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
+        return;
+    };
+    let (cw, ch) = client_size(&window);
+    select_font(ctx, hwnd, hdc);
+    let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let face = control_face(ctx, hwnd);
+    let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
+    let height = lb_item_height(&window);
+    let multi = lb_multi(&window);
+    let truetype = control_truetype(ctx, hwnd);
+    // The items a TrueType font draws once the rows are: (top, text,
+    // colour); UTF-16, a Unicode program's whole (#677).
+    let mut labels: Vec<(i32, Vec<u16>, gfx::Rgb)> = Vec::new();
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let device = dctx.rect(0, 0, cw, ch);
+        target.fill_rect(
+            device,
+            &fill,
+            gfx::R2_COPYPEN,
+            dctx.brush_origin(),
+            dctx.mono,
+        );
+        if owner_drawn {
+            return;
+        }
+        for (index, item) in window
+            .control
+            .items
+            .iter()
+            .enumerate()
+            .skip(window.control.top.max(0) as usize)
+        {
+            let text = &item.0;
+            let y = (index as i32 - window.control.top) * height;
+            if y > ch {
+                break;
+            }
+            let (sx, sy) = dctx.pt(0, y);
+            let caret = index as i32 == window.control.selected;
+            let selected = if multi { window.control.marked.contains(&index) } else { caret };
+            if selected {
+                target.fill_rect(
+                    Rect::new(sx, sy, sx + cw, sy + height),
+                    &gfx::Fill::Solid(sys_color(13)),
+                    gfx::R2_COPYPEN,
+                    (0, 0),
+                    dctx.mono,
+                );
+            }
+            let color = if selected { sys_color(14) } else { sys_color(8) };
+            if truetype {
+                labels.push((y, item_units(item), color));
+            } else {
+                gfx::draw_text(target, face, sx + 2, sy, text, color, false);
+            }
+            if caret && (selected || multi) && focused {
+                let mut painter = Painter {
+                    surface: target.surface,
+                    clip: target.clip.clone(),
+                    ox: 0,
+                    oy: 0,
+                    mirror: None,
+                };
+                focus_rect(
+                    &mut painter,
+                    Rect::new(sx, sy, sx + cw, sy + height),
+                );
+            }
+        }
+    });
+    // An item is TextOut's line; with LBS_USETABSTOPS it is
+    // TabbedTextOut's, which is DrawText's (kerned): Windows, #866.
+    let tabbed = window.style & 0x80 != 0;
+    for (y, units, color) in labels {
+        if tabbed {
+            gdi::draw_text_line(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color), None);
+        } else {
+            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color));
+        }
+    }
+    if owner_drawn {
+        listbox_paint_owner_drawn(ctx, memory, &window, hdc);
+    }
+}
+
+/// A list item's text as UTF-16 (#677): what it was given whole, else
+/// its ANSI text through the code page.
+pub(crate) fn item_units(item: &(Vec<u8>, u32, Vec<u16>)) -> Vec<u16> {
+    if !item.2.is_empty() && item.2.len() == item.0.len() {
+        item.2.clone()
+    } else {
+        crate::win32::unicode::ansi_to_wide(&item.0)
+    }
+}
+
+/// A list item made of `units` (the text it was given): its ANSI text, a
+/// byte a unit, and the UTF-16 text when that says more (#677).
+pub(crate) fn list_item(units: Vec<u16>, data: u32) -> (Vec<u8>, u32, Vec<u16>) {
+    let ansi = crate::win32::unicode::ansi_per_unit(&units);
+    let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
+    (ansi, data, wide)
+}
+
+/// LB_FINDSTRING(EXACT) and its CB_ forms: the first item from after
+/// `start` (round to it) that is `text` or starts with it, ignoring the
+/// case of ASCII letters; compared as UTF-16, so a Unicode program's
+/// Polish items are told apart (#677).
+fn find_item(items: &[(Vec<u8>, u32, Vec<u16>)], start: i32, text: &[u16], exact: bool) -> i32 {
+    let lower = |units: &[u16]| -> Vec<u16> { units.iter().map(|&u| if u < 0x80 { u16::from((u as u8).to_ascii_lowercase()) } else { u }).collect() };
+    let text = lower(text);
+    let n = items.len();
+    for offset in 0..n {
+        let index = ((start + 1).max(0) as usize + offset) % n;
+        let item = lower(&item_units(&items[index]));
+        if (exact && item == text) || (!exact && item.starts_with(&text)) {
+            return index as i32;
+        }
+    }
+    -1
+}
+
+/// Shared list operations for LB_* and CB_* messages. `base` maps the
+/// message to its list-box equivalent.
+pub(super) fn list_message(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    lb_msg: u32,
+    wparam: u32,
+    lparam: u32,
+    has_strings: bool,
+) -> Option<u32> {
+    let err = u32::MAX;
+    // (A W caller's text whole, #677.)
+    let read_item = |memory: &mut dyn GuestMemory| {
+        if has_strings {
+            crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam))
+        } else {
+            Vec::new()
+        }
+    };
+    Some(match lb_msg {
+        0x0180 | 0x0181 => {
+            let (text, data, wide) = list_item(read_item(memory), if has_strings { 0 } else { lparam });
+            // (LBS_SORT: a combo box's list has it for CBS_SORT, #861.)
+            let sorted = window_style(ctx, hwnd) & 0x2 != 0 && lb_msg == 0x0180;
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd)?;
+            let index = if lb_msg == 0x0181 && wparam as i32 >= 0 {
+                (wparam as usize).min(w.control.items.len())
+            } else if sorted {
+                // After the items that sort before it or with it, as
+                // CompareStringW(NORM_IGNORECASE) orders them (Windows'
+                // list box; "a" before "B", "É" with "E", #700), on the
+                // item's whole UTF-16 text (#677).
+                let units = |t: &[u8], wide: &[u16]| if wide.is_empty() { crate::win32::unicode::ansi_to_wide(t) } else { wide.to_vec() };
+                let key = |u: Vec<u16>| crate::win32::collate::nls::sort_key(&u, crate::win32::collate::nls::NORM_IGNORECASE);
+                let new = key(units(&text, &wide));
+                w.control.items.iter().position(|(t, _, u)| key(units(t, u)) > new).unwrap_or(w.control.items.len())
+            } else {
+                w.control.items.len()
+            };
+            w.control.items.insert(index, (text, data, wide));
+            lb_insert_row(w, index, 0);
+            for marked in w.control.marked.iter_mut().filter(|m| **m >= index) {
+                *marked += 1;
+            }
+            let variable = lb_variable(w);
+            drop(shared);
+            // A variable owner-drawn list asks how high the item is
+            // (#997: as it is added, by its place in the list).
+            if variable {
+                let height = lb_measure(ctx, memory, hwnd, index as i32, lparam);
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    if let Some(row) = w.control.row_heights.get_mut(index) {
+                        *row = height;
+                    }
+                }
+            }
+            redraw(ctx, hwnd);
+            index as u32
+        }
+        0x0182 => {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd)?;
+            if (wparam as usize) < w.control.items.len() {
+                w.control.items.remove(wparam as usize);
+                if (wparam as usize) < w.control.row_heights.len() {
+                    w.control.row_heights.remove(wparam as usize);
+                }
+                if w.control.selected >= w.control.items.len() as i32 {
+                    w.control.selected = -1;
+                }
+                let gone = wparam as usize;
+                w.control.marked.retain(|&m| m != gone);
+                for marked in w.control.marked.iter_mut().filter(|m| **m > gone) {
+                    *marked -= 1;
+                }
+                let n = w.control.items.len() as u32;
+                drop(shared);
+                redraw(ctx, hwnd);
+                n
+            } else {
+                err
+            }
+        }
+        0x0184 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.items.clear();
+                w.control.row_heights.clear();
+                w.control.selected = -1;
+                w.control.caret_item = 0;
+                w.control.marked.clear();
+                w.control.top = 0;
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_SETCURSEL: a list of several selected answers LB_ERR and
+        // changes nothing (#939, scripts/windows-oracle/user940.c, run
+        // 50496517569).
+        0x0186 if ctx.shared.borrow().gui.window(hwnd).is_some_and(lb_multi) => err,
+        0x0186 => lb_select(ctx, hwnd, wparam as i32)?,
+        // LB_SETSEL (select?, index; -1: every item): a list of several
+        // selected items marks or unmarks it.
+        0x0185 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                let count = w.control.items.len();
+                if lb_multi(w) {
+                    let range = if lparam as i32 == -1 { 0..count } else { (lparam as usize).min(count)..(lparam as usize + 1).min(count) };
+                    if range.is_empty() {
+                        return Some(err);
+                    }
+                    mark_items(w, range, wparam != 0);
+                    if lparam as i32 != -1 {
+                        w.control.selected = lparam as i32;
+                    }
+                } else {
+                    // (A single-selection list: LB_ERR, nothing changes,
+                    // #939, run 50496517569.)
+                    return Some(err);
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        0x0187 => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| if lb_multi(w) { u32::from(w.control.marked.contains(&(wparam as usize))) } else { (w.control.selected == wparam as i32) as u32 })?,
+        // LB_GETSELITEMS (room, int array): the selected items in order.
+        0x0191 => {
+            let marked = ctx.shared.borrow().gui.window(hwnd).filter(|w| lb_multi(w)).map(|w| w.control.marked.clone());
+            match marked {
+                Some(mut marked) => {
+                    marked.sort_unstable();
+                    marked.truncate(wparam as usize);
+                    for (i, &item) in marked.iter().enumerate() {
+                        let _ = memory.write_u32(lparam + i as u32 * 4, item as u32);
+                    }
+                    marked.len() as u32
+                }
+                None => err,
+            }
+        }
+        // LB_SELITEMRANGE (select?, first | last << 16) and
+        // LB_SELITEMRANGEEX (first, last; last before first unmarks).
+        0x019B | 0x0183 => {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd)?;
+            if !lb_multi(w) {
+                return Some(err);
+            }
+            let (select, first, last) = if lb_msg == 0x019B {
+                (wparam != 0, lparam & 0xFFFF, lparam >> 16)
+            } else {
+                (wparam <= lparam, wparam.min(lparam), wparam.max(lparam))
+            };
+            let count = w.control.items.len();
+            mark_items(w, (first as usize).min(count)..(last as usize + 1).min(count), select);
+            drop(shared);
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_GETCARETINDEX, LB_SETCARETINDEX (#939: Windows Server 2022
+        // and 2025, scripts/windows-oracle/combo861.c, run 50479193008,
+        // and user940.c, run 50496517569). A list of several selected
+        // moves its caret (LB_GETCURSEL says it too). A single-selection
+        // one, a combo box's list too, moves it only while nothing is
+        // selected (the combo sends it after LB_SETCURSEL -1 as its edit
+        // is typed in, #861); with an item selected, which is the caret,
+        // it answers LB_ERR and changes nothing.
+        0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_caret(w) as u32)?,
+        0x019E => {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let w = shared.gui.window_mut(hwnd)?;
+                if wparam as usize >= w.control.items.len() || (!lb_multi(w) && w.control.selected >= 0) {
+                    return Some(err);
+                }
+                if lb_multi(w) {
+                    w.control.selected = wparam as i32;
+                } else {
+                    w.control.caret_item = wparam as i32;
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_GETCURSEL: a list of several selected says its caret.
+        0x0188 => ctx.shared.borrow().gui.window(hwnd).map(|w| if lb_multi(w) { lb_caret(w) as u32 } else { w.control.selected as u32 })?,
+        0x0189 => {
+            let text = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .and_then(|w| w.control.items.get(wparam as usize).cloned());
+            match text {
+                Some(item) => {
+                    let (text, data) = (&item.0, item.1);
+                    if has_strings {
+                        let _ = write_cstr(memory, lparam, text);
+                        // (The UTF-16 text for a W caller, #677.)
+                        crate::win32::unicode::wide_reply(ctx, text, &item_units(&item));
+                        text.len() as u32
+                    } else {
+                        let _ = memory.write_u32(lparam, data);
+                        4
+                    }
+                }
+                None => err,
+            }
+        }
+        0x018A => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .and_then(|w| {
+                w.control
+                    .items
+                    .get(wparam as usize)
+                    .map(|(t, _, _)| t.len() as u32)
+            })
+            .unwrap_or(err),
+        0x018B => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.control.items.len() as u32)?,
+        0x018C | 0x018F | 0x01A2 => {
+            let text = crate::win32::unicode::text_units(ctx, &read_cstr(memory, lparam));
+            let items = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| w.control.items.clone())?;
+            let found = find_item(&items, wparam as i32, &text, lb_msg == 0x01A2);
+            if lb_msg == 0x018C && found >= 0 {
+                list_message(ctx, memory, hwnd, 0x0186, found as u32, 0, has_strings);
+            }
+            if found < 0 {
+                err
+            } else {
+                found as u32
+            }
+        }
+        0x018E => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.control.top as u32)?,
+        0x0197 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.top = wparam as i32;
+                if w.control.combo_of != 0 {
+                    // (A combo box sends it with each selection: its
+                    // list scrolls no further than its last rows, #861.)
+                    w.control.top = w.control.top.min(lb_last_top(w)).max(0);
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        0x0190 => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| if lb_multi(w) { w.control.marked.len() as u32 } else { (w.control.selected >= 0) as u32 })?,
+        0x0199 => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .and_then(|w| w.control.items.get(wparam as usize).map(|(_, d, _)| *d))
+            .unwrap_or(err),
+        0x019A => {
+            let mut shared = ctx.shared.borrow_mut();
+            let w = shared.gui.window_mut(hwnd)?;
+            match w.control.items.get_mut(wparam as usize) {
+                Some(item) => {
+                    item.1 = lparam;
+                    0
+                }
+                None => err,
+            }
+        }
+        // LB_GETITEMHEIGHT: a variable list's item's own (LB_ERR past
+        // its items), #997.
+        0x01A1 => ctx.shared.borrow().gui.window(hwnd).map(|w| if lb_variable(w) && wparam as usize >= w.control.items.len() { err } else { lb_row_height(w, wparam as i32) as u32 })?,
+        // LB_GETITEMRECT: the item's row across the client area (#859:
+        // 0 0 129 16 for the first of a list 129 wide inside its bar;
+        // run 50364178613).
+        0x0198 => {
+            let rect = {
+                let shared = ctx.shared.borrow();
+                let w = shared.gui.window(hwnd)?;
+                if wparam as usize >= w.control.items.len() {
+                    return Some(err);
+                }
+                let top = lb_row_top(w, wparam as i32);
+                Rect::new(0, top, client_size(w).0, top + lb_row_height(w, wparam as i32))
+            };
+            if lparam != 0 {
+                let _ = gdi::write_rect(memory, lparam, rect);
+            }
+            1
+        }
+        // LB_SETITEMHEIGHT: (index, height); a fixed-height list's items
+        // are all that high.
+        0x01A0 => {
+            let height = (lparam & 0xFFFF) as i32;
+            if !(1..=255).contains(&height) {
+                return Some(err);
+            }
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                // (A variable list's item alone, #997.)
+                if lb_variable(w) {
+                    let Some(row) = w.control.row_heights.get_mut(wparam as usize).filter(|_| (wparam as usize) < w.control.items.len()) else {
+                        return Some(err);
+                    };
+                    *row = height;
+                } else {
+                    w.control.item_height = height;
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        // LB_ITEMFROMPOINT: the item under the point of the client area,
+        // HIWORD 1 for a point outside it (taken as the nearest point
+        // inside) or under the last item (#997, run 50504955567).
+        0x01A9 => {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(hwnd)?;
+            let (cw, ch) = client_size(w);
+            let (x, y) = (lo(lparam), hi(lparam));
+            let outside = x < 0 || y < 0 || x >= cw || y >= ch;
+            let index = lb_item_from_point(w, y.clamp(0, (ch - 1).max(0)));
+            if outside {
+                (index as u32 & 0xFFFF) | 0x1_0000
+            } else if index < 0 {
+                ((w.control.items.len() as u32).wrapping_sub(1) & 0xFFFF) | 0x1_0000
+            } else {
+                index as u32
+            }
+        }
+        0x018D => 0,
+        _ => return None,
+    })
+}
+
+pub(super) const LBS_MULTIPLESEL: u32 = 0x8;
+pub(super) const LBS_EXTENDEDSEL: u32 = 0x800;
+
+/// A list box whose items are selected several at once
+/// (LBS_MULTIPLESEL, LBS_EXTENDEDSEL): `control.marked` holds them.
+/// A list box's caret item (LB_GETCARETINDEX): its selected item (a list
+/// of several selected: the one it last moved to), else where the caret
+/// was left (#939: LB_SETCURSEL -1 leaves it on the item that was
+/// selected; LB_SETCARETINDEX moves it while nothing is selected).
+fn lb_caret(w: &crate::win32::GuestWindow) -> i32 {
+    if w.control.selected >= 0 {
+        w.control.selected
+    } else {
+        w.control.caret_item.min(w.control.items.len() as i32 - 1).max(0)
+    }
+}
+
+/// LB_SETCURSEL's work, also a list of several selected moving to an
+/// item with the keys: `index` selected (-1: none; the caret stays where
+/// the selection was) and scrolled to. LB_ERR for none or an item that
+/// is not there.
+fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let w = shared.gui.window_mut(hwnd)?;
+        if index >= w.control.items.len() as i32 {
+            return Some(u32::MAX);
+        }
+        if index < 0 && w.control.selected >= 0 {
+            w.control.caret_item = w.control.selected;
+        }
+        w.control.selected = index;
+        if lb_multi(w) {
+            w.control.marked = if index >= 0 { vec![index as usize] } else { Vec::new() };
+        }
+        let visible = lb_rows_shown(w);
+        if index >= 0 && index < w.control.top {
+            w.control.top = index;
+        } else if index >= w.control.top + visible {
+            w.control.top = index - visible + 1;
+        }
+    }
+    redraw(ctx, hwnd);
+    Some(if index < 0 { u32::MAX } else { index as u32 })
+}
+
+pub fn lb_multi(w: &crate::win32::GuestWindow) -> bool {
+    !is_combo_window(w) && w.class.eq_ignore_ascii_case("ListBox") && w.style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) != 0
+}
+
+/// Mark (or unmark) the items in `range` of a list of several selected.
+fn mark_items(w: &mut crate::win32::GuestWindow, range: core::ops::Range<usize>, select: bool) {
+    for item in range {
+        let at = w.control.marked.iter().position(|&m| m == item);
+        match (select, at) {
+            (true, None) => w.control.marked.push(item),
+            (false, Some(at)) => {
+                w.control.marked.remove(at);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A click on item `index` of a list of several selected, with Ctrl
+/// and Shift as `keys` (MK_*) say: LBS_MULTIPLESEL toggles it;
+/// LBS_EXTENDEDSEL selects it alone, toggles it with Ctrl, or the items
+/// from the anchor to it with Shift.
+fn lb_multi_click(w: &mut crate::win32::GuestWindow, index: usize, keys: u32) {
+    const MK_SHIFT: u32 = 0x4;
+    const MK_CONTROL: u32 = 0x8;
+    let anchor = w.control.anchor.min(w.control.items.len().saturating_sub(1));
+    if w.style & LBS_EXTENDEDSEL != 0 && keys & MK_SHIFT != 0 {
+        if keys & MK_CONTROL == 0 {
+            w.control.marked.clear();
+        }
+        mark_items(w, anchor.min(index)..anchor.max(index) + 1, true);
+    } else if w.style & LBS_EXTENDEDSEL != 0 && keys & MK_CONTROL == 0 {
+        w.control.marked = vec![index];
+        w.control.anchor = index;
+    } else {
+        let marked = w.control.marked.contains(&index);
+        mark_items(w, index..index + 1, !marked);
+        w.control.anchor = index;
+    }
+    w.control.selected = index as i32;
+}
+
+pub(super) fn listbox_proc(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    let has_strings = window_style(ctx, hwnd) & 0x30 != 0x10 || window_style(ctx, hwnd) & 0x40 != 0;
+    if let Some(result) = list_message(ctx, memory, hwnd, msg, wparam, lparam, has_strings) {
+        // Items added, removed or made taller, or the list scrolled: the
+        // scroll bar shows while they do not fit.
+        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x0197 | 0x01A0) {
+            fit_list_scroll_bar(ctx, memory, hwnd);
+        }
+        return result;
+    }
+    match msg {
+        WM_CREATE => {
+            // A new list has no selection (LB_GETCURSEL is LB_ERR), and
+            // its scroll bar shows once its items need it.
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.selected = -1;
+                w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0;
+            }
+            list_measure_rows(ctx, memory, hwnd);
+            fit_list_scroll_bar(ctx, memory, hwnd);
+            0
+        }
+        WM_PAINT => {
+            let ps = user::scratch(ctx, 80);
+            let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+            listbox_paint(ctx, memory, hwnd, hdc);
+            user::end_paint(ctx, hwnd, hdc);
+            user::free_scratch(ctx, ps);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        // (A combo box's list never takes the activation, #861; nor
+        // the wheel, which its combo hands it while it is dropped, #941.)
+        user::WM_MOUSEACTIVATE if combo_of(ctx, hwnd) != 0 => 3, // MA_NOACTIVATE
+        0x020A if combo_of(ctx, hwnd) != 0 => 0,
+        // What Windows' combo sends its list (#861, runs 50367855888 and
+        // 50479193008). 0x01AE: follow the pointer, which the list
+        // captures (wParam: its button is down). 0x01AF: stop; a drop
+        // that was cancelled (wParam 0) has the selection it dropped
+        // with again: LB_SETCURSEL 2 sent to a dropped list, or the
+        // pointer over another item, then CB_SHOWDROPDOWN FALSE, leaves
+        // CB_GETCURSEL what it was.
+        LBCB_STARTTRACK if combo_of(ctx, hwnd) != 0 => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.capture = hwnd;
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.control.pressed = wparam != 0;
+            }
+            0
+        }
+        LBCB_ENDTRACK if combo_of(ctx, hwnd) != 0 => {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd) else { return 0 };
+                w.control.pressed = false;
+                if std::mem::take(&mut w.control.dropped) && wparam == 0 {
+                    w.control.selected = w.control.drop_selected;
+                }
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        user::WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | user::WM_LBUTTONUP if combo_dropped(ctx, combo_of(ctx, hwnd)) => {
+            combo_list_tracks(ctx, memory, hwnd, combo_of(ctx, hwnd), msg, lparam)
+        }
+        // The capture taken from a dropped list: it tells the combo
+        // (LBN_SELCANCEL), which closes it with its item chosen.
+        user::WM_CAPTURECHANGED if combo_dropped(ctx, combo_of(ctx, hwnd)) => {
+            let combo = combo_of(ctx, hwnd);
+            if ctx.shared.borrow().gui.capture != hwnd {
+                send(ctx, memory, combo, WM_COMMAND, make_long(COMBO_LIST_ID as i32, LBN_SELCANCEL as i32), hwnd);
+            }
+            0
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            // (A combo box's list leaves the focus with the combo box:
+            // its edit, when it has one, #861.)
+            let takes = match combo_of(ctx, hwnd) {
+                0 => hwnd,
+                combo => match edit_of(ctx, combo) {
+                    0 => combo,
+                    edit => edit,
+                },
+            };
+            if ctx.shared.borrow().gui.focus_hwnd != takes {
+                set_focus(ctx, memory, takes);
+            }
+            let index = {
+                let shared = ctx.shared.borrow();
+                let w = shared.gui.window(hwnd);
+                w.map(|w| lb_item_from_point(w, hi(lparam))).unwrap_or(-1)
+            };
+            let count = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| w.control.items.len() as i32)
+                .unwrap_or(0);
+            if index >= 0 && index < count {
+                let multi = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    match shared.gui.window_mut(hwnd).filter(|w| lb_multi(w)) {
+                        Some(w) => {
+                            lb_multi_click(w, index as usize, wparam);
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if multi {
+                    redraw(ctx, hwnd);
+                } else {
+                    list_message(ctx, memory, hwnd, 0x0186, index as u32, 0, true);
+                }
+                if window_style(ctx, hwnd) & 0x1 != 0 {
+                    notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
+                    if msg == WM_LBUTTONDBLCLK {
+                        notify_parent(ctx, memory, hwnd, LBN_DBLCLK);
+                    }
+                }
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            let (selected, count) = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| (w.control.selected, w.control.items.len() as i32))
+                .unwrap_or((-1, 0));
+            let next = match wparam {
+                0x26 => (selected - 1).max(0),
+                0x28 => (selected + 1).min(count - 1),
+                0x24 => 0,
+                0x23 => count - 1,
+                _ => return 0,
+            };
+            if next != selected && next >= 0 {
+                lb_select(ctx, hwnd, next);
+                if window_style(ctx, hwnd) & 0x1 != 0 {
+                    notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
+                }
+            }
+            0
+        }
+        WM_SETFOCUS | WM_KILLFOCUS => {
+            redraw(ctx, hwnd);
+            0
+        }
+        WM_GETDLGCODE => 0x1 | 0x80,
+        _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
