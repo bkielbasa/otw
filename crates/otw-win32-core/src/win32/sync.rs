@@ -6725,26 +6725,40 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().pid = 0x7_6000;
-        let mut thread = on_desktop();
         // The waker wakes until the wait is over, and the wait is long, so
         // a busy CI runner that starts the waker late or sleeps it for
         // more than a millisecond still wakes the wait many more times than
-        // the unwoken looks (macOS ARM64 CI got too few in 60 ms).
-        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let waker = {
-            let done = done.clone();
-            std::thread::spawn(move || {
-                while !done.load(std::sync::atomic::Ordering::SeqCst) {
-                    crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                }
-            })
-        };
-        let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 300);
-        done.store(true, std::sync::atomic::Ordering::SeqCst);
-        waker.join().unwrap();
-        assert!(matches!(outcome, Outcome::Timeout));
-        assert!(thread.1.get() > unwoken_looks(300), "woken: looked {} times in 300 ms", thread.1.get());
+        // the unwoken looks (macOS ARM64 CI got too few in 60 ms). A runner
+        // that gives this test's two threads almost no time at all shows
+        // nothing either way (the same runner looked 55 and 63 times in
+        // 300 ms, fewer than an unwoken wait on a quiet host, #1131): the
+        // measurement is made again, a few times, before it counts.
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            let mut thread = on_desktop();
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let waker = {
+                let done = done.clone();
+                std::thread::spawn(move || {
+                    let mut wakes = 0u32;
+                    while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                        crate::win32::kobj::wake(0x7_6000, crate::win32::kobj::KEY_MESSAGES);
+                        wakes += 1;
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    wakes
+                })
+            };
+            let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 300);
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            let wakes = waker.join().unwrap();
+            assert!(matches!(outcome, Outcome::Timeout));
+            if thread.1.get() > unwoken_looks(300) {
+                return;
+            }
+            seen.push((thread.1.get(), wakes));
+        }
+        panic!("woken: (looks, wakes) in 300 ms, five times: {seen:?}; unwoken looks {}", unwoken_looks(300));
     }
 
     /// Thread 2 run nested inside a call of thread 1 (its Sleep, say), at
