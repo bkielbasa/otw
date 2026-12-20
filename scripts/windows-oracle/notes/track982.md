@@ -11,7 +11,7 @@ kept_as:
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `track982.c` (and built with `/DTRACK_V6`) | the trackbar past trackbar916.c (#982): TBS_TOOLTIPS' tool (its flags and text) and every message and notification between the tooltip, the trackbar and its parent while the thumb is dragged (both subclassed), the parent writing its own TTN_GETDISPINFOW text; which NM_CUSTOMDRAW items a whole repaint announces after each of 40 changes (and whether the change invalidated the control); the wheel with TBS_NOTIFYBEFOREMOVE | `crates/otw-win32-comctl/src/win32/testdata/track982-windows.txt` and `track982v6-windows.txt` (replayed by the tests of `trackbar.rs`) |
+| `track982.c` (and built with `/DTRACK_V6`) | the trackbar past trackbar916.c (#982): TBS_TOOLTIPS' tool (its flags and text) and every message and notification between the tooltip, the trackbar and its parent while the thumb is dragged (both subclassed), the parent writing its own TTN_GETDISPINFOW text; which NM_CUSTOMDRAW items a whole repaint announces after each of 40 changes (and whether the change invalidated the control); the wheel with TBS_NOTIFYBEFOREMOVE | `crates/otw-win32-comctl/src/win32/testdata/track982-windows.txt` and `track982v6-windows.txt` (replayed by `trackbar/paint_tests.rs`, `tip_tests.rs` and `messages_tests.rs`) |
 
 Run 50504414120 (2026-12-19, Windows Server 2025 10.0.26100 and Server
 2022, a workflow of its own on branch `ci-982`: `cl /nologo /W3

@@ -23,7 +23,7 @@ of the plain build is kept, and of the TRACK_V6 build as
 earlier two found the probe's own mistakes and printed more sizes); Server 2022's differs in the times of
 a held press and in which of the tooltip's notifications arrive.
 `crates/otw-win32-comctl/src/win32/trackbar.rs` says what it settled and
-its tests replay the file. Beyond that:
+the tests in `trackbar/` replay the file. Beyond that:
 
 * The thumb's rectangle is the one of the last layout: TBM_SETPOS and
   the TBM_SETRANGE family with wParam FALSE leave it, and so does

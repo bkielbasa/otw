@@ -11,7 +11,7 @@ kept_as:
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `track1004.c` (and built with `/DTRACK_V6`) | how the trackbar paints (#1004): the parent's messages during a paint with and without TBS_TRANSPARENTBKGND and the pixels it gets, the thumb in five states for seven styles, WM_PRINTCLIENT and WM_PAINT with a memory DC, and the tooltip's NM_CUSTOMDRAW as the trackbar and its parent get it | `crates/otw-win32-comctl/src/win32/testdata/track1004-windows.txt` and `track1004v6-windows.txt` (replayed by the tests of `trackbar.rs`) |
+| `track1004.c` (and built with `/DTRACK_V6`) | how the trackbar paints (#1004): the parent's messages during a paint with and without TBS_TRANSPARENTBKGND and the pixels it gets, the thumb in five states for seven styles, WM_PRINTCLIENT and WM_PAINT with a memory DC, and the tooltip's NM_CUSTOMDRAW as the trackbar and its parent get it | `crates/otw-win32-comctl/src/win32/testdata/track1004-windows.txt` and `track1004v6-windows.txt` (replayed by `trackbar/paint_tests.rs` and `tip_tests.rs`) |
 
 Run 50509676969 (2026-12-19, Windows Server 2025 10.0.26100 and Server
 2022 10.0.20348, a workflow of its own on branch `ci-1004`: `cl /nologo
