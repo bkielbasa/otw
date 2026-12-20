@@ -496,14 +496,30 @@ impl DcAttrs {
     /// least 1: Windows' wide pen at 1.5 times is 2 wide, at 2.5 times 3,
     /// at 1.25 or 0.75 times 1 (#1032, #1036).
     pub fn pen_size(&self, width: i32) -> (i32, i32) {
+        let (sx, sy) = self.pen_scale();
+        let size = |s: f64| ((width as f64 * s + 0.5).floor() as i32).max(1);
+        (size(sx), size(sy))
+    }
+
+    /// Half a pen's device width and height in sixteenths of a pixel,
+    /// rounded half up, at least half a pixel: a pen of 16 under a world
+    /// scale of 41/128 has 41 (#1081).
+    pub fn pen_radius(&self, width: i32) -> (i32, i32) {
+        let (sx, sy) = self.pen_scale();
+        let r = |s: f64| ((width as f64 * s * 8.0 + 0.5).floor() as i32).max(8);
+        (r(sx), r(sy))
+    }
+
+    /// How much the world transform and the mapping stretch a pen across
+    /// and down.
+    fn pen_scale(&self) -> (f64, f64) {
         let w = &self.world;
         let (mut sx, mut sy) = ((w[0] as f64).hypot(w[1] as f64), (w[2] as f64).hypot(w[3] as f64));
         if self.map_mode != 1 && self.window_ext.0 != 0 && self.window_ext.1 != 0 {
             sx *= (self.viewport_ext.0 as f64 / self.window_ext.0 as f64).abs();
             sy *= (self.viewport_ext.1 as f64 / self.window_ext.1 as f64).abs();
         }
-        let size = |s: f64| ((width as f64 * s + 0.5).floor() as i32).max(1);
-        (size(sx), size(sy))
+        (sx, sy)
     }
 
     /// Logical to device-relative coordinates without rounding: the
@@ -1255,6 +1271,7 @@ impl GdiState {
             mono: self.mono_colors(dc),
             miter: dc.miter_limit,
             nib: if cosmetic_ext(&pen) || pen.width <= 0 { (1, 1) } else { dc.pen_size(pen.width) },
+            radius: if cosmetic_ext(&pen) || pen.width <= 0 { (8, 8) } else { dc.pen_radius(pen.width) },
         }
     }
 

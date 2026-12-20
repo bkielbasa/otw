@@ -826,8 +826,180 @@ static void run_fan(void)
             }
 }
 
+/* ------------------------------------------------- round caps1081 */
+/* #1081 and #1079: the pen polygon ("nib") of wide round pens past 40
+   pixels and at radii that are not whole pixels, elliptical ones, the
+   flattened Ellipse of the same box, the outline WidenPath makes of the
+   world round's figures, and one-pixel lines between fractional points.
+
+   "nib1081": each case is the outline (sixteenths) of a round-capped
+   line going right and of one going down from device (100,100):
+   "w W" CreatePen W in MM_TEXT; "r R" CreatePen 16 under a world
+   transform scaling by R/128 (a radius of R sixteenths); "e RX RY" the
+   same scaling RX/128 across and RY/128 down; then "flat W" an
+   Ellipse of the box of W pixels round (100,100) (a world transform of
+   1/16, so its points are sixteenths), its Béziers and FlattenPath's
+   points. */
+static void nib_lines(HDC h, HPEN pen, const XFORM *x, const char *label)
+{
+    static const POINT ends[2] = {{40, 0}, {0, 40}};
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    int d;
+    for (d = 0; d < 2; d++) {
+        HPEN old = SelectObject(h, pen);
+        int ex = ends[d].x, ey = ends[d].y;
+        printf("nib1081 %s %s\n", label, d ? "down" : "right");
+        SetGraphicsMode(h, GM_ADVANCED);
+        if (x) {
+            /* the line's start at device (100,100); its end 40 pixels
+               on, about */
+            ex = (int)(ex / x->eM11);
+            ey = (int)(ey / x->eM22);
+            SetWorldTransform(h, x);
+        }
+        BeginPath(h);
+        MoveToEx(h, x ? 0 : 100, x ? 0 : 100, NULL);
+        LineTo(h, (x ? 0 : 100) + ex, (x ? 0 : 100) + ey);
+        EndPath(h);
+        WidenPath(h);
+        outline16(h, "outline16");
+        SetWorldTransform(h, &id);
+        SetGraphicsMode(h, GM_COMPATIBLE);
+        SelectObject(h, old);
+    }
+}
+
+static void run_nib1081(void)
+{
+    static const int widths[] = {41, 42, 43, 44, 45, 46, 47, 48, 50, 52, 55, 58, 60, 64, 70, 75, 80, 90, 100, 110, 120,
+        128, 150, 160, 200, 255, 256, 300};
+    static const int ell[][2] = {{100, 150}, {150, 100}, {128, 384}, {384, 128}, {200, 120}, {96, 104}, {256, 512},
+        {512, 256}, {137, 211}, {300, 90}};
+    HDC h = canvas(64, 64, &bits, 32);
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int i, w, r;
+    char label[64];
+    for (i = 0; i < (int)(sizeof(widths) / sizeof(widths[0])); i++) {
+        HPEN pen = CreatePen(PS_SOLID, widths[i], 0);
+        sprintf(label, "w %d", widths[i]);
+        nib_lines(h, pen, NULL, label);
+        DeleteObject(pen);
+    }
+    for (r = 40; r <= 330; r++) {
+        HPEN pen = CreatePen(PS_SOLID, 16, 0);
+        XFORM x = {r / 128.0f, 0, 0, r / 128.0f, 100, 100};
+        sprintf(label, "r %d", r);
+        nib_lines(h, pen, &x, label);
+        DeleteObject(pen);
+    }
+    for (i = 0; i < (int)(sizeof(ell) / sizeof(ell[0])); i++) {
+        HPEN pen = CreatePen(PS_SOLID, 16, 0);
+        XFORM x = {ell[i][0] / 128.0f, 0, 0, ell[i][1] / 128.0f, 100, 100};
+        sprintf(label, "e %d %d", ell[i][0], ell[i][1]);
+        nib_lines(h, pen, &x, label);
+        DeleteObject(pen);
+    }
+    /* flat caps of the same radii (the side points' rule) */
+    for (r = 40; r <= 330; r += 7) {
+        HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_ROUND, 16, &lb, 0, NULL);
+        XFORM x = {r / 128.0f, 0, 0, r / 128.0f, 100, 100};
+        sprintf(label, "flatcap %d", r);
+        nib_lines(h, pen, &x, label);
+        DeleteObject(pen);
+    }
+    for (w = 1; w <= 80; w++) {
+        XFORM x = {1 / 16.0f, 0, 0, 1 / 16.0f, 100, 100};
+        XFORM id = {1, 0, 0, 1, 0, 0};
+        printf("nib1081 flat %d\n", w);
+        SetGraphicsMode(h, GM_ADVANCED);
+        SetWorldTransform(h, &x);
+        BeginPath(h);
+        Ellipse(h, -8 * w, -8 * w, 8 * w, 8 * w);
+        EndPath(h);
+        outline16(h, "beziers16");
+        FlattenPath(h);
+        outline16(h, "flat16");
+        AbortPath(h);
+        SetWorldTransform(h, &id);
+        SetGraphicsMode(h, GM_COMPATIBLE);
+    }
+}
+
+/* "world1081": the outline WidenPath makes of the world round's pen
+   figures (the Polyline 2,4 16,4 16,12 and the line 1,16 13,19) under
+   its world transforms, pens 1 to 3; "line1081": one-pixel lines
+   (CreatePen 0) between points a sixteenth to fifteen sixteenths off
+   the pixel grid (a world transform moving them), and a Polyline's
+   corner, as pixels. */
+static void run_world1081(void)
+{
+    static const struct { const char *name; float sx, sy, dx, dy; } ws[] = {
+        {"2", 2, 2, 0, 0}, {"0.5+8,6", 0.5f, 0.5f, 8, 6}, {"1.5", 1.5f, 1.5f, 0, 0}, {"0.75", 0.75f, 0.75f, 0, 0},
+        {"2.5", 2.5f, 2.5f, 0, 0}, {"48/31,24/23", 48.0f / 31, 24.0f / 23, 0, 0}, {"2+0.25", 2, 2, 0.25f, 0.25f},
+        {"1+0.5", 1, 1, 0.5f, 0.5f}, {"1+0.25", 1, 1, 0.25f, 0.75f}, {"1.25", 1.25f, 1.25f, 0, 0}, {"1", 1, 1, 0, 0},
+    };
+    static const POINT lines[][2] = {{{2, 3}, {20, 6}}, {{2, 3}, {9, 20}}, {{2, 3}, {14, 15}}, {{20, 6}, {2, 3}},
+        {{9, 20}, {2, 3}}, {{2, 3}, {20, 3}}, {{2, 3}, {2, 20}}, {{20, 3}, {2, 9}}, {{3, 20}, {12, 2}}};
+    static const float scales[] = {1, 0.75f, 1.25f, 1.5f};
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    int i, pw, s, fx, fy, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (i = 0; i < (int)(sizeof(ws) / sizeof(ws[0])); i++)
+        for (pw = 1; pw <= 3; pw++) {
+            HPEN pen = CreatePen(PS_SOLID, pw, 0), old = SelectObject(dc, pen);
+            POINT pts[3] = {{2, 4}, {16, 4}, {16, 12}};
+            XFORM x = {ws[i].sx, 0, 0, ws[i].sy, ws[i].dx, ws[i].dy};
+            printf("world1081 %s pen %d\n", ws[i].name, pw);
+            SetGraphicsMode(dc, GM_ADVANCED);
+            SetWorldTransform(dc, &x);
+            BeginPath(dc);
+            Polyline(dc, pts, 3);
+            MoveToEx(dc, 1, 16, NULL);
+            LineTo(dc, 13, 19);
+            EndPath(dc);
+            WidenPath(dc);
+            outline16(dc, "outline16");
+            AbortPath(dc);
+            SetWorldTransform(dc, &id);
+            SetGraphicsMode(dc, GM_COMPATIBLE);
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
+    for (s = 0; s < 4; s++)
+        for (fx = 0; fx < 16; fx += 3)
+            for (fy = 0; fy < 16; fy += 5)
+                for (k = 0; k < (int)(sizeof(lines) / sizeof(lines[0])) + 1; k++) {
+                    HPEN pen = CreatePen(PS_SOLID, 0, 0), old;
+                    XFORM x = {scales[s], 0, 0, scales[s], fx / 16.0f, fy / 16.0f};
+                    clear();
+                    old = SelectObject(dc, pen);
+                    SetGraphicsMode(dc, GM_ADVANCED);
+                    SetWorldTransform(dc, &x);
+                    if (k < (int)(sizeof(lines) / sizeof(lines[0]))) {
+                        MoveToEx(dc, lines[k][0].x, lines[k][0].y, NULL);
+                        LineTo(dc, lines[k][1].x, lines[k][1].y);
+                        printf("line1081 %g %d/16,%d/16 %ld,%ld %ld,%ld\n", scales[s], fx, fy, lines[k][0].x, lines[k][0].y,
+                            lines[k][1].x, lines[k][1].y);
+                    } else {
+                        POINT pts[3] = {{2, 4}, {16, 4}, {16, 12}};
+                        Polyline(dc, pts, 3);
+                        printf("line1081 %g %d/16,%d/16 polyline 2,4 16,4 16,12\n", scales[s], fx, fy);
+                    }
+                    SetWorldTransform(dc, &id);
+                    SetGraphicsMode(dc, GM_COMPATIBLE);
+                    grid(bits);
+                    SelectObject(dc, old);
+                    DeleteObject(pen);
+                }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "nib1081"))
+        run_nib1081();
+    if (argc >= 2 && !strcmp(argv[1], "world1081"))
+        run_world1081();
     if (argc >= 2 && !strcmp(argv[1], "fan"))
         run_fan();
     if (argc < 2 || !strcmp(argv[1], "line"))

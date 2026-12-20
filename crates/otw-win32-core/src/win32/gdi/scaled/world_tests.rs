@@ -204,29 +204,17 @@ fn pens_scale_with_the_world_transform_and_the_mapping() {
     }
     assert_eq!(n, 68);
     // Not yet as Windows (#1079): a one-pixel pen's line between
-    // fractional points (Windows' steps), a wide pen's polygon at a
-    // width that is not whole (7.5 is a circle of radius 60 sixteenths,
-    // not the 8-wide one), and some caps at fractional points.
+    // fractional points (Windows' steps).
     let known = [
         "world xform 0.75 pen 0",
         "world xform 0.75 pen 1",
-        "world xform 0.75 pen 2",
-        "world xform 0.75 pen 3",
-        "world xform 2.5 pen 3",
-        "world xform 48/31,24/23 pen 2",
         "world xform 2+0.25 pen 0",
-        "world xform 2+0.25 pen 3",
         "world xform 1+0.5 pen 0",
         "world xform 1+0.5 pen 1",
-        "world xform 1+0.5 pen 3",
         "world xform 1+0.25 pen 0",
         "world xform 1+0.25 pen 1",
-        "world xform 1+0.25 pen 3",
         "world xform 1.25 pen 0",
         "world xform 1.25 pen 1",
-        "world xform 1.25 pen 2",
-        "world xform 1.25 pen 3",
-        "world map x2.5 pen 3",
     ];
     let names: Vec<&str> = wrong.iter().map(|w| w.lines().next().unwrap()).collect();
     assert_eq!(names, known, "{}", wrong.join("\n"));

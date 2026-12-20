@@ -7,16 +7,17 @@
 //! widened path shows the outline in sixteenths:
 //!
 //! - The pen is a convex, centrally symmetric polygon (its "nib"): a
-//!   diamond for one pixel, small measured polygons up to six, a
-//!   circle-like polygon of 8 or 16 vertices from seven. They are kept in
-//!   [`tables`]; wider pens and elliptical ones get a polygon of the same
-//!   kind made here.
+//!   diamond for one pixel, small measured polygons up to six
+//!   ([`tables::NIBS`]), and from seven the ellipse of the pen's radii
+//!   as Ellipse puts it in a path and FlattenPath flattens it (half of
+//!   it, the rest mirrored; [`nib`]), whatever the radii (caps1081).
 //! - A round cap at A for a line in direction d: the nib's vertex L
 //!   furthest to the line's left (n = (dy, -dx); ties to the largest x,
 //!   then y), R = -L. The outline starts at A + L snapped to the nearest
 //!   half pixel (ties away from zero), runs through the nib's vertices
-//!   round the back, each "pulled" a sixteenth towards A, to A + R
-//!   snapped; the end cap is its mirror at B.
+//!   round the back to A + R snapped; the end cap is its mirror at B.
+//!   Round a point on a pixel corner each vertex is "pulled" a
+//!   sixteenth towards it; round any other point it is not.
 //! - A flat cap's side points are half-pixel points on a staircase that
 //!   follows the direction; they are measured for the widths
 //!   [`tables::FLAT_SIDES`] has, and taken where the normal leaves the
@@ -24,23 +25,27 @@
 //!   round(r * d / |d|).
 //! - Joins: on the inner side of a turn the outline goes in to the
 //!   vertex and out again (e, v, s); on the outer side a round join
-//!   runs over the nib's vertices between the two sides (pulled), a
-//!   bevel cuts straight across, a mitre adds the sides' meeting point
-//!   (rounded) within the DC's mitre limit.
+//!   runs over the nib's vertices between the two sides, a bevel cuts
+//!   straight across, a mitre adds the sides' meeting point (rounded)
+//!   within the DC's mitre limit. A round join of a pen with flat or
+//!   square caps goes by angle between its sides, and round its inner
+//!   side too.
 //! - Filling: nonzero winding; pixel (X, Y) is in when its top left
 //!   corner (16X, 16Y) is, the span on a row from the first crossing
 //!   to the next where the winding is 0 again, half-open.
 //!
-//! With these, all 240 lines of the first round, every polyline join
-//! of `caps1032b-join` (pen, mitre, bevel and square; flat caps with
-//! round joins differ in where their inner arc goes, which the pixels
-//! do not show in 81 of 84), and every round and flat cap of the fan
-//! of directions come out as Windows' (tests.rs).
+//! With these, all 240 lines of the first round, 432 of 470 polyline
+//! corners of `caps1032b-join` to the sixteenth (all but 7 by their
+//! pixels), every round and flat cap of the fan of directions, and every
+//! round cap of caps1081-nib (widths 41 to 300, radii 40 to 330
+//! sixteenths, ellipses) come out as Windows' (tests.rs).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
+
+use core::f64::consts::{FRAC_PI_2, PI};
 
 mod tables;
 
@@ -63,11 +68,13 @@ pub enum Join {
 }
 
 /// A pen as the widener needs it: its device size in pixels (width,
-/// height: they differ under an anisotropic mapping), caps, join and
-/// the DC's mitre limit.
+/// height: they differ under an anisotropic mapping) rounded half up,
+/// its half width and height in sixteenths unrounded (a pen of 7.5
+/// pixels: 60), caps, join and the DC's mitre limit.
 #[derive(Clone, Copy, Debug)]
 pub struct Pen {
     pub size: (i32, i32),
+    pub radius: (i32, i32),
     pub cap: Cap,
     pub join: Join,
     pub miter: f32,
@@ -95,6 +102,16 @@ fn pull(p: P16) -> P16 {
     (p.0 - p.0.signum(), p.1 - p.1.signum())
 }
 
+/// A nib vertex `p` round the point `a` as the outline has it: pulled a
+/// sixteenth towards `a` when `a` is a pixel corner (both coordinates
+/// whole pixels), as it is (measured, caps1081-nib: a line's end at
+/// 139.875 or 139.5 pixels has its cap's vertices unpulled, one at 140
+/// pulled).
+fn at(a: P16, p: P16) -> P16 {
+    let p = if a.0.rem_euclid(16) == 0 && a.1.rem_euclid(16) == 0 { pull(p) } else { p };
+    add(a, p)
+}
+
 /// To the nearest half pixel (a multiple of 8), ties away from zero.
 fn snap(v: i32) -> i32 {
     v.signum() * ((v.abs() + 4) / 8 * 8)
@@ -118,30 +135,95 @@ fn angle(p: P16) -> f64 {
     (p.1 as f64).atan2(p.0 as f64)
 }
 
-/// The pen's nib, its vertices in sixteenths by increasing angle.
-pub fn nib(size: (i32, i32)) -> Vec<P16> {
+/// The pen's nib, its vertices in sixteenths by increasing angle:
+/// `size` the pen's device size in pixels rounded half up, `radius` its
+/// half width and height in sixteenths.
+///
+/// Measured (caps1081-nib, widths 41 to 300, radii of 40 to 330
+/// sixteenths and ten ellipses, every one): up to six pixels the nib is
+/// the measured polygon of the rounded width ([`tables::NIBS`], 5.5
+/// takes 6's); from seven it is the ellipse of the radii as an Ellipse
+/// call makes it in 28.4 (four Béziers, [`ellipse_quarter`]) flattened
+/// as FlattenPath does ([`flatten_bezier`]), its half from the +x axis
+/// round through -y kept and the rest its negation (so the nib stays
+/// centrally symmetric where the flattened ellipse is a sixteenth off).
+/// The elliptical pens of #1032's anisotropic mappings (2 by 3 and 3 by
+/// 2 pixels) are such ellipses too.
+pub fn nib(size: (i32, i32), radius: (i32, i32)) -> Vec<P16> {
     let (w, h) = (size.0.max(1), size.1.max(1));
-    let half: Vec<P16> = if w == h && w as usize <= tables::NIBS.len() {
+    let half: Vec<P16> = if w == h && radius.0 == radius.1 && w as usize <= tables::NIBS.len() {
         tables::NIBS[w as usize - 1].iter().map(|&(x, y)| (x as i32, y as i32)).collect()
-    } else if (w, h) == (2, 3) {
-        vec![(16, 0), (11, -17), (0, -24), (-11, -17)]
-    } else if (w, h) == (3, 2) {
-        vec![(24, 0), (0, -16)]
     } else {
-        // A wider or elliptical pen: 16 vertices round the ellipse of
-        // its radii, as the measured circles from 12 pixels are made.
-        let (rx, ry) = (8.0 * w as f64, 8.0 * h as f64);
-        (0..8)
-            .map(|k| {
-                let a = -(k as f64) * core::f64::consts::PI / 8.0;
-                ((rx * a.cos()).round() as i32, (ry * a.sin()).round() as i32)
-            })
-            .collect()
+        let (rx, ry) = (radius.0.max(1), radius.1.max(1));
+        let mut top = vec![(rx, 0)];
+        for (from, to) in [(0.0, -FRAC_PI_2), (-FRAC_PI_2, -PI)] {
+            flatten_bezier(ellipse_quarter(rx, ry, from, to), &mut top);
+        }
+        top.retain(|p| p.1 < 0 || (p.1 == 0 && p.0 > 0));
+        top
     };
     let mut all: Vec<P16> = half.iter().copied().chain(half.iter().map(|&p| neg(p))).collect();
     all.sort_by(|a, b| angle(*a).partial_cmp(&angle(*b)).unwrap_or(core::cmp::Ordering::Equal));
     all.dedup();
     all
+}
+
+/// The Bézier of an Ellipse's arc from angle `from` to `to` (a quarter
+/// turn at most) round 0 with radii `rx`, `ry` in sixteenths, its points
+/// in sixteenths as GDI puts an arc in a path: the ends to the nearest
+/// sixteenth, each control point a whole number of sixteenths from its
+/// end, away from it across, towards it down (counterclockwise; Wine's
+/// PATH_DoArcPart shape, the snapping measured in #1036).
+pub fn ellipse_quarter(rx: i32, ry: i32, from: f64, to: f64) -> [(f64, f64); 4] {
+    let half = (to - from) / 2.0;
+    let (mut xs, mut ys) = ([from.cos(); 4], [from.sin(); 4]);
+    if half.abs() > 1e-8 {
+        let a = 4.0 / 3.0 * (1.0 - half.cos()) / half.sin();
+        xs[1] = xs[0] - a * ys[0];
+        ys[1] = ys[0] + a * xs[0];
+        xs[3] = to.cos();
+        ys[3] = to.sin();
+        xs[2] = xs[3] + a * ys[3];
+        ys[2] = ys[3] - a * xs[3];
+    }
+    // The box is (-rx, -ry) to (rx, ry) sixteenths; a point's place in
+    // it in sixteenths, as the pixel computation gives it.
+    let at = |i: usize| (-(rx as f64) / 16.0 + 2.0 * rx as f64 / 16.0 * 0.5 * (xs[i] + 1.0), -(ry as f64) / 16.0 + 2.0 * ry as f64 / 16.0 * 0.5 * (ys[i] + 1.0));
+    const MARGIN: f64 = 1e-6;
+    let nearest = |v: f64| (v * 16.0 + 0.5).floor();
+    let whole = |off: f64, away: bool| {
+        let m = if away { (off.abs() - MARGIN).ceil() } else { (off.abs() + MARGIN).floor() };
+        m.max(0.0) * if off < 0.0 { -1.0 } else { 1.0 }
+    };
+    let (p0, p3) = (at(0), at(3));
+    let e0 = (nearest(p0.0), nearest(p0.1));
+    let e3 = (nearest(p3.0), nearest(p3.1));
+    let control = |p: (f64, f64), end: (f64, f64)| (end.0 + whole(p.0 * 16.0 - end.0, true), end.1 + whole(p.1 * 16.0 - end.1, false));
+    [e0, control(at(1), e0), control(at(2), e3), e3]
+}
+
+/// A Bézier in sixteenths as FlattenPath makes it lines, its points after
+/// the first appended to `out`: halved (exactly) until a part's second
+/// differences are all at most two thirds of a pixel (3|d| <= 32
+/// sixteenths), each part's end rounded to the nearest sixteenth.
+/// Measured (caps1081-nib "flat", the Ellipses of 1 to 80 pixels, every
+/// point): the largest difference kept is 10.5625, the smallest halved
+/// 10.671875.
+pub fn flatten_bezier(p: [(f64, f64); 4], out: &mut Vec<P16>) {
+    fn go(p: [(f64, f64); 4], depth: u32, out: &mut Vec<P16>) {
+        let dd = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| (a.0 - 2.0 * b.0 + c.0).abs().max((a.1 - 2.0 * b.1 + c.1).abs());
+        if depth == 0 || 3.0 * dd(p[0], p[1], p[2]).max(dd(p[1], p[2], p[3])) <= 32.0 {
+            out.push(((p[3].0 + 0.5).floor() as i32, (p[3].1 + 0.5).floor() as i32));
+            return;
+        }
+        let mid = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let (a01, a12, a23) = (mid(p[0], p[1]), mid(p[1], p[2]), mid(p[2], p[3]));
+        let (b, c) = (mid(a01, a12), mid(a12, a23));
+        let m = mid(b, c);
+        go([p[0], a01, b, m], depth - 1, out);
+        go([m, c, a23, p[3]], depth - 1, out);
+    }
+    go(p, 16, out);
 }
 
 /// The nib's vertex furthest along `n`, ties to the largest x, then y.
@@ -171,6 +253,23 @@ fn sweep(nib: &[P16], a: P16, b: P16, up: bool) -> Vec<P16> {
         out.push(nib[k]);
     }
     out
+}
+
+/// The nib's vertices strictly between the directions `from` and `to`,
+/// going round by decreasing angle (none on either direction).
+fn between(nib: &[P16], from: P16, to: P16) -> Vec<P16> {
+    let tau = 2.0 * PI;
+    let (a, b) = (angle(from), angle(to));
+    let span = (a - b).rem_euclid(tau);
+    let on = |p: P16, d: P16| cross(p, d) == 0 && dot(p, d) > 0;
+    let mut arc: Vec<(f64, P16)> = nib
+        .iter()
+        .filter(|&&p| !on(p, from) && !on(p, to))
+        .map(|&p| ((a - angle(p)).rem_euclid(tau), p))
+        .filter(|&(t, _)| t > 0.0 && t < span)
+        .collect();
+    arc.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(core::cmp::Ordering::Equal));
+    arc.into_iter().map(|(_, p)| p).collect()
 }
 
 /// A flat side point measured for width `w` (pixels) and direction
@@ -258,15 +357,15 @@ impl Widener<'_> {
                 let a1 = sweep(self.nib, lu, r, true);
                 let a2 = sweep(self.nib, lu, r, false);
                 let sum = |arc: &[P16]| arc.iter().map(|&p| dot(p, d)).sum::<i64>();
-                let back: Vec<P16> = if sum(&a1) <= sum(&a2) { a1 } else { a2 }.into_iter().map(pull).collect();
+                let back: Vec<P16> = if sum(&a1) <= sum(&a2) { a1 } else { a2 };
                 let mut out = Vec::with_capacity(back.len() + 2);
                 if start {
                     out.push(add(a, ls));
-                    out.extend(back.iter().map(|&p| add(a, p)));
+                    out.extend(back.iter().map(|&p| at(a, p)));
                     out.push(add(a, rs));
                 } else {
                     out.push(add(a, rs));
-                    out.extend(back.iter().map(|&p| add(a, neg(p))));
+                    out.extend(back.iter().map(|&p| at(a, neg(p))));
                     out.push(add(a, ls));
                 }
                 out
@@ -301,6 +400,29 @@ impl Widener<'_> {
         if a == b {
             return vec![add(v, a)];
         }
+        // A round join of a pen whose caps are not round: its sides are
+        // the flat ones, not nib vertices, and the arcs go by angle
+        // between them (measured, caps1032b-join: 55 more of its corners
+        // come out as Windows'). The outer arc: the nib's vertices
+        // strictly after the side point a, by decreasing angle, up to the
+        // second segment's normal; the inner side goes in to the vertex
+        // and out, then back round the vertices strictly between b and a
+        // and in and out again.
+        if self.pen.join == Join::Round && self.pen.cap != Cap::Round {
+            let (n1, n2) = ((d1.1, -d1.0), (d2.1, -d2.0));
+            let nb = if right { neg(n2) } else { n1 };
+            if outer {
+                let mut out = vec![add(v, a)];
+                out.extend(between(self.nib, a, nb).into_iter().map(|p| at(v, p)));
+                out.push(add(v, b));
+                return out;
+            }
+            let base = [add(v, a), v, add(v, b)];
+            let mut out = base.to_vec();
+            out.extend(between(self.nib, b, a).into_iter().map(|p| at(v, p)));
+            out.extend(base);
+            return out;
+        }
         if !outer {
             return vec![add(v, a), v, add(v, b)];
         }
@@ -308,7 +430,7 @@ impl Widener<'_> {
             Join::Round => {
                 let arc = if ua == ub { Vec::new() } else { sweep(self.nib, ua, ub, false) };
                 let mut out = vec![add(v, a)];
-                out.extend(arc.into_iter().map(|p| add(v, pull(p))));
+                out.extend(arc.into_iter().map(|p| at(v, p)));
                 out.push(add(v, b));
                 out
             }
@@ -354,7 +476,7 @@ pub fn outline(pen: Pen, points: &[P16], closed: bool) -> Option<Vec<Vec<P16>>> 
     if pts.len() < 2 || (closed && pts.len() < 3) {
         return None;
     }
-    let nib = nib(pen.size);
+    let nib = nib(pen.size, pen.radius);
     let w = Widener { pen, nib: &nib };
     let n = pts.len();
     let dir = |i: usize| {

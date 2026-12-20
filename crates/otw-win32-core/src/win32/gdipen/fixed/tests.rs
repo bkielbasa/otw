@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 const LINES: &str = include_str!("../../testdata/caps1032-line-windows.txt");
 const JOINS: &str = include_str!("../../testdata/caps1032b-join-windows.txt");
 const FAN: &str = include_str!("../../testdata/caps1032b-fan-windows.txt");
+const NIB: &str = include_str!("../../testdata/caps1081-nib-windows.txt");
 
 fn pt(s: &str) -> P16 {
     let (x, y) = s.split_once(',').unwrap();
@@ -41,7 +42,7 @@ fn pen(kind: &str, size: (i32, i32)) -> Pen {
         "roundj" => (Cap::Flat, Join::Round),
         other => panic!("pen {other}"),
     };
-    Pen { size, cap, join, miter: 10.0 }
+    Pen { size, radius: (8 * size.0, 8 * size.1), cap, join, miter: 10.0 }
 }
 
 struct Line {
@@ -136,26 +137,25 @@ fn polyline_corners_are_windows_outline() {
         }
     }
     // Flat caps with round joins (ExtCreatePen) go round the inner side
-    // of a corner too; the pixels do not show it but in three corners.
-    // The 8-pixel flat sides of the triangle's slanted edges come from
-    // the nearest measured direction, a half pixel off.
+    // of a corner too; where their arcs start and end is not all known,
+    // the pixels show it in two corners. The 8-pixel flat sides of the
+    // triangle's slanted edges come from the nearest measured direction,
+    // a half pixel off.
     assert!(same_pixels.iter().all(|n| n.split_whitespace().nth(1) == Some("roundj") || n.starts_with("polygon pen") || n.starts_with("diamond pen")), "{same_pixels:#?}");
     assert_eq!(
         wrong,
         [
             "join roundj 4 12,32 32,32 32,12",
             "join roundj 6 12,32 32,32 32,12",
-            "join roundj 8 12,32 32,32 25,52",
             "polygon miter 8 10,50 30,12 52,44",
             "polygon bevel 8 10,50 30,12 52,44",
-            "diamond roundj 3 32,8 54,30 32,52 10,30",
             "polygon roundj 8 10,50 30,12 52,44",
             "diamond roundj 8 32,8 54,30 32,52 10,30",
             "polygon square 8 10,50 30,12 52,44",
         ]
     );
-    // 377 of the 427 to the sixteenth.
-    assert_eq!(exact, 377);
+    // 432 of the 470 to the sixteenth.
+    assert_eq!(exact, 432);
 }
 
 #[test]
@@ -174,14 +174,175 @@ fn caps_in_every_direction_are_windows() {
     assert!(n > 1500, "{n}");
 }
 
+/// The nibs measured in the `caps1032b` rounds for 7 to 40 pixels (the
+/// half from +x round through -y), which the flattened ellipse makes.
+const MEASURED_NIBS: [&[(i16, i16)]; 34] = [
+    &[(56, 0), (40, -39), (0, -56), (-40, -39)],
+    &[(64, 0), (46, -45), (0, -64), (-45, -45)],
+    &[(72, 0), (51, -51), (0, -72), (-51, -51)],
+    &[(80, 0), (57, -56), (0, -80), (-57, -56)],
+    &[(88, 0), (62, -62), (0, -88), (-62, -62)],
+    &[(96, 0), (68, -68), (38, -88), (0, -96), (-38, -88), (-68, -68)],
+    &[(104, 0), (96, -40), (74, -73), (41, -96), (0, -104), (-41, -96), (-74, -73), (-96, -40)],
+    &[(112, 0), (103, -43), (79, -79), (44, -103), (0, -112), (-44, -103), (-79, -79), (-103, -43)],
+    &[(120, 0), (111, -47), (85, -85), (47, -111), (0, -120), (-47, -111), (-85, -85), (-111, -47)],
+    &[(128, 0), (118, -50), (91, -90), (50, -118), (0, -128), (-50, -118), (-91, -90), (-118, -50)],
+    &[(136, 0), (125, -53), (97, -96), (53, -125), (0, -136), (-53, -125), (-96, -96), (-125, -53)],
+    &[(144, 0), (133, -56), (102, -102), (56, -133), (0, -144), (-56, -133), (-102, -102), (-133, -56)],
+    &[(152, 0), (140, -59), (108, -107), (59, -140), (0, -152), (-59, -140), (-107, -107), (-140, -59)],
+    &[(160, 0), (148, -62), (113, -113), (63, -147), (0, -160), (-63, -147), (-113, -113), (-148, -62)],
+    &[(168, 0), (155, -65), (119, -118), (65, -155), (0, -168), (-65, -155), (-119, -118), (-155, -65)],
+    &[(176, 0), (162, -68), (125, -124), (69, -162), (0, -176), (-69, -162), (-125, -124), (-162, -68)],
+    &[(184, 0), (170, -71), (130, -130), (72, -169), (0, -184), (-72, -169), (-130, -130), (-170, -71)],
+    &[(192, 0), (177, -75), (136, -136), (75, -177), (0, -192), (-75, -177), (-136, -136), (-177, -75)],
+    &[(200, 0), (184, -78), (142, -141), (78, -184), (0, -200), (-78, -184), (-142, -141), (-184, -78)],
+    &[(208, 0), (192, -81), (147, -147), (81, -192), (0, -208), (-81, -192), (-147, -147), (-192, -81)],
+    &[(216, 0), (199, -84), (153, -153), (84, -199), (0, -216), (-84, -199), (-153, -153), (-199, -84)],
+    &[(224, 0), (206, -87), (159, -158), (87, -206), (0, -224), (-87, -206), (-158, -158), (-206, -87)],
+    &[(232, 0), (214, -90), (164, -164), (91, -214), (0, -232), (-91, -214), (-164, -164), (-214, -90)],
+    &[(240, 0), (221, -93), (170, -169), (94, -221), (0, -240), (-94, -221), (-170, -169), (-221, -93)],
+    &[(248, 0), (229, -96), (175, -175), (97, -228), (0, -248), (-97, -228), (-175, -175), (-229, -96)],
+    &[(256, 0), (236, -99), (181, -181), (100, -236), (0, -256), (-100, -236), (-181, -181), (-236, -99)],
+    &[(264, 0), (243, -102), (187, -186), (103, -243), (0, -264), (-103, -243), (-187, -186), (-243, -102)],
+    &[(272, 0), (251, -106), (193, -192), (106, -251), (0, -272), (-106, -251), (-193, -192), (-251, -106)],
+    &[(280, 0), (258, -109), (198, -198), (109, -258), (0, -280), (-109, -258), (-198, -198), (-258, -109)],
+    &[(288, 0), (266, -112), (204, -204), (113, -265), (0, -288), (-112, -265), (-204, -204), (-265, -112)],
+    &[(296, 0), (273, -115), (210, -209), (115, -273), (0, -296), (-115, -273), (-209, -209), (-273, -115)],
+    &[(304, 0), (280, -118), (215, -215), (118, -280), (0, -304), (-118, -280), (-215, -215), (-280, -118)],
+    &[(312, 0), (288, -121), (221, -220), (122, -287), (0, -312), (-122, -287), (-221, -220), (-288, -121)],
+    &[(320, 0), (295, -124), (226, -226), (125, -295), (0, -320), (-125, -295), (-226, -226), (-295, -124)],
+];
+
+#[test]
+fn nibs_from_seven_pixels_are_the_flattened_ellipse() {
+    for (k, half) in MEASURED_NIBS.iter().enumerate() {
+        let w = k as i32 + 7;
+        let mut want: Vec<P16> = half.iter().map(|&(x, y)| (x as i32, y as i32)).collect();
+        want.extend(half.iter().map(|&(x, y)| (-(x as i32), -(y as i32))));
+        want.sort();
+        let mut got = nib((w, w), (8 * w, 8 * w));
+        got.sort();
+        assert_eq!(got, want, "{w}");
+    }
+}
+
 #[test]
 fn nibs_are_symmetric_and_round_up_from_a_diamond() {
-    assert_eq!(nib((1, 1)), [(0, -8), (8, 0), (0, 8), (-8, 0)]);
+    assert_eq!(nib((1, 1), (8, 8)), [(0, -8), (8, 0), (0, 8), (-8, 0)]);
     for w in 1..=48 {
-        let n = nib((w, w));
+        let n = nib((w, w), (8 * w, 8 * w));
         assert!(n.iter().all(|&p| n.contains(&neg(p))), "{w}");
         assert!(n.iter().all(|&(x, y)| x.abs() <= 8 * w && y.abs() <= 8 * w), "{w}");
     }
+}
+
+/// The caps1081-nib cases: `nib1081 KIND ARGS DIR` and its outline.
+fn nib_cases() -> Vec<(Vec<&'static str>, Vec<Vec<P16>>)> {
+    let mut out = Vec::new();
+    let mut lines = NIB.lines().peekable();
+    while let Some(head) = lines.next() {
+        let f: Vec<&str> = head.split_whitespace().collect();
+        if f[1] == "flat" {
+            lines.next();
+            lines.next();
+            continue;
+        }
+        let o = lines.next().unwrap();
+        out.push((f, figures(o.trim_start().strip_prefix("outline16 ").unwrap())));
+    }
+    out
+}
+
+/// The pen and line of a caps1081-nib case: `w W` a CreatePen of W
+/// pixels from (100, 100) 40 pixels on; `r R` and `e RX RY` a pen of 16
+/// under a world scale of R/128 (radii of R sixteenths) from there to
+/// the logical point nearest 40 pixels on, its end rounded to a
+/// sixteenth; `flatcap R` the same with flat caps.
+fn nib_case(f: &[&str]) -> (Pen, [P16; 2]) {
+    let down = f[f.len() - 1] == "down";
+    let (radius, end, cap) = match f[1] {
+        "w" => {
+            let w: i32 = f[2].parse().unwrap();
+            ((8 * w, 8 * w), 640, Cap::Round)
+        }
+        kind => {
+            let (rx, ry): (i32, i32) = if kind == "e" { (f[2].parse().unwrap(), f[3].parse().unwrap()) } else { (f[2].parse().unwrap(), f[2].parse().unwrap()) };
+            let r = if down { ry } else { rx };
+            let logical = (40.0 / (r as f64 / 128.0)) as i32;
+            let end = ((logical * r) as f64 / 8.0 + 0.5).floor() as i32;
+            ((rx, ry), end, if kind == "flatcap" { Cap::Flat } else { Cap::Round })
+        }
+    };
+    let size = ((radius.0 + 4) / 8, (radius.1 + 4) / 8);
+    let pen = Pen { size, radius, cap, join: Join::Round, miter: 10.0 };
+    (pen, [(1600, 1600), if down { (1600, 1600 + end) } else { (1600 + end, 1600) }])
+}
+
+#[test]
+fn round_caps_of_any_radius_are_windows() {
+    // Widths 41 to 300, radii of 40 to 330 sixteenths (5 to 41.25
+    // pixels wide) and ten ellipses, each a line right and one down: the
+    // nib up to six pixels the table's, from seven the flattened
+    // ellipse; a cap's vertices pulled only round a pixel corner.
+    let mut n = 0;
+    for (f, windows) in nib_cases() {
+        if f[1] == "flatcap" {
+            continue;
+        }
+        let (pen, pts) = nib_case(&f);
+        assert_eq!(outline(pen, &pts, false).unwrap(), windows, "{}", f.join(" "));
+        n += 1;
+    }
+    assert_eq!(n, 658);
+}
+
+#[test]
+fn flat_caps_of_fractional_widths() {
+    // A flat cap's sides for widths that are not whole: which way a half
+    // pixel rounds across a line going down is not known.
+    let mut wrong = Vec::new();
+    let mut n = 0;
+    for (f, windows) in nib_cases() {
+        if f[1] != "flatcap" {
+            continue;
+        }
+        let (pen, pts) = nib_case(&f);
+        n += 1;
+        if outline(pen, &pts, false).unwrap() != windows {
+            wrong.push(f[2..].join(" "));
+        }
+    }
+    assert_eq!(n, 84);
+    assert_eq!(wrong, ["68 down", "124 down", "180 down", "236 down"]);
+}
+
+#[test]
+fn flatten_path_of_an_ellipse_is_windows() {
+    // Ellipse of a box W pixels round (100, 100) in sixteenths (a world
+    // transform of 1/16): its Béziers and FlattenPath's points.
+    let mut lines = NIB.lines();
+    let mut n = 0;
+    while let Some(head) = lines.next() {
+        let Some(w) = head.strip_prefix("nib1081 flat ") else { continue };
+        let w: i32 = w.parse().unwrap();
+        let parse = |l: &str| l.split_whitespace().skip(2).map(pt).collect::<Vec<P16>>();
+        let (beziers, flat) = (parse(lines.next().unwrap()), parse(lines.next().unwrap()));
+        let r = 8 * w;
+        let quarters = [(0.0, -FRAC_PI_2), (-FRAC_PI_2, -PI), (-PI, -1.5 * PI), (-1.5 * PI, -2.0 * PI)];
+        let mut mine_b = vec![(1600 + r, 1600)];
+        let mut mine_f = vec![(1600 + r, 1600)];
+        for (from, to) in quarters {
+            let q = ellipse_quarter(r, r, from, to);
+            mine_b.extend(q[1..].iter().map(|&(x, y)| (1600 + x as i32, 1600 + y as i32)));
+            let mut part = Vec::new();
+            flatten_bezier(q, &mut part);
+            mine_f.extend(part.into_iter().map(|(x, y)| (1600 + x, 1600 + y)));
+        }
+        assert_eq!(mine_b, beziers, "{w}");
+        assert_eq!(mine_f, flat, "{w}");
+        n += 1;
+    }
+    assert_eq!(n, 80);
 }
 
 #[test]

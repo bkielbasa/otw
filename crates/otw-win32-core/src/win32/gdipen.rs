@@ -89,6 +89,10 @@ pub struct PenDraw {
     /// differ under an anisotropic mapping): the polygon a solid wide
     /// line is widened with (#1032).
     pub nib: (i32, i32),
+    /// Half the pen's device width and height in sixteenths of a pixel,
+    /// unrounded (the radii of the flattened ellipse a pen from seven
+    /// pixels widens with, #1081).
+    pub radius: (i32, i32),
 }
 
 impl PenDraw {
@@ -109,6 +113,7 @@ impl PenDraw {
             mono: MonoColors { foreground: 0, background: 0xFF_FFFF },
             miter: 10.0,
             nib: (1, 1),
+            radius: (8, 8),
         }
     }
 
@@ -428,8 +433,8 @@ fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Co
         PS_JOIN_MITER => fixed::Join::Miter,
         _ => fixed::Join::Round,
     };
-    let size = if pen.nib.0 > 1 || pen.nib.1 > 1 { pen.nib } else { (pen.width, pen.width) };
-    let fpen = fixed::Pen { size, cap, join, miter: pen.miter };
+    let (size, radius) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width)) };
+    let fpen = fixed::Pen { size, radius, cap, join, miter: pen.miter };
     let Some(figures) = fixed::outline(fpen, points, close && points.len() > 2) else { return false };
     for (y, x0, x1) in fixed::fill(&figures) {
         cover.add_span(y, x0, x1);
