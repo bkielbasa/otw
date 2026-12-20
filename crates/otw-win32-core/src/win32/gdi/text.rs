@@ -1,0 +1,592 @@
+//! Text: runs drawn and measured, and DrawText.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// Draw a run of text at surface position `(x, y)` (top-left of the cell)
+/// honouring the background mode. Returns the width drawn.
+pub fn text_run(
+    target: &mut Target<'_>,
+    ctx: &DrawCtx,
+    x: i32,
+    y: i32,
+    text: &[u8],
+    dx: Option<&[i32]>,
+    opaque_rect: Option<Rect>,
+) -> i32 {
+    text_run_rising(target, ctx, x, y, text, dx, &[], opaque_rect)
+}
+
+/// ExtTextOut's lpDx as read (`pdy`: ETO_PDY's pairs): the x of each
+/// character, and how far up the pen moves after each (empty without
+/// ETO_PDY).
+pub fn split_pdy(read: Option<Vec<i32>>, pdy: bool) -> (Option<Vec<i32>>, Vec<i32>) {
+    match read {
+        Some(pairs) if pdy => (Some(pairs.iter().step_by(2).copied().collect()), pairs.iter().skip(1).step_by(2).copied().collect()),
+        other => (other, Vec::new()),
+    }
+}
+
+/// `text_run`, the pen moved up by `rises[i]` after character i
+/// (ExtTextOut's ETO_PDY; y up).
+#[allow(clippy::too_many_arguments)]
+pub fn text_run_rising(
+    target: &mut Target<'_>,
+    ctx: &DrawCtx,
+    x: i32,
+    y: i32,
+    text: &[u8],
+    dx: Option<&[i32]>,
+    rises: &[i32],
+    opaque_rect: Option<Rect>,
+) -> i32 {
+    let face = ctx.face;
+    let width = match dx {
+        Some(widths) => widths.iter().take(text.len()).sum(),
+        None => face.text_width(text) + ctx.attrs.char_extra * text.len() as i32,
+    };
+    if ctx.attrs.bk_mode == 2 && opaque_rect.is_none() {
+        // (One wider on a mirrored DC, as Windows: #828.)
+        target.fill_rect(
+            Rect::new(x, y, x + width + mirror::opaque_extra(&ctx.attrs), y + face.height),
+            &Fill::Solid(ctx.bk_color()),
+            gfx::R2_COPYPEN,
+            (0, 0),
+            ctx.mono,
+        );
+    }
+    let mut pen_x = x;
+    let mut lift = 0;
+    for (index, byte) in text.iter().enumerate() {
+        gfx::draw_text(target, face, pen_x, y - lift, &[*byte], ctx.text_color(), false);
+        lift += rises.get(index).copied().unwrap_or(0);
+        if ctx.font.italic {
+            // Built-in faces are upright; italic requests render upright.
+        }
+        pen_x += match dx {
+            Some(widths) => widths.get(index).copied().unwrap_or(face.advance(*byte)),
+            None => face.advance(*byte) + ctx.attrs.char_extra,
+        };
+    }
+    if ctx.font.underline {
+        let uy = y + face.ascent + 1;
+        for px in x..x + width {
+            target.plot(px, uy, ctx.text_color(), gfx::R2_COPYPEN);
+        }
+    }
+    if ctx.font.strike {
+        let sy = y + face.ascent * 2 / 3;
+        for px in x..x + width {
+            target.plot(px, sy, ctx.text_color(), gfx::R2_COPYPEN);
+        }
+    }
+    width
+}
+
+/// Text extent of `text` in the DC's font: as TrueType when the font
+/// names a TrueType family (`ttfont::names_truetype`), else in its bitmap
+/// face.
+pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
+    if crate::win32::ttfont::is_truetype(ctx, hdc) {
+        if let Some((advances, height)) = crate::win32::ttfont::linked_advances(ctx, hdc, &crate::win32::unicode::ansi_to_wide(text)) {
+            return (advances.iter().sum(), height);
+        }
+    }
+    let shared = ctx.shared.borrow();
+    let attrs = shared
+        .gdi
+        .dcs
+        .get(&hdc)
+        .map(|dc| dc.attrs.clone())
+        .unwrap_or_default();
+    let face = shared.gdi.font(attrs.font).face();
+    (
+        face.text_width(text) + attrs.char_extra * text.len() as i32,
+        face.height,
+    )
+}
+
+/// A line of text drawn at a logical point (the top left of its cell) in
+/// the DC's font, by USER's text functions: as TrueType (an ExtTextOut,
+/// clipped to `clip` when given) or in the bitmap face.
+pub fn text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) {
+    text_line_dir(ctx, memory, hdc, x, y, units, clip, false);
+}
+
+/// `text_line` in a paragraph right to left when `rtl` (DrawText's
+/// DT_RTLREADING: its lines drawn as ExtTextOut with ETO_RTLREADING).
+#[allow(clippy::too_many_arguments)]
+pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>, rtl: bool) {
+    // (A mirrored DC's line is a right-to-left paragraph, and
+    // DT_RTLREADING turns it back: `rtlrun`, #843.)
+    let mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
+    let reordered = rtlrun::line(mirrored, rtl, units);
+    let rtl = rtlrun::reading(mirrored, rtl, units);
+    let units = reordered.as_deref().unwrap_or(units);
+    if let Some((_, mut attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
+        // From the cell's top left, the current position left alone.
+        attrs.text_align = 0;
+        let mut options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+        if rtl {
+            options |= crate::win32::lpk::ETO_RTLREADING;
+        }
+        crate::win32::ttfont::text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
+        return;
+    }
+    if crate::win32::ttfont::bitmap_goes_wide(units, rtl) {
+        // The bitmap face, and TrueType for what it lacks.
+        mixed::line_dir(ctx, memory, hdc, x, y, units, clip, rtl);
+        return;
+    }
+    let bytes = crate::win32::unicode::wide_to_ansi(units);
+    with_dc(ctx, memory, hdc, |target, dctx| {
+        let device_clip = clip.map(|r| target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)));
+        let clip = device_clip.unwrap_or_else(|| target.clip.clone());
+        let mut sub = Target { surface: target.surface, clip: &clip };
+        // (On a mirrored DC the run ends at the mirrored point, as
+        // ExtTextOut's, #811: from it, it ran off the DC's right edge.)
+        let width = dctx.face.text_width(&bytes) + dctx.attrs.char_extra * bytes.len() as i32;
+        let (sx, sy) = dctx.text_left(x, y, 0, width);
+        text_run(&mut sub, dctx, sx, sy, &bytes, None, None);
+    });
+}
+
+/// How DrawText measures its lines: the DC's TrueType font, or its
+/// bitmap face.
+enum LineFont {
+    /// The face, and the DC (for text past it, `mixed`).
+    Bitmap(&'static FontFace, u32),
+    TrueType(crate::win32::ttfont::Font, DcAttrs),
+}
+
+/// SCRIPT_CONTROL's fMergeNeutralItems, which DrawText and an edit
+/// control shape their lines with: the punctuation, spaces and digits of
+/// a left-to-right line are in its letters' item, and the font's
+/// kerning reaches them (#964; Windows Server 2025 and 2022, run
+/// 50497184524, scripts/windows-oracle/text964.c: DT_CALCRECT's width
+/// and an edit's places are ScriptStringAnalyse's with it for each of 33
+/// texts, "Ty." 19 where it is 21 without).
+pub const MERGE_NEUTRAL_ITEMS: u32 = 1 << 24;
+
+impl LineFont {
+    pub(super) fn of(ctx: &ApiContext, hdc: u32) -> LineFont {
+        if let Some((font, attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
+            return LineFont::TrueType(font, attrs);
+        }
+        let shared = ctx.shared.borrow();
+        let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
+        LineFont::Bitmap(shared.gdi.font(attrs.font).face(), hdc)
+    }
+
+    /// Each code unit's advance.
+    pub(super) fn advances(&self, ctx: &ApiContext, units: &[u16]) -> Vec<i32> {
+        match self {
+            LineFont::Bitmap(_, hdc) if crate::win32::ttfont::beyond_bitmap(units) => {
+                mixed::advances_on_dc(ctx, *hdc, units).map(|(advances, _)| advances).unwrap_or_else(|| vec![0; units.len()])
+            }
+            LineFont::Bitmap(face, _) => crate::win32::unicode::wide_to_ansi(units).iter().map(|&b| face.advance(b)).collect(),
+            LineFont::TrueType(font, attrs) => {
+                let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, units);
+                crate::win32::ttfont::unit_advances(&linked, attrs, units)
+            }
+        }
+    }
+
+    pub(super) fn width(&self, ctx: &ApiContext, units: &[u16]) -> i32 {
+        match self {
+            LineFont::Bitmap(face, _) if !crate::win32::ttfont::beyond_bitmap(units) => face.text_width(&crate::win32::unicode::wide_to_ansi(units)),
+            _ => match self.line(ctx, units, None, false) {
+                Some(line) => line.width(),
+                None => self.advances(ctx, units).iter().sum(),
+            },
+        }
+    }
+
+    /// A line as DrawText draws and measures it in a TrueType font: every
+    /// line shaped as Uniscribe's ScriptStringAnalyse(SSA_GLYPHS |
+    /// SSA_FALLBACK) shapes it with SCRIPT_CONTROL's fMergeNeutralItems
+    /// (`MERGE_NEUTRAL_ITEMS`), plain Latin text too, with the font's
+    /// kerning and ligatures; the prefixed character (`prefix`, its
+    /// place in `units`) with a hidden '&' before it as SSA_HOTKEY has
+    /// one (`prefixed`). None on a bitmap face, with
+    /// SetTextCharacterExtra's spacing, or when no shaper is registered:
+    /// then a character after another, as TextOut.
+    ///
+    /// Measured on Windows (#853, run 50334625634, scripts/windows-oracle/
+    /// uspprobe.c's `kern` lines): in DejaVu Sans DrawTextW of "File",
+    /// with DT_NOPREFIX or without, is not TextOutW's pixels (ink
+    /// 11..48 against 11..50) but ScriptStringOut's, and DT_CALCRECT
+    /// gives 39 where GetTextExtentPoint32W gives 41 (F kerned to i);
+    /// "AV" 30 for 32, "To" 25 for 29; "office" is drawn with the ffi
+    /// ligature, and in Carlito is 73 wide for 74. In Tahoma, which
+    /// kerns none of these, and in the System font, DrawTextW's pixels
+    /// are TextOutW's.
+    pub(super) fn line(&self, ctx: &ApiContext, units: &[u16], prefix: Option<usize>, rtl: bool) -> Option<crate::win32::lpk::Line> {
+        let LineFont::TrueType(font, attrs) = self else { return None };
+        if units.is_empty() || attrs.char_extra != 0 {
+            return None;
+        }
+        // (A mirrored DC's plain text is a right-to-left paragraph, and
+        // DT_RTLREADING turns it back: #843, `rtlrun::paragraph`.)
+        let rtl = rtlrun::paragraph(attrs.mirrored(), rtl, units);
+        let (text, hidden) = prefixed(units, prefix);
+        let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, &text);
+        let how = crate::win32::lpk::Shaping { rtl, force: true, hidden: hidden.as_deref(), control: MERGE_NEUTRAL_ITEMS, ..Default::default() };
+        crate::win32::lpk::shape_with(&linked, &text, &how)
+    }
+
+    /// A line as DrawText draws it (`text_line_dir`) when it is shaped
+    /// (`lpk`): its glyphs from the left, the cluster (first code unit)
+    /// each is of and its advance. None when it is drawn a character
+    /// after another in logical order.
+    pub(super) fn shaped(&self, ctx: &ApiContext, units: &[u16], rtl: bool) -> Option<(Vec<usize>, Vec<i32>)> {
+        let options = if rtl { crate::win32::lpk::ETO_RTLREADING } else { 0 };
+        match self {
+            LineFont::Bitmap(_, hdc) if crate::win32::ttfont::bitmap_goes_wide(units, rtl) => {
+                let (mixed, _) = mixed::layout_on_dc_dir(ctx, *hdc, units, Some(rtl))?;
+                mixed.shaped.is_some().then_some((mixed.starts, mixed.advances))
+            }
+            LineFont::Bitmap(..) => None,
+            LineFont::TrueType(font, attrs) => {
+                let mut attrs = attrs.clone();
+                attrs.text_align = 0;
+                let linked = crate::win32::ttfont::link_on_dc(ctx, &attrs, font, units);
+                let line = crate::win32::ttfont::shaped_line(&linked, &attrs, units, options, None)?;
+                Some((line.owners, line.advances))
+            }
+        }
+    }
+
+    /// The line height and the ascent.
+    pub(super) fn cell(&self) -> (i32, i32) {
+        match self {
+            LineFont::Bitmap(face, _) => (face.height, face.ascent),
+            LineFont::TrueType(font, _) => {
+                let tm = font.text_metrics();
+                (tm.height, tm.ascent)
+            }
+        }
+    }
+}
+
+/// A DrawText line with its prefix put back: a '&' before the prefixed
+/// character (`prefix`, its place in `units`), and which code units are
+/// that hidden prefix (none without one).
+pub fn prefixed(units: &[u16], prefix: Option<usize>) -> (Vec<u16>, Option<Vec<bool>>) {
+    match prefix.filter(|&p| p < units.len()) {
+        Some(p) => {
+            let mut text = units.to_vec();
+            text.insert(p, u16::from(b'&'));
+            let mut hidden = vec![false; text.len()];
+            hidden[p] = true;
+            (text, Some(hidden))
+        }
+        None => (units.to_vec(), None),
+    }
+}
+
+/// Where DrawText's prefix underline goes in a shaped line whose
+/// hidden prefix is code unit `prefix` (`prefixed`): its left, from the
+/// line's, and width. From the prefix's leading edge to the prefixed
+/// character's trailing one, as Uniscribe's SSA_HOTKEY underlines
+/// (Windows, #853 and #850, run 50334625634: ScriptStringOut with
+/// SSA_HOTKEY draws DrawTextW's very pixels for every string tried),
+/// and for a right-to-left letter a pixel to the right
+/// (`lpk::underline_span`).
+pub fn prefix_underline(line: &crate::win32::lpk::Line, text: &[u16], prefix: usize) -> Option<(i32, i32)> {
+    let (a, b) = (line.edges.get(prefix)?.0, line.edges.get(prefix + 1)?.1);
+    let code = crate::win32::fontlink::code_points(&text[prefix + 1..]).first().map_or(0, |p| p.1);
+    Some(crate::win32::lpk::underline_span((a.min(b), (a - b).abs()), code))
+}
+
+/// Win32 `DrawTextA`, shared with USER32. Returns the text height.
+pub fn draw_text_api(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    text: &[u8],
+    rect_va: u32,
+    format: u32,
+) -> i32 {
+    draw_text_wide(ctx, memory, hdc, &crate::win32::unicode::ansi_to_wide(text), rect_va, format)
+}
+
+/// Win32 `DrawTextW`: the lines measured and drawn in the DC's font (as
+/// TrueType when it names a TrueType family, else in its bitmap face).
+/// Returns the text height.
+pub fn draw_text_wide(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    text: &[u16],
+    rect_va: u32,
+    format: u32,
+) -> i32 {
+    const DT_CENTER: u32 = 0x1;
+    const DT_RIGHT: u32 = 0x2;
+    const DT_VCENTER: u32 = 0x4;
+    const DT_BOTTOM: u32 = 0x8;
+    const DT_WORDBREAK: u32 = 0x10;
+    const DT_SINGLELINE: u32 = 0x20;
+    const DT_EXPANDTABS: u32 = 0x40;
+    const DT_NOCLIP: u32 = 0x100;
+    const DT_CALCRECT: u32 = 0x400;
+    const DT_NOPREFIX: u32 = 0x800;
+    // The paragraph right to left (each line as ExtTextOut with
+    // ETO_RTLREADING draws it); DT_LEFT, DT_CENTER and DT_RIGHT place
+    // the lines as they say whatever the reading order.
+    const DT_RTLREADING: u32 = 0x20000;
+    const NL: u16 = b'\n' as u16;
+    const CR: u16 = b'\r' as u16;
+    const AMP: u16 = b'&' as u16;
+    const TAB: u16 = b'\t' as u16;
+    const SPACE: u16 = b' ' as u16;
+    let Some(rect) = read_rect(memory, rect_va) else {
+        return 0;
+    };
+    let font = LineFont::of(ctx, hdc);
+    // Split into lines, honouring prefixes and word breaks.
+    let mut lines: Vec<(Vec<u16>, Option<usize>)> = Vec::new();
+    let raw_lines: Vec<&[u16]> = if format & DT_SINGLELINE != 0 {
+        vec![text]
+    } else {
+        text.split(|unit| *unit == NL).collect()
+    };
+    let max_width = rect.width().max(1);
+    for raw in raw_lines {
+        let raw: Vec<u16> = raw.iter().copied().filter(|unit| *unit != CR).collect();
+        let mut clean = Vec::new();
+        let mut underline = None;
+        let mut index = 0;
+        while index < raw.len() {
+            let unit = raw[index];
+            if unit == AMP && format & DT_NOPREFIX == 0 {
+                if raw.get(index + 1) == Some(&AMP) {
+                    clean.push(AMP);
+                    index += 2;
+                    continue;
+                }
+                underline = Some(clean.len());
+                index += 1;
+                continue;
+            }
+            if unit == TAB && format & DT_EXPANDTABS != 0 {
+                clean.extend_from_slice(&[SPACE; 8]);
+            } else {
+                clean.push(unit);
+            }
+            index += 1;
+        }
+        if format & DT_WORDBREAK != 0 && format & DT_SINGLELINE == 0 {
+            let mut current: Vec<u16> = Vec::new();
+            for word in clean.split(|unit| *unit == SPACE) {
+                let candidate = if current.is_empty() {
+                    word.to_vec()
+                } else {
+                    [current.as_slice(), &[SPACE], word].concat()
+                };
+                if font.width(ctx, &candidate) > max_width && !current.is_empty() {
+                    lines.push((std::mem::take(&mut current), None));
+                    current = word.to_vec();
+                } else {
+                    current = candidate;
+                }
+            }
+            lines.push((current, underline));
+        } else {
+            lines.push((clean, underline));
+        }
+    }
+    let (line_height, ascent) = font.cell();
+    let total_height = line_height * lines.len().max(1) as i32;
+    if format & DT_CALCRECT != 0 {
+        let width = lines
+            .iter()
+            .map(|(line, _)| font.width(ctx, line))
+            .max()
+            .unwrap_or(0);
+        let mut out = rect;
+        out.right = out.left + width;
+        out.bottom = out.top + total_height;
+        let _ = write_rect(memory, rect_va, out);
+        return total_height;
+    }
+    let mut y = rect.top;
+    if format & DT_SINGLELINE != 0 {
+        if format & DT_VCENTER != 0 {
+            y = rect.top + (rect.height() - line_height) / 2;
+        } else if format & DT_BOTTOM != 0 {
+            y = rect.bottom - line_height;
+        }
+    }
+    let x_of = |width: i32| {
+        if format & DT_CENTER != 0 {
+            rect.left + (rect.width() - width) / 2
+        } else if format & DT_RIGHT != 0 {
+            rect.right - width
+        } else {
+            rect.left
+        }
+    };
+    // Where a prefixed character's underline goes: its left and width.
+    // In a shaped line (a complex script, or DT_RTLREADING's right to
+    // left runs), under its cluster's glyphs where they are drawn (#820).
+    // (Plain text on a mirrored DC is not the language pack's: `rtlrun`.)
+    let rtl = format & DT_RTLREADING != 0;
+    let dc_mirrored = ctx.shared.borrow().gdi.dcs.get(&hdc).is_some_and(|dc| dc.attrs.mirrored());
+    let underline_at = |line: &[u16], position: usize| -> Option<(i32, i32)> {
+        if position >= line.len() {
+            return None;
+        }
+        // A TrueType font's line: shaped with its hidden prefix.
+        if let Some(shaped) = font.line(ctx, line, Some(position), rtl) {
+            let (text, _) = prefixed(line, Some(position));
+            return prefix_underline(&shaped, &text, position);
+        }
+        if let Some((owners, advances)) = font.shaped(ctx, line, rtlrun::reading(dc_mirrored, rtl, line)) {
+            let code = crate::win32::fontlink::code_points(&line[position..]).first().map_or(0, |p| p.1);
+            return crate::win32::lpk::cluster_span(&owners, &advances, position).map(|span| crate::win32::lpk::underline_span(span, code));
+        }
+        let advances = font.advances(ctx, line);
+        Some((advances[..position].iter().sum(), advances[position]))
+    };
+    // On a metafile DC each line is an ExtTextOut, clipped to the
+    // rectangle unless DT_NOCLIP, and a prefixed letter's underline a
+    // line of a pen, as Wine's DrawTextExW writes them (#301).
+    if crate::win32::emfdc::is_recording(ctx, hdc) {
+        let clip = (format & DT_NOCLIP == 0).then_some([rect.left, rect.top, rect.right, rect.bottom]);
+        let mut line_y = y;
+        for (line, underline) in &lines {
+            let x = x_of(font.width(ctx, line));
+            crate::win32::emfdc::record_text_line(ctx, memory, hdc, x, line_y, clip, &crate::win32::unicode::wide_to_ansi(line));
+            if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
+                crate::win32::emfdc::record_underline(ctx, memory, hdc, x + left, x + left + width, line_y + ascent + 1);
+            }
+            line_y += line_height;
+        }
+        return total_height;
+    }
+    let clip = (format & DT_NOCLIP == 0).then_some(rect);
+    // (On a mirrored DC a line is the exact mirror image of an unmirrored
+    // DC's, where TextOut alone is one to the left: as Windows, #828.)
+    let mirror_shift = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| mirror::draw_text_shift(&dc.attrs));
+    let mut line_y = y;
+    for (line, underline) in &lines {
+        // A TrueType font's line as Uniscribe shapes it (`LineFont::line`),
+        // its prefix hidden in it; else as TextOut draws it.
+        let shaped = font.line(ctx, line, underline.filter(|&p| p < line.len()), rtl);
+        let line_width = shaped.as_ref().map_or_else(|| font.width(ctx, line), |l| l.width());
+        let x = x_of(line_width) + mirror_shift;
+        match (&shaped, &font) {
+            (Some(shaped), LineFont::TrueType(_, attrs)) => {
+                // From the cell's top left, the current position left alone.
+                let mut attrs = attrs.clone();
+                attrs.text_align = 0;
+                let run = crate::win32::ttfont::layout_shaped(shaped, &attrs, x, line_y);
+                let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+                crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
+            }
+            _ => text_line_dir(ctx, memory, hdc, x, line_y, line, clip, rtl),
+        }
+        let under = underline.and_then(|p| match &shaped {
+            Some(shaped) if p < line.len() => prefix_underline(shaped, &prefixed(line, Some(p)).0, p),
+            _ => underline_at(line, p),
+        });
+        if let Some((left, width)) = under {
+            with_dc(ctx, memory, hdc, |target, dctx| {
+                let device_clip = match clip {
+                    Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+                    None => target.clip.clone(),
+                };
+                let mut sub = Target { surface: target.surface, clip: &device_clip };
+                // (Under the letter where a mirrored DC draws it: its
+                // glyphs are not reflected, the line's run starts at its
+                // device left, #811.)
+                let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
+                let sx = run_left + left;
+                for px in sx..sx + width {
+                    sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+                }
+            });
+        }
+        line_y += line_height;
+    }
+    total_height
+}
+
+/// The width of one line as DrawTextW(DT_SINGLELINE | DT_NOPREFIX |
+/// DT_CALCRECT) measures it in the font selected into `hdc`: a TrueType
+/// font's with its kerning and ligatures (`LineFont::line`), which
+/// GetTextExtentPoint32W's (`ttfont::wide_text_width`) has not. What a
+/// control that draws its label with DrawText sizes it by (#866).
+pub fn draw_text_line_width(ctx: &ApiContext, hdc: u32, units: &[u16]) -> i32 {
+    if units.is_empty() {
+        return 0;
+    }
+    LineFont::of(ctx, hdc).width(ctx, units)
+}
+
+/// `draw_text_line_width` in a font by its handle, on no DC: None when
+/// the handle names no TrueType font (a bitmap face's line is TextOut's).
+pub fn font_draw_text_width(ctx: &ApiContext, handle: u32, units: &[u16]) -> Option<i32> {
+    let font = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle)?;
+    Some(draw_text_width_in(ctx, handle, &font, units))
+}
+
+/// `font_draw_text_width` in the TrueType font `font` that `handle` names
+/// (a control that keeps its font realised).
+pub fn draw_text_width_in(ctx: &ApiContext, handle: u32, font: &crate::win32::ttfont::Font, units: &[u16]) -> i32 {
+    if units.is_empty() {
+        return 0;
+    }
+    let attrs = DcAttrs { font: handle, ..DcAttrs::default() };
+    LineFont::TrueType(font.clone(), attrs).width(ctx, units)
+}
+
+/// One line drawn as DrawTextW(DT_SINGLELINE | DT_NOPREFIX) draws it in
+/// the font selected into `hdc`, its top left at (x, y), in a colour
+/// (COLORREF) on a transparent background, cut at `clip` when one is
+/// given: a control's label that Windows draws with DrawText where
+/// `ttfont::draw_text_in` is TextOut's (#866). In a TrueType font the
+/// line is Uniscribe's (kerned, with ligatures); in a bitmap face the
+/// two are the same.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], color: u32, clip: Option<Rect>) {
+    let saved = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
+        let saved = (dc.attrs.text_color, dc.attrs.bk_mode, mirror::draw_text_shift(&dc.attrs));
+        dc.attrs.text_color = color;
+        dc.attrs.bk_mode = 1;
+        saved
+    };
+    if !draw_text_line_as_set(ctx, memory, hdc, x + saved.2, y, units, clip) {
+        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, x, y, units, color, clip);
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.text_color = saved.0;
+        dc.attrs.bk_mode = saved.1;
+    }
+}
+
+/// `draw_text_line` in the DC's own text colour and background mode
+/// (TabbedTextOutW's pieces). False when the line is not a shaped one (a
+/// bitmap face, SetTextCharacterExtra's spacing): nothing is drawn then,
+/// it is TextOut's. On a mirrored DC the line is where TextOut has it,
+/// one left of DrawText's (Windows, MIRROR guest: "TabbedTextOut as
+/// TextOut").
+pub fn draw_text_line_as_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) -> bool {
+    let font = LineFont::of(ctx, hdc);
+    let (Some(shaped), LineFont::TrueType(_, attrs)) = (font.line(ctx, units, None, false), &font) else { return false };
+    // From the cell's top left, the current position left alone.
+    let mut attrs = attrs.clone();
+    attrs.text_align = 0;
+    let run = crate::win32::ttfont::layout_shaped(&shaped, &attrs, x, y);
+    let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+    crate::win32::ttfont::draw_run(ctx, memory, hdc, options, clip, &run);
+    true
+}

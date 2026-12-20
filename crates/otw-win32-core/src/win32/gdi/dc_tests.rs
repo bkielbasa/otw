@@ -1,0 +1,140 @@
+//! Tests of mapping modes, bitmaps as GetObject and GetBitmapBits give them, the printer's DC and the display's depth.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use super::test_support::{Reads, WHITE, blend, colour_dc, gdi, mono, row, section_dc, setup, words};
+
+#[test]
+fn anisotropic_mapping_scales() {
+    let attrs = DcAttrs {
+        map_mode: 8,
+        window_ext: (100, 100),
+        viewport_ext: (200, 50),
+        ..DcAttrs::default()
+    };
+    assert_eq!(attrs.lp_to_dp(10, 10), (20, 5));
+    assert_eq!(attrs.dp_to_lp(20, 5), (10, 10));
+}
+
+#[test]
+fn a_logical_point_maps_to_the_nearest_pixel() {
+    // A 32 x 24 window on a 1-pixel viewport (a metafile's own window
+    // played onto an MM_TEXT DC): Windows puts (16, 20) at pixel
+    // (1, 1), a half and five sixths rounded, where cutting the
+    // fraction off gave (0, 0) and lost the line drawn there (#658,
+    // section 5 of testdata/clip658-windows.txt).
+    let attrs = DcAttrs { map_mode: 8, window_ext: (32, 24), viewport_ext: (1, 1), ..DcAttrs::default() };
+    assert_eq!(attrs.lp_to_dp(0, 20), (0, 1));
+    assert_eq!(attrs.lp_to_dp(16, 20), (1, 1));
+    assert_eq!(attrs.lp_to_dp(15, 11), (0, 0));
+    // A half rounds up, negative ones too; a flipped axis the same.
+    assert_eq!((scale_round(1, 1, 2), scale_round(-1, 1, 2), scale_round(-3, 1, 2)), (1, 0, -1));
+    assert_eq!((scale_round(1, -1, 2), scale_round(1, 1, -2), scale_round(5, 3, 4)), (0, 0, 4));
+}
+
+/// In a 64-bit process BITMAP's bmBits is 8 bytes at offset 24
+/// (BITMAP is 32 bytes), and DIBSECTION is 104.
+#[test]
+fn get_object_lays_a_bitmap_out_for_a_64_bit_process() {
+    let ctx = ApiContext::default();
+    let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(8), 0);
+    let (_, bits) = section_dc(&ctx, &mut memory, 2, &[0, 0], 0x1000);
+    let section = ctx.shared.borrow().gdi.objects.iter().find_map(|(handle, object)| matches!(object, GdiObject::Bitmap(Bitmap { dib: Some(_), .. })).then_some(*handle)).unwrap();
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[section, 0, 0]), 32, "a BITMAP without room for more");
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[section, 200, 0x3000]), 104);
+    assert_eq!(memory.read_bytes(0x3000 + 18, 2).unwrap(), [32, 0], "bmBitsPixel");
+    assert_eq!(memory.read_bytes(0x3000 + 24, 8).unwrap(), (bits as u64).to_le_bytes(), "bmBits");
+    assert_eq!(words(&mut memory, 0x3000 + 32, 2), [40, 2], "the BITMAPINFOHEADER after it");
+}
+
+#[test]
+fn bitmap_bits_of_24_bit_and_monochrome_bitmaps_are_rows_of_16_bit_words() {
+    let (ctx, mut memory) = setup();
+    let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let colour = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 2, 1, 24, 0]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dc, colour]);
+    gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 1, 0x0033_2211]);
+    // 3 bytes a row, padded to 4.
+    assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[colour, 0, 0]), 8);
+    assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[colour, 8, 0x1000]), 8);
+    assert_eq!(memory.read_bytes(0x1000, 8).unwrap(), [0, 0, 0, 0, 0x33, 0x22, 0x11, 0]);
+    // 18 pixels of 1 bit: 3 bytes, padded to 4.
+    let mask = mono(&ctx, &mut memory, &["100000000000000001"]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[mask, u32::MAX, 0x2000]), 4);
+    assert_eq!(memory.read_bytes(0x2000, 4).unwrap(), [0x80, 0x00, 0x40, 0x00]);
+    assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[mask, 0, 0]), 0, "no bits");
+    assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[0x1234, 4, 0x2000]), 0, "not a bitmap");
+}
+
+/// #644: CreateDC of the printer, "OTW PDF", with a DEVMODEW for
+/// landscape: GetDeviceCaps answers for that page at 300 dpi
+/// (DT_RASPRINTER, its size in mm and dots, no unprintable edge);
+/// without a DEVMODE (CreateDCA, CreateICA) A4 portrait; another
+/// printer is none. DeleteDC forgets the page.
+#[test]
+fn the_printers_dc_answers_for_its_page() {
+    let (ctx, mut memory) = setup();
+    memory.write_bytes(0x100, b"WINSPOOL\0");
+    memory.write_bytes(0x200, b"OTW PDF\0");
+    // A DEVMODEW, as CreateDCW passes it on: told apart by its size.
+    printer::write_devmode(&mut memory, 0x400, true, printer::Page { paper: printer::DMPAPER_A4, landscape: true });
+    let dc = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0x200, 0, 0x400]);
+    assert_ne!(dc, 0);
+    let caps = |memory: &mut Reads, dc: u32, index: u32| gdi(&ctx, memory, "GetDeviceCaps", &[dc, index]) as i32;
+    assert_eq!((caps(&mut memory, dc, 2), caps(&mut memory, dc, 88), caps(&mut memory, dc, 90)), (2, 300, 300));
+    assert_eq!((caps(&mut memory, dc, 8), caps(&mut memory, dc, 10)), (3507, 2480), "landscape A4 in dots");
+    assert_eq!((caps(&mut memory, dc, 4), caps(&mut memory, dc, 6)), (297, 210));
+    assert_eq!((caps(&mut memory, dc, 110), caps(&mut memory, dc, 111), caps(&mut memory, dc, 112)), (3507, 2480, 0));
+    memory.write_bytes(0x300, b"OTW PDF\0");
+    let ic = gdi(&ctx, &mut memory, "CreateICA", &[0, 0x300, 0, 0]);
+    assert_eq!((caps(&mut memory, ic, 8), caps(&mut memory, ic, 10)), (2480, 3507), "A4 portrait");
+    memory.write_bytes(0x300, b"HP LaserJet\0");
+    assert_eq!(gdi(&ctx, &mut memory, "CreateDCA", &[0, 0x300, 0, 0]), 0, "no other printer");
+    gdi(&ctx, &mut memory, "DeleteDC", &[dc]);
+    assert!(!ctx.shared.borrow().gdi.printers.contains_key(&dc));
+}
+
+/// #268: the display is 32 bits a pixel, and a bitmap compatible with
+/// it keeps the alpha a program puts in it, so AlphaBlend with
+/// AC_SRC_ALPHA uses it.
+#[test]
+fn the_display_is_32_bits_a_pixel_and_its_compatible_bitmaps_keep_alpha() {
+    let (ctx, mut memory) = setup();
+    memory.write_bytes(0x100, b"DISPLAY\0");
+    let screen = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 12]), 32, "BITSPIXEL");
+    assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 14]), 1, "PLANES");
+    assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 108]), 24, "COLORRES");
+    // A 2x1 top-down 32-bit BI_RGB DIB: half-transparent red
+    // (premultiplied) and a transparent pixel.
+    let header: Vec<u8> = [40u32, 2, (-1i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+    memory.write_bytes(0x1800, &header);
+    memory.write_bytes(0x1900, &[0x00, 0x00, 0x80, 0x80, 0, 0, 0, 0]);
+    let compatible = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[screen, 2, 1]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[compatible, 24, 0x2000]), 24);
+    assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [32, 0], "bmBitsPixel");
+    assert_eq!(gdi(&ctx, &mut memory, "SetDIBits", &[screen, compatible, 0, 1, 0x1900, 0x1800, 0]), 1);
+    let source = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[screen]);
+    gdi(&ctx, &mut memory, "SelectObject", &[source, compatible]);
+    let dst = colour_dc(&ctx, &mut memory, 2, 1, WHITE);
+    assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 1, source, 0, 0, 2, 1, blend(255, 1)]), 1);
+    let [pink, kept] = row(&ctx, &mut memory, dst, 0, 2)[..] else { unreachable!() };
+    assert_eq!(pink & 0xFF, 0xFF, "red over white: {pink:06x}");
+    assert!((0x7E..=0x80).contains(&(pink >> 8 & 0xFF)) && (0x7E..=0x80).contains(&(pink >> 16)), "half of white's green and blue: {pink:06x}");
+    assert_eq!(kept, WHITE, "a transparent pixel leaves the white");
+    // GetDIBits gives the alpha back.
+    assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[screen, compatible, 0, 1, 0x1A00, 0x1800, 0]), 1);
+    assert_eq!(memory.read_bytes(0x1A00, 8).unwrap(), [0x00, 0x00, 0x80, 0x80, 0, 0, 0, 0]);
+    // CreateDIBitmap makes the same 32-bit bitmap; with a monochrome
+    // DC, both make monochrome ones.
+    let made = gdi(&ctx, &mut memory, "CreateDIBitmap", &[screen, 0x1800, 4, 0x1900, 0x1800, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[made, 24, 0x2000]), 24);
+    assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [32, 0]);
+    let mono_dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    let mono_bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[mono_dc, 2, 1]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[mono_bitmap, 24, 0x2000]), 24);
+    assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [1, 0]);
+}
