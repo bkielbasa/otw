@@ -302,6 +302,20 @@ impl CpuFlags {
         (stopped, interrupted)
     }
 
+    /// Whether the run of guest code that just ended was stopped by the
+    /// CPU's time slice running out (#1107, `otw_slice_set`); takes that
+    /// stop. After [`CpuFlags::take_stops`]: a stop asked for by another
+    /// thread meanwhile keeps its flag, which the next run looks at.
+    pub fn take_slice<D>(&self, uc: &mut Unicorn<'_, D>) -> bool {
+        unsafe extern "C" {
+            fn otw_slice_take(uc: *mut std::ffi::c_void) -> bool;
+        }
+        let _stopping = self.stopping.lock().unwrap_or_else(|p| p.into_inner());
+        // SAFETY: the CPU's own engine, open, out of `uc_emu_start` at
+        // this level.
+        unsafe { otw_slice_take(uc.get_handle() as *mut std::ffi::c_void) }
+    }
+
     /// The CPU leaves a hook (an API call, a system call, a fault) for
     /// guest code again, in the same `uc_emu_start` (#363). A stop asked
     /// for while it was in the hook (`AddressSpace::interrupt`: Ctrl+C, a

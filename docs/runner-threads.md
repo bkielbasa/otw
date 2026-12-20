@@ -116,3 +116,38 @@ once another returns.
   where it is, as all threads did before. It cannot wait for long there:
   the first is ending and waits give way, the second is on its way back
   to guest code.
+
+## Time slices (#1107)
+
+Threads that take turns change places in three ways:
+
+- A thread **waits**: the others run (above).
+- A thread has had the CPU for `OTW_SLICE_MS` (15 ms of wall-clock time)
+  when it makes an API call (`sync::preempt`): it comes off the CPU, or
+  parks, there.
+- A thread has run **four million guest instructions** of its own code
+  since it got the CPU (`OTW_SLICE_INSNS`; 0 turns it off): the engine
+  stops it between two blocks (`otw_slice_set` in the vendored Unicorn,
+  see its `OTW.md`), and `sync::slice_ended` lets the others have their
+  turns. A thread on a stack of its own parks where it is; the first
+  thread runs the threads that can go on. Without this a thread that
+  spins in its own code and makes no calls kept the CPU for good, and a
+  process whose first thread waited for it never ended.
+
+The instruction slice is counted, not timed: the same program is stopped
+at the same instructions every run. (The 15 ms slice at API calls is not
+deterministic and never was.)
+
+A thread stopped by its instruction slice is in its own code, not in a
+call: its registers are the ones a debugger or a crash dump should see
+(`ThreadSlot::own_code`), where a thread stopped in a call is shown at
+the call's return.
+
+If the process's state is in use when the slice ends (the thread is in a
+callback that the subsystem made while it held a borrow), the thread just
+goes on and is asked again a slice later.
+
+What it costs: each translated block takes its instruction count off a
+budget as it starts (a load, a subtraction, a store and an `or` more).
+A loop of one tiny block, the worst case, runs about 7% slower; engines
+of processes with a CPU per thread do not translate the check at all.

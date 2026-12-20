@@ -49,11 +49,43 @@ static inline void gen_tb_start(TCGContext *tcg_ctx, TranslationBlock *tb)
 {
 #ifdef UC_INLINE_EXIT_REQUEST
     TCGv_i32 count = tcg_temp_new_i32(tcg_ctx);
+    TCGv_i32 insns = tcg_temp_new_i32(tcg_ctx);
 
     tcg_ctx->exitreq_label = gen_new_label(tcg_ctx);
     tcg_gen_ld_i32(tcg_ctx, count, tcg_ctx->cpu_env,
                    offsetof(ArchCPU, neg.icount_decr.u32) -
                    offsetof(ArchCPU, env));
+    /*
+     * OTW (#1107): the block's instructions come off a budget, much as
+     * with QEMU's -icount: a block that takes it below zero leaves by the
+     * same branch as an exit request, before any of it ran
+     * (cpu_loop_exec_tb ends the embedder's time slice there). The budget
+     * is a word of its own (CPUNegativeOffsetState's otw_budget), stored
+     * whole and before the branch (a temporary does not live across one);
+     * cpu_tb_exec puts the instructions back for a block that left here.
+     * The number of instructions is known only at the block's end: a
+     * placeholder, set by gen_tb_end. Only on an engine whose embedder
+     * has asked for time slices (otw_slice_set): the others' blocks are
+     * as they were.
+     */
+    tcg_ctx->icount_start_insn = NULL;
+    if (tcg_ctx->uc->otw_budget) {
+        TCGv_i32 budget = tcg_temp_new_i32(tcg_ctx);
+
+        tcg_gen_ld_i32(tcg_ctx, budget, tcg_ctx->cpu_env,
+                       offsetof(ArchCPU, neg.otw_budget) -
+                       offsetof(ArchCPU, env));
+        tcg_gen_movi_i32(tcg_ctx, insns, 0xdeadbeef);
+        tcg_ctx->icount_start_insn = tcg_last_op(tcg_ctx);
+        tcg_gen_sub_i32(tcg_ctx, budget, budget, insns);
+        tcg_gen_st_i32(tcg_ctx, budget, tcg_ctx->cpu_env,
+                       offsetof(ArchCPU, neg.otw_budget) -
+                       offsetof(ArchCPU, env));
+        /* Negative if either is. */
+        tcg_gen_or_i32(tcg_ctx, count, count, budget);
+        tcg_temp_free_i32(tcg_ctx, budget);
+    }
+    tcg_temp_free_i32(tcg_ctx, insns);
     tcg_gen_brcondi_i32(tcg_ctx, TCG_COND_LT, count, 0,
                         tcg_ctx->exitreq_label);
     tcg_temp_free_i32(tcg_ctx, count);
@@ -78,11 +110,18 @@ static inline void gen_tb_end(TCGContext *tcg_ctx, TranslationBlock *tb, int num
         tcg_temp_free_i32(tcg_ctx, tcg_ctx->delay_slot_flag);
     }
     tcg_ctx->delay_slot_flag = NULL;
+#ifdef UC_INLINE_EXIT_REQUEST
+    /* OTW (#1107): the instruction count gen_tb_start left open. */
+    if (tcg_ctx->icount_start_insn) {
+        tcg_set_insn_param(tcg_ctx->icount_start_insn, 1, num_insns);
+    }
+#else
     if (tb_cflags(tb) & CF_USE_ICOUNT) {
         /* Update the num_insn immediate parameter now that we know
          * the actual insn count.  */
         tcg_set_insn_param(tcg_ctx->icount_start_insn, 1, num_insns);
     }
+#endif
 
 #ifdef UC_INLINE_EXIT_REQUEST
     gen_set_label(tcg_ctx, tcg_ctx->exitreq_label);

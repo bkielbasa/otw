@@ -2611,6 +2611,17 @@ impl SystemCalls for ApiContext {
         console::poll(self, memory)
     }
 
+    fn slice_ended(&self, memory: &mut dyn GuestMemory) {
+        // The thread was stopped in its own code, perhaps in a callback
+        // made with the process's state in use: then it just goes on
+        // (nobody else may get at that state; its next slice asks again).
+        if self.shared.try_borrow_mut().is_err() || self.modules.try_borrow_mut().is_err() {
+            return;
+        }
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        sync::slice_ended(self, memory);
+    }
+
     fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         // The PEB names the program's image (a broker reads it there).
         let teb = memory.current_tib();

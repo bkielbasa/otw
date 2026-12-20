@@ -128,3 +128,12 @@ fn a_process_exits_with_threads_waiting_inside_callbacks_every_time() {
         thread.join().unwrap();
     }
 }
+
+/// #1107: a thread that spins in its own code, making no calls, and the
+/// first thread spinning until the other has got somewhere: each has the
+/// CPU for a time slice. Without slices the first to spin kept it for
+/// good.
+#[test]
+fn threads_spinning_in_their_own_code_take_turns() {
+    passes("spin");
+}

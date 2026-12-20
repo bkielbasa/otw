@@ -100,6 +100,32 @@ shared host memory, and so that hooks can run guest code:
   run) and the count of flushes (a flush while a strand is parked in a
   hook is noticed when the hook returns, as for a nested run).
 
+- `qemu/include/exec/gen-icount.h`, `qemu/accel/tcg/cpu-exec.c`,
+  `qemu/include/exec/cpu-defs.h`, `qemu/include/exec/cpu-all.h`,
+  `qemu/include/hw/core/cpu.h`, `uc.c`, `include/uc_priv.h` (#1107):
+  `otw_slice_set`, `otw_slice_take`. A time slice counted in guest
+  instructions, for guest threads that take turns on one engine: one that
+  spins in its own code makes no call at which the embedder could switch.
+  On x86 and AArch64 the check at the start of every block (#163) also
+  takes the block's instructions off a budget, much as QEMU's `-icount`
+  does (the count is patched in at the block's end); a block that takes
+  it below zero leaves before it ran, by the branch an exit request
+  takes, and `cpu_tb_exec` puts its instructions back. `cpu_loop_exec_tb`
+  then stops the run as for `uc_emu_stop`, and `otw_slice_take` tells the
+  embedder why. The same code stops at the same instruction every run.
+  The budget is a word of its own next to `icount_decr`
+  (`CPUNegativeOffsetState.otw_budget`, in what was padding), loaded and
+  stored whole: QEMU keeps its count in the low half of `icount_decr`,
+  stores 16 bits and loads 32, which the host CPU cannot forward from its
+  store buffer; done so, a loop of one small block ran 2.4 times slower.
+  Only engines that were given a slice translate blocks so (one flag per
+  engine, set by the first `otw_slice_set` with a slice, which is to come
+  before the engine translates anything): a CPU of a process whose
+  threads each have one pays nothing. An instruction that faults in the
+  middle of a block has the whole block charged. A block hook runs
+  before the check, so it runs once more for a block that left because
+  the slice was over, as for one that left for a stop.
+
 - `qemu/accel/tcg/cputlb.c`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/exec/exec-all.h`, `uc.c`, `include/uc_priv.h` (#147): a
   guest store to a page marks the page dirty in the TLB (later stores take

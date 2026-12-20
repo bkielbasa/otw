@@ -714,6 +714,46 @@ void otw_strand_switch(uc_engine *uc, struct otw_strand *from,
     cpu->exception_index = to->exception_index;
 }
 
+/* OTW (#1107): a time slice for the code this engine runs: after
+ * `instructions` guest instructions (less than 2^31; the last block of a
+ * slice is not begun if it does not fit) the run stops at the start of a
+ * block, as for uc_emu_stop, and otw_slice_take says so. Calling it
+ * starts a new slice; 0: no slices. Deterministic: the same code stops
+ * at the same instruction every time. Blocks count their instructions
+ * only on an engine that has been given a slice, and only those
+ * translated after it first was (give it before the engine runs
+ * anything): the rest pay nothing for it. */
+UNICORN_EXPORT
+void otw_slice_set(uc_engine *uc, uint32_t instructions)
+{
+    if (!uc->init_done && uc_init_engine(uc) != UC_ERR_OK) {
+        return;
+    }
+    if (instructions > INT32_MAX) {
+        instructions = INT32_MAX;
+    }
+    if (instructions != 0) {
+        uc->otw_budget = true;
+    }
+    uc->otw_slice = instructions;
+    OTW_BUDGET(uc->cpu) = instructions != 0 ? (int32_t)instructions : INT32_MAX;
+}
+
+/* OTW (#1107): whether the run that just ended was stopped by its time
+ * slice running out; takes that stop (its stop request with it, as
+ * otw_clear_stop does). */
+UNICORN_EXPORT
+bool otw_slice_take(uc_engine *uc)
+{
+    bool over = uc->otw_slice_over;
+
+    if (over) {
+        uc->otw_slice_over = false;
+        uc->stop_request = false;
+    }
+    return over;
+}
+
 /* OTW (#489), tests: how deep uc_emu_start is nested on the running
  * stack. */
 UNICORN_EXPORT

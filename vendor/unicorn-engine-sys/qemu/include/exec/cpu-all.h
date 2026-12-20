@@ -383,6 +383,10 @@ static inline void cpu_set_cpustate_pointers(ArchCPU *cpu)
 {
     cpu->parent_obj.env_ptr = &cpu->env;
     cpu->parent_obj.icount_decr_ptr = &cpu->neg.icount_decr;
+    /* OTW (#1107): OTW_BUDGET finds the budget right after it. */
+    QEMU_BUILD_BUG_ON(offsetof(CPUNegativeOffsetState, otw_budget) !=
+                      offsetof(CPUNegativeOffsetState, icount_decr) +
+                      sizeof(IcountDecr));
 }
 
 /**

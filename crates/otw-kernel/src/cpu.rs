@@ -281,7 +281,10 @@ struct RunState<'a> {
     /// The registers of the threads under the running one (`running`
     /// less its last), each kept where it let the next one run: in one of
     /// its calls (#508: a crash dump shows them).
-    beneath: Vec<(u32, unicorn_engine::Context)>,
+    beneath: Vec<(u32, unicorn_engine::Context, bool)>,
+    /// The running thread was stopped in its own code (its time slice
+    /// ran out, #1107), not in a call: where its registers say it is.
+    own_code: bool,
     /// The running thread is to come off the CPU after its current call.
     thread_signal: Option<ThreadSignal>,
     /// The host stack the running thread's calls are on (#489), with its
@@ -333,6 +336,7 @@ impl<'a> RunState<'a> {
             threads: Vec::new(),
             running: Vec::new(),
             beneath: Vec::new(),
+            own_code: false,
             thread_signal: None,
             strand: None,
             spare_levels: Vec::new(),
@@ -469,6 +473,9 @@ struct ThreadSlot {
     /// It parked in the middle of a call (`park_thread`: inside a
     /// callback, where the call cannot be made again): it goes on there.
     in_place: bool,
+    /// Parked so in its own code (its time slice ran out, #1107), not in
+    /// a call.
+    own_code: bool,
 }
 
 /// What Unicorn keeps per host stack (`otw_strand` in the vendored
@@ -546,8 +553,10 @@ impl HostStack {
     /// Give the thread on this stack the CPU until it parks or its stack
     /// ends: the engine's levels, the call served and the kept call
     /// states change hands with the stack, both ways. `mine` holds the resumer's levels meanwhile.
-    pub(crate) fn run<D>(&mut self, uc: &Unicorn<'_, D>, mine: &EngineLevels) {
+    pub(crate) fn run<D>(&mut self, uc: &Unicorn<'_, D>, mine: &EngineLevels, slice: u32) {
         EngineLevels::switch(uc, mine, &self.levels);
+        // Each turn is a time slice of its own (#1107).
+        start_slice(uc, slice);
         let serving = super::contain::host::exchange_serving(std::mem::take(&mut self.serving));
         let mark = super::lock::kept_mark();
         super::lock::put_kept(std::mem::take(&mut self.kept));
@@ -555,6 +564,7 @@ impl HostStack {
         self.kept = super::lock::take_kept(mark);
         self.serving = super::contain::host::exchange_serving(serving);
         EngineLevels::switch(uc, &self.levels, mine);
+        start_slice(uc, slice);
     }
 
     /// End a stack whose thread is at its top level (it waits there to be
@@ -567,6 +577,27 @@ impl HostStack {
         self.link.die.set(true);
         self.strand.resume()
     }
+}
+
+/// How long a thread runs its own code before the others have a turn
+/// (#1107), in guest instructions: four million, or OTW_SLICE_INSNS (0:
+/// no slices; a thread that makes no calls then keeps the CPU, as
+/// before). Counted in instructions, not time: the same program changes
+/// threads at the same places every run. Threads that make calls change
+/// places there after `OTW_SLICE_MS` as well.
+fn insn_slice() -> u32 {
+    static SLICE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *SLICE.get_or_init(|| std::env::var("OTW_SLICE_INSNS").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(4_000_000))
+}
+
+/// Start a time slice of `instructions` on the engine (#1107): the
+/// thread it is about to run has a whole one. 0: none.
+pub(crate) fn start_slice<D>(uc: &Unicorn<'_, D>, instructions: u32) {
+    unsafe extern "C" {
+        fn otw_slice_set(uc: *mut std::ffi::c_void, instructions: u32);
+    }
+    // SAFETY: an open engine.
+    unsafe { otw_slice_set(uc.get_handle() as *mut std::ffi::c_void, instructions) };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1152,7 +1183,9 @@ fn emulate(
             last_grant = None;
             // Stopped to apply another CPU's unmap or service an external event: go on if not ended.
             let (stopped, interrupted) = flags.take_stops(uc);
-            if (stopped || interrupted) && result.is_ok() {
+            // Or stopped because its time slice ran out (#1107).
+            let sliced = flags.take_slice(uc);
+            if (stopped || interrupted || sliced) && result.is_ok() {
                 let (worker, process, x64) = {
                     let s = state.borrow();
                     (s.worker, s.process.clone(), s.x64)
@@ -1223,6 +1256,27 @@ fn emulate(
                     let stop_now = {
                         let s = state.borrow();
                         s.exit_code.is_some() || s.error.is_some() || (worker && process.ending.load(Ordering::SeqCst))
+                    };
+                    depth = lock.release_all();
+                    if stop_now {
+                        break result;
+                    }
+                }
+                if sliced {
+                    // The other threads have their turns (#1107): this
+                    // one goes on from here afterwards, unless the
+                    // process ended or the thread was ended meanwhile.
+                    lock.reacquire(depth);
+                    let syscalls = state.borrow().subsystem.clone();
+                    if let Some(calls) = syscalls {
+                        state.borrow_mut().own_code = true;
+                        let mut memory = UnicornGuestMemory { uc, run: Some(state) };
+                        calls.slice_ended(&mut memory);
+                        state.borrow_mut().own_code = false;
+                    }
+                    let stop_now = {
+                        let s = state.borrow();
+                        s.exit_code.is_some() || s.error.is_some() || s.thread_signal.is_some() || s.resume.is_some()
                     };
                     depth = lock.release_all();
                     if stop_now {
@@ -1694,6 +1748,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             retry_eip: None,
             host: None,
             in_place: false,
+            own_code: false,
         });
         Some(id)
     }
@@ -1727,7 +1782,11 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             let depth = std::mem::replace(&mut state.callback_depth, slot.callback_depth);
             state.running.push(id);
             // Kept where the thread's registers can be read meanwhile.
-            state.beneath.push((outer_id, current));
+            // (Third: whether it is in a call, which the registers of a
+            // thread read meanwhile are put back to the return of.)
+            let outer_own_code = std::mem::replace(&mut state.own_code, false);
+            state.beneath.push((outer_id, current, !outer_own_code));
+            state.own_code = slot.own_code;
             let outer_strand = state.strand.replace((host.strand.handle(), host.link.clone()));
             (levels, depth, outer_tib, outer_strand, state.process.lock.clone())
         };
@@ -1741,7 +1800,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         // parks in the middle of one of its own (which sets the
         // process's to its own and has no call's end to put it back).
         let call = lock.call_state();
-        host.run(self.uc, &mine);
+        host.run(self.uc, &mine, insn_slice());
         lock.put_call_state(call);
         let in_place = host.link.in_place.replace(false);
         let result = host.link.result.take().unwrap_or(Ok(()));
@@ -1756,7 +1815,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
                 // In the middle of a call: its registers, its callback
                 // levels and its host stack wait as they are.
                 let Ok(mut context) = self.uc.context_alloc() else {
-                    let current = run.borrow_mut().beneath.pop().map(|(_, c)| c)?;
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c, _)| c)?;
                     let _ = self.uc.context_restore(&current);
                     return None;
                 };
@@ -1764,13 +1823,14 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
                 let mut state = run.borrow_mut();
                 let levels = std::mem::take(&mut state.levels);
                 let depth = state.callback_depth;
-                state.threads.push(ThreadSlot { id, context, levels, callback_depth: depth, retry_eip: None, host: Some(host), in_place: true });
+                let own_code = std::mem::replace(&mut state.own_code, false);
+                state.threads.push(ThreadSlot { id, context, levels, callback_depth: depth, retry_eip: None, host: Some(host), in_place: true, own_code });
                 ThreadRun::Waiting
             }
             Some(ThreadSignal::Suspend) => {
                 let retry = run.borrow().yield_eip;
                 let Ok(mut context) = self.uc.context_alloc() else {
-                    let current = run.borrow_mut().beneath.pop().map(|(_, c)| c)?;
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c, _)| c)?;
                     let _ = self.uc.context_restore(&current);
                     return None;
                 };
@@ -1787,6 +1847,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
                     // (Its stack ended if its process is ending.)
                     host: (!host.strand.done()).then_some(host),
                     in_place: false,
+                    own_code: false,
                 });
                 ThreadRun::Waiting
             }
@@ -1820,7 +1881,9 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             if matches!(outcome, ThreadRun::Exited(_)) {
                 state.process.tibs().retain(|(t, _)| *t != id);
             }
-            state.beneath.pop().map(|(_, context)| context)
+            let beneath = state.beneath.pop();
+            state.own_code = beneath.as_ref().is_some_and(|(_, _, in_call)| !in_call);
+            beneath.map(|(_, context, _)| context)
         };
         let _ = self.uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(outer_tib));
         if let Some(current) = current {
@@ -2334,6 +2397,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             retry_eip: None,
             host: None,
             in_place: false,
+            own_code: false,
         });
         Some(id)
     }
@@ -2624,7 +2688,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         // has stopped (SuspendThread).
         let here = {
             let state = run.borrow();
-            state.threads.iter().any(|t| t.id == id) || state.beneath.iter().any(|(t, _)| *t == id)
+            state.threads.iter().any(|t| t.id == id) || state.beneath.iter().any(|(t, ..)| *t == id)
         };
         if !here {
             return super::suspend::parked(id).map(|parked| parked.registers);
@@ -2636,8 +2700,11 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             // Off the CPU (in a call, to be made again, or not started);
             // or under the running thread, in one of its calls.
             let (context, in_call) = match state.threads.iter().find(|t| t.id == id) {
-                Some(slot) => (&slot.context, slot.retry_eip.is_some() || slot.in_place),
-                None => (&state.beneath.iter().rev().find(|(t, _)| *t == id)?.1, true),
+                Some(slot) => (&slot.context, slot.retry_eip.is_some() || (slot.in_place && !slot.own_code)),
+                None => {
+                    let (_, context, in_call) = state.beneath.iter().rev().find(|(t, ..)| *t == id)?;
+                    (context, *in_call)
+                }
             };
             self.uc.context_restore(context).ok()?;
             let full = if x64 { read_full(self.uc) } else { read_full32(self.uc) };
@@ -4161,6 +4228,9 @@ fn build<'a>(
     // host thread of their own (otherwise they take turns on one); a
     // 32-bit program's too since #395, as on bare metal (#373).
     let parallel = parallel_threads();
+    // Threads that take turns on this CPU do so after a time slice too,
+    // not only where they make calls (#1107).
+    start_slice(&uc, if parallel { 0 } else { insn_slice() });
     let process_shared = ProcessShared::new(parallel);
     stall_watchdog(&process_shared);
     // Loading holds the subsystem lock (except while guest code runs).
@@ -5905,7 +5975,7 @@ mod tests {
             let mut saved = uc.context_alloc().unwrap();
             uc.context_save(&mut saved).unwrap();
             assert_eq!(nested_level(uc), 1);
-            in_hook.borrow_mut().as_mut().unwrap().run(uc, &levels);
+            in_hook.borrow_mut().as_mut().unwrap().run(uc, &levels, 0);
             assert_eq!(nested_level(uc), 1, "this stack's levels are back");
             let mut other = uc.context_alloc().unwrap();
             uc.context_save(&mut other).unwrap();
@@ -5923,7 +5993,7 @@ mod tests {
         // finds its block gone and goes on from the instruction.
         uc.ctl_flush_tb().unwrap();
         uc.context_restore(parked.borrow().as_ref().unwrap()).unwrap();
-        host.run(&uc, &mine);
+        host.run(&uc, &mine, 0);
         assert!(host.strand.done());
         assert_eq!(host.link.result.take(), Some(Ok(())));
         assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64, "the parked run went on to its end, each instruction once");
@@ -5945,7 +6015,7 @@ mod tests {
             uc.reg_write(Reg::RBX, 0).unwrap();
             parks.set(true);
             running.set(Some(stack.strand.handle()));
-            stack.run(&uc, &mine);
+            stack.run(&uc, &mine, 0);
             assert!(stack.strand.parked());
             let mut context = uc.context_alloc().unwrap();
             uc.context_save(&mut context).unwrap();
@@ -5955,7 +6025,7 @@ mod tests {
         for (stack, context) in [&mut first, &mut second].into_iter().zip(&contexts) {
             uc.context_restore(context).unwrap();
             running.set(Some(stack.strand.handle()));
-            stack.run(&uc, &mine);
+            stack.run(&uc, &mine, 0);
             assert!(stack.strand.done());
             assert_eq!(stack.link.result.take(), Some(Ok(())));
             assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64);
@@ -5978,6 +6048,74 @@ mod tests {
         uc.emu_start(0x1000, OUTER_END, 0, 0).unwrap();
         assert_eq!(uc.reg_read(Reg::RBX).unwrap(), 64);
         assert_eq!(uc.reg_read(Reg::RAX).unwrap(), 10);
+    }
+
+    /// Whether the run that just ended was stopped by its time slice.
+    fn slice_taken(uc: &Unicorn<'_, ()>) -> bool {
+        unsafe extern "C" {
+            fn otw_slice_take(uc: *mut std::ffi::c_void) -> bool;
+        }
+        // SAFETY: an open engine, out of its run.
+        unsafe { otw_slice_take(uc.get_handle() as *mut std::ffi::c_void) }
+    }
+
+    /// #1107: code that never makes a call (two blocks jumping to each
+    /// other for ever, chained) is stopped when its time slice runs out,
+    /// at the start of a block, and goes on from there for another; and
+    /// at the same instruction every time it is run.
+    #[test]
+    fn a_time_slice_stops_code_that_makes_no_calls_at_the_same_place_every_run() {
+        const SLICE: u64 = 150_001;
+        let run = || {
+            let mut uc = two_blocks(None);
+            start_slice(&uc, SLICE as u32);
+            let mut stops = Vec::new();
+            let mut pc = 0x1000;
+            for _ in 0..3 {
+                uc.emu_start(pc, 0, 60 * SECOND_SCALE, 0).unwrap();
+                assert!(slice_taken(&uc), "stopped by its slice");
+                assert!(!slice_taken(&uc), "taken once");
+                pc = uc.reg_read(Reg::EIP).unwrap();
+                let (eax, ebx) = (uc.reg_read(Reg::EAX).unwrap(), uc.reg_read(Reg::EBX).unwrap());
+                // At the start of a block, none of it run.
+                assert!((pc == 0x1000 && eax == ebx) || (pc == 0x1005 && eax == ebx + 1), "{pc:#x}: {eax} {ebx}");
+                stops.push((pc, eax, ebx));
+            }
+            stops
+        };
+        let stops = run();
+        // Two instructions a block: the last block of a slice that does
+        // not fit (one instruction is left) is not begun.
+        let instructions: Vec<u64> = stops.iter().map(|(_, eax, ebx)| (eax + ebx) * 2).collect();
+        assert_eq!(instructions, [SLICE - 1, 2 * (SLICE - 1), 3 * (SLICE - 1)]);
+        assert_eq!(run(), stops, "the same places every run");
+    }
+
+    /// With no slice set, code runs to its end however long it is; and
+    /// with one, stopped and gone on with, it does the same work.
+    #[test]
+    fn code_stopped_by_its_time_slices_does_the_same_work() {
+        let mut uc = two_blocks(Some(400_000));
+        uc.emu_start(0x1000, LOOP_END, 60 * SECOND_SCALE, 0).unwrap();
+        assert!(!slice_taken(&uc));
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), LOOP_END);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 400_000);
+        let mut uc = two_blocks(Some(400_000));
+        start_slice(&uc, 0xFFFF);
+        let mut pc = 0x1000;
+        let mut slices = 0;
+        loop {
+            uc.emu_start(pc, LOOP_END, 60 * SECOND_SCALE, 0).unwrap();
+            pc = uc.reg_read(Reg::EIP).unwrap();
+            if !slice_taken(&uc) {
+                break;
+            }
+            slices += 1;
+        }
+        assert_eq!(pc, LOOP_END);
+        assert_eq!((uc.reg_read(Reg::EAX).unwrap(), uc.reg_read(Reg::EBX).unwrap()), (400_000, 400_000));
+        // Five instructions a round: 2 million, 65535 a slice.
+        assert_eq!(slices, 30);
     }
 
     /// Two blocks that jump to each other: block A (0x1000) `add eax, 1;

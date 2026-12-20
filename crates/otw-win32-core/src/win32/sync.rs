@@ -1939,6 +1939,29 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     false
 }
 
+/// The running thread has run its own code for a time slice without
+/// making a call (#1107; `preempt` is for threads that make calls): the
+/// other threads have their turns, and it goes on where it was stopped.
+/// A thread that spins on a flag another thread sets, or just computes,
+/// kept the CPU for good before, and a thread waiting for it (the first
+/// thread, to end the process) never ran again.
+///
+/// A thread on a host stack of its own gives the CPU back where it is
+/// and is run again in its turn; the first thread, which runs the
+/// others, runs those that can go on.
+pub fn slice_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let thread = memory.current_thread();
+    if !park_for(ctx, memory, thread, None) {
+        if ctx.shared.borrow().sync.preempting || memory.waiting_threads().is_empty() {
+            return;
+        }
+        ctx.shared.borrow_mut().sync.preempting = true;
+        run_ready_threads(ctx, memory);
+        ctx.shared.borrow_mut().sync.preempting = false;
+    }
+    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now());
+}
+
 /// Whether the running thread, about to dispatch an exception, comes off
 /// the CPU instead, to raise it when it next runs. It does, where it can
 /// come off, while a thread under it on the host stack may hold a lock it
@@ -5289,6 +5312,50 @@ mod tests {
         // And where a wait has it look for threads to run meanwhile.
         assert!(run_ready_threads(&ctx, &mut parks));
         assert_eq!(parks.parks, 3);
+    }
+
+    #[test]
+    fn a_thread_that_ran_its_own_code_for_a_slice_lets_the_others_have_their_turns() {
+        use crate::kernel::syscall::SystemCalls;
+        // #1107: stopped in its own code after a slice of instructions.
+        // The first thread runs the threads that can go on (one whose own
+        // slice ends meanwhile does not run threads in its turn).
+        let ctx = ApiContext::default();
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 1, 0),
+            ctx: &ctx,
+            waiting: vec![2],
+            run: |ctx, threads| {
+                assert!(ctx.shared.borrow().sync.preempting);
+                SystemCalls::slice_ended(ctx, threads);
+                let ran = threads.read_u32(0x40).unwrap();
+                threads.write_u32(0x40, ran + 1).unwrap();
+                ThreadRun::Waiting
+            },
+        };
+        SystemCalls::slice_ended(&ctx, &mut threads);
+        assert_eq!(threads.read_u32(0x40), Some(1), "thread 2 had its turn, once");
+        assert!(!ctx.shared.borrow().sync.preempting);
+        // A thread on a host stack of its own gives the CPU back where it
+        // is; it can go on at once, in its turn.
+        let mut parks = Parks {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![3],
+            parks: 0,
+            meanwhile: |ctx, parks| {
+                assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
+                assert!(ready(ctx, parks, 2, 0));
+            },
+        };
+        SystemCalls::slice_ended(&ctx, &mut parks);
+        assert_eq!(parks.parks, 1);
+        // Stopped in a callback made while the process's state is in
+        // use: nobody else may get at it, so the thread just goes on.
+        let in_use = ctx.shared.borrow_mut();
+        SystemCalls::slice_ended(&ctx, &mut parks);
+        drop(in_use);
+        assert_eq!(parks.parks, 1);
     }
 
     #[test]

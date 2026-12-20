@@ -372,6 +372,15 @@ struct uc_struct {
     int size_recur_mem; // size for mem access when in a recursive call
 
     bool init_tcg;       // already initialized local TCGv variables?
+    // OTW (#1107): a time slice, in guest instructions (0: none). When
+    // the CPU's budget (OTW_BUDGET) runs out, the run stops as for
+    // uc_emu_stop, with otw_slice_over set (cpu_loop_exec_tb; taken by
+    // otw_slice_take), and the budget is otw_slice again.
+    uint32_t otw_slice;
+    bool otw_slice_over;
+    // Set by the first otw_slice_set with a slice, for good: blocks
+    // translated from then on take their instructions off the budget.
+    bool otw_budget;
     bool stop_request;   // request to immediately stop emulation - for
                          // uc_emu_stop()
     bool quit_request;   // request to quit the current TB, but continue to

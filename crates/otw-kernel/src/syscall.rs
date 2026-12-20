@@ -191,6 +191,12 @@ pub trait SystemCalls {
     fn interrupted(&self, _memory: &mut dyn GuestMemory) -> Option<u32> {
         None
     }
+
+    /// The running thread has run its own code for a time slice without
+    /// a call (#1107), where the process's threads take turns on one CPU:
+    /// let the others have their turns. It was stopped between
+    /// instructions and goes on there.
+    fn slice_ended(&self, _memory: &mut dyn GuestMemory) {}
 }
 
 /// The arguments of a call: one 64-bit value per argument from 64-bit

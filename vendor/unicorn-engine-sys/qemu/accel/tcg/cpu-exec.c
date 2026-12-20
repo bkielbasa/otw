@@ -81,6 +81,12 @@ static inline tcg_target_ulong cpu_tb_exec(CPUState *cpu, TranslationBlock *itb)
     if (tb_exit == TB_EXIT_REQUESTED) {
         struct uc_struct *uc = cpu->uc;
 
+        /* OTW (#1107): its instructions were taken off the budget before
+         * the check (gen_tb_start); none of them ran. */
+        if (uc->otw_budget) {
+            OTW_BUDGET(cpu) += last_tb->icount;
+        }
+
         if (uc->skip_sync_pc_on_exit) {
             uc->skip_sync_pc_on_exit = false;
         } else {
@@ -574,6 +580,27 @@ static inline void cpu_loop_exec_tb(CPUState *cpu, TranslationBlock *tb,
         return;
     }
 
+#if defined(TARGET_I386) || defined(TARGET_AARCH64)
+    /*
+     * OTW (#1107): no exit was asked for: the block's instructions did
+     * not fit in what is left of the embedder's time slice (gen_tb_start),
+     * and none of it ran. The slice is over: the run stops here, at the
+     * block's start, as for uc_emu_stop from another thread, with
+     * otw_slice_over to say why, and the next slice begins.
+     */
+    {
+        struct uc_struct *uc = cpu->uc;
+
+        if (uc->otw_slice != 0) {
+            OTW_BUDGET(cpu) = uc->otw_slice;
+            uc->otw_slice_over = true;
+            uc->stop_request = true;
+            cpu_exit(cpu);
+        } else {
+            OTW_BUDGET(cpu) = INT32_MAX;
+        }
+    }
+#else
     /* Instruction counter expired.  */
     /* Refill decrementer and continue execution.  */
     insns_left = MIN(0xffff, cpu->icount_budget);
@@ -587,6 +614,7 @@ static inline void cpu_loop_exec_tb(CPUState *cpu, TranslationBlock *tb,
             cpu_exec_nocache(cpu, insns_left, tb, false);
         }
     }
+#endif
 }
 
 /* main execution loop */

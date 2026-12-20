@@ -225,6 +225,16 @@ typedef struct CPUTLB {
 typedef struct CPUNegativeOffsetState {
     CPUTLB tlb;
     IcountDecr icount_decr;
+    /*
+     * OTW (#1107): the instructions left of the embedder's time slice
+     * (otw_slice_set), which each block takes its own off as it starts
+     * (gen_tb_start). Right after icount_decr, where target-independent
+     * code finds it (OTW_BUDGET), and a word of its own: translated code
+     * loads and stores all of it (a store of half of icount_decr followed
+     * by a load of all of it, as QEMU's -icount does, cannot be forwarded
+     * from the store buffer, and a small loop ran 2.4 times slower).
+     */
+    int32_t otw_budget;
 } CPUNegativeOffsetState;
 
 #endif

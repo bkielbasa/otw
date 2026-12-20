@@ -155,6 +155,10 @@ typedef union IcountDecr {
     } u16;
 } IcountDecr;
 
+/* OTW (#1107): the CPU's instruction budget (CPUNegativeOffsetState's
+ * otw_budget, which follows icount_decr). */
+#define OTW_BUDGET(cpu) (*(int32_t *)((cpu)->icount_decr_ptr + 1))
+
 typedef struct CPUBreakpoint {
     vaddr pc;
     int flags; /* BP_* */

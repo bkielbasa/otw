@@ -97,8 +97,11 @@ fn a_crash_nobody_handles_is_reported_with_a_minidump_unless_the_program_took_it
     // (OTW_PARALLEL_THREADS=1, so in an otw-vm of its own): suspended for
     // the dump, as Windows Error Reporting does, it is in it with its
     // context and stack, in the program (#642).
-    for (program, bytes, architecture) in [("CRASH.EXE", CRASH_EXE, 9), ("CRASH32.EXE", CRASH32_EXE, 0)] {
-        let drive = drive.join(format!("spinner-{program}"));
+    // The same with the threads taking turns on one CPU (#1107): the
+    // spinning thread's time slice runs out, the first thread goes on
+    // and crashes, and the other is in the dump where it was stopped.
+    for (program, bytes, architecture, parallel) in [("CRASH.EXE", CRASH_EXE, 9, "1"), ("CRASH32.EXE", CRASH32_EXE, 0, "1"), ("CRASH.EXE", CRASH_EXE, 9, "0"), ("CRASH32.EXE", CRASH32_EXE, 0, "0")] {
+        let drive = drive.join(format!("spinner-{program}-{parallel}"));
         fs::create_dir_all(drive.join("OTW")).unwrap();
         fs::write(drive.join("OTW").join(program), bytes).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
@@ -107,13 +110,13 @@ fn a_crash_nobody_handles_is_reported_with_a_minidump_unless_the_program_took_it
             .args(["--args", "spinner"])
             .env("OTW_DRIVE_C", &drive)
             .env("OTW_HOST_CLIPBOARD", "0")
-            .env("OTW_PARALLEL_THREADS", "1")
+            .env("OTW_PARALLEL_THREADS", parallel)
             .env_remove("OTW_INPUT")
             .env_remove("OTW_IDLE_EXIT")
             .output()
             .expect("otw-vm runs");
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-        assert!(stdout.contains("guest exited with status 0xc0000005"), "{program}: {stdout}");
+        assert!(stdout.contains("guest exited with status 0xc0000005"), "{program} (parallel {parallel}): {stdout}");
         let address = stdout
             .lines()
             .find_map(|line| line.split("Fault address: 0x").nth(1))
