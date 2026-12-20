@@ -65,6 +65,7 @@ compare with it.
 | `lv989.c` | a list view's icons left of or above 0 (#989), past lv977.c: LVM_GETORIGIN, the bars and LVM_GETVIEWRECT as LVM_SETITEMPOSITION32 puts an item at negative points and back (large and small icons, two sizes, LVS_NOLABELWRAP's wide label), LVM_ARRANGE with the origin left of 0 in views of four widths, and LVM_ARRANGE(LVA_SNAPTOGRID) of items moved off their cells (large icons, LVS_ALIGNLEFT, small icons, LVS_AUTOARRANGE) | `crates/otw-win32-comctl/src/win32/testdata/lv989-windows.txt` |
 | `lv1058.c` (and built with `/DLV_V6` as `lv1058v6.exe`) | a small-icon list view as WinForms makes one (#1058): LVS_SMALLICON, LVS_AUTOARRANGE, LVS_SHAREIMAGELISTS, a 3D border, a 16 x 16 image list, three items, seven widths from 140 to 360, the system font and Segoe UI 9, with and without the Explorer theme (LVM_GETITEMSPACING, each item's LVM_GETITEMPOSITION and bounds); what Shift+End, Shift+Home, Shift+Down and Shift+Right (WM_KEYDOWN with SetKeyboardState) and a Shift+click (SendInput) select from the selection mark in rows of two and three | `crates/otw-win32-comctl/src/win32/testdata/lv1058-windows.txt` (version 5) and `lv1058v6-windows.txt` (version 6) |
 | `lv1066.c` (and built with `/DLV_V6` as `lv1066v6.exe`) | version 6's small icons (#1066): LVS_SMALLICON lists with no images and images of 16 and 32, in the system font and Segoe UI 9, with and without the Explorer theme (LVM_GETITEMSPACING, LVM_GETVIEWRECT, each item's LVM_GETITEMPOSITION and its LVIR_BOUNDS, ICON, LABEL and SELECTBOUNDS); LVM_HITTEST across the first rows; a list too low for its items (SB_VERT, LVM_GETORIGIN, SB_LINEDOWN, LVM_SCROLL, LVM_ENSUREVISIBLE); no LVS_AUTOARRANGE with LVM_SETITEMPOSITION and LVM_ARRANGE; list and report views; round 2: the rows' pitch and bounds in fonts with cells of 12 to 32 and images of 0 to 48 | `crates/otw-win32-comctl/src/win32/testdata/lv1066-windows.txt` (version 5) and `lv1066v6-windows.txt` (version 6) |
+| `lv1066.c` run as `lv1066v6.exe lv1087`, `lv1087b` and `lv1087c` (and `lv1066.exe lv1087` for version 5) | why a list's own font gives other small-icon rows than WM_SETFONT of the same font (#1087): the fonts a list could use (SYSTEM_FONT, DEFAULT_GUI_FONT, SPI_GETICONTITLELOGFONT, the message font, GetThemeFont and GetThemeSysFont of ListView) with their metrics; each view, with and without the Explorer theme and images of 16, as made and after WM_SETFONT of each of them and of none (WM_GETFONT, LVM_GETSTRINGWIDTH, LVM_GETITEMSPACING, item 0's bounds); then lists whose theme came or went after their rows were measured, before and after each of 34 messages (WM_SETFONT, LVM_SETIMAGELIST of each kind, style and view changes, extended styles, WM_THEMECHANGED, WM_SETTINGCHANGE of three kinds, sizing, items, paint). Runs 50595958751, 50596318848, 50596489553 and 50596666966 (2026-12-20, Server 2022 and 2025, a workflow of its own on branch `ci-1087lv`; the same but for text widths) | `crates/otw-win32-comctl/src/win32/testdata/lv1087v6-windows.txt` (Server 2025, run 50596666966), replayed by `comctl32::tests::small_icon_rows_are_measured_again_where_windows_measures_them` |
 | `tree1037.c` (and built with `/DTREE_V6` as `tree1037v6.exe`) | when a tree view takes its horizontal scroll bar away (#1037): a 150 x 60 tree whose second label is made wider than it and then short again, then one of 25 more steps each in a tree of its own (another label, WM_SIZE, TVM_SETITEMHEIGHT, WM_SETFONT, TVM_SETINDENT, a collapse, an expand, an insert, deletes, TVM_SORTCHILDREN, TVM_ENSUREVISIBLE, TVM_SETIMAGELIST, a paint, TVM_SELECTITEM, scrolling, TVS_NOHSCROLL given and taken off), in the tree's own font and with the parent answering CDRF_NEWFONT with a 30-pixel Arial; a wide child collapsed away; a wide item added and deleted (the style's bars, the client area, SB_HORZ, the second label's rectangle) | `crates/otw-win32-comctl/src/win32/testdata/tree1037-windows.txt` (version 5) and `tree1037v6-windows.txt` (version 6) |
 | `tb1040.c` (and built with `/DTB_V6` as `tb1040v6.exe`) | toolbar buttons' sizes (#1040): TB_SETPADDING (20 x 10, 0 x 0, 3 x 2, 7 x 6, -1 x -1) then TB_SETBITMAPSIZE, buttons with and without labels and the standard images, TB_SETBUTTONSIZE, WM_SETFONT; TB_SETIMAGELIST with lists of 24 and 16 and 0 before and after buttons, BTNS_AUTOSIZE or not; the standard images added after TB_SETBITMAPSIZE 20 x 10, 8 x 8, 32 x 32, 16 x 16; where the first row of buttons is in six styles (TB_GETBUTTONSIZE, TB_GETPADDING, TB_GETITEMRECT) | `crates/otw-win32-comctl/src/win32/testdata/tb1040-windows.txt` (version 5) and `tb1040v6-windows.txt` (version 6) |
 | `track925.c` | the smallest and largest size of a window (#925): SM_CXMINTRACK and the like, the size after CreateWindowEx, SetWindowPos, MoveWindow, DeferWindowPos and SetWindowPlacement of 10 x 10 and 30000 x 30000 for 44 styles, and the messages (WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING before and after DefWindowProc, HCBT_CREATEWND) under eight window procedures; MenuItemFromPoint over an open popup menu, a menu bar and menus that are not there (#922) | `crates/otw-win32-core/src/win32/testdata/track925-windows.txt` |
@@ -1612,6 +1613,33 @@ The same run and run 50548981909 (its round 2), `lv1066.c` for #1066
   line down is 21 pixels (version 5: 29); LVM_ENSUREVISIBLE puts the
   item's bounds' bottom on the client's. List and report views keep
   their rows of 17 and 19.
+
+Runs 50595958751 to 50596666966 (2026-12-20, Server 2022 and 2025, the
+same but for text widths), `lv1066.c`'s rounds `lv1087`, `lv1087b` and
+`lv1087c` for #1087:
+
+* A list with no font set uses the icon title font (Segoe UI 9, cell
+  15; WM_GETFONT answers its handle, and WM_SETFONT of 0 goes back to
+  it); the theme names no font for ListView (GetThemeFont
+  ERROR_NOT_FOUND). WM_SETFONT of the handle WM_GETFONT gave draws in
+  the system font: the list deletes its own font as it takes another.
+* So the rows of 19 and bounds of 18 in the list's own font with the
+  Explorer theme are not another font but another moment: version 6
+  measures the small icons' rows when the list is made (without the
+  theme, which SetWindowTheme gives only afterwards) and again at
+  WM_SETFONT (of any font or none), LVM_SETIMAGELIST of small images
+  of another height (not another list of the same height, not none) or
+  of another state list, LVS_EX_CHECKBOXES turned on (and
+  WM_THEMECHANGED while they are on), a change of view, and
+  WM_SETTINGCHANGE of SPI_SETICONTITLELOGFONT or of nothing named while
+  the list has its own font, each time with the theme as it is then;
+  not at SetWindowTheme or WM_THEMECHANGED otherwise, nor at sizing,
+  items, LVM_ARRANGE, LVM_SETICONSPACING, other extended styles or
+  paint. The bounds follow the theme at once: with it a pixel less than
+  the rows (rows of 20 and bounds of 20 after the theme is taken away).
+* Small images set to none keep the old images' room (LVM_GETITEMSPACING
+  112 wide, the image rectangle 16 or 20 wide). The other views do not
+  change with the theme. Version 5 is the same with and without it.
 
 The same run, `tb1040.c` for #1040 (Server 2022 and 2025 the same):
 

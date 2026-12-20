@@ -1647,6 +1647,11 @@ pub struct ListView {
     /// widths are, and not measured again when the spacing changes
     /// (Windows' labels stay as they were after LVM_SETICONSPACING).
     boxes: Option<(u32, Vec<LabelBox>)>,
+    /// Version 6's small icons' rows as last measured (#1087;
+    /// `measure_small_rows`): whether the list had the Explorer theme
+    /// then, and the small images' height (0 for none; a list taken away
+    /// leaves it).
+    small_rows: (bool, i32),
 }
 
 /// A large or small icons' scroll bar's way (#989; `ListView::view_rect`).
@@ -3063,6 +3068,45 @@ fn small_icon_rows_v6(text: i32, image: i32, explorer: bool) -> (i32, i32) {
     }
 }
 
+/// Version 6's small icons (#1087): the bounds' height and the rows'
+/// pitch where the rows were measured with the Explorer theme or without
+/// it (`measured`) and the list has it now or not (`explorer`). Windows
+/// measures the rows when the list is made, at WM_SETFONT and at the
+/// changes `measure_small_rows` names, not when the theme changes; the
+/// bounds follow the theme at once, a pixel less than the rows with it.
+/// Windows Server 2022 and 2025 (`scripts/windows-oracle/lv1066.c`
+/// rounds lv1087, lv1087b and lv1087c, runs 50595958751, 50596318848
+/// and 50596489553): a list in its own font (the icon title font,
+/// Segoe UI 9, cell 15) made and then given the Explorer theme has rows
+/// of 19 and bounds 18 high; WM_SETFONT of that font or of none measures
+/// 20 and 19; given the theme after WM_SETFONT and losing it again, rows
+/// of 20 and bounds 20.
+fn small_icon_rows_now(text: i32, image: i32, measured: bool, explorer: bool) -> (i32, i32) {
+    let pitch = small_icon_rows_v6(text, image, measured).1;
+    (pitch - i32::from(explorer), pitch)
+}
+
+/// Measure version 6's small icons' rows again (#1087): with the theme
+/// the list has now (`small_icon_rows_now`). Windows does at WM_SETFONT
+/// (of any font, or none); LVM_SETIMAGELIST of small images of another
+/// height than the last (not of another list of the same height, nor of
+/// none) or of another state list (none too); LVS_EX_CHECKBOXES turned
+/// on, and WM_THEMECHANGED while they are on; a change of view (the
+/// style's or LVM_SETVIEW's); WM_SETTINGCHANGE of the icon title font
+/// or of nothing named. Not at WM_THEMECHANGED itself, SetWindowTheme,
+/// the normal list, other extended styles, WM_SIZE, items added or
+/// arranged, LVM_SETICONSPACING, WM_SYSCOLORCHANGE or WM_SETTINGCHANGE
+/// of other settings (runs 50596318848 and 50596489553, lv1087b and
+/// lv1087c).
+fn measure_small_rows(ctx: &ApiContext, hwnd: u32) {
+    let explorer = explorer_themed(ctx, hwnd);
+    with_list(ctx, hwnd, |list| list.small_rows.0 = explorer);
+}
+
+/// SystemParametersInfo's action for the icon title font, as
+/// WM_SETTINGCHANGE names it.
+const SPI_SETICONTITLELOGFONT: u32 = 0x0022;
+
 /// Whether the list has the Explorer theme (SetWindowTheme(hwnd,
 /// L"Explorer", ...)).
 fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
@@ -3085,7 +3129,8 @@ impl IconLayout {
         let (image, _) = list_image(ctx, list, -1);
         let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
             let explorer = explorer_themed(ctx, hwnd);
-            (explorer, small_icon_rows_v6(font.text_height(), image.map_or(0, |i| i.1), explorer))
+            let measured = with_list(ctx, hwnd, |list| list.small_rows.0);
+            (explorer, small_icon_rows_now(font.text_height(), image.map_or(0, |i| i.1), measured, explorer))
         });
         let row = match v6 {
             Some((_, (_, pitch))) => pitch,
@@ -3323,6 +3368,8 @@ fn note_view(ctx: &ApiContext, hwnd: u32) {
     if was == view {
         return;
     }
+    // (Version 6's small icons' rows are measured again, #1087.)
+    measure_small_rows(ctx, hwnd);
     if was == LVS_ICON {
         let font = ListFont::of(ctx, hwnd);
         let widest = icon_widths(ctx, hwnd, &font).into_iter().max().unwrap_or(0);
@@ -6167,6 +6214,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 old
             });
+            // Check boxes turned on measure version 6's small icons' rows
+            // again (#1087), as their state list does.
+            if old & LVS_EX_CHECKBOXES == 0 && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+                measure_small_rows(ctx, hwnd);
+            }
             // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
             let header = header_of(ctx, hwnd);
             let drag = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP != 0);
@@ -6213,8 +6265,19 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             1
         }
         // LVM_SETIMAGELIST(which, list): the old one. LVM_GETIMAGELIST.
+        // Small images of another height than the last, or another state
+        // list, measure version 6's small icons' rows again (#1087).
         0x1003 => {
             let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
+            let height = list_image(ctx, lparam, -1).0.map_or(0, |i| i.1);
+            let measure = match wparam {
+                1 => lparam != 0 && with_list(ctx, hwnd, |list| core::mem::replace(&mut list.small_rows.1, height) != height),
+                2 => old.is_some_and(|old| old != lparam),
+                _ => false,
+            };
+            if measure {
+                measure_small_rows(ctx, hwnd);
+            }
             invalidate_control(ctx, hwnd);
             old.unwrap_or(0)
         }
@@ -6699,9 +6762,26 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             invalidate_control(ctx, hwnd);
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
-        // WM_SETFONT: the header and an open edit take it too.
+        // WM_THEMECHANGED (SetWindowTheme sends it) measures version 6's
+        // small icons' rows again while the list has check boxes, whose
+        // state list follows the theme; WM_SETTINGCHANGE of the icon
+        // title font, or of nothing named, while the list has its own
+        // font (none set; #1087, lv1087b and lv1087c).
+        0x031A | 0x001A => {
+            let measure = match msg {
+                0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
+                _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.font == 0),
+            };
+            if measure {
+                measure_small_rows(ctx, hwnd);
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_SETFONT: the header and an open edit take it too; version
+        // 6's small icons' rows are measured again (#1087).
         0x0030 => {
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            measure_small_rows(ctx, hwnd);
             let header = header_of(ctx, hwnd);
             let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
             for child in [header, edit] {
@@ -12649,10 +12729,11 @@ mod tests {
     /// here (OTW's face 14, Selawik for Segoe UI 16), so the rows are
     /// taken as the rule makes them from each font's cell: where Windows'
     /// item is k rows of its pitch down, ours is k rows of ours, its
-    /// bounds 2 under that and as high as the rule says. Left out: the
-    /// Explorer theme without images in the list's own font (rows of 19
-    /// and bounds 18 high, where WM_SETFONT of the same Segoe UI 9 makes 20
-    /// and 19) and SB_LINEDOWN's 21 pixels.
+    /// bounds 2 under that and as high as the rule says. The Explorer
+    /// theme without images in the list's own font has the rows measured
+    /// before the theme (#1087, `small_icon_rows_now`: rows of 19 and
+    /// bounds 18 high, where WM_SETFONT of the same Segoe UI 9 makes 20
+    /// and 19). Left out: SB_LINEDOWN's 21 pixels.
     #[test]
     fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
         const ORACLE: &str = include_str!("testdata/lv1066v6-windows.txt");
@@ -12663,16 +12744,17 @@ mod tests {
             let (case, rest) = line.trim().split_once(": tmHeight ").unwrap();
             let image = numbers(case.rsplit_once("images ").unwrap().1)[0];
             let explorer = case.contains("Explorer");
-            if case.starts_with("default") && explorer && image == 0 {
-                continue;
-            }
+            // (The rows measured with the theme: the list was given it,
+            // then a font or images; in its own font without images,
+            // measured as made, before it.)
+            let measured = explorer && !(case.starts_with("default") && image == 0);
             let n = numbers(rest);
             let (text, pitch, bounds) = (n[0], n[1], n[3] - n[2]);
             assert_eq!(n[2], 2, "{line}");
-            assert_eq!(small_icon_rows_v6(text, image, explorer), (bounds, pitch), "{line}");
+            assert_eq!(small_icon_rows_now(text, image, measured, explorer), (bounds, pitch), "{line}");
             rules += 1;
         }
-        assert_eq!(rules, 8 * 18 - 1);
+        assert_eq!(rules, 8 * 18);
         let (ctx, mut program, _) = program_list(4, 0);
         ctx.shared.borrow_mut().uxtheme.themed = true;
         let segoe = font_handle(&ctx, "Segoe UI", -12);
@@ -12697,9 +12779,9 @@ mod tests {
         };
         // Windows' rows and bounds (pitch, height) and ours.
         type Rows = ((i32, i32), (i32, i32));
-        let rows_of = |ctx: &ApiContext, lv: u32, image: i32, explorer: bool| -> Rows {
-            let (bounds, pitch) = small_icon_rows_v6(15, image, explorer);
-            let (ours_bounds, ours_pitch) = small_icon_rows_v6(ListFont::of(ctx, lv).text_height(), image, explorer);
+        let rows_of = |ctx: &ApiContext, lv: u32, image: i32, measured: bool, explorer: bool| -> Rows {
+            let (bounds, pitch) = small_icon_rows_now(15, image, measured, explorer);
+            let (ours_bounds, ours_pitch) = small_icon_rows_now(ListFont::of(ctx, lv).text_height(), image, measured, explorer);
             ((pitch, bounds), (ours_pitch, ours_bounds))
         };
         // A y of Windows' k rows (and 0 or 2 more) down, ours.
@@ -12734,13 +12816,11 @@ mod tests {
             let explorer = name.contains("Explorer");
             let segoe_font = name.starts_with("Segoe");
             let image = numbers(name.split_once("images ").unwrap().1)[0];
-            if !segoe_font && explorer && image == 0 {
-                continue;
-            }
             let size = numbers(name.split_once(", images").unwrap().1);
             let (w, h, count) = (size[1], size[2], size[3] as usize);
             let lv = make(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE, (w, h), segoe_font, explorer, count, images[[0, 16, 32].iter().position(|&s| s == image).unwrap()]);
-            let rows = rows_of(&ctx, lv, image, explorer);
+            // (Measured with the theme when a font or images came after it.)
+            let rows = rows_of(&ctx, lv, image, explorer && (segoe_font || image != 0), explorer);
             let spacing = numbers(rest.split_once("small spacing ").unwrap().1);
             assert_eq!(spacing[1], rows.0 .0, "{name}: Windows' rows by the rule");
             let ours = listview_proc(&ctx, &mut program, lv, 0x1033, 1, 0);
@@ -12809,12 +12889,217 @@ mod tests {
         // LVM_SETITEMPOSITION: the bounds 2 under the point too.
         let lv = make(&ctx, &mut program, LVS_SMALLICON, (300, 120), true, false, 6, images[1]);
         assert_eq!(set_position(&ctx, &mut program, lv, 1, (40, 50)), 1);
-        let rows = rows_of(&ctx, lv, 16, false);
+        let rows = rows_of(&ctx, lv, 16, false, false);
         let moved = lines.iter().skip_while(|l| !l.starts_with("1066 then item 1 put at 40,50")).nth(2).unwrap();
         assert!(moved.starts_with("  item 1 at 40,50: bounds 40 52 82 71 icon 40 52 56 71"), "{moved}");
         assert_eq!(lv_position(&ctx, &mut program, lv, 1), (1, (40, 50)));
         assert_eq!(lv_rect(&ctx, &mut program, lv, 1, LVIR_ICON), (40, 52, 56, 52 + rows.1 .1));
-        assert!(checked >= 11 * 4 + 8 + 2 + 7 + 2, "{checked}");
+        assert!(checked >= 12 * 4 + 8 + 2 + 7 + 2, "{checked}");
+    }
+
+    /// #1087: version 6's small icons' rows are measured when the list is
+    /// made, at WM_SETFONT and at a few other changes, with the theme the
+    /// list has then, and their bounds follow the theme at once
+    /// (`small_icon_rows_now`, `measure_small_rows`). Replayed from Windows
+    /// Server 2025 (`scripts/windows-oracle/lv1066.c` rounds lv1087,
+    /// lv1087b and lv1087c, run 50596666966, kept as
+    /// `testdata/lv1087v6-windows.txt`; Server 2022 the same but for text
+    /// widths): small-icon lists with no images and images of 16, with
+    /// and without the Explorer theme, after each of a run of WM_SETFONTs
+    /// (the list's own font, the icon title font Segoe UI 9, and fonts with
+    /// cells of 13 to 23); lists whose theme came after their rows were
+    /// measured, before and after each of 34 messages. Windows' rows'
+    /// pitch (LVM_GETITEMSPACING) and item 0's bounds' height say whether
+    /// the list has the theme (the bounds a pixel less than the rows) and
+    /// whether the rows were measured with it; ours, after the same steps,
+    /// are the rule's for the same with our font's cell (Segoe UI 9's is 15
+    /// there and Selawik's 16 here, #1083; the list's own font 15 there,
+    /// OTW's face 14 here). Left out: WM_SETFONT of the handle WM_GETFONT
+    /// gave for the list's own font, which the list deletes as it takes
+    /// another (the system font's metrics then).
+    #[test]
+    fn small_icon_rows_are_measured_again_where_windows_measures_them() {
+        use crate::win32::nt6::testing::wide;
+        const ORACLE: &str = include_str!("testdata/lv1087v6-windows.txt");
+        let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|n| !n.is_empty() && *n != "-").map(|n| n.parse().unwrap()).collect() };
+        // A state line's rows' pitch and item 0's bounds' height.
+        let windows = |line: &str| -> (i32, i32) {
+            let spacing = numbers(line.split_once("spacing ").unwrap().1);
+            let bounds = numbers(line.split_once("bounds ").unwrap().1);
+            (spacing[1], bounds[3] - bounds[1])
+        };
+        let (ctx, mut program, _) = program_list(4, 0);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        let segoe = font_handle(&ctx, "Segoe UI", -12);
+        let (same, other, big) = (image_list_of(&ctx, 0x00AA_1087, 16), image_list_of(&ctx, 0x00AA_1088, 16), image_list_of(&ctx, 0x00AA_1089, 32));
+        let theme = |ctx: &ApiContext, program: &mut Program, lv: u32, explorer: bool| {
+            let app = explorer.then(|| "Explorer".to_string());
+            assert_eq!(crate::win32::uxtheme::set_window_theme(ctx, program, lv, app, None), 0);
+        };
+        // lv1066.c's make: the theme, then the images, then four items.
+        let make = |ctx: &ApiContext, program: &mut Program, explorer: bool, images: bool| {
+            let lv = sized_list(ctx, program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, 300, 200);
+            if explorer {
+                theme(ctx, program, lv, true);
+            }
+            if images {
+                listview_proc(ctx, program, lv, 0x1003, 1, same);
+                listview_proc(ctx, program, lv, 0x1003, 0, same);
+            }
+            for (index, label) in ["One", "Two", "Three", "Four"].into_iter().enumerate() {
+                insert_item(ctx, program, lv, Some(label), index as u32, 0, 0);
+            }
+            lv
+        };
+        let style = |ctx: &ApiContext, program: &mut Program, lv: u32, view: u32| {
+            let old = ctx.shared.borrow().gui.window(lv).unwrap().style;
+            user::set_style(ctx, program, lv, -16, (old & !3) | view);
+        };
+        // One of lv1066.c's actions.
+        let act = |ctx: &ApiContext, program: &mut Program, lv: u32, action: &str, explorer: bool| {
+            let mut lv_send = |msg: u32, wparam: u32, lparam: u32| {
+                send(ctx, program, lv, msg, wparam, lparam);
+            };
+            match action {
+                "nothing" => {}
+                "WM_SETFONT 0" => lv_send(user::WM_SETFONT, 0, 1),
+                "WM_SETFONT Segoe UI -12" => lv_send(user::WM_SETFONT, segoe, 1),
+                "LVM_SETIMAGELIST small the same" => lv_send(0x1003, 1, same),
+                "LVM_SETIMAGELIST small another of 16" => lv_send(0x1003, 1, other),
+                "LVM_SETIMAGELIST small 0" => lv_send(0x1003, 1, 0),
+                "LVM_SETIMAGELIST small of 32" => lv_send(0x1003, 1, big),
+                "LVM_SETIMAGELIST normal" => lv_send(0x1003, 0, other),
+                "LVM_SETIMAGELIST state" => lv_send(0x1003, 2, other),
+                "LVM_SETIMAGELIST state 0" => lv_send(0x1003, 2, 0),
+                "LVM_SETVIEW list and back" => {
+                    lv_send(0x108E, LVS_LIST, 0);
+                    lv_send(0x108E, LVS_SMALLICON, 0);
+                }
+                "LVM_SETVIEW list" => lv_send(0x108E, LVS_LIST, 0),
+                "LVM_SETVIEW small icon" => lv_send(0x108E, LVS_SMALLICON, 0),
+                "LVS_EX_CHECKBOXES" => lv_send(0x1036, LVS_EX_CHECKBOXES, LVS_EX_CHECKBOXES),
+                "LVS_EX_CHECKBOXES off" => lv_send(0x1036, LVS_EX_CHECKBOXES, 0),
+                "LVS_EX_FULLROWSELECT" => lv_send(0x1036, 0x20, 0x20),
+                "LVS_EX_DOUBLEBUFFER" => lv_send(0x1036, 0x1_0000, 0x1_0000),
+                "WM_THEMECHANGED" => lv_send(0x031A, 0, 0),
+                "WM_SETTINGCHANGE" => lv_send(0x001A, 0, 0),
+                "WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT" => lv_send(0x001A, 0x22, 0),
+                "WM_SETTINGCHANGE SPI_SETDESKWALLPAPER" => lv_send(0x001A, 0x14, 0),
+                "WM_SETTINGCHANGE ImmersiveColorSet" => {
+                    program.write_bytes(0x7_2200, &wide("ImmersiveColorSet")).unwrap();
+                    send(ctx, program, lv, 0x001A, 0, 0x7_2200);
+                }
+                "WM_SYSCOLORCHANGE" => lv_send(0x0015, 0, 0),
+                "RedrawWindow" => lv_send(0x000F, 0, 0),
+                "WM_SETREDRAW" => {
+                    lv_send(0x000B, 0, 0);
+                    lv_send(0x000B, 1, 0);
+                }
+                "LVM_ARRANGE" => lv_send(0x1016, 0, 0),
+                "LVM_SETICONSPACING 80 x 80" => lv_send(0x1035, 0, 80 | 80 << 16),
+                "SetWindowPos 280 x 180" => {
+                    user::set_window_pos(ctx, program, lv, 0, 0, 0, 280, 180, 0x16);
+                }
+                "LVM_INSERTITEM" => {
+                    insert_item(ctx, program, lv, Some("More"), 9, 0, 0);
+                }
+                "LVM_SETITEMTEXT" => {
+                    program.write_bytes(0x7_2100, &wide("Changed")).unwrap();
+                    for (offset, value) in [(0, 0), (4, 0), (8, 0), (12, 0), (16, 0), (20, 0x7_2100), (24, 0)] {
+                        program.write_u32(0x7_2000 + offset, value).unwrap();
+                    }
+                    send(ctx, program, lv, 0x1074, 0, 0x7_2000);
+                }
+                "SetWindowTheme the same again" => theme(ctx, program, lv, explorer),
+                "style LVS_LIST and back" => {
+                    style(ctx, program, lv, LVS_LIST);
+                    style(ctx, program, lv, LVS_SMALLICON);
+                }
+                "style LVS_LIST" => style(ctx, program, lv, LVS_LIST),
+                "style LVS_SMALLICON" | "style the same" => style(ctx, program, lv, LVS_SMALLICON),
+                _ => panic!("{action}"),
+            }
+        };
+        // Windows' line for a list with (`explorer`) or without the theme
+        // and font cells of `cell` there, against ours: the rows measured
+        // with the theme or without it (whichever gives Windows' pitch),
+        // and the bounds as the theme is now.
+        let mut checked = 0;
+        let mut compare = |ctx: &ApiContext, program: &mut Program, lv: u32, line: &str, cell: i32, explorer: bool| {
+            let (pitch, bounds) = windows(line);
+            let image = with_list(ctx, lv, |list| list.small_rows.1);
+            assert_eq!(pitch - bounds, i32::from(explorer), "{line}: Windows' bounds by the theme now");
+            let measured: Vec<bool> = [false, true].into_iter().filter(|&m| small_icon_rows_now(cell, image, m, explorer) == (bounds, pitch)).collect();
+            assert!(!measured.is_empty(), "{line}: Windows' rows by the rule");
+            let ours_cell = ListFont::of(ctx, lv).text_height();
+            let spacing = listview_proc(ctx, program, lv, 0x1033, 1, 0) >> 16;
+            let rect = lv_rect(ctx, program, lv, 0, LVIR_BOUNDS);
+            let ours = (rect.3 - rect.1, spacing as i32);
+            let want: Vec<(i32, i32)> = measured.iter().map(|&m| small_icon_rows_now(ours_cell, image, m, explorer)).collect();
+            assert!(want.contains(&ours), "{line}: ours {ours:?}, want one of {want:?}");
+            checked += 1;
+        };
+        let lines: Vec<&str> = ORACLE.lines().collect();
+        // Round lv1087: WM_SETFONT after WM_SETFONT; each font's cell
+        // there from the rows of the list without theme or images.
+        let fonts = [("as made", None), ("WM_SETFONT icon title font", Some(segoe)), ("WM_SETFONT 0", Some(0)), ("WM_SETFONT DEFAULT_GUI_FONT", Some(font_handle(&ctx, "MS Shell Dlg", -11))), ("WM_SETFONT message font", Some(segoe)), ("WM_SETFONT Tahoma -11", Some(font_handle(&ctx, "Tahoma", -11))), ("WM_SETFONT Arial -13", Some(font_handle(&ctx, "Arial", -13))), ("WM_SETFONT Arial -20", Some(font_handle(&ctx, "Arial", -20))), ("WM_SETFONT Segoe UI -12", Some(segoe)), ("WM_SETFONT 0 again", Some(0))];
+        let block = |head: &str| -> Vec<&str> { lines.iter().skip_while(|l| **l != head).skip(1).take_while(|l| l.starts_with("    ")).copied().collect() };
+        let plain = block("lv1087 LVS_SMALLICON, images 0");
+        let cell_of = |step: &str| windows(plain.iter().find(|l| l.trim_start().starts_with(&format!("{step}:"))).unwrap()).0 - 4;
+        for explorer in [false, true] {
+            for images in [false, true] {
+                let head = format!("lv1087 LVS_SMALLICON{}, images {}", if explorer { ", Explorer" } else { "" }, if images { 16 } else { 0 });
+                let steps = block(&head);
+                assert_eq!(steps.len(), 11, "{head}");
+                let lv = make(&ctx, &mut program, explorer, images);
+                for (step, font) in fonts {
+                    let line = steps.iter().find(|l| l.trim_start().starts_with(&format!("{step}:"))).unwrap();
+                    if let Some(font) = font {
+                        send(&ctx, &mut program, lv, user::WM_SETFONT, font, 1);
+                    }
+                    compare(&ctx, &mut program, lv, line, cell_of(step), explorer);
+                }
+            }
+        }
+        // Rounds lv1087b and lv1087c: the theme given after the rows were
+        // measured ("up") or taken away ("down"), in the list's own font.
+        for (at, head) in lines.iter().enumerate() {
+            let (round, case) = match head.split_once(' ') {
+                Some(("lv1087b", case)) => (2, case),
+                Some(("lv1087c", case)) => (3, case),
+                _ => continue,
+            };
+            let up = case.starts_with("up");
+            let images = case.contains("images 16");
+            let parts: Vec<&str> = case.splitn(3, ", ").collect();
+            let lv = make(&ctx, &mut program, !up, images);
+            if !up {
+                send(&ctx, &mut program, lv, user::WM_SETFONT, 0, 1);
+            }
+            let list_view = |first: &str| matches!(first, "LVM_SETVIEW list" | "style LVS_LIST");
+            if round == 2 {
+                theme(&ctx, &mut program, lv, up);
+                compare(&ctx, &mut program, lv, lines[at + 1], 15, up);
+                act(&ctx, &mut program, lv, parts[2], up);
+                compare(&ctx, &mut program, lv, lines[at + 2], 15, up);
+            } else {
+                let (first, then) = parts[2].split_once(", theme, ").unwrap();
+                act(&ctx, &mut program, lv, first, !up);
+                if !list_view(first) {
+                    compare(&ctx, &mut program, lv, lines[at + 1], 15, !up);
+                }
+                theme(&ctx, &mut program, lv, up);
+                if !list_view(first) {
+                    compare(&ctx, &mut program, lv, lines[at + 2], 15, up);
+                }
+                act(&ctx, &mut program, lv, then, up);
+                compare(&ctx, &mut program, lv, lines[at + 3], 15, up);
+            }
+        }
+        // (Four lists of ten steps; 140 cases before and after; 52 before
+        // the theme, after it and after the message, but where the first
+        // step leaves a list view.)
+        assert_eq!(checked, 4 * 10 + 140 * 2 + 52 * 3 - 8 * 2);
     }
 
     /// #1058 (the same run): Shift with an arrow, End, Home or a click

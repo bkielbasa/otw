@@ -1,0 +1,914 @@
+lv1066: comctl32 version 6
+lv1087 fonts
+  font SYSTEM_FONT: handle set, logfont 92 'System' 16, face 'System' tmHeight 16 ascent 13 internal 3 external 0, extent 115, drawn 115
+  font DEFAULT_GUI_FONT: handle set, logfont 92 'MS Shell Dlg' -11, face 'MS Shell Dlg' tmHeight 13 ascent 11 internal 2 external 0, extent 85, drawn 85
+  font SPI_GETICONTITLELOGFONT: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  font lfMessageFont: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  font segoe: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme plain: OpenThemeData opened
+  theme plain GetThemeFont part 0: 80070490
+  theme plain GetThemeFont part 1: 80070490
+  theme plain GetThemeSysFont 806: 00000000
+  font GetThemeSysFont 806: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme plain GetThemeSysFont 805: 00000000
+  font GetThemeSysFont 805: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme plain GetThemeSysFont 803: 00000000
+  font GetThemeSysFont 803: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme plain GetThemeSysFont 804: 00000000
+  font GetThemeSysFont 804: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme Explorer: OpenThemeData opened
+  theme Explorer GetThemeFont part 0: 80070490
+  theme Explorer GetThemeFont part 1: 80070490
+  theme Explorer GetThemeSysFont 806: 00000000
+  font GetThemeSysFont 806: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme Explorer GetThemeSysFont 805: 00000000
+  font GetThemeSysFont 805: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme Explorer GetThemeSysFont 803: 00000000
+  font GetThemeSysFont 803: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+  theme Explorer GetThemeSysFont 804: 00000000
+  font GetThemeSysFont 804: handle set, logfont 92 'Segoe UI' -12, face 'Segoe UI' tmHeight 15 ascent 12 internal 3 external 0, extent 91, drawn 91
+lv1087 LVS_SMALLICON, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 20 large 43 x 43, bounds 2 2 32 22 label 2 2 32 22, y 2 2 2 21
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 17 large 43 x 43, bounds 2 2 26 19 label 2 2 26 19, y 2 2 2 21
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 17 large 43 x 43, bounds 2 2 26 19 label 2 2 26 19, y 2 2 2 21
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 20 large 43 x 43, bounds 2 2 30 22 label 2 2 30 22, y 2 2 2 21
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 27 large 43 x 43, bounds 2 2 43 29 label 2 2 43 29, y 2 2 2 21
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087 LVS_SMALLICON, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 20 large 43 x 43, bounds 0 2 46 22 label 16 2 46 22, y 2 2 21 21
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 2 40 19 label 16 2 40 19, y 2 2 21 21
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 2 40 19 label 16 2 40 19, y 2 2 21 21
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 20 large 43 x 43, bounds 0 2 44 22 label 16 2 44 22, y 2 2 21 21
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 27 large 43 x 43, bounds 0 2 57 29 label 16 2 57 29, y 2 2 21 21
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087 LVS_SMALLICON, Explorer, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 21 large 43 x 43, bounds 0 2 34 22 label 4 2 34 22, y 2 2 2 21
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 18 large 43 x 43, bounds 0 2 28 19 label 4 2 28 19, y 2 2 2 21
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 18 large 43 x 43, bounds 0 2 28 19 label 4 2 28 19, y 2 2 2 21
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 21 large 43 x 43, bounds 0 2 32 22 label 4 2 32 22, y 2 2 2 21
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 28 large 43 x 43, bounds 0 2 45 29 label 4 2 45 29, y 2 2 2 21
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+lv1087 LVS_SMALLICON, Explorer, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 21 large 43 x 43, bounds 0 2 50 22 label 20 2 50 22, y 2 2 22 22
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 2 44 18 label 20 2 44 18, y 2 2 22 22
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 2 44 18 label 20 2 44 18, y 2 2 22 22
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 21 large 43 x 43, bounds 0 2 48 22 label 20 2 48 22, y 2 2 22 22
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 28 large 43 x 43, bounds 0 2 61 29 label 20 2 61 29, y 2 2 22 22
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+lv1087 LVS_LIST, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 43 x 43, bounds 0 0 96 17 label 0 0 96 17, y 0 17 34 51
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 14 large 43 x 43, bounds 0 0 96 14 label 0 0 96 14, y 0 14 28 42
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 14 large 43 x 43, bounds 0 0 96 14 label 0 0 96 14, y 0 14 28 42
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 43 x 43, bounds 0 0 96 17 label 0 0 96 17, y 0 17 34 51
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 43 x 43, bounds 0 0 96 24 label 0 0 96 24, y 0 24 48 72
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+lv1087 LVS_LIST, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 24 large 43 x 43, bounds 0 0 112 24 label 16 0 112 24, y 0 24 48 72
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+lv1087 LVS_LIST, Explorer, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 43 x 43, bounds 0 0 96 17 label 0 0 96 17, y 0 17 34 51
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 14 large 43 x 43, bounds 0 0 96 14 label 0 0 96 14, y 0 14 28 42
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 14 large 43 x 43, bounds 0 0 96 14 label 0 0 96 14, y 0 14 28 42
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 43 x 43, bounds 0 0 96 17 label 0 0 96 17, y 0 17 34 51
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 43 x 43, bounds 0 0 96 24 label 0 0 96 24, y 0 24 48 72
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 96 16 label 0 0 96 16, y 0 16 32 48
+lv1087 LVS_LIST, Explorer, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 24 large 43 x 43, bounds 0 0 112 24 label 16 0 112 24, y 0 24 48 72
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 17 large 43 x 43, bounds 0 0 112 17 label 16 0 112 17, y 0 17 34 51
+lv1087 LVS_ICON, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 43 x 43, bounds 0 0 42 23 label 6 5 36 23, y 0 0 0 0
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 14 large 43 x 43, bounds 0 0 42 20 label 9 5 33 20, y 0 0 0 0
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 14 large 43 x 43, bounds 0 0 42 20 label 9 5 33 20, y 0 0 0 0
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 43 x 43, bounds 0 0 42 23 label 7 5 35 23, y 0 0 0 0
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 43 x 43, bounds 2 0 44 30 label 2 5 43 30, y 0 0 0 0
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 2 0 44 22 label 10 5 36 22, y 0 0 0 0
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 2 0 44 22 label 10 5 36 22, y 0 0 0 0
+lv1087 LVS_ICON, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 59 x 59, bounds 0 0 58 39 label 14 21 44 39, y 0 0 0 0
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 17 large 59 x 59, bounds 0 0 58 36 label 17 21 41 36, y 0 0 0 0
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 17 large 59 x 59, bounds 0 0 58 36 label 17 21 41 36, y 0 0 0 0
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 59 x 59, bounds 0 0 58 39 label 15 21 43 39, y 0 0 0 0
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 59 x 59, bounds 0 0 58 46 label 8 21 49 46, y 0 0 0 0
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+lv1087 LVS_ICON, Explorer, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 43 x 43, bounds 0 0 42 23 label 6 5 36 23, y 0 0 0 0
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 14 large 43 x 43, bounds 0 0 42 20 label 9 5 33 20, y 0 0 0 0
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 0 0 42 22 label 8 5 34 22, y 0 0 0 0
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 14 large 43 x 43, bounds 0 0 42 20 label 9 5 33 20, y 0 0 0 0
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 43 x 43, bounds 0 0 42 23 label 7 5 35 23, y 0 0 0 0
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 43 x 43, bounds 2 0 44 30 label 2 5 43 30, y 0 0 0 0
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 2 0 44 22 label 10 5 36 22, y 0 0 0 0
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 43 x 43, bounds 2 0 44 22 label 10 5 36 22, y 0 0 0 0
+lv1087 LVS_ICON, Explorer, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 16 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 17 large 59 x 59, bounds 0 0 58 39 label 14 21 44 39, y 0 0 0 0
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 17 large 59 x 59, bounds 0 0 58 36 label 17 21 41 36, y 0 0 0 0
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 17 large 59 x 59, bounds 0 0 58 36 label 17 21 41 36, y 0 0 0 0
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 17 large 59 x 59, bounds 0 0 58 39 label 15 21 43 39, y 0 0 0 0
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 24 large 59 x 59, bounds 0 0 58 46 label 8 21 49 46, y 0 0 0 0
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 17 large 59 x 59, bounds 0 0 58 38 label 16 21 42 38, y 0 0 0 0
+lv1087 LVS_REPORT, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 20 large 43 x 43, bounds 0 24 100 44 label 4 24 100 44, y 24 44 64 84
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 17 large 43 x 43, bounds 0 24 100 41 label 4 24 100 41, y 24 41 58 75
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 17 large 43 x 43, bounds 0 24 100 41 label 4 24 100 41, y 24 41 58 75
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 20 large 43 x 43, bounds 0 24 100 44 label 4 24 100 44, y 24 44 64 84
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 27 large 43 x 43, bounds 0 27 100 54 label 4 27 100 54, y 27 54 81 108
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+lv1087 LVS_REPORT, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 20 large 43 x 43, bounds 0 24 100 44 label 20 24 100 44, y 24 44 64 84
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 24 100 41 label 20 24 100 41, y 24 41 58 75
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 24 100 41 label 20 24 100 41, y 24 41 58 75
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 20 large 43 x 43, bounds 0 24 100 44 label 20 24 100 44, y 24 44 64 84
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 27 large 43 x 43, bounds 0 27 100 54 label 20 27 100 54, y 27 54 81 108
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+lv1087 LVS_REPORT, Explorer, images 0
+    as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 96 x 20 large 43 x 43, bounds 0 24 100 44 label 4 24 100 44, y 24 44 64 84
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 96 x 17 large 43 x 43, bounds 0 24 100 41 label 4 24 100 41, y 24 41 58 75
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 96 x 17 large 43 x 43, bounds 0 24 100 41 label 4 24 100 41, y 24 41 58 75
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 96 x 20 large 43 x 43, bounds 0 24 100 44 label 4 24 100 44, y 24 44 64 84
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 96 x 27 large 43 x 43, bounds 0 27 100 54 label 4 27 100 54, y 27 54 81 108
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 100 43 label 4 24 100 43, y 24 43 62 81
+lv1087 LVS_REPORT, Explorer, images 16
+    as made: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT of WM_GETFONT's: font set '' 0, string 115, spacing 112 x 20 large 43 x 43, bounds 0 24 100 44 label 20 24 100 44, y 24 44 64 84
+    WM_SETFONT icon title font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT DEFAULT_GUI_FONT: font DEFAULT_GUI_FONT 'MS Shell Dlg' -11, string 85, spacing 112 x 17 large 43 x 43, bounds 0 24 100 41 label 20 24 100 41, y 24 41 58 75
+    WM_SETFONT message font: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT Tahoma -11: font set 'Tahoma' -11, string 83, spacing 112 x 17 large 43 x 43, bounds 0 24 100 41 label 20 24 100 41, y 24 41 58 75
+    WM_SETFONT Arial -13: font set 'Arial' -13, string 101, spacing 112 x 20 large 43 x 43, bounds 0 24 100 44 label 20 24 100 44, y 24 44 64 84
+    WM_SETFONT Arial -20: font set 'Arial' -20, string 156, spacing 112 x 27 large 43 x 43, bounds 0 27 100 54 label 20 27 100 54, y 27 54 81 108
+    WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+    WM_SETFONT 0 again: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 24 100 43 label 20 24 100 43, y 24 43 62 81
+lv1087 sequence, images 0: theme after
+    plain as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    SetWindowTheme Explorer: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    WM_THEMECHANGED: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    LVM_SETIMAGELIST small 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+    LVM_SETIMAGELIST small 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+    SetWindowTheme empty: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 156 42 label 130 22 156 42, y 22 42 42 62
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 156 42 label 130 22 156 42, y 22 42 42 62
+lv1087 sequence, images 0: Explorer from the start
+    Explorer as made: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+    WM_THEMECHANGED: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+    SetWindowTheme Explorer again: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+    LVM_SETIMAGELIST small 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 112 22 158 41 label 132 22 158 41, y 22 42 42 62
+    LVM_SETIMAGELIST small 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 112 22 158 41 label 132 22 158 41, y 22 42 42 62
+    LVM_SETIMAGELIST normal 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 112 22 158 41 label 132 22 158 41, y 22 42 42 62
+    LVM_SETIMAGELIST state 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 65 21 label 39 2 65 21, y 2 2 22 22
+    LVM_SETIMAGELIST state 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    style LVS_LIST: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    style LVS_SMALLICON: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+    LVM_SETVIEW details: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 0 43 label 4 24 0 43, y 24 43 62 81
+    LVM_SETVIEW small icon: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    LVS_EX_CHECKBOXES: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 2 22
+    LVS_EX_CHECKBOXES off: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    WM_SETTINGCHANGE: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 22
+lv1087 sequence, images 0: font, then theme
+    plain, WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    SetWindowTheme Explorer: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    WM_SETFONT Segoe UI -12 again: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 32 21 label 6 2 32 21, y 2 2 2 21
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    WM_SETFONT Segoe UI -12 unthemed: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087 sequence, images 16: theme after
+    plain as made: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    SetWindowTheme Explorer: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    WM_THEMECHANGED: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    LVM_SETIMAGELIST small 16: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    LVM_SETIMAGELIST small 0: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    SetWindowTheme empty: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087 sequence, images 16: Explorer from the start
+    Explorer as made: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    WM_THEMECHANGED: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    SetWindowTheme Explorer again: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    LVM_SETIMAGELIST small 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    LVM_SETIMAGELIST small 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    LVM_SETIMAGELIST normal 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    LVM_SETIMAGELIST state 16: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 65 21 label 39 2 65 21, y 2 2 22 22
+    LVM_SETIMAGELIST state 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    style LVS_LIST: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    style LVS_SMALLICON: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+    LVM_SETVIEW details: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 24 0 43 label 4 24 0 43, y 24 43 62 81
+    LVM_SETVIEW small icon: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    LVS_EX_CHECKBOXES: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 2 22
+    LVS_EX_CHECKBOXES off: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    WM_SETTINGCHANGE: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    WM_SETFONT 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 22
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 56, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 22
+lv1087 sequence, images 16: font, then theme
+    plain, WM_SETFONT Segoe UI -12: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    SetWindowTheme Explorer: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    WM_SETFONT Segoe UI -12 again: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 21 21
+    SetWindowTheme 0: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 21 21
+    WM_SETFONT Segoe UI -12 unthemed: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087b up, images 0, nothing
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_SETFONT 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 32 21 label 6 2 32 21, y 2 2 2 21
+lv1087b up, images 0, WM_SETFONT Segoe UI -12
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 32 21 label 6 2 32 21, y 2 2 2 21
+lv1087b up, images 0, LVM_SETIMAGELIST small the same
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+lv1087b up, images 0, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+lv1087b up, images 0, LVM_SETIMAGELIST small 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETIMAGELIST small of 32
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 128 x 33 large 43 x 43, bounds 130 35 192 67 label 166 35 192 67, y 35 68 68 101
+lv1087b up, images 0, LVM_SETIMAGELIST normal
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETIMAGELIST state
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 147 41 label 121 22 147 41, y 22 22 42 42
+lv1087b up, images 0, style LVS_LIST and back
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+lv1087b up, images 0, style the same
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETVIEW list and back
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+lv1087b up, images 0, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVS_EX_CHECKBOXES
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 144 41 label 118 22 144 41, y 22 22 42 42
+lv1087b up, images 0, LVS_EX_FULLROWSELECT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_THEMECHANGED
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_SETTINGCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 22 2
+lv1087b up, images 0, WM_SYSCOLORCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, SetWindowPos 280 x 180
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 21 21
+lv1087b up, images 0, LVM_INSERTITEM
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+lv1087b up, images 0, LVM_ARRANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETICONSPACING 80 x 80
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 80 x 80, bounds 0 2 30 20 label 4 2 30 20, y 2 2 2 21
+lv1087b up, images 0, RedrawWindow
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, SetWindowTheme the same again
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_SETREDRAW
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETITEMTEXT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 58 20 label 6 2 58 20, y 2 2 2 21
+lv1087b up, images 0, LVS_EX_DOUBLEBUFFER
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETIMAGELIST state 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVS_EX_CHECKBOXES off
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, style LVS_SMALLICON
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 22 2
+lv1087b up, images 0, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, WM_SETTINGCHANGE ImmersiveColorSet
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087b up, images 0, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+lv1087b up, images 16, nothing
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_SETFONT 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 21 21
+lv1087b up, images 16, WM_SETFONT Segoe UI -12
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST small the same
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST small 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST small of 32
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 128 x 33 large 43 x 43, bounds 0 68 62 100 label 36 68 62 100, y 68 68 101 101
+lv1087b up, images 16, LVM_SETIMAGELIST normal
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST state
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 42 65 61 label 39 42 65 61, y 42 42 62 62
+lv1087b up, images 16, style LVS_LIST and back
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 20 46 39 label 20 20 46 39, y 20 20 40 40
+lv1087b up, images 16, style the same
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETVIEW list and back
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 20 46 39 label 20 20 46 39, y 20 20 40 40
+lv1087b up, images 16, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVS_EX_CHECKBOXES
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 42 62 61 label 36 42 62 61, y 42 42 62 62
+lv1087b up, images 16, LVS_EX_FULLROWSELECT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_THEMECHANGED
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_SETTINGCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 46 21 label 20 2 46 21, y 2 22 2 22
+lv1087b up, images 16, WM_SYSCOLORCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, SetWindowPos 280 x 180
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_INSERTITEM
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_ARRANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETICONSPACING 80 x 80
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 80 x 80, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, RedrawWindow
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, SetWindowTheme the same again
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_SETREDRAW
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETITEMTEXT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 72 20 label 20 2 72 20, y 2 2 21 21
+lv1087b up, images 16, LVS_EX_DOUBLEBUFFER
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST state 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVS_EX_CHECKBOXES off
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, style LVS_SMALLICON
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 46 21 label 20 2 46 21, y 2 22 2 22
+lv1087b up, images 16, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, WM_SETTINGCHANGE ImmersiveColorSet
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b up, images 16, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087b down, images 0, nothing
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, WM_SETFONT 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087b down, images 0, WM_SETFONT Segoe UI -12
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087b down, images 0, LVM_SETIMAGELIST small the same
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 114 21 156 40 label 130 21 156 40, y 21 40 40 59
+lv1087b down, images 0, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 114 21 156 40 label 130 21 156 40, y 21 40 40 59
+lv1087b down, images 0, LVM_SETIMAGELIST small 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETIMAGELIST small of 32
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 128 x 33 large 43 x 43, bounds 130 35 188 68 label 162 35 188 68, y 35 68 68 101
+lv1087b down, images 0, LVM_SETIMAGELIST normal
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETIMAGELIST state
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 47 21 label 21 2 47 21, y 2 2 2 21
+lv1087b down, images 0, style LVS_LIST and back
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 194 2 220 21 label 194 2 220 21, y 2 21 21 21
+lv1087b down, images 0, style the same
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETVIEW list and back
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 194 2 220 21 label 194 2 220 21, y 2 21 21 21
+lv1087b down, images 0, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVS_EX_CHECKBOXES
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 44 21 label 18 2 44 21, y 2 2 2 21
+lv1087b down, images 0, LVS_EX_FULLROWSELECT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, WM_THEMECHANGED
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, WM_SETTINGCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087b down, images 0, WM_SYSCOLORCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, SetWindowPos 280 x 180
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 22 22 2
+lv1087b down, images 0, LVM_INSERTITEM
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087b down, images 0, LVM_ARRANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087b down, images 0, LVM_SETICONSPACING 80 x 80
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 80 x 80, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 22
+lv1087b down, images 0, RedrawWindow
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, SetWindowTheme the same again
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, WM_SETREDRAW
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETITEMTEXT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 54 22 label 2 2 54 22, y 2 2 2 21
+lv1087b down, images 0, LVS_EX_DOUBLEBUFFER
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETIMAGELIST state 0
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 124 42 label 98 22 124 42, y 22 22 42 42
+lv1087b down, images 0, LVS_EX_CHECKBOXES off
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, style LVS_SMALLICON
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+lv1087b down, images 0, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087b down, images 0, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087b down, images 0, WM_SETTINGCHANGE ImmersiveColorSet
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087b down, images 0, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 2 21
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 114 21 156 40 label 130 21 156 40, y 21 40 40 59
+lv1087b down, images 16, nothing
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_SETFONT 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 22 22
+lv1087b down, images 16, WM_SETFONT Segoe UI -12
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST small the same
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST small 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST small of 32
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 128 x 33 large 43 x 43, bounds 0 68 58 101 label 32 68 58 101, y 68 68 101 101
+lv1087b down, images 16, LVM_SETIMAGELIST normal
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST state
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 61 21 label 35 2 61 21, y 2 2 21 21
+lv1087b down, images 16, style LVS_LIST and back
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 19 42 38 label 16 19 42 38, y 19 19 38 38
+lv1087b down, images 16, style the same
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETVIEW list and back
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 19 42 38 label 16 19 42 38, y 19 19 38 38
+lv1087b down, images 16, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVS_EX_CHECKBOXES
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+lv1087b down, images 16, LVS_EX_FULLROWSELECT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_THEMECHANGED
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_SETTINGCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087b down, images 16, WM_SYSCOLORCHANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, SetWindowPos 280 x 180
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_INSERTITEM
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_ARRANGE
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETICONSPACING 80 x 80
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 80 x 80, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, RedrawWindow
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, SetWindowTheme the same again
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_SETREDRAW
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETITEMTEXT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 68 22 label 16 2 68 22, y 2 2 22 22
+lv1087b down, images 16, LVS_EX_DOUBLEBUFFER
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST state 0
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVS_EX_CHECKBOXES off
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETVIEW small icon
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, style LVS_SMALLICON
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087b down, images 16, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, WM_SETTINGCHANGE ImmersiveColorSet
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087b down, images 16, LVM_SETIMAGELIST small another of 16
+    before: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    after: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c up, images 0, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST state 0
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 47 21 label 21 2 47 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 51 20 label 25 2 51 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 128 41 label 102 22 128 41, y 22 22 42 42
+lv1087c up, images 0, LVS_EX_CHECKBOXES, theme, LVS_EX_CHECKBOXES off
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 44 21 label 18 2 44 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 144 41 label 118 22 144 41, y 22 22 42 42
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 32 21 label 6 2 32 21, y 2 2 2 22
+lv1087c up, images 0, LVM_SETVIEW list, theme, LVM_SETVIEW small icon
+    first: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    theme: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+lv1087c up, images 0, style LVS_LIST, theme, style LVS_SMALLICON
+    first: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    theme: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 192 2 222 21 label 196 2 222 21, y 2 22 22 22
+lv1087c up, images 0, LVM_SETIMAGELIST small 0, theme, LVM_SETIMAGELIST small another of 16
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 114 22 160 41 label 134 22 160 41, y 22 42 42 62
+lv1087c up, images 0, nothing, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 22 2
+lv1087c up, images 0, nothing, theme, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087c up, images 0, nothing, theme, WM_SETTINGCHANGE ImmersiveColorSet
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087c up, images 0, nothing, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 22 2
+lv1087c up, images 0, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087c up, images 0, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 32 20 label 6 2 32 20, y 2 2 2 21
+lv1087c up, images 0, LVS_EX_CHECKBOXES, theme, WM_THEMECHANGED
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 44 21 label 18 2 44 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 98 22 144 41 label 118 22 144 41, y 22 22 42 42
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 48 21 label 22 2 48 21, y 2 2 2 22
+lv1087c up, images 0, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST small the same
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 47 21 label 21 2 47 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 51 20 label 25 2 51 20, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 131 x 20 large 43 x 43, bounds 133 22 198 41 label 172 22 198 41, y 22 42 42 62
+lv1087c up, images 16, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST state 0
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 61 21 label 35 2 61 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 65 20 label 39 2 65 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 42 46 61 label 20 42 46 61, y 42 42 62 62
+lv1087c up, images 16, LVS_EX_CHECKBOXES, theme, LVS_EX_CHECKBOXES off
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 42 62 61 label 36 42 62 61, y 42 42 62 62
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+lv1087c up, images 16, LVM_SETVIEW list, theme, LVM_SETVIEW small icon
+    first: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    theme: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 20 46 39 label 20 20 46 39, y 20 20 40 40
+lv1087c up, images 16, style LVS_LIST, theme, style LVS_SMALLICON
+    first: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    theme: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 20 46 39 label 20 20 46 39, y 20 20 40 40
+lv1087c up, images 16, LVM_SETIMAGELIST small 0, theme, LVM_SETIMAGELIST small another of 16
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087c up, images 16, nothing, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 46 21 label 20 2 46 21, y 2 22 2 22
+lv1087c up, images 16, nothing, theme, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087c up, images 16, nothing, theme, WM_SETTINGCHANGE ImmersiveColorSet
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087c up, images 16, nothing, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 46 21 label 20 2 46 21, y 2 22 2 22
+lv1087c up, images 16, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087c up, images 16, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 46 20 label 20 2 46 20, y 2 2 21 21
+lv1087c up, images 16, LVS_EX_CHECKBOXES, theme, WM_THEMECHANGED
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 42 62 61 label 36 42 62 61, y 42 42 62 62
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 62 21 label 36 2 62 21, y 2 2 22 22
+lv1087c up, images 16, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST small the same
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 61 21 label 35 2 61 21, y 2 2 21 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 65 20 label 39 2 65 20, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 65 20 label 39 2 65 20, y 2 2 21 21
+lv1087c down, images 0, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST state 0
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 145 41 label 119 22 145 41, y 22 22 42 42
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 141 42 label 115 22 141 42, y 22 22 42 42
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087c down, images 0, LVS_EX_CHECKBOXES, theme, LVS_EX_CHECKBOXES off
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 142 41 label 116 22 142 41, y 22 22 42 42
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087c down, images 0, LVM_SETVIEW list, theme, LVM_SETVIEW small icon
+    first: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    theme: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 194 2 220 21 label 194 2 220 21, y 2 21 21 21
+lv1087c down, images 0, style LVS_LIST, theme, style LVS_SMALLICON
+    first: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    theme: font set 'Segoe UI' -12, string 91, spacing 42 x 16 large 43 x 43, bounds 0 0 42 16 label 0 0 42 16, y 0 16 32 48
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 194 2 220 21 label 194 2 220 21, y 2 21 21 21
+lv1087c down, images 0, LVM_SETIMAGELIST small 0, theme, LVM_SETIMAGELIST small another of 16
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 112 21 154 40 label 128 21 154 40, y 21 40 40 59
+lv1087c down, images 0, nothing, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087c down, images 0, nothing, theme, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087c down, images 0, nothing, theme, WM_SETTINGCHANGE ImmersiveColorSet
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087c down, images 0, nothing, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 2 2 28 21 label 2 2 28 21, y 2 2 2 21
+lv1087c down, images 0, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087c down, images 0, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 30 21 label 4 2 30 21, y 2 2 2 21
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 0 2 26 22 label 0 2 26 22, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 2 2 28 22 label 2 2 28 22, y 2 2 22 2
+lv1087c down, images 0, LVS_EX_CHECKBOXES, theme, WM_THEMECHANGED
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 142 41 label 116 22 142 41, y 22 22 42 42
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 2 21
+    then: font set 'Segoe UI' -12, string 91, spacing 96 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 2 21
+lv1087c down, images 0, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST small the same
+    first: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 145 41 label 119 22 145 41, y 22 22 42 42
+    theme: font set 'Segoe UI' -12, string 91, spacing 96 x 20 large 43 x 43, bounds 96 22 141 42 label 115 22 141 42, y 22 22 42 42
+    then: font set 'Segoe UI' -12, string 91, spacing 131 x 19 large 43 x 43, bounds 0 2 61 21 label 35 2 61 21, y 2 2 21 21
+lv1087c down, images 16, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST state 0
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 65 21 label 39 2 65 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 61 22 label 35 2 61 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087c down, images 16, LVS_EX_CHECKBOXES, theme, LVS_EX_CHECKBOXES off
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 62 21 label 36 2 62 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087c down, images 16, LVM_SETVIEW list, theme, LVM_SETVIEW small icon
+    first: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    theme: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 19 42 38 label 16 19 42 38, y 19 19 38 38
+lv1087c down, images 16, style LVS_LIST, theme, style LVS_SMALLICON
+    first: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    theme: font set 'Segoe UI' -12, string 91, spacing 58 x 17 large 59 x 59, bounds 0 0 58 17 label 16 0 58 17, y 0 17 34 51
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 19 42 38 label 16 19 42 38, y 19 19 38 38
+lv1087c down, images 16, LVM_SETIMAGELIST small 0, theme, LVM_SETIMAGELIST small another of 16
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c down, images 16, nothing, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087c down, images 16, nothing, theme, WM_SETTINGCHANGE SPI_SETDESKWALLPAPER
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c down, images 16, nothing, theme, WM_SETTINGCHANGE ImmersiveColorSet
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c down, images 16, nothing, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 59 x 59, bounds 0 2 42 21 label 16 2 42 21, y 2 2 21 21
+lv1087c down, images 16, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c down, images 16, WM_SETFONT Segoe UI -12, theme, WM_SETTINGCHANGE SPI_SETICONTITLELOGFONT
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 46 21 label 20 2 46 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 59 x 59, bounds 0 2 42 22 label 16 2 42 22, y 2 2 22 22
+lv1087c down, images 16, LVS_EX_CHECKBOXES, theme, WM_THEMECHANGED
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 62 21 label 36 2 62 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 19 large 43 x 43, bounds 0 2 58 21 label 32 2 58 21, y 2 2 21 21
+lv1087c down, images 16, LVM_SETIMAGELIST state, theme, LVM_SETIMAGELIST small the same
+    first: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 65 21 label 39 2 65 21, y 2 2 22 22
+    theme: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 61 22 label 35 2 61 22, y 2 2 22 22
+    then: font set 'Segoe UI' -12, string 91, spacing 112 x 20 large 43 x 43, bounds 0 2 61 22 label 35 2 61 22, y 2 2 22 22
+done
