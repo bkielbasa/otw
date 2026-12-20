@@ -95,6 +95,9 @@ pub struct Wait {
     /// The handles that are a console's input (handle, console): signalled
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
+    /// SuspendThread on the waiting thread itself (#642): the wait ends
+    /// once the thread is resumed, and only then.
+    until_resumed: bool,
 }
 
 /// Wake-ups of a condition variable or address: all waiters (a count),
@@ -148,8 +151,6 @@ pub struct SyncState {
     /// in their wait: the call, its arguments and the step it waits at
     /// (`made_again`).
     before_wait: HashMap<u32, (&'static str, Vec<u32>, u32)>,
-    /// Threads created suspended, not yet resumed.
-    suspended: HashSet<u32>,
     /// Wake-ups by address.
     wakes: HashMap<u32, Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).
@@ -1406,10 +1407,11 @@ pub fn tls64(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, name: &st
 /// Whether a thread that is off the CPU can go on.
 fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64) -> bool {
     let wait = {
-        let shared = ctx.shared.borrow();
-        if shared.sync.suspended.contains(&thread) {
+        // Suspended (SuspendThread, or created suspended): not run (#642).
+        if crate::kernel::suspend::asked(thread) {
             return false;
         }
+        let shared = ctx.shared.borrow();
         match shared.sync.waits.get(&thread) {
             None => {
                 drop(shared);
@@ -1420,6 +1422,9 @@ fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64) 
             Some(wait) => wait.clone(),
         }
     };
+    if wait.until_resumed {
+        return true;
+    }
     if wait.deadline.is_some_and(|deadline| now >= deadline) {
         return true;
     }
@@ -1570,6 +1575,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     // (TerminateThread's word to it, if any, is done with: #582; and its
     // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);
+    // (Its suspend count and the registers it stopped with go: #642.)
+    crate::kernel::suspend::forget(thread);
     crate::kernel::terminate::forget_thread_handles(thread);
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -1583,7 +1590,6 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         shared.sync.tebs.remove(&thread);
         shared.sync.own_code.remove(&thread);
         shared.sync.active.remove(&thread);
-        shared.sync.suspended.remove(&thread);
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);
         }
@@ -1664,9 +1670,141 @@ pub fn first_thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
     last
 }
 
-/// Whether a thread was created suspended and is not yet resumed.
-pub fn thread_suspended(ctx: &ApiContext, thread: u32) -> bool {
-    ctx.shared.borrow().sync.suspended.contains(&thread)
+/// Whether a thread is suspended (created suspended and not yet resumed,
+/// or SuspendThread on it: #642).
+pub fn thread_suspended(_ctx: &ApiContext, thread: u32) -> bool {
+    crate::kernel::suspend::asked(thread)
+}
+
+/// ERROR_SIGNAL_REFUSED: SuspendThread on a thread whose count is at
+/// MAXIMUM_SUSPEND_COUNT already (as Windows answers).
+const ERROR_SIGNAL_REFUSED: u32 = 156;
+/// ERROR_ACCESS_DENIED: what Windows answers for a thread that has ended.
+const ERROR_ACCESS_DENIED: u32 = 5;
+
+fn suspend_refused(ctx: &ApiContext, count: usize) -> Option<ApiOutcome> {
+    ctx.shared.borrow_mut().last_error = ERROR_SIGNAL_REFUSED;
+    Some(ApiOutcome::new(u32::MAX, count))
+}
+
+/// SuspendThread or ResumeThread on a thread that has ended, as Windows
+/// answers (scripts/windows-oracle/susp642.c): SuspendThread fails with
+/// ERROR_ACCESS_DENIED, ResumeThread says 0 (not suspended) and leaves
+/// the last error.
+fn thread_gone(ctx: &ApiContext, suspend: bool, count: usize) -> Option<ApiOutcome> {
+    if !suspend {
+        return Some(ApiOutcome::new(0, count));
+    }
+    ctx.shared.borrow_mut().last_error = ERROR_ACCESS_DENIED;
+    Some(ApiOutcome::new(u32::MAX, count))
+}
+
+/// A wait thread `id` (of any process) is in looks again: it was
+/// suspended or resumed (#642).
+fn wake_thread(ctx: &ApiContext, id: u32) {
+    let pid = crate::win32::tid::process_of(id).unwrap_or_else(|| ctx.shared.borrow().pid);
+    crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(id));
+    crate::win32::kobj::notify();
+}
+
+/// Thread `id`, whose suspend count was raised, is asked to stop (#642):
+/// brought back to the kernel from its own code on a CPU of its own (the
+/// runner's kick), and woken from a wait it is in (which then holds it).
+pub fn ask_to_stop(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) {
+    memory.kick_thread(id);
+    wake_thread(ctx, id);
+}
+
+/// Thread `id` goes on unless it is still suspended (#642): one of the
+/// stops [`ask_to_stop`] asked for is over.
+pub fn let_go(ctx: &ApiContext, id: u32) {
+    if crate::kernel::suspend::resume(id) == 1 {
+        wake_thread(ctx, id);
+    }
+}
+
+/// How long GetThreadContext waits for a thread asked to stop to have
+/// stopped (#642): a thread in its own code stops within a tick; one in a
+/// call that does not wait, as the call returns.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The registers of thread `id`, asked to stop, once it has (#642), or of
+/// a thread off the CPU or in a call (#508); None when it has not stopped
+/// within [`STOP_WAIT`]. Waits without the process's lock.
+fn wait_stopped(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Option<crate::kernel::memory::FullRegisters> {
+    let began = std::time::Instant::now();
+    let mut asked = began;
+    loop {
+        if let Some(full) = memory.thread_registers(id) {
+            return Some(full);
+        }
+        // (Only a thread on a CPU of its own can still be on its way to
+        // stopping: taking turns, the others are off the CPU or under
+        // the running one, read above.)
+        if !crate::kernel::suspend::asked(id) || !memory.others_running() || began.elapsed() >= STOP_WAIT {
+            return None;
+        }
+        if asked.elapsed() >= std::time::Duration::from_millis(50) {
+            asked = std::time::Instant::now();
+            ask_to_stop(ctx, memory, id);
+        }
+        crate::kernel::lock::unlocked(|| crate::win32::kobj::park(std::time::Duration::from_millis(1)));
+    }
+}
+
+/// Thread `id`'s registers as GetThreadContext gives them (#508, #642):
+/// off the CPU or in a call, as [`GuestMemory::thread_registers`] reads
+/// them; suspended on a CPU of its own, those it stopped with, once it
+/// has stopped (waited for, as Windows' GetThreadContext waits). A thread
+/// running its own code on a CPU of its own is stopped for the read and
+/// goes on, as on Windows (where the read is a kernel APC to it). Not
+/// the running thread's.
+pub fn stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Option<crate::kernel::memory::FullRegisters> {
+    if let Some(full) = memory.thread_registers(id) {
+        return Some(full);
+    }
+    if crate::kernel::suspend::asked(id) {
+        return wait_stopped(ctx, memory, id);
+    }
+    if !memory.others_running() {
+        return None;
+    }
+    crate::kernel::suspend::suspend(id)?;
+    ask_to_stop(ctx, memory, id);
+    let full = wait_stopped(ctx, memory, id);
+    let_go(ctx, id);
+    full
+}
+
+/// SetThreadContext on thread `id` (#642): `change` makes its registers
+/// from those it stopped with, and it goes on from them once resumed. A
+/// thread running its own code on a CPU of its own is stopped for it
+/// and goes on at once, from them (Windows does the same through an APC;
+/// where it was is unknown to the caller, as Windows documents). False
+/// when the thread is not stopped in its own code: in a call (a wait, or
+/// off the CPU taking turns, to make a call again), where the registers
+/// it would go on from are the call's to give. Not the running thread.
+pub fn set_stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, change: impl FnOnce(&mut crate::kernel::memory::FullRegisters)) -> bool {
+    let temporary = !crate::kernel::suspend::asked(id) && memory.others_running();
+    if temporary {
+        if crate::kernel::suspend::suspend(id).is_none() {
+            return false;
+        }
+        ask_to_stop(ctx, memory, id);
+    }
+    let _ = wait_stopped(ctx, memory, id);
+    let set = match crate::kernel::suspend::parked(id) {
+        Some(parked) if !parked.in_call => {
+            let mut registers = parked.registers;
+            change(&mut registers);
+            crate::kernel::suspend::set_parked(id, registers)
+        }
+        _ => false,
+    };
+    if temporary {
+        let_go(ctx, id);
+    }
+    set
 }
 
 /// Note the exit codes of started programs that have ended.
@@ -2774,6 +2912,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.address == wait.address
             && p.srw == wait.srw
             && p.wake_key == wait.wake_key
+            && p.until_resumed == wait.until_resumed
             && p.timeout == timeout
     });
     wait.timeout = timeout;
@@ -2855,6 +2994,34 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         let doing = std::doing("wait: interest");
         let _interest = crate::win32::kobj::interest(pid, keys);
         drop(doing);
+        // SuspendThread on the waiting thread (#642): its wait takes
+        // nothing while it is suspended (what it waits for stays for
+        // another, as on Windows, where the suspension runs inside the
+        // wait), and it does not return to its code until resumed. It
+        // comes off the CPU where it can (not run until resumed: `ready`),
+        // else lets the others run, its registers where the call returns
+        // kept for GetThreadContext. ResumeThread wakes it (KEY_THREAD).
+        if crate::kernel::suspend::asked(thread) {
+            if memory.stopping() {
+                return give_way();
+            }
+            memory.park_in_call();
+            if memory.suspend_thread() {
+                ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+                return Outcome::Suspended;
+            }
+            if run_ready_threads(ctx, memory) {
+                continue;
+            }
+            crate::kernel::lock::unlocked(|| {
+                memory.sync_memory();
+                crate::win32::kobj::park(std::time::Duration::from_millis(10))
+            });
+            continue;
+        }
+        if wait.until_resumed {
+            return Outcome::Signaled(0);
+        }
         if !reported && began.elapsed().as_secs() >= 20 && std::env::var_os("OTW_TRACE_WAITS").is_some() {
             reported = true;
             let pid = ctx.shared.borrow().pid;
@@ -3410,7 +3577,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let handle = create(ctx, None, Object::Thread { id, exit: None });
             if args[4] & CREATE_SUSPENDED != 0 {
-                ctx.shared.borrow_mut().sync.suspended.insert(id);
+                // Its suspend count is 1 (#642).
+                crate::kernel::suspend::suspend(id);
             }
             if args[5] != 0 {
                 let _ = memory.write_u32(args[5], id);
@@ -3818,33 +3986,74 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             inheritable(create(ctx, None, Object::RemoteThread { id, pid: owner }))
         }
         "ResumeThread" | "SuspendThread" => {
+            // (thread) (#642): the thread's suspend count before. Up to
+            // MAXIMUM_SUSPEND_COUNT, as on Windows; one more fails with
+            // ERROR_SIGNAL_REFUSED. ResumeThread of a thread not suspended:
+            // 0. A thread suspended stops where it is (`kernel::suspend`):
+            // brought back to the kernel from its own code on a CPU of its
+            // own, at once (SuspendThread does not wait for it, as on
+            // Windows: GetThreadContext does), or as the call it is in
+            // returns; a wait it is in takes nothing meanwhile.
             if refuse_closed(ctx, args[0]) {
                 return ok(u32::MAX);
             }
-            let id = match ctx.shared.borrow().sync.objects.get(&args[0]) {
-                Some(Object::Thread { id, .. }) => *id,
-                Some(Object::Process { pid, .. }) => {
-                    // The main thread of a process started alongside this one.
-                    let pid = *pid;
-                    let was = crate::win32::kobj::with(|k| {
-                        let process = k.processes.get_mut(&pid)?;
-                        let was = process.suspended;
-                        process.suspended = name == "SuspendThread";
-                        Some(was)
-                    });
-                    crate::win32::kobj::notify();
-                    return ok(u32::from(was.unwrap_or(false)));
-                }
-                _ => return ok(0),
-            };
-            let mut shared = ctx.shared.borrow_mut();
-            let was = u32::from(shared.sync.suspended.contains(&id));
-            if name == "ResumeThread" {
-                shared.sync.suspended.remove(&id);
+            let suspend = name == "SuspendThread";
+            let handle = args[0];
+            let id = if handle == 0xFFFF_FFFE {
+                thread
             } else {
-                shared.sync.suspended.insert(id);
+                let object = ctx.shared.borrow().sync.objects.get(&handle).cloned();
+                match object.as_ref() {
+                    Some(Object::Thread { exit: Some(_), .. }) => return thread_gone(ctx, suspend, count),
+                    Some(Object::Thread { id, .. }) => *id,
+                    Some(Object::RemoteThread { id, .. }) if !crate::win32::tid::alive(*id) => return thread_gone(ctx, suspend, count),
+                    Some(Object::RemoteThread { id, .. }) => *id,
+                    Some(Object::Process { pid, .. }) => {
+                        // The main thread of a process started alongside this one.
+                        let pid = *pid;
+                        let was = crate::win32::kobj::with(|k| {
+                            let process = k.processes.get_mut(&pid)?;
+                            let was = process.suspended;
+                            process.suspended = suspend;
+                            Some(was)
+                        });
+                        crate::win32::kobj::notify();
+                        return ok(u32::from(was.unwrap_or(false)));
+                    }
+                    _ => {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                        return ok(u32::MAX);
+                    }
+                }
+            };
+            if !suspend {
+                let before = crate::kernel::suspend::resume(id);
+                if before == 1 {
+                    // It goes on: a wait it is in looks again.
+                    wake_thread(ctx, id);
+                }
+                return ok(before);
             }
-            ok(was)
+            if id == thread {
+                // Itself: it stops in this call until another thread
+                // resumes it, and is then told its count before.
+                let made = made_again(ctx, thread, "SuspendThread", &[handle]);
+                let before = match made {
+                    Some(before) => before,
+                    None => match crate::kernel::suspend::suspend(thread) {
+                        Some(before) => before,
+                        None => return suspend_refused(ctx, count),
+                    },
+                };
+                let spec = Wait { until_resumed: true, ..Wait::default() };
+                if let Outcome::Suspended = wait(ctx, memory, spec, INFINITE) {
+                    came_off_in(ctx, thread, "SuspendThread", &[handle], before);
+                }
+                return ok(before);
+            }
+            let Some(before) = crate::kernel::suspend::suspend(id) else { return suspend_refused(ctx, count) };
+            ask_to_stop(ctx, memory, id);
+            ok(before)
         }
         "DisableThreadLibraryCalls" => {
             ctx.shared.borrow_mut().sync.quiet_modules.insert(args[0]);
@@ -7855,6 +8064,93 @@ mod tests {
         }
         assert_eq!(kobj::with(|k| k.debug_monitor_write(w_pid, b"x")), DebugMonitor::None);
     }
+    // ── SuspendThread and ResumeThread (#642) ──
+
+    #[test]
+    fn suspend_counts_go_as_on_windows() {
+        // scripts/windows-oracle/susp642.c (testdata/susp642-windows.txt):
+        // the count before each time, up to MAXIMUM_SUSPEND_COUNT (127);
+        // one more fails with ERROR_SIGNAL_REFUSED; ResumeThread says the
+        // count before, 0 for a thread not suspended, and leaves the last
+        // error as it was.
+        let (_, (b, main, worker)) = two_processes(alice());
+        let handle = new_thread_handle(&b, worker);
+        let call = |name: &str, handle: u32| {
+            let (value, error, _) = program_call(&b, main, name, &[handle]);
+            (value as i32, error)
+        };
+        let windows = include_str!("testdata/susp642-windows.txt");
+        let says = |line: &str| windows.lines().any(|l| l == line);
+        for i in 0..127 {
+            assert_eq!(call("SuspendThread", handle), (i, 0));
+        }
+        assert!(says("suspend #127 -> 126") && says("suspend #128 -> -1 error 156"));
+        assert_eq!(call("SuspendThread", handle), (-1, ERROR_SIGNAL_REFUSED));
+        assert_eq!(call("SuspendThread", handle), (-1, ERROR_SIGNAL_REFUSED));
+        // (Not run meanwhile.)
+        let mut memory = Flat(vec![0; 0x400], main, 0);
+        assert!(!ready(&b, &mut memory, worker, 0));
+        assert!(says("resume at the limit -> 127 error 48879"));
+        assert_eq!(call("ResumeThread", handle), (127, 0));
+        assert_eq!(call("SuspendThread", handle), (126, 0));
+        let mut last = 0;
+        while last != 1 {
+            last = call("ResumeThread", handle).0;
+        }
+        assert!(says("resume not suspended -> 0 error 48879"));
+        assert_eq!(call("ResumeThread", handle), (0, 0));
+        assert!(ready(&b, &mut memory, worker, 0));
+        // Nested.
+        assert_eq!(call("SuspendThread", handle), (0, 0));
+        assert_eq!(call("SuspendThread", handle), (1, 0));
+        assert_eq!(call("ResumeThread", handle), (2, 0));
+        assert_eq!(call("ResumeThread", handle), (1, 0));
+        assert!(!crate::kernel::suspend::asked(worker));
+    }
+
+    #[test]
+    fn suspend_and_resume_of_an_ended_thread_or_a_bad_handle_answer_as_windows_does() {
+        // testdata/susp642-windows.txt: a thread that ended:
+        // SuspendThread -1 with ERROR_ACCESS_DENIED, ResumeThread 0 with
+        // the last error untouched; a handle that is no thread's (none, an
+        // event): -1, ERROR_INVALID_HANDLE.
+        let windows = include_str!("testdata/susp642-windows.txt");
+        for line in ["ended: suspend -> -1 error 5", "ended: resume -> 0 error 0", "bad handle: suspend -> -1 error 6", "an event: resume -> -1 error 6"] {
+            assert!(windows.lines().any(|l| l == line), "{line}");
+        }
+        let (_, (b, main, _)) = two_processes(alice());
+        let ended = create(&b, None, Object::Thread { id: 0x6420_0100, exit: Some(3) });
+        let call = |name: &str, handle: u32| {
+            let (value, error, _) = program_call(&b, main, name, &[handle]);
+            (value as i32, error)
+        };
+        assert_eq!(call("SuspendThread", ended), (-1, 5));
+        assert_eq!(call("ResumeThread", ended), (0, 0));
+        assert!(!crate::kernel::suspend::asked(0x6420_0100));
+        let event = program_call(&b, main, "CreateEventW", &[0, 1, 0, 0]).0;
+        for handle in [0x1234, event] {
+            assert_eq!(call("SuspendThread", handle), (-1, ERROR_INVALID_HANDLE));
+            assert_eq!(call("ResumeThread", handle), (-1, ERROR_INVALID_HANDLE));
+        }
+    }
+
+    #[test]
+    fn a_thread_created_suspended_counts_one() {
+        // testdata/susp642-windows.txt: "created suspended: suspend -> 1".
+        let (_, (b, main, worker)) = two_processes(alice());
+        crate::kernel::suspend::suspend(worker);
+        assert!(thread_suspended(&b, worker));
+        let handle = new_thread_handle(&b, worker);
+        assert_eq!(program_call(&b, main, "SuspendThread", &[handle]).0, 1);
+        assert_eq!(program_call(&b, main, "ResumeThread", &[handle]).0, 2);
+        assert_eq!(program_call(&b, main, "ResumeThread", &[handle]).0, 1);
+        assert!(!thread_suspended(&b, worker));
+        // Its end forgets its count.
+        crate::kernel::suspend::suspend(worker);
+        thread_exited(&b, worker, 0);
+        assert!(!crate::kernel::suspend::asked(worker));
+    }
+
 }
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
@@ -8132,4 +8428,5 @@ mod unicode_command_lines {
         p.ctx.command_line_va = NARROW;
         assert_eq!(crate::win32::command_line_text(&p.ctx, &mut p.memory), "app.exe café");
     }
+
 }

@@ -887,23 +887,39 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (thread, &context): the registers of a thread of this process
         // off the CPU or in a call, or the caller's where this call
-        // returns (#508). One running its own code on a CPU of its own
-        // cannot be read (Windows suspends it first): ERROR_NOT_SUPPORTED.
-        "GetThreadContext" => match crate::win32::sync::thread_id_of(ctx, memory, p(0)) {
-            None => {
+        // returns (#508); one on a CPU of its own once it has stopped
+        // (suspended, or stopped for the read and let go on, as on
+        // Windows: #642). Only the parts ContextFlags names are written.
+        // Another process's thread cannot be read: ERROR_NOT_SUPPORTED.
+        "GetThreadContext" | "SetThreadContext" => {
+            let get = name == "GetThreadContext";
+            let Some(id) = crate::win32::sync::thread_id_of(ctx, memory, p(0)) else {
                 set_error(ctx, 6); // ERROR_INVALID_HANDLE
+                return ok(0);
+            };
+            if crate::win32::sync::thread_handle_ended(ctx, p(0)) && p(0) != 0xFFFF_FFFE {
+                // A thread that has ended: ERROR_GEN_FAILURE, but
+                // ERROR_ACCESS_DENIED for a 32-bit SetThreadContext
+                // (Windows Server 2025; scripts/windows-oracle/susp642.c).
+                set_error(ctx, if !get && size == 4 { 5 } else { 31 });
+                return ok(0);
+            }
+            let own = crate::win32::sync::remote_thread_process(ctx, p(0)).is_none();
+            // (SetThreadContext on the calling thread itself: not done.)
+            let done = own
+                && if get {
+                    crate::win32::nt6::thread_context(ctx, memory, id, p(1))
+                } else {
+                    id != memory.current_thread() && crate::win32::nt6::set_thread_context(ctx, memory, id, p(1))
+                };
+            if done {
+                ok(1)
+            } else {
+                set_error(ctx, 50); // ERROR_NOT_SUPPORTED
                 ok(0)
             }
-            Some(id) => {
-                if crate::win32::nt6::thread_context(memory, id, p(1)) {
-                    ok(1)
-                } else {
-                    set_error(ctx, 50);
-                    ok(0)
-                }
-            }
-        },
-        "SetThreadContext" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
+        }
+        "CreateHardLinkW" | "CreateSymbolicLinkW" | "AttachConsole"
         => {
             set_error(ctx, 50); // ERROR_NOT_SUPPORTED
             ok(0)

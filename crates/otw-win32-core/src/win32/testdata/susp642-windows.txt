@@ -1,0 +1,74 @@
+# scripts/windows-oracle/susp642.c on Windows Server 2025 (26100); 2022 (20348) the same
+# but where noted. SuspendThread/ResumeThread counts, then which parts of a CONTEXT
+# GetThreadContext writes for each ContextFlags (x64, then x86), then the rest.
+# ("error 48879": the last error the probe set before the call, untouched.)
+arch x64
+suspend #1 -> 0
+suspend #2 -> 1
+suspend #3 -> 2
+suspend #126 -> 125
+suspend #127 -> 126
+suspend #128 -> -1 error 156
+suspend again at the limit -> -1 error 156
+resume at the limit -> 127 error 48879
+suspend after one resume -> 126
+resumes until 0: 127, last 1, then 0
+resume not suspended -> 0 error 48879
+suspended: get 1 1, spins moved 0, same pc 1 same sp 1, pc in spinner 1, flags after 0x10000b
+get CONTROL -> 1 error 0 flags 0x100001 pc written sp written rax untouched rbx untouched cs written ds untouched eflags written mxcsr untouched xmm0 untouched
+get INTEGER -> 1 error 0 flags 0x100002 pc untouched sp untouched rax written rbx written cs untouched ds untouched eflags untouched mxcsr untouched xmm0 untouched
+get SEGMENTS -> 1 error 0 flags 0x100004 pc untouched sp untouched rax untouched rbx untouched cs untouched ds written eflags untouched mxcsr untouched xmm0 untouched
+get FLOATING_POINT -> 1 error 0 flags 0x100008 pc untouched sp untouched rax untouched rbx untouched cs untouched ds untouched eflags untouched mxcsr written xmm0 written
+get FULL -> 1 error 0 flags 0x10000b pc written sp written rax written rbx written cs written ds untouched eflags written mxcsr written xmm0 written
+get ALL -> 1 error 0 flags 0x10001f pc written sp written rax written rbx written cs written ds written eflags written mxcsr written xmm0 written
+get AMD64 only -> 1 error 0 flags 0x100000 pc untouched sp untouched rax untouched rbx untouched cs untouched ds untouched eflags untouched mxcsr untouched xmm0 untouched
+get zero -> 1 error 0 flags 0x100000 pc untouched sp untouched rax untouched rbx untouched cs untouched ds untouched eflags untouched mxcsr untouched xmm0 untouched
+set INTEGER with another pc -> 1 error 0
+set zero flags -> 1 error 0
+pc after: same 1
+resumed -> 1, landed 0, spins on 1
+set CONTROL -> 1, read back pc is landing 1
+resumed -> 1, wait 0, landed 1, exit 0x55
+running: get -> 1 error 0 pc in spinner 1
+running: set CONTROL -> 1 error 0
+running: wait 0 landed 1 exit 0x55
+ended: wait 0
+ended: suspend -> -1 error 5
+ended: resume -> 0 error 0
+ended: get -> 0 error 31
+ended: set -> 0 error 31
+bad handle: suspend -> -1 error 6
+bad handle: resume -> -1 error 6
+bad handle: get -> 0 error 6
+bad handle: set -> 0 error 6
+an event: suspend -> -1 error 6
+an event: resume -> -1 error 6
+process pseudo handle: resume -> -1 error 6
+created suspended: suspend -> 1
+created suspended: resume -> 2
+created suspended: resume -> 1
+created suspended: pc module ntdll.dll
+created suspended: resume -> 0, wait 0
+self: back before resume 0
+self: pc module ntdll.dll
+self: resume -> 1, wait 0, its SuspendThread -> 0
+waiting: pc module ntdll.dll
+waiting: suspend -> 0, woke while suspended 0, event still set 1
+waiting: resume -> 1, woke 1
+waiting: wait 0 woke 2
+terminated while suspended: 1 wait 0 exit 9
+terminated while suspended: resume -> 0 error 0
+two threads: resume -> 20
+arch x86
+get CONTROL -> 1 error 0 flags 0x10001 pc written sp written eax untouched ebx untouched cs written ds untouched eflags written float untouched ext untouched
+get INTEGER -> 1 error 0 flags 0x10002 pc untouched sp untouched eax written ebx written cs untouched ds untouched eflags untouched float untouched ext untouched
+get SEGMENTS -> 1 error 0 flags 0x10004 pc untouched sp untouched eax untouched ebx untouched cs untouched ds written eflags untouched float untouched ext untouched
+get FLOATING_POINT -> 1 error 0 flags 0x10008 pc untouched sp untouched eax untouched ebx untouched cs untouched ds untouched eflags untouched float written ext untouched
+get FULL -> 1 error 0 flags 0x10007 pc written sp written eax written ebx written cs written ds written eflags written float untouched ext untouched
+get ALL -> 1 error 0 flags 0x1003f pc written sp written eax written ebx written cs written ds written eflags written float written ext written
+get i386 only -> 1 error 0 flags 0x10000 pc untouched sp untouched eax untouched ebx untouched cs untouched ds untouched eflags untouched float untouched ext untouched
+get EXTENDED_REGISTERS -> 1 error 0 flags 0x10020 pc untouched sp untouched eax untouched ebx untouched cs untouched ds untouched eflags untouched float untouched ext written
+get zero -> 1 error 0 flags 0x10000 pc untouched sp untouched eax untouched ebx untouched cs untouched ds untouched eflags untouched float untouched ext untouched
+ended: get -> 0 error 31
+ended: set -> 0 error 5
+# Server 2022, x86: ended: get -> 0 error 5

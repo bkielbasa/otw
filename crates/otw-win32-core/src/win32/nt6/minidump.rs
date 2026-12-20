@@ -475,11 +475,14 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
     bytes(&dump)
 }
 
-/// GetThreadContext (#508): thread `id`'s registers (the caller's where
-/// its call returns; another's as `GuestMemory::thread_registers` gives
-/// them) into the CONTEXT at `at`, its ContextFlags kept as the caller
-/// set them. False when they cannot be read.
-pub fn thread_context(memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
+/// GetThreadContext (#508, #642): thread `id`'s registers (the caller's
+/// where its call returns; another's as `sync::stopped_registers` gives
+/// them: off the CPU, in a call, or stopped by SuspendThread on a CPU of
+/// its own) into the CONTEXT at `at`. As on Windows only the parts its
+/// ContextFlags name are written ([`context_parts`]; the others stay as
+/// the caller left them), and ContextFlags gets the processor's bit.
+/// False when they cannot be read.
+pub fn thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
     let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
     let full = if id == memory.current_thread() {
         current_registers(memory, x64, arm64).map(|mut full| {
@@ -487,18 +490,193 @@ pub fn thread_context(memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
             full
         })
     } else {
-        memory.thread_registers(id)
+        crate::win32::sync::stopped_registers(ctx, memory, id)
     };
     let Some(full) = full else { return false };
-    let flags_at = if x64 && !arm64 { 0x30 } else { 0 };
+    let flags_at = context_flags_at(x64, arm64);
     let Some(flags) = memory.read_u32(at + flags_at) else { return false };
-    let mut bytes = context_of(&full, x64, arm64);
-    // An x86 CONTEXT without its extended registers (OTW has none to give).
-    if !x64 && !arm64 {
-        bytes.truncate(X86_CONTEXT_REGISTERS);
+    let bytes = full_context(&full, x64, arm64);
+    for (from, to) in context_parts(flags, x64, arm64) {
+        if memory.write_bytes(at + from as u32, &bytes[from..to]).is_none() {
+            return false;
+        }
     }
-    bytes[flags_at as usize..flags_at as usize + 4].copy_from_slice(&flags.to_le_bytes());
-    memory.write_bytes(at, &bytes).is_some()
+    memory.write_u32(at + flags_at, flags | context_kind(x64, arm64)).is_some()
+}
+
+/// SetThreadContext (#642): thread `id`, not the caller, goes on from the
+/// parts of the CONTEXT at `at` its ContextFlags name, the rest of its
+/// registers as they were: CONTEXT_CONTROL and CONTEXT_INTEGER, and
+/// CONTEXT_FLOATING_POINT for 64-bit threads (MXCSR and the XMM
+/// registers; ARM64's V registers, FPCR and FPSR), as far as
+/// GetThreadContext gives them. Segment and debug registers are not
+/// changed, nor a 32-bit thread's x87 and SSE state (GetThreadContext
+/// gives none). The thread must be stopped in its own code (suspended,
+/// or running: stopped for the change, see `sync::set_stopped_registers`).
+pub fn set_thread_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, at: u32) -> bool {
+    let (x64, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
+    let size = context_size(x64, arm64);
+    let Some(given) = memory.read_bytes(at, size) else { return false };
+    let flags = u32::from_le_bytes(given[context_flags_at(x64, arm64) as usize..][..4].try_into().unwrap_or([0; 4]));
+    let parts = settable_parts(flags, x64, arm64);
+    crate::win32::sync::set_stopped_registers(ctx, memory, id, |registers| {
+        *registers = merged_context(registers, &given, &parts, x64, arm64);
+    })
+}
+
+/// `registers` with the byte ranges `parts` of the CONTEXT `given` put in.
+fn merged_context(registers: &FullRegisters, given: &[u8], parts: &[(usize, usize)], x64: bool, arm64: bool) -> FullRegisters {
+    let mut bytes = full_context(registers, x64, arm64);
+    for &(from, to) in parts {
+        bytes[from..to].copy_from_slice(&given[from..to]);
+    }
+    let mut merged = if arm64 {
+        context_arm64::decode(&bytes)
+    } else if x64 {
+        context64::decode(&bytes)
+    } else {
+        decode32(&bytes)
+    };
+    // (What a CONTEXT does not hold stays: a 32-bit thread's SSE state.)
+    if !x64 && !arm64 {
+        merged.mxcsr = registers.mxcsr;
+        merged.xmm = registers.xmm;
+    }
+    merged
+}
+
+/// An x86 CONTEXT's integer and control registers.
+fn decode32(bytes: &[u8]) -> FullRegisters {
+    let at = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap_or([0; 4])) as u64;
+    let mut full = FullRegisters::default();
+    for (index, offset) in [0xB0, 0xAC, 0xA8, 0xA4, 0xC4, 0xB4, 0xA0, 0x9C].into_iter().enumerate() {
+        full.gpr[index] = at(offset);
+    }
+    full.rip = at(0xB8);
+    full.eflags = at(0xC0);
+    full
+}
+
+/// Where a CONTEXT's ContextFlags are: AMD64's at 0x30, x86's and
+/// ARM64's at 0.
+fn context_flags_at(x64: bool, arm64: bool) -> u32 {
+    if x64 && !arm64 { 0x30 } else { 0 }
+}
+
+/// The processor's bit of ContextFlags: CONTEXT_AMD64, CONTEXT_ARM64,
+/// CONTEXT_i386.
+fn context_kind(x64: bool, arm64: bool) -> u32 {
+    if arm64 { 0x40_0000 } else if x64 { 0x10_0000 } else { 0x1_0000 }
+}
+
+/// A CONTEXT's size: AMD64's, ARM64's, x86's (with ExtendedRegisters).
+fn context_size(x64: bool, arm64: bool) -> usize {
+    if arm64 { 0x390 } else if x64 { 0x4D0 } else { 0x2CC }
+}
+
+/// The whole CONTEXT of a thread's registers, every part filled in as
+/// far as OTW has it: [`context_of`], and for an x86 thread a FloatSave
+/// and ExtendedRegisters as a thread that has not used the x87 starts
+/// with (and its SSE state, which the bare-metal kernel keeps).
+fn full_context(full: &FullRegisters, x64: bool, arm64: bool) -> Vec<u8> {
+    let mut bytes = context_of(full, x64, arm64);
+    if !x64 && !arm64 {
+        bytes.resize(0x2CC, 0);
+        let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
+        // FloatSave: ControlWord, StatusWord, TagWord (all empty).
+        put(0x1C, &0x27Fu32.to_le_bytes());
+        put(0x24, &0xFFFFu32.to_le_bytes());
+        // ExtendedRegisters (FXSAVE's layout): FCW, MXCSR and its mask,
+        // XMM0-7.
+        put(0xCC, &0x27Fu16.to_le_bytes());
+        let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
+        put(0xCC + 24, &mxcsr.to_le_bytes());
+        put(0xCC + 28, &0xFFFFu32.to_le_bytes());
+        for (index, xmm) in full.xmm.iter().take(8).enumerate() {
+            put(0xCC + 160 + index * 16, xmm);
+        }
+    }
+    bytes
+}
+
+/// The byte ranges of a CONTEXT that ContextFlags' parts name, as
+/// Windows reads and writes them (scripts/windows-oracle/susp642.c:
+/// GetThreadContext writes those and leaves the rest): CONTROL,
+/// INTEGER, SEGMENTS, FLOATING_POINT, DEBUG_REGISTERS, and x86's
+/// EXTENDED_REGISTERS.
+pub fn context_parts(flags: u32, x64: bool, arm64: bool) -> Vec<(usize, usize)> {
+    let table: &[(u32, &[(usize, usize)])] = if arm64 {
+        &[
+            // Cpsr; Fp, Lr, Sp, Pc.
+            (0x1, &[(0x4, 0x8), (0xF0, 0x110)]),
+            // X0-X28.
+            (0x2, &[(0x8, 0xF0)]),
+            // V0-V31, Fpcr, Fpsr.
+            (0x4, &[(0x110, 0x318)]),
+            // The debug registers.
+            (0x8, &[(0x318, 0x390)]),
+        ]
+    } else if x64 {
+        &[
+            // SegCs; SegSs, EFlags; Rsp; Rip.
+            (0x1, &[(0x38, 0x3A), (0x42, 0x48), (0x98, 0xA0), (0xF8, 0x100)]),
+            // Rax-Rbx; Rbp-R15.
+            (0x2, &[(0x78, 0x98), (0xA0, 0xF8)]),
+            // SegDs, SegEs, SegFs, SegGs.
+            (0x4, &[(0x3A, 0x42)]),
+            // MxCsr; FltSave (the XMM registers in it).
+            (0x8, &[(0x34, 0x38), (0x100, 0x300)]),
+            // Dr0-Dr3, Dr6, Dr7.
+            (0x10, &[(0x48, 0x78)]),
+        ]
+    } else {
+        &[
+            // Ebp, Eip, SegCs, EFlags, Esp, SegSs.
+            (0x1, &[(0xB4, 0xCC)]),
+            // Edi, Esi, Ebx, Edx, Ecx, Eax.
+            (0x2, &[(0x9C, 0xB4)]),
+            // SegGs, SegFs, SegEs, SegDs.
+            (0x4, &[(0x8C, 0x9C)]),
+            // FloatSave.
+            (0x8, &[(0x1C, 0x8C)]),
+            // Dr0-Dr3, Dr6, Dr7.
+            (0x10, &[(0x4, 0x1C)]),
+            // ExtendedRegisters.
+            (0x20, &[(0xCC, 0x2CC)]),
+        ]
+    };
+    table.iter().filter(|(bit, _)| flags & bit != 0).flat_map(|(_, ranges)| ranges.iter().copied()).collect()
+}
+
+/// The parts SetThreadContext changes: [`context_parts`] less the
+/// segment and debug registers, and a 32-bit thread's x87 and SSE state.
+fn settable_parts(flags: u32, x64: bool, arm64: bool) -> Vec<(usize, usize)> {
+    let keep = if arm64 { 0x1 | 0x2 | 0x4 } else if x64 { 0x1 | 0x2 | 0x8 } else { 0x1 | 0x2 };
+    let mut parts = context_parts(flags & keep, x64, arm64);
+    if !arm64 {
+        // (Not the segment selectors inside CONTROL.)
+        let selectors: &[(usize, usize)] = if x64 { &[(0x38, 0x3A), (0x42, 0x44)] } else { &[(0xBC, 0xC0), (0xC8, 0xCC)] };
+        parts = parts.into_iter().flat_map(|range| split_out(range, selectors)).collect();
+    }
+    parts
+}
+
+/// `range` less the ranges `out`.
+fn split_out(range: (usize, usize), out: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut pieces = vec![range];
+    for &(cut_from, cut_to) in out {
+        pieces = pieces
+            .into_iter()
+            .flat_map(|(from, to)| {
+                if cut_to <= from || cut_from >= to {
+                    vec![(from, to)]
+                } else {
+                    [(from, cut_from.max(from)), (cut_to.min(to), to)].into_iter().filter(|(a, b)| a < b).collect()
+                }
+            })
+            .collect();
+    }
+    pieces
 }
 
 /// This process's threads now: the first one, those made since that have
@@ -1199,25 +1377,131 @@ mod tests {
 
     #[test]
     fn get_thread_context_gives_another_thread_s_registers_with_the_caller_s_flags() {
-        let (_, mut inner) = crate::win32::nt6::testing::x64();
+        let (ctx, mut inner) = crate::win32::nt6::testing::x64();
+        let _ = inner.write_bytes(0x5000, &[0xEE; 0x4D0]);
         let mut memory = Threads { inner: &mut inner, x64: true };
         let _ = memory.write_u32(0x5000 + 0x30, 0x10_0001); // CONTEXT_CONTROL
-        assert!(thread_context(&mut memory, 2, 0x5000));
+        assert!(thread_context(&ctx, &mut memory, 2, 0x5000));
         assert_eq!(memory.read_u32(0x5000 + 0x30), Some(0x10_0001));
         assert_eq!(memory.read_u64(0x5000 + 0xF8), Some(0x40_1234));
         assert_eq!(memory.read_u64(0x5000 + 0x98), Some(0x9_0F00));
+        // Only the parts asked for, as on Windows (#642): not Rax.
+        assert_eq!(memory.read_u64(0x5000 + 0x78), Some(0xEEEE_EEEE_EEEE_EEEE));
         // A thread that cannot be read; the caller's own with no runner.
-        assert!(!thread_context(&mut memory, 3, 0x5000));
-        assert!(!thread_context(&mut memory, 1, 0x5000));
-        // 32-bit: the registers' part of x86's CONTEXT only.
-        let (_, mut inner) = crate::win32::nt6::testing::x64();
+        assert!(!thread_context(&ctx, &mut memory, 3, 0x5000));
+        assert!(!thread_context(&ctx, &mut memory, 1, 0x5000));
+        // 32-bit: CONTEXT_INTEGER writes Eax, not Eip, nor the extended
+        // registers; ContextFlags keep the caller's.
+        let (ctx, mut inner) = crate::win32::nt6::testing::x64();
         let _ = inner.write_bytes(0x6000, &[0xEE; 0x2CC]);
         let mut memory = Threads { inner: &mut inner, x64: false };
         let _ = memory.write_u32(0x6000, 0x1_0002); // CONTEXT_INTEGER
-        assert!(thread_context(&mut memory, 2, 0x6000));
+        assert!(thread_context(&ctx, &mut memory, 2, 0x6000));
         assert_eq!(memory.read_u32(0x6000), Some(0x1_0002));
-        assert_eq!((memory.read_u32(0x6000 + 0xB0), memory.read_u32(0x6000 + 0xB8)), (Some(10), Some(0x40_1234)));
+        assert_eq!((memory.read_u32(0x6000 + 0xB0), memory.read_u32(0x6000 + 0xB8)), (Some(10), Some(0xEEEE_EEEE)));
         assert_eq!(memory.read_u32(0x6000 + 0xCC), Some(0xEEEE_EEEE));
+        // ContextFlags without the processor's bit get it.
+        let _ = memory.write_u32(0x6000, 0x1);
+        assert!(thread_context(&ctx, &mut memory, 2, 0x6000));
+        assert_eq!((memory.read_u32(0x6000), memory.read_u32(0x6000 + 0xB8)), (Some(0x1_0001), Some(0x40_1234)));
+    }
+
+    #[test]
+    fn get_thread_context_writes_the_parts_windows_writes_for_each_flag() {
+        // scripts/windows-oracle/susp642.c: for each ContextFlags, which
+        // fields of the CONTEXT GetThreadContext wrote (x64, x86).
+        let field = |x64: bool, name: &str| -> usize {
+            match (x64, name) {
+                (true, "pc") => 0xF8,
+                (true, "sp") => 0x98,
+                (true, "rax") => 0x78,
+                (true, "rbx") => 0x90,
+                (true, "cs") => 0x38,
+                (true, "ds") => 0x3A,
+                (true, "eflags") => 0x44,
+                (true, "mxcsr") => 0x34,
+                (true, "xmm0") => 0x1A0,
+                (false, "pc") => 0xB8,
+                (false, "sp") => 0xC4,
+                (false, "eax") => 0xB0,
+                (false, "ebx") => 0xA4,
+                (false, "cs") => 0xBC,
+                (false, "ds") => 0x98,
+                (false, "eflags") => 0xC0,
+                (false, "float") => 0x1C,
+                (false, "ext") => 0xCC,
+                _ => panic!("{name}"),
+            }
+        };
+        let mut x64 = true;
+        let mut lines = 0;
+        for line in include_str!("../testdata/susp642-windows.txt").lines() {
+            if let Some(arch) = line.strip_prefix("arch ") {
+                x64 = arch == "x64";
+            }
+            let Some(rest) = line.strip_prefix("get ").filter(|_| line.contains(" flags 0x")) else { continue };
+            let part = rest.split(" -> ").next().unwrap();
+            let asked = match part {
+                "CONTROL" => 1,
+                "INTEGER" => 2,
+                "SEGMENTS" => 4,
+                "FLOATING_POINT" => 8,
+                "FULL" if x64 => 0xB,
+                "FULL" => 7,
+                "ALL" if x64 => 0x1F,
+                "ALL" => 0x3F,
+                "EXTENDED_REGISTERS" => 0x20,
+                _ => 0,
+            } | if part.ends_with(" only") { context_kind(x64, false) } else { 0 };
+            let words: Vec<&str> = rest.split_whitespace().collect();
+            let flags = words.iter().position(|w| *w == "flags").map(|at| u32::from_str_radix(&words[at + 1][2..], 16).unwrap()).unwrap();
+            assert_eq!(asked | context_kind(x64, false), flags, "{line}");
+            let parts = context_parts(asked, x64, false);
+            for pair in words.windows(2).skip_while(|w| w[0] != "flags").skip(2).step_by(2) {
+                let at = field(x64, pair[0]);
+                let written = parts.iter().any(|&(from, to)| (from..to).contains(&at));
+                assert_eq!(written, pair[1] == "written", "{line}: {}", pair[0]);
+            }
+            lines += 1;
+        }
+        assert_eq!(lines, 17);
+    }
+
+    #[test]
+    fn set_thread_context_changes_the_parts_its_flags_name_and_no_selectors() {
+        let mut registers = FullRegisters::default();
+        registers.gpr = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+        registers.rip = 0x40_1000;
+        registers.eflags = 0x246;
+        registers.mxcsr = 0x1F80;
+        for (x64, arm64) in [(true, false), (false, false), (true, true)] {
+            if arm64 {
+                registers.arm64_pc = 0x40_1000;
+            }
+            let mut given = full_context(&registers, x64, arm64);
+            // Another PC (CONTROL) and first integer register (INTEGER).
+            let (pc_at, first_at, wide) = if arm64 { (0x108, 0x8, true) } else if x64 { (0xF8, 0x78, true) } else { (0xB8, 0xB0, false) };
+            let put = |given: &mut Vec<u8>, at: usize, value: u64| {
+                if wide { given[at..at + 8].copy_from_slice(&value.to_le_bytes()) } else { given[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes()) }
+            };
+            put(&mut given, pc_at, 0x40_2000);
+            put(&mut given, first_at, 0x77);
+            let pc = |full: &FullRegisters| if arm64 { full.arm64_pc } else { full.rip };
+            let first = |full: &FullRegisters| if arm64 { full.arm64_x[0] } else { full.gpr[0] };
+            // CONTROL only: the PC moves, the integer register stays.
+            let merged = merged_context(&registers, &given, &settable_parts(1, x64, arm64), x64, arm64);
+            assert_eq!((pc(&merged), first(&merged)), (0x40_2000, first(&registers)), "{x64} {arm64}");
+            // INTEGER only: the other way round (Windows: TRUE, PC kept).
+            let merged = merged_context(&registers, &given, &settable_parts(2, x64, arm64), x64, arm64);
+            assert_eq!((pc(&merged), first(&merged)), (0x40_1000, 0x77), "{x64} {arm64}");
+            // No parts: nothing.
+            let merged = merged_context(&registers, &given, &settable_parts(0, x64, arm64), x64, arm64);
+            assert_eq!((pc(&merged), first(&merged)), (0x40_1000, first(&registers)));
+        }
+        // Not the segment selectors in CONTROL, nor the segment and debug
+        // registers.
+        assert_eq!(settable_parts(0x1F, true, false), [(0x44, 0x48), (0x98, 0xA0), (0xF8, 0x100), (0x78, 0x98), (0xA0, 0xF8), (0x34, 0x38), (0x100, 0x300)]);
+        assert_eq!(settable_parts(0x3F, false, false), [(0xB4, 0xBC), (0xC0, 0xC8), (0x9C, 0xB4)]);
     }
 
     #[test]
