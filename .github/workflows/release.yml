@@ -190,6 +190,8 @@ jobs:
           SIGNING_KEY: ${{ secrets.OTW_UPDATE_SIGNING_KEY }}
         run: |
           tag="${{ steps.version.outputs.tag }}"
+          # A build by hand has a "+" in its version, which a release's name may not.
+          name="${tag//+/-}"
           if [[ -z "$SIGNING_KEY" ]]; then
             if [[ "${{ github.event_name }}" == release ]]; then
               echo "the OTW_UPDATE_SIGNING_KEY secret is missing: a release needs its signed manifests" >&2
@@ -207,7 +209,7 @@ jobs:
           key="$RUNNER_TEMP/otw-update-signing.pem"
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
           python3 -I scripts/make-update-manifest.py \
-            --release "$tag" --key "$key" --out dist \
+            --release "$name" --key "$key" --out dist \
             --manifest-name otw-update.json \
             --notes-file "$notes" \
             --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
@@ -216,7 +218,7 @@ jobs:
               dist/app-center.exe dist/app-center-gui.exe dist/otw-update.exe dist/libunwind.dll
 
           python3 -I scripts/make-update-manifest.py \
-            --release "$tag" --key "$key" --out dist \
+            --release "$name" --key "$key" --out dist \
             --manifest-name otw-update-aarch64.json \
             --notes-file "$notes" \
             --notes-url "https://github.com/${{ github.repository }}/releases/tag/$tag" \
