@@ -1,0 +1,1371 @@
+//! The list view's fonts, texts and the layout of its views.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+
+/// A small icon's size (SM_CXSMICON): the least a row is high, as
+/// Windows makes it even without an image list.
+const SMALL_ICON: i32 = 16;
+/// LVM_GETITEMRECT's parts.
+pub(super) const LVIR_BOUNDS: u32 = 0;
+pub(super) const LVIR_ICON: u32 = 1;
+pub(super) const LVIR_LABEL: u32 = 2;
+pub(super) const LVIR_SELECTBOUNDS: u32 = 3;
+/// LVHITTESTINFO's flags.
+pub(super) const LVHT_NOWHERE: u32 = 0x1;
+pub(super) const LVHT_ONITEMICON: u32 = 0x2;
+pub(super) const LVHT_ONITEMLABEL: u32 = 0x4;
+const LVHT_ONITEMSTATEICON: u32 = 0x8;
+const LVHT_ABOVE: u32 = 0x8;
+const LVHT_BELOW: u32 = 0x10;
+const LVHT_TORIGHT: u32 = 0x20;
+pub(super) const LVHT_TOLEFT: u32 = 0x40;
+pub(super) const LVS_EX_FULLROWSELECT: u32 = 0x20;
+/// LVFINDINFO's flags: by lParam, by text (whole or its start), around
+/// to the first item.
+pub(super) const LVFI_PARAM: u32 = 0x1;
+pub(super) const LVFI_STRING: u32 = 0x2;
+pub(super) const LVFI_PARTIAL: u32 = 0x8;
+pub(super) const LVFI_WRAP: u32 = 0x20;
+/// LVM_SETCOLUMNWIDTH's widths that measure: the widest text, or the
+/// header's (the last column: the rest of the list).
+pub(super) const LVSCW_AUTOSIZE: i32 = -1;
+pub(super) const LVSCW_AUTOSIZE_USEHEADER: i32 = -2;
+/// What Windows adds to the widest text of an autosized column, and to
+/// its header's text.
+/// What LVSCW_AUTOSIZE adds to a subitem column's widest text, to the
+/// first column's (`TRAILING_ITEM_PADDING`), and LVSCW_AUTOSIZE_USEHEADER
+/// to the header's text; a list-mode item's label is its text and
+/// `LIST_LABEL_PADDING` wide; a fitted column of comctl32 version 6 is no
+/// narrower than `FITTED_MINIMUM`. Windows' (#886; LABELS guests, runs
+/// 50394543470 and the one after it: in DejaVu Sans 16 a column fitted to
+/// "nnnnn mm nnnnnn", 150 wide, is 158, to an empty subitem 12, to its
+/// header 162; fitted to "x", 10 wide, 18 in version 5 and 25 in 6).
+pub(super) const TRAILING_LABEL_PADDING: i32 = 12;
+pub(super) const TRAILING_ITEM_PADDING: i32 = 8;
+pub(super) const TRAILING_HEADER_PADDING: i32 = 12;
+const LIST_LABEL_PADDING: i32 = 12;
+const FITTED_MINIMUM: i32 = 25;
+
+/// The font a list view measures and draws its text in (#525): a
+/// TrueType WM_SETFONT font (WinForms' Segoe UI 9) with its own face, as
+/// GetTextExtentPoint32 measures it and ExtTextOut draws it; else OTW's
+/// bitmap face, as before. The tree view's too.
+pub(crate) struct ListFont {
+    /// (To lay out text past the fonts', with the fonts linked to them.)
+    pub(super) ctx: ApiContext,
+    pub(super) handle: u32,
+    pub(super) truetype: Option<crate::win32::ttfont::Font>,
+    /// Its text is DrawText's line (kerned, with the font's ligatures),
+    /// drawn and measured so (`drawn`), not TextOut's.
+    pub(super) lines: bool,
+}
+
+impl ListFont {
+    /// A window's font. A list view's and a header's text is DrawText's
+    /// line in comctl32 version 6 (a program with the manifest for it)
+    /// and TextOut's in version 5; a tree view's is TextOut's in both.
+    ///
+    /// Measured on Windows (#866, LABELS and LABELS6 guests, run
+    /// 50367668728; "AVATAR To office" in DejaVu Sans 16: DrawTextW inks
+    /// 127 pixels and DT_CALCRECT gives 128, TextOutW inks 135 and
+    /// GetTextExtentPoint32W gives 136): a header item, a list view's
+    /// column header, item and subitem ink 135 in version 5 and 127 in
+    /// version 6; a tree item 135 in both, its text rectangle 136 and 4.
+    pub(crate) fn of(ctx: &ApiContext, hwnd: u32) -> Self {
+        let (handle, lines) = {
+            let shared = ctx.shared.borrow();
+            let window = shared.gui.window(hwnd);
+            let class = window.map_or("", |w| w.class.as_str());
+            let lines = shared.uxtheme.themed && (class.eq_ignore_ascii_case("SysListView32") || class.eq_ignore_ascii_case("SysHeader32"));
+            (window.map_or(0, |w| w.font), lines)
+        };
+        Self { lines, ..Self::of_handle(ctx, handle) }
+    }
+
+    /// The font `handle` names (a DC's, after custom drawing changed it).
+    pub(crate) fn of_handle(ctx: &ApiContext, handle: u32) -> Self {
+        let shared = ctx.shared.borrow();
+        let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
+        Self { ctx: ctx.clone(), handle, truetype, lines: false }
+    }
+
+    /// The font with its text as DrawText draws and measures it: an icon,
+    /// small icon or list view's labels in both versions of comctl32
+    /// (#866, the same run: a small-icon item inks 127, and LVIR_LABEL is
+    /// DT_CALCRECT's 128 and 4, a list-mode item's 128 and 12).
+    pub(crate) fn drawn(self) -> Self {
+        Self { lines: true, ..self }
+    }
+
+    /// The font with its text as TextOut draws it (`list_mode_label`).
+    pub(crate) fn text_out(self) -> Self {
+        Self { lines: false, ..self }
+    }
+
+    /// A list-mode item's label as comctl32 version 5 draws it in its
+    /// label rectangle `label` wide: TextOut's line, cut with "..." when
+    /// it is wider than DrawText's line of it, which the rectangle was
+    /// made for, or than the rectangle less its margins. So a text the
+    /// font kerns is always cut there, in a column however wide, to as
+    /// many characters as fit with the dots, one at least.
+    ///
+    /// Windows, #890 (runs 50468562487 and 50469340782, DejaVu Sans 16):
+    /// "AVATAR To office" (DT_CALCRECT 128, GetTextExtentPoint32W 136) is
+    /// drawn as "AVATAR To of..." (124; "AVATAR To off..." is 130), in a
+    /// column of 140 and of 300 alike, and as "AVATAR T..." (93) in one
+    /// of 100; "AV" (21 and 22) as "A..." (26); "nnnnn mm nnnnnn", which
+    /// no pair of kerns, whole. Version 6 draws DrawText's line whole.
+    /// (A rectangle's margins are 4, `LIST_LABEL_MARGINS`.)
+    pub(crate) fn list_mode_label(&self, text: &[u16], label: i32) -> Vec<u16> {
+        list_mode_cut(text, self.line_width(text), label, |t| self.extent_width(t))
+    }
+
+    /// The font drawing as `other` does (a custom draw's font in the list
+    /// `other` is of).
+    pub(crate) fn like(self, other: &Self) -> Self {
+        Self { lines: other.lines, ..self }
+    }
+
+    pub(crate) fn handle(&self) -> u32 {
+        self.handle
+    }
+
+    /// Text's width as the font's text is drawn: DT_CALCRECT's for
+    /// DrawText's lines (`lines`), else `extent_width`.
+    pub(crate) fn width(&self, text: &[u16]) -> i32 {
+        if self.lines {
+            return self.line_width(text);
+        }
+        self.extent_width(text)
+    }
+
+    /// Text's width as DrawText's line (DT_CALCRECT's); a bitmap face's
+    /// is `extent_width`.
+    pub(crate) fn line_width(&self, text: &[u16]) -> i32 {
+        match &self.truetype {
+            Some(font) => crate::win32::gdi::draw_text_width_in(&self.ctx, self.handle, font, text),
+            None => self.extent_width(text),
+        }
+    }
+
+    /// Text's width, as GetTextExtentPoint32W measures it in the font:
+    /// what it lacks in the fonts linked to it (#717). LVM_GETSTRINGWIDTH
+    /// and LVSCW_AUTOSIZE's item widths are these in both versions of
+    /// comctl32, whatever the items are drawn with (#866, the same run:
+    /// 136, and a fitted column 144).
+    pub(crate) fn extent_width(&self, text: &[u16]) -> i32 {
+        match &self.truetype {
+            Some(font) => crate::win32::ttfont::truetype_text_width(&self.ctx, self.handle, font, text),
+            None => match self.face_line(text) {
+                crate::win32::ttfont::FaceLine::Bytes(bytes) => user::text_width(&bytes),
+                line => line.width(Self::face()),
+            },
+        }
+    }
+
+    /// The bitmap face text is drawn in without a TrueType font.
+    pub(crate) fn face() -> &'static crate::win32::gfx::FontFace {
+        crate::win32::gfx::pick_face(13, false)
+    }
+
+    /// Text laid out in the bitmap face (`face`).
+    pub(crate) fn face_line(&self, text: &[u16]) -> crate::win32::ttfont::FaceLine {
+        crate::win32::ttfont::FaceLine::new(&self.ctx, Self::face(), text)
+    }
+
+    /// The font's cell height (tmHeight).
+    pub(crate) fn text_height(&self) -> i32 {
+        self.truetype.as_ref().map_or(ROW_HEIGHT - 2, |font| font.text_metrics().height)
+    }
+
+    /// A row of the report, list and small icon views: the font's height
+    /// or the small images', and a pixel, as Windows makes it (17 for
+    /// Segoe UI 9). The bitmap face keeps OTW's 16, or the small
+    /// images' height and a pixel when that is more (Windows' system
+    /// font: rows of 17 with images of 16, 33 with images of 32;
+    /// lv977.c, run 50496805347).
+    pub(super) fn row_height(&self, image: Option<(i32, i32)>) -> i32 {
+        match &self.truetype {
+            Some(_) => self.text_height().max(image.map_or(SMALL_ICON, |i| i.1)) + 1,
+            None => ROW_HEIGHT.max(image.map_or(0, |i| i.1 + 1)),
+        }
+    }
+
+    /// A tree view's item height as Windows makes it from its font
+    /// (#533): the cell height, its external leading and 3 pixels, or
+    /// the images' height (`image`) when taller, rounded down to an even
+    /// height unless the tree is TVS_NONEVENHEIGHT (`even` false): 18 for
+    /// Segoe UI 9, 16 for Tahoma 8. The bitmap face keeps OTW's 16.
+    pub(crate) fn tree_item_height(&self, image: i32, even: bool) -> i32 {
+        let text = match &self.truetype {
+            Some(font) => {
+                let tm = font.text_metrics();
+                tm.height + tm.external_leading + 3
+            }
+            None => ROW_HEIGHT,
+        };
+        let height = text.max(image);
+        if even { height & !1 } else { height }
+    }
+
+    /// The column header's height: the font's and a border.
+    pub(crate) fn header_height(&self) -> i32 {
+        match &self.truetype {
+            Some(_) => self.text_height() + 4,
+            None => HEADER_HEIGHT,
+        }
+    }
+
+    /// Where text goes down in a cell `top`..`top + height`: in its
+    /// middle (the bitmap face a pixel under a row's top, as before).
+    pub(crate) fn text_top(&self, top: i32, height: i32) -> i32 {
+        match &self.truetype {
+            Some(_) => top + (height - self.text_height()) / 2,
+            None => top + (height - ROW_HEIGHT) / 2 + 1,
+        }
+    }
+
+    /// Text cut to `room` pixels with an ellipsis at its end when it is
+    /// wider, as a column's text is (DrawText's DT_END_ELLIPSIS).
+    pub(crate) fn fit(&self, text: &[u16], room: i32) -> Vec<u16> {
+        ellipsize(text, room, |t| self.width(t))
+    }
+}
+
+/// What a list-mode label's rectangle is wider than the room its text
+/// has (#921; Windows, labels890.c, run 50481418143, columns set to 84
+/// to 112 pixels: version 5 draws the longest cut whose
+/// GetTextExtentPoint32W width is the column's less 4 at most, "AVATAR
+/// T..." (93) from 97 and "AVATAR To..." (103) from 107; version 6 what
+/// DT_END_ELLIPSIS makes of the text in the column less 4).
+pub(super) const LIST_LABEL_MARGINS: i32 = 4;
+
+/// `ListFont::list_mode_label`'s rule: `text`, whose DrawText line is
+/// `line` wide and whose pieces TextOut draws `extent` wide, in a label
+/// rectangle `label` wide.
+pub(super) fn list_mode_cut(text: &[u16], line: i32, label: i32, extent: impl Fn(&[u16]) -> i32) -> Vec<u16> {
+    let room = line.min(label - LIST_LABEL_MARGINS);
+    if extent(text) <= room {
+        return text.to_vec();
+    }
+    let dots = units("...");
+    let dots_width = extent(&dots);
+    let fits = |n: &usize| !(0xDC00..0xE000).contains(&text[*n]) && extent(&text[..*n]) + dots_width <= room;
+    let first = (1..text.len()).find(|&n| !(0xDC00..0xE000).contains(&text[n])).unwrap_or(text.len());
+    let kept = (1..text.len()).rev().find(fits).unwrap_or(first);
+    [&text[..kept], &dots[..]].concat()
+}
+
+/// `text` as it fits in `room` pixels, measured by `width`: all of it,
+/// or as much as fits before "...", or "..." alone (clipped where it is
+/// drawn) when nothing does (DT_END_ELLIPSIS).
+/// (Cut between characters: never inside a surrogate pair.)
+pub(super) fn ellipsize(text: &[u16], room: i32, width: impl Fn(&[u16]) -> i32) -> Vec<u16> {
+    if width(text) <= room {
+        return text.to_vec();
+    }
+    let dots = units("...");
+    let dots_width = width(&dots);
+    let kept = (0..text.len()).rev().filter(|&n| !(0xDC00..0xE000).contains(&text[n])).find(|&n| width(&text[..n]) + dots_width <= room).unwrap_or(0);
+    [&text[..kept], &dots[..]].concat()
+}
+
+/// A text a list draws in its TrueType font after painting the rest:
+/// where, clipped to what, in which colour.
+pub(crate) struct ListText {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    /// UTF-16, drawn with the fonts linked to the list's (#717).
+    pub(crate) text: Vec<u16>,
+    pub(crate) clip: crate::win32::gfx::Rect,
+    pub(crate) color: u32,
+}
+
+/// Draw the texts in the list's TrueType font with its face.
+pub(super) fn draw_list_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, font: &ListFont, texts: &[ListText]) {
+    if texts.is_empty() {
+        return;
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.font = font.handle;
+    }
+    for text in texts {
+        let colour = crate::win32::gfx::rgb_to_colorref(text.color);
+        if font.lines {
+            crate::win32::gdi::draw_text_line(ctx, memory, hdc, text.x, text.y, &text.text, colour, Some(text.clip));
+        } else {
+            crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &text.text, colour, Some(text.clip));
+        }
+    }
+}
+
+/// An item's parts, in the list's client coordinates (LVM_GETITEMRECT):
+/// all of it, its image, its label, what is highlighted when it is
+/// selected, and its checkbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ItemRects {
+    pub(super) bounds: crate::win32::gfx::Rect,
+    pub(super) icon: crate::win32::gfx::Rect,
+    pub(super) label: crate::win32::gfx::Rect,
+    select: crate::win32::gfx::Rect,
+    pub(super) state: Option<crate::win32::gfx::Rect>,
+    /// Where the label's text is (and its margins): what a hit test
+    /// finds the label at.
+    pub(super) text: crate::win32::gfx::Rect,
+}
+
+impl ItemRects {
+    pub(super) fn part(&self, code: u32) -> Option<crate::win32::gfx::Rect> {
+        Some(match code {
+            LVIR_BOUNDS => self.bounds,
+            LVIR_ICON => self.icon,
+            LVIR_LABEL => self.label,
+            LVIR_SELECTBOUNDS => self.select,
+            _ => return None,
+        })
+    }
+
+    /// What of the item (x, y) is on (LVHT_*), if any: its checkbox,
+    /// its image or its label's text.
+    fn hit(&self, x: i32, y: i32) -> Option<u32> {
+        if self.state.is_some_and(|s| s.contains(x, y)) {
+            Some(LVHT_ONITEMSTATEICON)
+        } else if self.icon.contains(x, y) {
+            Some(LVHT_ONITEMICON)
+        } else if self.text.contains(x, y) {
+            Some(LVHT_ONITEMLABEL)
+        } else {
+            None
+        }
+    }
+}
+
+/// What a report view's row is laid out with.
+pub(super) struct ReportLayout<'a> {
+    pub(super) header: i32,
+    pub(super) row_height: i32,
+    pub(super) columns: &'a [(Vec<u16>, i32)],
+    /// The columns left to right, by index (the header's order, #605).
+    pub(super) order: Vec<usize>,
+    /// Each column's format (LVCFMT_LEFT, LVCFMT_RIGHT, LVCFMT_CENTER,
+    /// #606).
+    pub(super) formats: Vec<u32>,
+    checkboxes: bool,
+    pub(super) image: Option<(i32, i32)>,
+    /// The client's width (its scroll bars are the window's own, outside
+    /// it: #881).
+    pub(super) list_width: i32,
+    /// The pixels scrolled out at the left.
+    pub(super) left: i32,
+}
+
+/// The columns left to right (indices) and their formats, of `count`
+/// columns: the header's (#605, #606), else in order and left-aligned.
+fn column_order(ctx: &ApiContext, hwnd: u32, count: usize) -> (Vec<usize>, Vec<u32>) {
+    let header = header_of(ctx, hwnd);
+    let kept = (header != 0).then(|| crate::win32::header::with_header(ctx, header, |h| (h.order.clone(), h.items.iter().map(|i| i.fmt).collect::<Vec<_>>())));
+    match kept {
+        Some((order, formats)) if order.len() == count && formats.len() == count => (order, formats),
+        _ => ((0..count).collect(), vec![0; count]),
+    }
+}
+
+impl ReportLayout<'_> {
+    /// The layout of `columns` in order and left-aligned.
+    #[cfg(test)]
+    pub(super) fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
+        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width, left: 0 }
+    }
+
+    /// Where column `sub` starts: the widths of those left of it.
+    fn left_of(&self, sub: usize) -> i32 {
+        self.order.iter().take_while(|&&index| index != sub).map(|&index| self.columns.get(index).map_or(0, |c| c.1)).sum::<i32>() - self.left
+    }
+
+    /// Where the first column ends: the label's room.
+    pub(super) fn first_end(&self) -> i32 {
+        self.columns.first().map_or(self.list_width, |c| self.left_of(0) + c.1)
+    }
+
+    /// Row `row` (from the top one shown) whose label is `text_width`
+    /// wide: a checkbox, the small image, then the label to the first
+    /// column's end, highlighted as wide as its text and 4.
+    pub(super) fn item(&self, row: i32, text_width: i32) -> ItemRects {
+        use crate::win32::gfx::Rect;
+        let (y, height) = (self.header + row * self.row_height, self.row_height);
+        // In the first column's cell, wherever it is (#605).
+        let mut x = if self.columns.is_empty() { -self.left } else { self.left_of(0) } + 2;
+        let state = self.checkboxes.then(|| Rect::sized(x, y + (height - 13) / 2, 13, 13));
+        if self.checkboxes {
+            x += 17;
+        }
+        let icon = match self.image {
+            Some((width, _)) => {
+                let icon = Rect::new(x, y, x + width, y + height);
+                x += width + 2;
+                icon
+            }
+            None => Rect::new(x, y, x, y + height),
+        };
+        let end = self.first_end();
+        let label = Rect::new(x, y, end.max(x), y + height);
+        let text = Rect::new(x, y, x + (text_width + 4).min((end - x).max(0)), y + height);
+        let select = Rect::new(icon.left, y, text.right, y + height);
+        let right = if self.columns.is_empty() { self.list_width } else { self.columns.iter().map(|c| c.1).sum() };
+        ItemRects { bounds: Rect::new(-self.left, y, right - self.left, y + height), icon, label, select, state, text }
+    }
+
+    /// Column `sub`'s cell on row `row` (LVM_GETSUBITEMRECT).
+    pub(super) fn cell(&self, row: i32, sub: usize) -> Option<crate::win32::gfx::Rect> {
+        let width = self.columns.get(sub)?.1;
+        let left = self.left_of(sub);
+        let y = self.header + row * self.row_height;
+        Some(crate::win32::gfx::Rect::new(left, y, left + width, y + self.row_height))
+    }
+
+    /// The column at x, if any.
+    pub(super) fn column_at(&self, x: i32) -> Option<usize> {
+        let mut left = -self.left;
+        for &index in &self.order {
+            let width = self.columns.get(index)?.1;
+            if x >= left && x < left + width {
+                return Some(index);
+            }
+            left += width;
+        }
+        None
+    }
+
+    /// Where subitem `sub`'s text `text` goes in its cell on row `row`
+    /// (#606): by its column's format, left (6 in from the cell's left),
+    /// right (6 in from its right) or in the middle, cut with an ellipsis
+    /// to the room; the text shown, its left and its clip.
+    pub(super) fn subitem_text(&self, font: &ListFont, row: i32, sub: usize, text: &[u16]) -> Option<(i32, Vec<u16>, crate::win32::gfx::Rect)> {
+        let cell = self.cell(row, sub)?;
+        let clip = crate::win32::gfx::Rect::new(cell.left, cell.top, (cell.right - 2).min(self.list_width), cell.bottom);
+        let room = cell.width() - 12;
+        let format = if sub == 0 { 0 } else { self.formats.get(sub).copied().unwrap_or(0) & LVCFMT_JUSTIFYMASK };
+        Some(match format {
+            LVCFMT_RIGHT => {
+                let shown = font.fit(text, room);
+                (cell.right - 6 - font.width(&shown), shown, clip)
+            }
+            LVCFMT_CENTER => {
+                let shown = font.fit(text, room);
+                (cell.left + 6 + (room - font.width(&shown)) / 2, shown, clip)
+            }
+            _ => {
+                let at = cell.left + 6;
+                (at, font.fit(text, clip.right - at), clip)
+            }
+        })
+    }
+}
+
+/// An item's parts in an icon view: in its cell `at` (a list view's), at
+/// its point `point` (Windows' place of the item in large and small
+/// icons: a large icon's image's top left, a small icon's cell's), with
+/// its image (of an image list of `image` size, if there is one) and its
+/// label: `label` is a large icon's label's box (its width and lines),
+/// else its text's width; under the image in large icons, beside it
+/// otherwise, `row` a line high.
+///
+/// Windows' (#918, #927, #976, #977; lvicon927.c, run 50481418143, the
+/// system font, whose rows are 16):
+/// * Large icons: the icon rectangle is the image and 8 either side (as
+///   much as half the spacing `spacing` leaves beside the image, when
+///   less: 16 26 of the image at 21 and a spacing of 10), 4 higher than
+///   the image; the label's box is in the middle of the image 2 under
+///   the icon, a line and a pixel high (lines of 16 when it breaks into
+///   more); the item is both (13 0 29 4, 3 6 40 23 of a spacing of 43
+///   with no image list; 13 0 61 36, 19 38 56 55 of 75 with images of
+///   32).
+/// * Small icons: the image at the point, as high as the cell, nothing
+///   without an image list; the label its text and 4 right of it (0 0 16
+///   17, 16 0 53 17 with images of 16; 0 0 0 16, 0 0 37 16 without).
+/// * A list view: the item is its whole cell, the image at its left (as
+///   wide as the image list's, nothing without one), the label the rest
+///   (bounds 0 0 96 16, icon 0 0 0 16, label 0 0 96 16).
+fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, point: (i32, i32), image: Option<(i32, i32)>, spacing: i32, label: (i32, i32), row: i32) -> ItemRects {
+    use crate::win32::gfx::Rect;
+    let (iw, ih) = image.unwrap_or((0, 0));
+    if view == LVS_ICON {
+        let margin = ((spacing - iw) / 2).min(8);
+        let icon = Rect::new(point.0 - margin, point.1 - 2, point.0 + iw + margin, point.1 + ih + 2);
+        // (Lines of 15 with the system font's rows of 16, and 2; one line
+        // that does not wrap, LVS_NOLABELWRAP's, 15: Windows, lv977.c,
+        // run 50496805347.)
+        let (width, lines) = label;
+        let height = if lines == 0 { row - 1 } else { lines * (row - 1) + 2 };
+        let label = Rect::sized(point.0 + iw / 2 - width / 2, icon.bottom + 2, width, height);
+        let bounds = icon.union(&label);
+        return ItemRects { bounds, icon, label, select: bounds, state: None, text: label };
+    }
+    let text_width = label.0;
+    if view == LVS_LIST {
+        let icon = Rect::new(at.left, at.top, at.left + iw, at.bottom);
+        let label = Rect::new(icon.right, at.top, at.right.max(icon.right), at.bottom);
+        // (#886; Windows, LABELS guests, run 50394543470: a list-mode
+        // label left to its text is the text and 12 wide.)
+        let text = Rect::new(label.left, label.top, (label.left + text_width + LIST_LABEL_PADDING).min(label.right), label.bottom);
+        return ItemRects { bounds: at, icon, label, select: at, state: None, text };
+    }
+    // (#886, the same run: LVIR_LABEL is its text and 4 wide in small
+    // icons.)
+    let icon = Rect::new(point.0, point.1, point.0 + iw, point.1 + at.height());
+    let label = Rect::new(icon.right, point.1, icon.right + text_width + 4, point.1 + at.height());
+    let select = icon.union(&label);
+    ItemRects { bounds: select, icon, label, select, state: None, text: label }
+}
+
+/// Whether the list shows its header: in report view, or in every view
+/// with LVS_EX_HEADERINALLVIEWS (#627); never with LVS_NOCOLUMNHEADER.
+pub(super) fn header_shown(ctx: &ApiContext, hwnd: u32) -> bool {
+    let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
+    let all_views = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERINALLVIEWS != 0);
+    style & LVS_NOCOLUMNHEADER == 0 && (view_of(ctx, hwnd) == LVS_REPORT || all_views)
+}
+
+pub(super) fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    if !header_shown(ctx, hwnd) {
+        return 0;
+    }
+    // Its header's: taller with a filter row (HDS_FILTERBAR, #608).
+    match header_of(ctx, hwnd) {
+        0 => ListFont::of(ctx, hwnd).header_height(),
+        header => crate::win32::header::layout_height(ctx, header),
+    }
+}
+
+/// A row's height in report view: the font's, or the small images'.
+pub(super) fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let small = with_list(ctx, hwnd, |list| list.images[1]);
+    ListFont::of(ctx, hwnd).row_height(list_image(ctx, small, -1).0)
+}
+
+/// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
+pub(super) fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
+    let set = ctx.shared.borrow().gui.ext.find::<Controls>().and_then(|c| c.list_views.get(&hwnd)).and_then(|l| l.view);
+    set.unwrap_or(style & 3)
+}
+
+/// An image list's size and image `index` (None when there is no such
+/// list or image).
+pub(crate) fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::icon::IconImage>) {
+    let shared = ctx.shared.borrow();
+    let Some(lists) = shared.ext.find::<crate::win32::commctrl::ImageLists>() else { return (None, None) };
+    let Some(images) = lists.get(&list) else { return (None, None) };
+    let image = usize::try_from(index).ok().and_then(|i| images.images.get(i).cloned());
+    (Some((images.width, images.height)), image)
+}
+
+/// Where item `index` is in an icon view (LVS_ICON, LVS_SMALLICON,
+/// LVS_LIST) whose cells are `cell` in size, `per_line` to a line: large
+/// and small icons go left to right, then down (`down` false; with
+/// LVS_ALIGNLEFT down, then right); a list goes down, then right.
+pub(super) fn icon_cell(index: usize, per_line: i32, down: bool, cell: (i32, i32)) -> crate::win32::gfx::Rect {
+    let (index, per_line) = (index as i32, per_line.max(1));
+    let (column, row) = if down { (index / per_line, index % per_line) } else { (index % per_line, index / per_line) };
+    crate::win32::gfx::Rect::sized(column * cell.0, row * cell.1, cell.0, cell.1)
+}
+
+/// A spacing LVM_SETICONSPACING set (#918), if it is one: -1 asks for the
+/// image list's again (and LVM_GETITEMSPACING answers 65535 for it).
+fn set_spacing(kept: Option<i32>) -> Option<i32> {
+    kept.filter(|&v| v > 0)
+}
+
+/// LVM_GETITEMSPACING's and LVM_SETICONSPACING's answer for `view`'s
+/// cells `cell`: MAKELONG(cx, cy), 65535 for a large icons' spacing set
+/// to -1 (Windows, lvicon927.c, run 50481418143: "65535 x 65535" after
+/// -1 x -1, "60 x 65535" after 60 x -1).
+pub(super) fn icon_spacing_answer(ctx: &ApiContext, hwnd: u32, view: u32, cell: (i32, i32)) -> u32 {
+    let kept = with_list(ctx, hwnd, |list| list.icon_spacing);
+    let way = |kept: Option<i32>, cell: i32| if view == LVS_ICON && kept == Some(-1) { 0xFFFF } else { cell as u32 & 0xFFFF };
+    way(kept.0, cell.0) | way(kept.1, cell.1) << 16
+}
+
+/// The cell size of an icon view: a large icon's spacing
+/// (LVM_SETICONSPACING's, else its image list's images and
+/// `ICON_SPACING`); a list view's column (LVM_SETCOLUMNWIDTH's or the
+/// measured `column`, else its image, the widest label and 12,
+/// `LIST_COLUMN` and the image at least); a small icon's the same
+/// column, else `LIST_COLUMN` and the image (#976: Windows' small icons
+/// are 96 apart with no image list, 112 with images of 16, 128 with 32,
+/// whatever their labels); the last two a `row` of text high, or the
+/// image and a pixel (17 with images of 16).
+pub(super) fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32, spacing: (Option<i32>, Option<i32>), column: Option<i32>) -> (i32, i32) {
+    let (iw, ih) = image.unwrap_or((0, 0));
+    if view == LVS_ICON {
+        return (set_spacing(spacing.0).unwrap_or(iw + ICON_SPACING), set_spacing(spacing.1).unwrap_or(ih + ICON_SPACING));
+    }
+    let height = if image.is_some() { row.max(ih + 1) } else { row };
+    if view == LVS_LIST {
+        return (column.unwrap_or(iw + (widest + LIST_LABEL_PADDING).max(LIST_COLUMN)), height);
+    }
+    debug_assert!(view == LVS_SMALLICON);
+    (column.unwrap_or(iw + LIST_COLUMN), height)
+}
+
+/// An icon view's items: their labels (asked of the parent when it keeps
+/// them), images and states.
+pub(super) fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Vec<(Vec<u16>, i32, u32)> {
+    let count = with_list(ctx, hwnd, |list| list.items.len());
+    let mut items = Vec::new();
+    for index in 0..count {
+        let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { break };
+        let label = if item.is_callback(0) { display_text(ctx, memory, hwnd, index, 0) } else { item.texts.first().cloned().unwrap_or_default() };
+        items.push((label, item.image, item.state));
+    }
+    items
+}
+
+/// How an icon view lays its items out: the cells, the images' size,
+/// a label's height, the client's size and the image list it shows.
+pub(super) struct IconLayout {
+    view: u32,
+    pub(super) cell: (i32, i32),
+    /// Its image list's images (None without one).
+    image: Option<(i32, i32)>,
+    row: i32,
+    size: (i32, i32),
+    pub(super) list: u32,
+    /// Where the items start down: under the header when it is shown
+    /// in this view (LVS_EX_HEADERINALLVIEWS, #627).
+    pub(super) top: i32,
+    /// How far the view is scrolled (#898): the pixels of its items left
+    /// of and above its client area.
+    origin: (i32, i32),
+    /// The items of a line, and whether the lines go down (a list view's
+    /// columns, LVS_ALIGNLEFT's) or across (the rows of icons): where the
+    /// items of a list view go, and large and small icons that have no
+    /// place of their own (a virtual list's).
+    pub(super) per_line: i32,
+    down: bool,
+    /// Each large or small icon's place (#977), Windows' point of it
+    /// (`ListItem::place`); None: its cell by its index.
+    places: Vec<Option<(i32, i32)>>,
+    /// Large icons' labels (#975), and the focused item, whose label
+    /// shows all its lines while the list has the focus.
+    boxes: Vec<LabelBox>,
+    unfolded: Option<usize>,
+    /// Version 6's small icons (#1066): whether the list has the Explorer
+    /// theme, and its items' bounds' height (`small_icon_rows_v6`).
+    v6: Option<(bool, i32)>,
+}
+
+/// Version 6's small icons (#1066): an item's bounds' height and the
+/// rows' pitch for a font whose cells are `text` high (tmHeight) and
+/// small images `image` high (0 without a list). A row is the text and
+/// 4, or the image and 1; with the Explorer theme (SetWindowTheme
+/// "Explorer") the bounds are the image alone when the image and 1 are
+/// at least the text and 4, else the text and 4, and the rows a pixel
+/// more. Windows Server 2022 and 2025 (`scripts/windows-oracle/
+/// lv1066.c`, runs 50547136013 and 50548981909, fonts with cells of 12
+/// to 32, images of 0 to 48): Segoe UI 9 (15) with images of 16 rows of
+/// 19, bounds 19 high (Explorer: 20 and 19), with images of 32 33 and 33
+/// (Explorer 33 and 32), with images of 18 19 and 19 (Explorer 19 and
+/// 18); Tahoma 8 (13) with images of 16 17 and 17 (Explorer 17 and 16).
+pub(super) fn small_icon_rows_v6(text: i32, image: i32, explorer: bool) -> (i32, i32) {
+    let text_room = text + 4;
+    match explorer {
+        true if image + 1 >= text_room => (image, image + 1),
+        true => (text_room, text_room + 1),
+        false => (text_room.max(image + 1), text_room.max(image + 1)),
+    }
+}
+
+/// Version 6's small icons (#1087): the bounds' height and the rows'
+/// pitch where the rows were measured with the Explorer theme or without
+/// it (`measured`) and the list has it now or not (`explorer`). Windows
+/// measures the rows when the list is made, at WM_SETFONT and at the
+/// changes `measure_small_rows` names, not when the theme changes; the
+/// bounds follow the theme at once, a pixel less than the rows with it.
+/// Windows Server 2022 and 2025 (`scripts/windows-oracle/lv1066.c`
+/// rounds lv1087, lv1087b and lv1087c, runs 50595958751, 50596318848
+/// and 50596489553): a list in its own font (the icon title font,
+/// Segoe UI 9, cell 15) made and then given the Explorer theme has rows
+/// of 19 and bounds 18 high; WM_SETFONT of that font or of none measures
+/// 20 and 19; given the theme after WM_SETFONT and losing it again, rows
+/// of 20 and bounds 20.
+pub(super) fn small_icon_rows_now(text: i32, image: i32, measured: bool, explorer: bool) -> (i32, i32) {
+    let pitch = small_icon_rows_v6(text, image, measured).1;
+    (pitch - i32::from(explorer), pitch)
+}
+
+/// Measure version 6's small icons' rows again (#1087): with the theme
+/// the list has now (`small_icon_rows_now`). Windows does at WM_SETFONT
+/// (of any font, or none); LVM_SETIMAGELIST of small images of another
+/// height than the last (not of another list of the same height, nor of
+/// none) or of another state list (none too); LVS_EX_CHECKBOXES turned
+/// on, and WM_THEMECHANGED while they are on; a change of view (the
+/// style's or LVM_SETVIEW's); WM_SETTINGCHANGE of the icon title font
+/// or of nothing named. Not at WM_THEMECHANGED itself, SetWindowTheme,
+/// the normal list, other extended styles, WM_SIZE, items added or
+/// arranged, LVM_SETICONSPACING, WM_SYSCOLORCHANGE or WM_SETTINGCHANGE
+/// of other settings (runs 50596318848 and 50596489553, lv1087b and
+/// lv1087c).
+pub(super) fn measure_small_rows(ctx: &ApiContext, hwnd: u32) {
+    let explorer = explorer_themed(ctx, hwnd);
+    with_list(ctx, hwnd, |list| list.small_rows.0 = explorer);
+}
+
+/// SystemParametersInfo's action for the icon title font, as
+/// WM_SETTINGCHANGE names it.
+pub(super) const SPI_SETICONTITLELOGFONT: u32 = 0x0022;
+
+/// Whether the list has the Explorer theme (SetWindowTheme(hwnd,
+/// L"Explorer", ...)).
+fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().uxtheme.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref()).is_some_and(|app| app.eq_ignore_ascii_case("Explorer"))
+}
+
+impl IconLayout {
+    /// The layout of a view whose labels are `widths` wide in its font.
+    ///
+    /// A list view's items go down its columns, as many as fit above
+    /// its horizontal bar; with LVS_NOSCROLL one item in each column
+    /// (bounds 96 0 192 16 for the second of 30). Large and small icons
+    /// are each at a place of their own (`place_icons`).
+    pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
+        let (lists, scrolled, scrolled_across, spacing, column, places) = with_list(ctx, hwnd, |list| {
+            let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
+            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places)
+        });
+        let list = lists[if view == LVS_ICON { 0 } else { 1 }];
+        let (image, _) = list_image(ctx, list, -1);
+        let v6 = (view == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed).then(|| {
+            let explorer = explorer_themed(ctx, hwnd);
+            let measured = with_list(ctx, hwnd, |list| list.small_rows.0);
+            (explorer, small_icon_rows_now(font.text_height(), image.map_or(0, |i| i.1), measured, explorer))
+        });
+        let row = match v6 {
+            Some((_, (_, pitch))) => pitch,
+            None => font.row_height(if view == LVS_ICON { None } else { image }),
+        };
+        let v6 = v6.map(|(explorer, (bounds, _))| (explorer, bounds));
+        let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row, spacing, column);
+        let top = header_height(ctx, hwnd);
+        let (width, height) = client_size(ctx, hwnd);
+        let style = list_style(ctx, hwnd);
+        if view == LVS_LIST {
+            // A list view's columns are as high as fit above its horizontal
+            // bar, whether the bar is there or not (#898: 4 rows of 16 in a
+            // client area 96 high, the fifth item in a second column; run
+            // 50468784227).
+            let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
+            let size = (width, height - top - reserved);
+            let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6 };
+        }
+        let down = style & LVS_ALIGNLEFT != 0;
+        let room = room_without_bars(ctx, hwnd);
+        let per_line = slots_per_line(room, cell, down);
+        let (boxes, unfolded) = if view == LVS_ICON {
+            let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+            (label_boxes(ctx, hwnd, font), with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).filter(|_| focused))
+        } else {
+            (Vec::new(), None)
+        };
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6 }
+    }
+
+    /// A large icon's point in its cell `at`: its image's corner, in the
+    /// middle of the cell 2 under its top (Windows' LVM_GETITEMPOSITION:
+    /// 21,2 for a cell of 43 at 0,0); a small icon's is the cell's
+    /// corner.
+    fn point_in(&self, at: crate::win32::gfx::Rect) -> (i32, i32) {
+        match self.view {
+            LVS_ICON => (at.left + (self.cell.0 - self.image.map_or(0, |i| i.0)) / 2, at.top + 2),
+            _ => (at.left, at.top),
+        }
+    }
+
+    /// Item `index`'s point in the items' coordinates (before the view
+    /// is scrolled): its place, else its cell's by its index.
+    pub(super) fn point(&self, index: usize) -> (i32, i32) {
+        match self.places.get(index) {
+            Some(Some(place)) => *place,
+            _ => self.point_in(icon_cell(index, self.per_line, self.down, self.cell)),
+        }
+    }
+
+    /// Item `index`'s cell in the items' coordinates.
+    fn content_cell(&self, index: usize) -> crate::win32::gfx::Rect {
+        if self.view == LVS_LIST {
+            return icon_cell(index, self.per_line, self.down, self.cell);
+        }
+        let (x, y) = self.point(index);
+        if self.view == LVS_ICON {
+            return crate::win32::gfx::Rect::sized(x - (self.cell.0 - self.image.map_or(0, |i| i.0)) / 2, y - 2, self.cell.0, self.cell.1);
+        }
+        crate::win32::gfx::Rect::sized(x, y, self.cell.0, self.cell.1)
+    }
+
+    /// Item `index`'s cell where the view is scrolled to.
+    pub(super) fn cell_of(&self, index: usize) -> crate::win32::gfx::Rect {
+        self.content_cell(index).offset(-self.origin.0, self.top - self.origin.1)
+    }
+
+    /// The columns `count` items of a list view take.
+    pub(super) fn columns(&self, count: usize) -> i32 {
+        (count as i32 + self.per_line - 1) / self.per_line
+    }
+
+    /// Item `index`'s label `text_width` wide: a large icon's box, its
+    /// width and lines (`label_box`; 0 lines: one that stays on one
+    /// line), else its text's width.
+    fn label(&self, index: usize, text_width: i32) -> (i32, i32) {
+        if self.view != LVS_ICON {
+            return (text_width, 1);
+        }
+        match self.boxes.get(index) {
+            Some(label) => (label.width, if self.unfolded == Some(index) { label.lines } else { label.folded }),
+            None => ((text_width + 4).min(self.cell.0.max(1)), 1),
+        }
+    }
+
+    /// The lines item `index`'s label `text` is drawn on: a large icon's
+    /// as it breaks (`label_box`; when not focused 2 at most, the last
+    /// cut with "...", or the one line of words that do not break).
+    pub(super) fn label_lines(&self, index: usize, text: &[u16], font: &ListFont) -> Vec<Vec<u16>> {
+        let Some(label) = self.boxes.get(index).filter(|label| self.view == LVS_ICON && label.lines > 1) else { return vec![text.to_vec()] };
+        let room = label.width - 4;
+        let width = |piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) };
+        if self.unfolded == Some(index) {
+            return piece_lines(&width, text, room);
+        }
+        let mut lines = word_lines(&width, text, room);
+        if lines.len() > label.folded as usize {
+            let rest = lines.split_off(label.folded.max(1) as usize - 1).join(&u16::from(b' '));
+            lines.push(font.fit(&rest, room));
+        }
+        lines
+    }
+
+    /// Item `index`'s parts, its label `text_width` wide, with its point
+    /// at `point` (the items' coordinates).
+    fn item_at(&self, index: usize, point: (i32, i32), text_width: i32) -> ItemRects {
+        let at = if self.view == LVS_LIST { icon_cell(index, self.per_line, self.down, self.cell) } else { crate::win32::gfx::Rect::sized(point.0, point.1, self.cell.0, self.cell.1) };
+        let rects = icon_item_rects(self.view, at, point, self.image, self.cell.0, self.label(index, text_width), self.row);
+        let Some((explorer, height)) = self.v6 else { return rects };
+        // Version 6's small icons (#1066; lv1066.c, run 50547136013): the
+        // bounds 2 under the point, `small_icon_rows_v6` high; with the
+        // Explorer theme the image's rectangle is 4 wider (20 for images
+        // of 16, 4 with none), the label after it; without a list (and
+        // not Explorer) all 2 right of the point. "One" in Segoe UI 9
+        // with images of 16: bounds 0 2 42 21 (Explorer 0 2 46 21), icon 0
+        // 2 16 21 (0 2 20 21); without images 2 2 28 21 (0 2 30 21).
+        use crate::win32::gfx::Rect;
+        let top = point.1 + 2;
+        let iw = self.image.map_or(0, |i| i.0);
+        let x = point.0 + if !explorer && self.image.is_none() { 2 } else { 0 };
+        let icon = Rect::new(x, top, x + iw + if explorer { 4 } else { 0 }, top + height);
+        let label = Rect::new(icon.right, top, icon.right + rects.label.width(), top + height);
+        let bounds = icon.union(&label);
+        ItemRects { bounds, icon, label, select: bounds, state: None, text: label }
+    }
+
+    /// The room item `index` at `point` takes among the cells, for where
+    /// the others go: its bounds, in version 6's small icons where they
+    /// would be without the 2 under the point (#1066; lv1066.c, run
+    /// 50547136013: rows of 19 whose bounds are 19 high from 2, one item
+    /// to a row).
+    fn place_bounds(&self, index: usize, point: (i32, i32), text_width: i32) -> crate::win32::gfx::Rect {
+        let bounds = self.item_at(index, point, text_width).bounds;
+        if self.v6.is_some() { bounds.offset(0, -2) } else { bounds }
+    }
+
+    /// What a hit test finds item `index` by: its parts, but in version
+    /// 6's small icons with the Explorer theme the image and label as
+    /// without it, and down to the next row (#1066; lv1066.c, run
+    /// 50547136013: Segoe UI 9, images of 16, the image 0..16 and the
+    /// label 16..42 across, 2..22 down where the bounds are 0 2 46 21).
+    fn hit_item(&self, index: usize, text_width: i32) -> ItemRects {
+        let rects = self.item(index, text_width);
+        let Some((true, _)) = self.v6 else { return rects };
+        use crate::win32::gfx::Rect;
+        let iw = self.image.map_or(0, |i| i.0);
+        let (top, bottom) = (rects.bounds.top, rects.bounds.top + self.cell.1);
+        let icon = Rect::new(rects.icon.left, top, rects.icon.left + iw, bottom);
+        let text = Rect::new(icon.right, top, icon.right + rects.label.width(), bottom);
+        ItemRects { icon, text, ..rects }
+    }
+
+    /// Item `index`'s parts in the items' coordinates.
+    pub(super) fn content_item(&self, index: usize, text_width: i32) -> ItemRects {
+        self.item_at(index, self.point(index), text_width)
+    }
+
+    /// Where large or small icons whose labels are `widths` wide reach,
+    /// in the items' coordinates: the left and top of the bounds furthest
+    /// left and up, and 2 pixels past the right of the item furthest
+    /// right and the bottom of the lowest (Windows: 30 small icons 16
+    /// high, one to a row, give a vertical range of 0 to 481, run
+    /// 50468784227; 12 large icons three to a row of 43, the last's label
+    /// 43 wide, a view rectangle of 131 by 154, run 50481418143). None
+    /// for no items.
+    ///
+    /// Version 6's small icons reach 4 past them (#1066; lv1066.c, run
+    /// 50547136013: 8 items in rows of 19, the last's bounds ending at
+    /// 154, LVM_GETVIEWRECT 0 0 55 158 and SB_VERT 0..157).
+    pub(super) fn extent(&self, widths: &[i32]) -> Option<(i32, i32, i32, i32)> {
+        let past = if self.v6.is_some() { 4 } else { 2 };
+        let mut extent: Option<(i32, i32, i32, i32)> = None;
+        for (index, &width) in widths.iter().enumerate() {
+            let b = self.content_item(index, width).bounds;
+            extent = Some(match extent {
+                None => (b.left, b.top, b.right + past, b.bottom + past),
+                Some(e) => (e.0.min(b.left), e.1.min(b.top), e.2.max(b.right + past), e.3.max(b.bottom + past)),
+            });
+        }
+        extent
+    }
+
+    /// Item `index`'s parts, its label `text_width` wide.
+    pub(super) fn item(&self, index: usize, text_width: i32) -> ItemRects {
+        let rects = self.content_item(index, text_width);
+        let (dx, dy) = (-self.origin.0, self.top - self.origin.1);
+        ItemRects {
+            bounds: rects.bounds.offset(dx, dy),
+            icon: rects.icon.offset(dx, dy),
+            label: rects.label.offset(dx, dy),
+            select: rects.select.offset(dx, dy),
+            state: rects.state.map(|s| s.offset(dx, dy)),
+            text: rects.text.offset(dx, dy),
+        }
+    }
+
+    /// Where item `index`'s image is drawn: inside its icon rectangle
+    /// (large icons: at the item's point, 2 under the rectangle's top).
+    pub(super) fn image_at(&self, rects: &ItemRects) -> (i32, i32) {
+        if self.view == LVS_ICON {
+            let iw = self.image.map_or(0, |i| i.0);
+            (rects.icon.left + (rects.icon.width() - iw) / 2, rects.icon.top + 2)
+        } else {
+            (rects.icon.left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
+        }
+    }
+}
+
+/// The list's client area as it would be without its scroll bars, under
+/// its header.
+fn room_without_bars(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let room = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| {
+        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        (w.width - l - r, w.height - t - b)
+    });
+    (room.0, room.1 - header_height(ctx, hwnd))
+}
+
+/// How many cells of `cell` a line of a client area `room` holds: across
+/// for rows, down with LVS_ALIGNLEFT (`down`).
+fn slots_per_line(room: (i32, i32), cell: (i32, i32), down: bool) -> i32 {
+    if down { room.1 / cell.1.max(1) } else { room.0 / cell.0.max(1) }.max(1)
+}
+
+/// Note the view the items are laid out in (#977): from large icons to
+/// small ones or back the items take new places; leaving large icons
+/// measures a list view's column again (#976: Windows' is then the small
+/// images, the widest label and 12: 51 for a label of 39, 67 with
+/// images of 16, where it was 96).
+pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    let Some(was) = with_list(ctx, hwnd, |list| list.shown_view.replace(view)) else { return };
+    if was == view {
+        return;
+    }
+    // (Version 6's small icons' rows are measured again, #1087.)
+    measure_small_rows(ctx, hwnd);
+    if was == LVS_ICON {
+        let font = ListFont::of(ctx, hwnd);
+        let widest = icon_widths(ctx, hwnd, &font).into_iter().max().unwrap_or(0);
+        let small = with_list(ctx, hwnd, |list| list.images[1]);
+        let image = list_image(ctx, small, -1).0.map_or(0, |i| i.0);
+        with_list(ctx, hwnd, |list| list.measured_column = Some(image + widest + LIST_LABEL_PADDING));
+    }
+    if matches!((was, view), (LVS_ICON, LVS_SMALLICON) | (LVS_SMALLICON, LVS_ICON)) {
+        with_list(ctx, hwnd, |list| {
+            list.free_slot = 0;
+            list.items.kept.iter_mut().for_each(|item| item.place = None);
+        });
+    }
+}
+
+/// Large and small icons take their places (#977; Windows, lvicon927.c,
+/// run 50481418143, and lv977.c, run 50496805347). Each item keeps a
+/// place of its own: an item added takes the first cell no item's bounds
+/// overlap from the one after the last an item took (`free_slot`; from
+/// the first after LVM_SETITEMPOSITION: two added after items were moved
+/// go to the first two free cells), the cells as many to a line as the client area held when it
+/// was added (`ListView::room`: 30 icons placed three to a row of 43 in
+/// a client area 129 wide, one added after the view was made 300 wide
+/// goes to the fourth cell of the sixth row of six, the first free from
+/// cell 30; in columns, LVS_ALIGNLEFT, two to a column of 96 until the
+/// horizontal bar leaves 79, then one), and the items stay where they
+/// are when the view's size or the spacing changes, or another goes.
+/// With LVS_AUTOARRANGE they are arranged (`arrange_icons`) each time.
+/// A virtual list's items are at their cells by their index.
+pub(super) fn place_icons(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual() || list.items.len() == 0) {
+        return;
+    }
+    if list_style(ctx, hwnd) & LVS_AUTOARRANGE != 0 {
+        return arrange_icons(ctx, hwnd);
+    }
+    if with_list(ctx, hwnd, |list| list.items.kept.iter().all(|item| item.place.is_some())) {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    let room = with_list(ctx, hwnd, |list| list.room).unwrap_or_else(|| {
+        let (width, height) = client_size(ctx, hwnd);
+        (width, height - layout.top)
+    });
+    let per_line = slots_per_line(room, layout.cell, layout.down);
+    // The cells each item's bounds overlap.
+    let mut taken = std::collections::HashSet::new();
+    let take = |bounds: crate::win32::gfx::Rect, taken: &mut std::collections::HashSet<i64>| {
+        if bounds.is_empty() {
+            return;
+        }
+        let (cw, ch) = (layout.cell.0.max(1), layout.cell.1.max(1));
+        let (columns, rows) = (bounds.left.div_euclid(cw).max(0)..=(bounds.right - 1).div_euclid(cw), bounds.top.div_euclid(ch).max(0)..=(bounds.bottom - 1).div_euclid(ch));
+        for column in columns {
+            for row in rows.clone() {
+                let (along, across) = if layout.down { (row, column) } else { (column, row) };
+                if along < per_line {
+                    taken.insert(i64::from(across) * i64::from(per_line) + i64::from(along));
+                }
+            }
+        }
+    };
+    for (index, place) in layout.places.iter().enumerate() {
+        if let Some(point) = place {
+            take(layout.place_bounds(index, *point, widths.get(index).copied().unwrap_or(0)), &mut taken);
+        }
+    }
+    let mut next = with_list(ctx, hwnd, |list| list.free_slot);
+    let mut placed = Vec::new();
+    for (index, place) in layout.places.iter().enumerate() {
+        if place.is_some() {
+            continue;
+        }
+        let mut slot = next;
+        while taken.contains(&slot) {
+            slot += 1;
+        }
+        let point = layout.point_in(icon_cell(slot.min(i64::from(i32::MAX)) as usize, per_line, layout.down, layout.cell));
+        take(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)), &mut taken);
+        placed.push((index, point));
+        next = slot + 1;
+    }
+    with_list(ctx, hwnd, |list| {
+        list.free_slot = next;
+        for (index, point) in placed {
+            if let Some(item) = list.items.kept.get_mut(index) {
+                item.place = Some(point);
+            }
+        }
+    });
+}
+
+/// The items added take their places now, in the room the view has
+/// (what Windows does when it is next asked where its items are:
+/// LVM_GETITEMRECT, a hit test, the paint, ...).
+pub(super) fn settle_icons(ctx: &ApiContext, hwnd: u32) {
+    note_view(ctx, hwnd);
+    place_icons(ctx, hwnd);
+    with_list(ctx, hwnd, |list| list.room = None);
+}
+
+/// The order large and small icons are arranged and snapped in (#977,
+/// #989): by their points' rows, then x (with LVS_ALIGNLEFT by columns,
+/// then y), those with no place yet last in the order of the items. A
+/// large icon's row is its y divided by the cells' height, rounded toward
+/// 0 (so -1 is in the first row with 0; Windows, lv977.c, run
+/// 50496805347: points 21,2, 100,50, 3,4, -20,300, -1,-1, 96,152, 21,77
+/// and 21,152 in rows of 75 go 4, 2, 0, 1, 6, 7, 5, 3, and in columns 4,
+/// 0, 2, 3, 1, 6, 7, 5; lv989.c, run 50504499585: small icons at 0,0,
+/// 96,0, 192,0, 96,2 go 0, 1, 3, 2), those at one point in the order of
+/// the items.
+fn icon_order(layout: &IconLayout) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..layout.places.len()).collect();
+    let (cw, ch) = (layout.cell.0.max(1), layout.cell.1.max(1));
+    order.sort_by_key(|index| match layout.places[*index] {
+        Some((x, y)) if layout.down => (false, x / cw, y),
+        Some((x, y)) => (false, y / ch, x),
+        None => (true, 0, 0),
+    });
+    order
+}
+
+/// Large and small icons arranged (LVM_ARRANGE, LVS_AUTOARRANGE; #977):
+/// in their cells one after another (`icon_order`), as many to a line as
+/// the client area without its bars holds (Windows, lvicon927.c, run
+/// 50481418143: two of 43 to a row of a client area 79 wide beside a bar
+/// of 17). An item skips each cell that overlaps the one placed before
+/// it where that one shows, scrolled by the origin (#989; Windows,
+/// lv989.c, run 50504499585: with the origin at -28 large icons of 75
+/// go to every other cell, 21, 171 and 321 in a row of five, and one
+/// to a row of two; at -13 their bounds, 48 wide from 13, end short of
+/// the next cell and nothing is skipped; small icons with the origin at
+/// -50,-30 go every third row down; a label of 111 at -34, LVS_NOLABELWRAP,
+/// sends the next item to the second row). (Under LVS_AUTOARRANGE an
+/// item LVM_SETITEMPOSITION moves to 3,4 goes first, one moved to
+/// -20,300 last.)
+pub(super) fn arrange_icons(ctx: &ApiContext, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    let (dx, dy) = (-layout.origin.0, layout.top - layout.origin.1);
+    let mut points = Vec::new();
+    let (mut slot, mut before): (usize, Option<crate::win32::gfx::Rect>) = (0, None);
+    for index in icon_order(&layout) {
+        let cell = |slot: usize| icon_cell(slot, layout.per_line, layout.down, layout.cell);
+        while before.is_some_and(|shown| !cell(slot).intersect(&shown).is_empty()) {
+            slot += 1;
+        }
+        let point = layout.point_in(cell(slot));
+        before = Some(layout.place_bounds(index, point, widths.get(index).copied().unwrap_or(0)).offset(dx, dy));
+        points.push((index, point));
+        slot += 1;
+    }
+    with_list(ctx, hwnd, |list| {
+        list.free_slot = 0;
+        for (index, point) in points {
+            if let Some(item) = list.items.kept.get_mut(index) {
+                item.place = Some(point);
+            }
+        }
+    });
+}
+
+/// LVM_ARRANGE(LVA_SNAPTOGRID): each large or small icon goes to its
+/// nearest cell, and one that finds the one before it (`icon_order`) in
+/// its row there or further on goes to the cell after that one's
+/// (#989; Windows, lv989.c, run 50504499585: cells of 43 from a point's
+/// x less 21 and y less 2, half a cell or more rounding away from 0,
+/// so 42,22 goes to 21,2 and 43,23 to 64,2, -5,-5 to -22,2; an item put
+/// at 30,5 before items at 21,2 ... goes to 64,2, the one there to
+/// 107,2 and the one there to 150,2, past the client area; with
+/// LVS_ALIGNLEFT the items go by columns and still on across, so two
+/// may share a cell). The bars stay as they were (`ListView::snapped`).
+pub(super) fn snap_icons(ctx: &ApiContext, hwnd: u32) {
+    with_list(ctx, hwnd, |list| list.snapped = true);
+    let view = view_of(ctx, hwnd);
+    if !matches!(view, LVS_ICON | LVS_SMALLICON) || with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+        return;
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths = icon_widths(ctx, hwnd, &font);
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    let (cw, ch) = (layout.cell.0.max(1), layout.cell.1.max(1));
+    let offset = layout.point_in(crate::win32::gfx::Rect::sized(0, 0, cw, ch));
+    let nearest = |at: i32, size: i32| if at >= 0 { (at + size / 2) / size } else { (at - size / 2) / size } * size;
+    let mut points: Vec<(usize, (i32, i32))> = Vec::new();
+    for index in icon_order(&layout) {
+        let (x, y) = layout.point(index);
+        let mut point = (nearest(x - offset.0, cw) + offset.0, nearest(y - offset.1, ch) + offset.1);
+        if let Some((_, before)) = points.last() {
+            if before.1 == point.1 && point.0 <= before.0 {
+                point.0 = before.0 + cw;
+            }
+        }
+        points.push((index, point));
+    }
+    with_list(ctx, hwnd, |list| {
+        list.free_slot = 0;
+        for (index, point) in points {
+            if let Some(item) = list.items.kept.get_mut(index) {
+                item.place = Some(point);
+            }
+        }
+    });
+}
+
+/// The item of an icon view whose cell (x, y) is in, if any.
+pub(super) fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
+    settle_icons(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    (0..widths.len()).find(|&i| layout.cell_of(i).contains(x, y))
+}
+
+/// A report view's layout, its columns `columns`.
+pub(super) fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u16>, i32)]) -> ReportLayout<'a> {
+    let (ex_style, small, left) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.left));
+    let (list_width, _) = client_size(ctx, hwnd);
+    let (order, formats) = column_order(ctx, hwnd, columns.len());
+    ReportLayout {
+        header: header_height(ctx, hwnd),
+        row_height: row_height(ctx, hwnd),
+        columns,
+        order,
+        formats,
+        checkboxes: ex_style & LVS_EX_CHECKBOXES != 0,
+        image: list_image(ctx, small, -1).0,
+        list_width,
+        left,
+    }
+}
+
+/// Item `index`'s parts in the list's view (LVM_GETITEMRECT); None past
+/// the items.
+pub(super) fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Option<ItemRects> {
+    let view = view_of(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
+    if view != LVS_REPORT {
+        settle_icons(ctx, hwnd);
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        return widths.get(index).map(|&width| layout.item(index, width));
+    }
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    if index >= total {
+        return None;
+    }
+    let label = display_text(ctx, memory, hwnd, index, 0);
+    Some(report_layout(ctx, hwnd, &columns).item(index as i32 - top as i32, font.width(&label)))
+}
+
+/// LVM_HITTEST (`subitems` false) and LVM_SUBITEMHITTEST at (x, y): the
+/// item there (-1 for none), its subitem and what of it is there
+/// (LVHT_*). An item is hit on its checkbox, its image or its label's
+/// text (a whole row with LVS_EX_FULLROWSELECT or LVS_OWNERDRAWFIXED); a subitem anywhere in
+/// its cell.
+pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
+    let (width, height) = client_size(ctx, hwnd);
+    let outside = if x < 0 { LVHT_TOLEFT } else if x >= width { LVHT_TORIGHT } else { 0 } | if y < 0 { LVHT_ABOVE } else if y >= height { LVHT_BELOW } else { 0 };
+    if outside != 0 {
+        return (-1, -1, outside);
+    }
+    let view = view_of(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
+    if view != LVS_REPORT {
+        settle_icons(ctx, hwnd);
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
+    }
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    let full_row = full_row(ctx, hwnd);
+    let layout = report_layout(ctx, hwnd, &columns);
+    if y < layout.header {
+        return (-1, -1, LVHT_NOWHERE);
+    }
+    let row = (y - layout.header) / layout.row_height;
+    let index = top + row as usize;
+    if index >= total {
+        return (-1, -1, LVHT_NOWHERE);
+    }
+    let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
+    let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
+    let column = layout.column_at(x);
+    let flags = match (rects.hit(x, y), subitems) {
+        (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
+        _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
+        _ if full_row && in_row => Some(LVHT_ONITEMLABEL),
+        _ => None,
+    };
+    match flags {
+        Some(flags) => (index as i32, column.unwrap_or(0) as i32, flags),
+        None => (-1, -1, LVHT_NOWHERE),
+    }
+}
+
+/// LVM_SETCOLUMNWIDTH's measured widths: LVSCW_AUTOSIZE, the widest
+/// text of column `column` in the list's font (the first column's with
+/// its checkbox and image) and the padding Windows adds;
+/// LVSCW_AUTOSIZE_USEHEADER, that or the header's text and its padding,
+/// or the last column the rest of the list. None for no such column.
+pub(super) fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, column: usize, mode: i32) -> Option<i32> {
+    let (columns, total, owner_data, top, ex_style, small) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.items.len(), list.items.is_virtual(), list.top, list.ex_style, list.images[1]));
+    let title = &columns.get(column)?.0;
+    let font = ListFont::of(ctx, hwnd);
+    // (The header's text as GetTextExtentPoint32W measures it, in both
+    // versions of comctl32: 136 and 12 for "AVATAR To office", #886.)
+    let header = font.extent_width(title) + TRAILING_HEADER_PADDING;
+    // The last column left to right (#605): the rest of the list, of its
+    // window's width (#886: 205 in a list 205 wide whose border leaves a
+    // client area of 203, 165 after a column of 40).
+    let (order, _) = column_order(ctx, hwnd, columns.len());
+    if mode == LVSCW_AUTOSIZE_USEHEADER && order.last() == Some(&column) {
+        let left: i32 = order.iter().take_while(|&&i| i != column).map(|&i| columns[i].1).sum();
+        let window = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.width);
+        return Some((window - left).max(header));
+    }
+    // A virtual list measures the rows shown: the others are its owner's.
+    let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
+    let mut widest = rows.map(|i| font.extent_width(&display_text(ctx, memory, hwnd, i, column))).max().unwrap_or(0);
+    if column == 0 {
+        if let (Some((width, _)), _) = list_image(ctx, small, -1) {
+            widest += width + 2;
+        }
+        if ex_style & LVS_EX_CHECKBOXES != 0 {
+            widest += 17;
+        }
+    }
+    let mut width = widest + if column == 0 { TRAILING_ITEM_PADDING } else { TRAILING_LABEL_PADDING };
+    if ctx.shared.borrow().uxtheme.themed {
+        width = width.max(FITTED_MINIMUM);
+    }
+    Some(if mode == LVSCW_AUTOSIZE_USEHEADER { width.max(header) } else { width })
+}
+
+/// How the list's view lays its items out, for the keys and Shift's
+/// rectangle (#764): the report view's rows shown and first row; an icon
+/// view's grid, items across and rows shown; the list view's items down a
+/// column and columns shown.
+pub(super) fn grid_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> crate::win32::listselect::Grid {
+    use crate::win32::listselect::Grid;
+    let view = view_of(ctx, hwnd);
+    let (count, top) = with_list(ctx, hwnd, |list| (list.items.len(), list.top));
+    if view == LVS_REPORT {
+        return Grid { view, count, per_row: 1, per_column: visible_rows(ctx, hwnd), top };
+    }
+    let font = ListFont::of(ctx, hwnd);
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.line_width(label)).collect();
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    // (Icons in columns, LVS_ALIGNLEFT, move as a list view's items do.)
+    let lines = layout.per_line as usize;
+    if layout.down {
+        return Grid { view: LVS_LIST, count, per_row: (layout.size.0 / layout.cell.0.max(1)).max(1) as usize, per_column: lines, top: 0 };
+    }
+    Grid { view, count, per_row: lines, per_column: (layout.size.1 / layout.cell.1.max(1)).max(1) as usize, top: 0 }
+}
+
+pub(super) fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
+    let (_, height) = client_size(ctx, hwnd);
+    ((height - header_height(ctx, hwnd)) / row_height(ctx, hwnd)).max(1) as usize
+}
+
+pub(super) fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
+    if view_of(ctx, hwnd) != LVS_REPORT {
+        // (When the bars next follow the list: `sync_list_scroll`.)
+        with_list(ctx, hwnd, |list| list.reveal = Some(index));
+        return;
+    }
+    let rows = visible_rows(ctx, hwnd);
+    with_list(ctx, hwnd, |list| {
+        if index < list.top {
+            list.top = index;
+        } else if index >= list.top + rows {
+            list.top = index + 1 - rows;
+        }
+    });
+}

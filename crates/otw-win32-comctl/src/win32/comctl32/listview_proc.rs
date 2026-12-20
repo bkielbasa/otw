@@ -1,0 +1,1240 @@
+//! The list view's window procedure.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// The SysListView32 window procedure (report view).
+pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let result = listview_proc_inner(ctx, memory, hwnd, msg, wparam, lparam);
+    // What may change the rows, the columns, the room or the place
+    // scrolled to: the scroll bars follow at once (#881), as a tree
+    // view's do (#759). Not WM_DESTROY and after, nor the paint.
+    let changes = matches!(msg, 0x0001 | 0x0005 | 0x0030 | 0x007D | 0x0114 | 0x0115 | 0x020A | 0x0100 | 0x004E | 0x000B | 0x0113 | 0x0201 | 0x0203)
+        || (0x1000..0x1100).contains(&msg) && !matches!(msg, 0x1004 | 0x1005 | 0x100E | 0x1027 | 0x1028 | 0x1029 | 0x1032 | 0x102C | 0x104B | 0x1073 | 0x1038 | 0x1039);
+    if changes && user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd)) {
+        widths_after(ctx, hwnd, msg, result);
+        sync_list_scroll(ctx, memory, hwnd);
+    }
+    result
+}
+
+fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let count = || with_list(ctx, hwnd, |list| list.items.len());
+    // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
+    let owner_data = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDATA != 0);
+    if owner_data && msg != 0x0002 {
+        with_list(ctx, hwnd, |list| {
+            if !list.items.is_virtual() {
+                list.items.set_virtual_count(0);
+            }
+        });
+    }
+    match msg {
+        // LVM_GETITEMCOUNT
+        0x1004 => count() as u32,
+        // LVM_INSERTITEMA/W
+        0x1007 | 0x104D => {
+            let wide = msg == 0x104D;
+            let mask = lvi(memory, lparam, 0);
+            let index = lvi(memory, lparam, 1) as usize;
+            let label = if mask & 1 != 0 { item_text_or_callback(memory, lparam, wide) } else { Some(Vec::new()) };
+            let state_mask = lvi(memory, lparam, 4);
+            let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
+            let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
+            let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { -1 };
+            // A sorted list: no label the parent gives; the item goes
+            // where its label sorts (#712).
+            if mask & LVIF_TEXT != 0 && label.is_none() && refuses_callback_label(ctx, hwnd) {
+                return u32::MAX;
+            }
+            let order = label_order(ctx, hwnd);
+            if !insert_index_valid(owner_data, order.is_some(), lparam, index as i32, lvi(memory, lparam, 2)) {
+                return u32::MAX;
+            }
+            // Large and small icons added take their places in the room
+            // there is before the bars they bring (#977).
+            if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) {
+                let ((width, height), top) = (client_size(ctx, hwnd), header_height(ctx, hwnd));
+                with_list(ctx, hwnd, |list| {
+                    list.room.get_or_insert((width, height - top));
+                });
+            }
+            let at = with_list(ctx, hwnd, |list| {
+                let index = match (order, &label) {
+                    (Some(descending), Some(label)) if !list.items.is_virtual() => crate::win32::listsort::sorted_place(list.items.labels(), label, descending),
+                    _ => index,
+                };
+                let mut state = state;
+                if list.ex_style & LVS_EX_CHECKBOXES != 0 && state & LVIS_STATEIMAGEMASK == 0 {
+                    state |= 1 << 12; // unchecked
+                }
+                let mut item = ListItem { state, lparam: item_lparam, image, ..ListItem::default() };
+                item.set_text(0, label);
+                let at = list.items.insert(index, item);
+                // The selection mark stays on its item.
+                if list.mark.is_some_and(|m| m >= at) && !list.items.is_virtual() {
+                    list.mark = list.mark.map(|m| m + 1);
+                }
+                at
+            });
+            invalidate_control(ctx, hwnd);
+            at as u32
+        }
+        // LVM_SETITEMA/W, LVM_GETITEMA/W
+        0x1006 | 0x104C | 0x1005 | 0x104B => {
+            let wide = msg == 0x104C || msg == 0x104B;
+            let mask = lvi(memory, lparam, 0);
+            let index = lvi(memory, lparam, 1) as usize;
+            let sub = lvi(memory, lparam, 2) as usize;
+            if index >= count() {
+                return 0;
+            }
+            if msg == 0x1006 || msg == 0x104C {
+                // A virtual list keeps only its rows' states (LVIF_STATE):
+                // the rest is the owner's, as on Windows.
+                if mask & !8 != 0 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                    return 0;
+                }
+                // A subitem's text is a column's: past them it fails (its
+                // texts were made up to the program's iSubItem, #350).
+                if mask & 1 != 0 && !with_list(ctx, hwnd, |list| list.is_subitem(sub)) {
+                    return 0;
+                }
+                let value = (mask & 1 != 0).then(|| item_text_or_callback(memory, lparam, wide));
+                // A sorted list's label is never the parent's (#712).
+                if sub == 0 && value.as_ref().is_some_and(Option::is_none) && refuses_callback_label(ctx, hwnd) {
+                    return 0;
+                }
+                let relabelled = sub == 0 && value.is_some();
+                if let Some(value) = value {
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.set_text(sub, value)));
+                }
+                if mask & 4 != 0 {
+                    let value = lvi(memory, lparam, 8);
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.lparam = value));
+                }
+                if mask & LVIF_IMAGE != 0 && sub == 0 {
+                    let value = lvi(memory, lparam, 7) as i32;
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.image = value));
+                }
+                if mask & 8 != 0 {
+                    let (state, state_mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
+                    set_state(ctx, memory, hwnd, index, state, state_mask);
+                }
+                if relabelled {
+                    resort_label(ctx, hwnd, index);
+                }
+                invalidate_control(ctx, hwnd);
+            } else {
+                let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
+                if mask & 1 != 0 {
+                    let (va, capacity) = (lvi(memory, lparam, 5), lvi(memory, lparam, 6));
+                    let value = display_text(ctx, memory, hwnd, index, sub);
+                    put_text(memory, va, capacity, &value, wide);
+                }
+                if mask & 4 != 0 {
+                    set_lvi(memory, lparam, 8, item.lparam);
+                }
+                if mask & LVIF_IMAGE != 0 {
+                    set_lvi(memory, lparam, 7, item.image as u32);
+                }
+                if mask & 8 != 0 {
+                    let state_mask = lvi(memory, lparam, 4);
+                    set_lvi(memory, lparam, 3, item.state & state_mask);
+                }
+            }
+            1
+        }
+        // LVM_DELETEITEM, LVM_DELETEALLITEMS
+        0x1008 => {
+            if with_list(ctx, hwnd, |list| list.edit.is_some_and(|e| e.item == wparam as usize)) {
+                end_label_edit(ctx, memory, hwnd, false);
+            }
+            let removed = with_list(ctx, hwnd, |list| {
+                let removed = list.items.remove(wparam as usize);
+                if removed {
+                    list.free_slot = 0;
+                    let gone = wparam as usize;
+                    list.mark = list.mark.and_then(|m| if m == gone { None } else if m > gone { Some(m - 1) } else { Some(m) });
+                }
+                removed
+            });
+            invalidate_control(ctx, hwnd);
+            u32::from(removed)
+        }
+        0x1009 => {
+            end_label_edit(ctx, memory, hwnd, false);
+            with_list(ctx, hwnd, |list| {
+                list.items.clear();
+                list.top = 0;
+                list.mark = None;
+                list.free_slot = 0;
+                list.room = None;
+            });
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        // LVM_GETNEXTITEM(start, flags): LVNI_ALL 0, LVNI_FOCUSED 1, LVNI_SELECTED 2
+        // LVNI_ABOVE, LVNI_BELOW, LVNI_TOLEFT, LVNI_TORIGHT: the item
+        // next to it that way in the view's layout (#764).
+        0x100C => {
+            use crate::win32::listselect::{LVNI_ABOVE, LVNI_BELOW, LVNI_TOLEFT, LVNI_TORIGHT};
+            let direction = lparam & (LVNI_ABOVE | LVNI_BELOW | LVNI_TOLEFT | LVNI_TORIGHT);
+            if direction != 0 && lparam & 1 == 0 {
+                let total = count();
+                if wparam as i32 >= 0 && wparam as usize >= total {
+                    return u32::MAX;
+                }
+                let grid = grid_of(ctx, memory, hwnd);
+                let direction = [LVNI_ABOVE, LVNI_BELOW, LVNI_TOLEFT, LVNI_TORIGHT].into_iter().find(|d| direction & d != 0).unwrap_or(0);
+                let mut from = (wparam as i32 >= 0).then_some(wparam as usize);
+                // The next that way with the state bits asked for.
+                loop {
+                    let Some(next) = grid.next(from, direction) else { return u32::MAX };
+                    if with_list(ctx, hwnd, |list| list.items.state(next).unwrap_or(0) & lparam & 3 == lparam & 3) {
+                        return next as u32;
+                    }
+                    from = Some(next);
+                }
+            }
+            with_list(ctx, hwnd, |list| {
+                let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
+                list.items.next(start, lparam & 3).map_or(u32::MAX, |i| i as u32)
+            })
+        }
+        // LVM_ENSUREVISIBLE
+        0x1013 => {
+            ensure_visible(ctx, hwnd, wparam as usize);
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        // LVM_INSERTCOLUMNA/W
+        0x101B | 0x1061 => {
+            let wide = msg == 0x1061;
+            let mask = lvc(memory, lparam, 0);
+            let width = if mask & 2 != 0 { lvc(memory, lparam, 2) as i32 } else { 80 };
+            let title_va = lvc(memory, lparam, 3);
+            let title = if mask & 4 != 0 { text(memory, title_va, wide) } else { Vec::new() };
+            let fmt = if mask & 1 != 0 { lvc(memory, lparam, 1) } else { 0 };
+            let order = (mask & LVCF_ORDER != 0).then(|| lvc(memory, lparam, 7) as i32);
+            // The header (#534), made for the first column if need be.
+            let header = ensure_header(ctx, memory, hwnd);
+            let at = with_list(ctx, hwnd, |list| {
+                let at = (wparam as usize).min(list.columns.len());
+                list.columns.insert(at, (title.clone(), width));
+                at
+            });
+            if header != 0 {
+                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_ORDER, HDI_TEXT, HDI_WIDTH, HDM_INSERTITEMW};
+                // The first column is always left-aligned.
+                let fmt = ((if at == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
+                let mut change = Change { mask: HDI_WIDTH | HDI_TEXT | HDI_FORMAT, text: Some(title), width, fmt, image: -1, ..Change::default() };
+                // LVCF_ORDER: its place left to right (#605).
+                if let Some(order) = order.filter(|&o| o >= 0) {
+                    change.mask |= HDI_ORDER;
+                    change.order = order;
+                }
+                let x64 = memory.ptr_size() == 8;
+                let block = user::scratch(ctx, change.room(x64));
+                if block != 0 {
+                    change.write(memory, block, true);
+                    send_header(ctx, memory, header, HDM_INSERTITEMW, at as u32, block);
+                    user::free_scratch(ctx, block);
+                }
+                sync_columns(ctx, hwnd);
+            }
+            invalidate_control(ctx, hwnd);
+            at as u32
+        }
+        // LVM_GETCOLUMNA/W: what the mask asks of column wparam.
+        0x1019 | 0x105F => {
+            // The header's, as Windows asks it (it has them first).
+            sync_columns(ctx, hwnd);
+            let Some((title, width)) = with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).cloned()) else {
+                return 0;
+            };
+            let mask = lvc(memory, lparam, 0);
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, lparam);
+            if mask & 0x1 != 0 {
+                // LVCF_FMT: the header's (the alignment, an image), else
+                // LVCFMT_LEFT.
+                let header = header_of(ctx, hwnd);
+                let fmt = if header == 0 { 0 } else { crate::win32::header::with_header(ctx, header, |h| h.items.get(wparam as usize).map_or(0, |i| i.fmt)) };
+                view.set(memory, 1, fmt & !(crate::win32::header::HDF_STRING | 0x600));
+            }
+            if mask & 0x2 != 0 {
+                view.set(memory, 2, width as u32); // LVCF_WIDTH
+            }
+            if mask & 0x4 != 0 {
+                let (va, capacity) = (lvc(memory, lparam, 3), lvc(memory, lparam, 4));
+                put_text(memory, va, capacity, &title, msg == 0x105F); // LVCF_TEXT
+            }
+            if mask & 0x8 != 0 {
+                view.set(memory, 5, wparam); // LVCF_SUBITEM
+            }
+            if mask & LVCF_ORDER != 0 {
+                // Its place left to right (#605).
+                let header = header_of(ctx, hwnd);
+                let order = if header == 0 { wparam } else { crate::win32::header::with_header(ctx, header, |h| h.order_of(wparam as usize).map_or(wparam, |o| o as u32)) };
+                view.set(memory, 7, order);
+            }
+            1
+        }
+        // LVM_SETCOLUMNA/W: the title and width.
+        0x101A | 0x1060 => {
+            let mask = lvc(memory, lparam, 0);
+            let title_va = lvc(memory, lparam, 3);
+            let title = (mask & 0x4 != 0).then(|| text(memory, title_va, msg == 0x1060));
+            let width = (mask & 0x2 != 0).then(|| lvc(memory, lparam, 2) as i32);
+            let header = header_of(ctx, hwnd);
+            if header != 0 {
+                // Through the header (HDM_SETITEM): the parent hears of it
+                // (HDN_ITEMCHANGING, HDN_ITEMCHANGED), as on Windows.
+                use crate::win32::header::{Change, HDF_STRING, HDI_FORMAT, HDI_TEXT, HDI_WIDTH};
+                if with_list(ctx, hwnd, |list| wparam as usize >= list.columns.len()) {
+                    return 0;
+                }
+                let mut change = Change { width: width.unwrap_or(0), ..Change::default() };
+                if width.is_some() {
+                    change.mask |= HDI_WIDTH;
+                }
+                if let Some(title) = title {
+                    change.mask |= HDI_TEXT;
+                    change.text = Some(title);
+                }
+                if mask & 0x1 != 0 {
+                    change.mask |= HDI_FORMAT;
+                    let fmt = lvc(memory, lparam, 1);
+                    change.fmt = ((if wparam == 0 { fmt & !3 } else { fmt }) & !(HDF_STRING | 0x600)) | HDF_STRING;
+                }
+                if mask & LVCF_ORDER != 0 {
+                    change.mask |= crate::win32::header::HDI_ORDER;
+                    change.order = lvc(memory, lparam, 7) as i32;
+                }
+                return u32::from(change_column(ctx, memory, hwnd, header, wparam as usize, &change));
+            }
+            let found = with_list(ctx, hwnd, |list| {
+                let Some(column) = list.columns.get_mut(wparam as usize) else { return false };
+                if let Some(title) = title {
+                    column.0 = title;
+                }
+                if let Some(width) = width {
+                    column.1 = width;
+                }
+                true
+            });
+            invalidate_control(ctx, hwnd);
+            u32::from(found)
+        }
+        // LVM_GETCOLUMNORDERARRAY(count, int[]), LVM_SETCOLUMNORDERARRAY:
+        // the header's order (HDM_GETORDERARRAY, HDM_SETORDERARRAY), as
+        // Windows asks it (#605); the columns are drawn and hit in it.
+        0x103B | 0x103A => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 {
+                let columns = with_list(ctx, hwnd, |list| list.columns.len());
+                if msg == 0x103A || lparam == 0 {
+                    return 0;
+                }
+                for index in 0..(wparam as usize).min(columns) {
+                    let _ = memory.write_u32(lparam + 4 * index as u32, index as u32);
+                }
+                return u32::from(wparam as usize >= columns);
+            }
+            let hdm = if msg == 0x103B { crate::win32::header::HDM_GETORDERARRAY } else { crate::win32::header::HDM_SETORDERARRAY };
+            let done = send_header(ctx, memory, header, hdm, wparam, lparam);
+            if msg == 0x103A && done != 0 {
+                invalidate_control(ctx, hwnd);
+            }
+            done
+        }
+        // LVM_DELETECOLUMN
+        0x101C => {
+            let removed = with_list(ctx, hwnd, |list| (wparam as usize) < list.columns.len() && {
+                list.columns.remove(wparam as usize);
+                true
+            });
+            let header = header_of(ctx, hwnd);
+            if removed && header != 0 {
+                send_header(ctx, memory, header, crate::win32::header::HDM_DELETEITEM, wparam, 0);
+                sync_columns(ctx, hwnd);
+            }
+            invalidate_control(ctx, hwnd);
+            u32::from(removed)
+        }
+        // LVM_GETCOLUMNWIDTH, LVM_SETCOLUMNWIDTH (LVSCW_AUTOSIZE and
+        // LVSCW_AUTOSIZE_USEHEADER measure the texts in the list's font;
+        // another width under 0 fills the client)
+        // A list view (LVS_LIST) has one width for all its columns
+        // (#918; Windows, lvicon927.c, run 50481418143: 96 with no image
+        // list and narrow labels; LVM_SETCOLUMNWIDTH 0, 70 answers 1 and
+        // the items are 70 apart, whatever their labels; a width of 0,
+        // LVSCW_AUTOSIZE and another column answer 0 and change
+        // nothing). Large and small icons have none (0).
+        0x101D if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) => 0,
+        0x101D if view_of(ctx, hwnd) == LVS_LIST => {
+            let font = ListFont::of(ctx, hwnd);
+            IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]).cell.0 as u32
+        }
+        0x101E if matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) => 0,
+        0x101E if view_of(ctx, hwnd) == LVS_LIST => {
+            let requested = lparam as u16 as i16 as i32;
+            if wparam != 0 || requested <= 0 {
+                return 0;
+            }
+            with_list(ctx, hwnd, |list| list.list_column = Some(requested));
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        0x101D => {
+            sync_columns(ctx, hwnd);
+            with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).map(|c| c.1 as u32).unwrap_or(0))
+        }
+        0x101E => {
+            // The width is a short in the low word: WinForms sends
+            // MAKELPARAM(LVSCW_AUTOSIZE, 0), 0xFFFF.
+            let requested = lparam as u16 as i16 as i32;
+            u32::from(set_column_width(ctx, memory, hwnd, wparam as usize, requested))
+        }
+        // LVM_ARRANGE: large and small icons take their places for the
+        // view's size as it is now (#927), in the order of their places
+        // (#977).
+        0x1016 => {
+            // (FALSE in a list and in report view: Windows, lv977.c.)
+            if !matches!(view_of(ctx, hwnd), LVS_ICON | LVS_SMALLICON) {
+                return 0;
+            }
+            settle_icons(ctx, hwnd);
+            // (LVA_SNAPTOGRID: each to its nearest cell, #989.)
+            if wparam == LVA_SNAPTOGRID {
+                snap_icons(ctx, hwnd);
+                place_icons(ctx, hwnd);
+            } else {
+                arrange_icons(ctx, hwnd);
+            }
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        // LVM_GETITEMSPACING(small): the large icons' spacing (65535 a
+        // way LVM_SETICONSPACING set to -1), or a small icon's cell
+        // (Windows: 43 x 43 and 96 x 16 with no image lists),
+        // MAKELONG(cx, cy).
+        0x1033 => {
+            let font = ListFont::of(ctx, hwnd);
+            let view = if wparam != 0 { LVS_SMALLICON } else { LVS_ICON };
+            let cell = IconLayout::of(ctx, hwnd, view, &font, &[icon_widest(ctx, hwnd, view, &font)]).cell;
+            icon_spacing_answer(ctx, hwnd, view, cell)
+        }
+        // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
+        // spacing, -1 for the image list's again; answers the spacing
+        // before (#918; Windows, the same run: 60 x 40 answers 43 x 43
+        // with no image list and 75 x 75 with images of 32; four items
+        // "It N" in a client area 186 wide are then at 20, 80, 140 and
+        // under the first, 40 lower; 0 x 0 changes nothing).
+        // The items stay where they are (#977: Windows' rectangles of
+        // items at 43 apart are the same after 60 x 40; their icon
+        // rectangles narrow to the spacing).
+        0x1035 => {
+            let font = ListFont::of(ctx, hwnd);
+            let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell);
+            settle_icons(ctx, hwnd);
+            let (cx, cy) = (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
+            with_list(ctx, hwnd, |list| {
+                for (kept, asked) in [(&mut list.icon_spacing.0, cx), (&mut list.icon_spacing.1, cy)] {
+                    if asked == -1 || asked > 0 {
+                        *kept = Some(asked);
+                    }
+                }
+            });
+            invalidate_control(ctx, hwnd);
+            was
+        }
+        // LVM_FINDITEMA/W(start, LVFINDINFO): the first item after
+        // `start` (-1: from the first) with that lParam or text; -1 for
+        // none. WinForms finds an item's index so (LVFI_PARAM, its ID).
+        0x100D | 0x1053 => {
+            let ptr = memory.ptr_size();
+            let flags = rd(memory, lparam);
+            let wanted_text = (flags & (LVFI_STRING | LVFI_PARTIAL) != 0).then(|| {
+                let va = memory.read_ptr(lparam + ptr).unwrap_or(0) as u32;
+                text(memory, va, msg == 0x1053)
+            });
+            let wanted_param = memory.read_ptr(lparam + 2 * ptr).unwrap_or(0) as u32;
+            let total = count();
+            let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
+            let order: Vec<usize> = if flags & LVFI_WRAP != 0 { (start..total).chain(0..start.min(total)).collect() } else { (start..total).collect() };
+            if with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                return u32::MAX;
+            }
+            for index in order {
+                let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { continue };
+                let found = match &wanted_text {
+                    Some(wanted) => {
+                        // (Case ignored, past ASCII too.)
+                        let label = String::from_utf16_lossy(&display_text(ctx, memory, hwnd, index, 0)).to_lowercase();
+                        let wanted = String::from_utf16_lossy(wanted).to_lowercase();
+                        if flags & LVFI_PARTIAL != 0 { label.starts_with(&wanted) } else { label == wanted }
+                    }
+                    None => flags & LVFI_PARAM != 0 && item.lparam == wanted_param,
+                };
+                if found {
+                    return index as u32;
+                }
+            }
+            u32::MAX
+        }
+        // LVM_GETSTRINGWIDTHA/W: a text's width in the list's font.
+        0x1011 | 0x1057 => {
+            if lparam == 0 {
+                return 0;
+            }
+            let value = text(memory, lparam, msg == 0x1057);
+            ListFont::of(ctx, hwnd).extent_width(&value) as u32
+        }
+        // LVM_GETITEMRECT(item, RECT whose left names the part).
+        0x100E => {
+            let code = rd(memory, lparam);
+            let Some(rect) = item_rects(ctx, memory, hwnd, wparam as usize).and_then(|rects| rects.part(code)) else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            1
+        }
+        // LVM_GETSUBITEMRECT(item, RECT: top the subitem, left the part),
+        // report view only. Subitem 0 is the item (its bounds the row's).
+        0x1038 => {
+            let (sub, code) = (rd(memory, lparam + 4) as usize, rd(memory, lparam));
+            if view_of(ctx, hwnd) != LVS_REPORT || code > LVIR_SELECTBOUNDS {
+                return 0;
+            }
+            let Some(rects) = item_rects(ctx, memory, hwnd, wparam as usize) else { return 0 };
+            let rect = if sub == 0 {
+                rects.part(code)
+            } else {
+                let (columns, top) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top));
+                let row = wparam as i32 - top as i32;
+                report_layout(ctx, hwnd, &columns).cell(row, sub).map(|cell| if code == LVIR_ICON { crate::win32::gfx::Rect::new(cell.left, cell.top, cell.left, cell.bottom) } else { cell })
+            };
+            let Some(rect) = rect else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            1
+        }
+        // LVM_HITTEST, LVM_SUBITEMHITTEST(LVHITTESTINFO): the item at its
+        // point, or -1.
+        0x1012 | 0x1039 => {
+            let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
+            let (item, sub, flags) = hit_test(ctx, memory, hwnd, x, y, msg == 0x1039);
+            let _ = memory.write_u32(lparam + 8, flags);
+            let _ = memory.write_u32(lparam + 12, item as u32);
+            if msg == 0x1039 {
+                let _ = memory.write_u32(lparam + 16, sub as u32);
+            }
+            item as u32
+        }
+        // LVM_SETITEMSTATE (index -1: all), LVM_GETITEMSTATE
+        0x102B => {
+            let (state, mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
+            if wparam as i32 == -1 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                return set_virtual_states(ctx, memory, hwnd, state, mask);
+            }
+            if wparam as i32 == -1 {
+                // Every item: never the focus, nor a selection in an
+                // LVS_SINGLESEL list (#744).
+                if state & mask & LVIS_FOCUSED != 0 || (state & mask & LVIS_SELECTED != 0 && single_selection(ctx, hwnd)) {
+                    return 0;
+                }
+                let wanted: Vec<_> = (0..count()).map(|i| (i, state, mask)).collect();
+                set_states(ctx, memory, hwnd, &wanted);
+                return 1;
+            }
+            set_state(ctx, memory, hwnd, wparam as usize, state, mask);
+            1
+        }
+        // LVM_GETSELECTIONMARK, LVM_SETSELECTIONMARK(0, index): the
+        // mark a Shift click's range starts from; the old one (#743).
+        0x1042 => with_list(ctx, hwnd, |list| list.mark.map_or(u32::MAX, |m| m as u32)),
+        0x1043 => with_list(ctx, hwnd, |list| {
+            let old = list.mark.map_or(u32::MAX, |m| m as u32);
+            if (-1..list.items.len() as i64).contains(&(lparam as i32 as i64)) {
+                list.mark = (lparam as i32 >= 0).then_some(lparam as usize);
+            }
+            old
+        }),
+        0x102C => with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0)),
+        // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
+        0x102D | 0x1073 => {
+            let sub = lvi(memory, lparam, 2) as usize;
+            let value = display_text(ctx, memory, hwnd, wparam as usize, sub);
+            let (va, capacity) = (lvi(memory, lparam, 5), lvi(memory, lparam, 6));
+            put_text(memory, va, capacity, &value, msg == 0x1073)
+        }
+        0x102E | 0x1074 => {
+            let sub = lvi(memory, lparam, 2) as usize;
+            let value = item_text_or_callback(memory, lparam, msg == 0x1074);
+            if sub == 0 && value.is_none() && refuses_callback_label(ctx, hwnd) {
+                return 0;
+            }
+            let set = with_list(ctx, hwnd, |list| {
+                let column = list.is_subitem(sub);
+                match list.items.kept_mut(wparam as usize) {
+                    Some(item) if column => {
+                        item.set_text(sub, value);
+                        true
+                    }
+                    _ => false,
+                }
+            });
+            if set && sub == 0 {
+                resort_label(ctx, hwnd, wparam as usize);
+            }
+            invalidate_control(ctx, hwnd);
+            u32::from(set)
+        }
+        // LVM_SETEXTENDEDLISTVIEWSTYLE(mask, style), LVM_GETEXTENDEDLISTVIEWSTYLE
+        0x1036 => {
+            let old = with_list(ctx, hwnd, |list| {
+                let old = list.ex_style;
+                let mask = if wparam == 0 { u32::MAX } else { wparam };
+                list.ex_style = (list.ex_style & !mask) | (lparam & mask);
+                if list.ex_style & LVS_EX_CHECKBOXES != 0 {
+                    for item in &mut list.items.kept {
+                        if item.state & LVIS_STATEIMAGEMASK == 0 {
+                            item.state |= 1 << 12;
+                        }
+                    }
+                }
+                old
+            });
+            // Check boxes turned on measure version 6's small icons' rows
+            // again (#1087), as their state list does.
+            if old & LVS_EX_CHECKBOXES == 0 && with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+                measure_small_rows(ctx, hwnd);
+            }
+            // LVS_EX_HEADERDRAGDROP is the header's HDS_DRAGDROP (#605).
+            let header = header_of(ctx, hwnd);
+            let drag = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERDRAGDROP != 0);
+            if header != 0 {
+                if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(header) {
+                    let bit = crate::win32::header::HDS_DRAGDROP;
+                    window.style = if drag { window.style | bit } else { window.style & !bit };
+                }
+            }
+            // LVS_EX_HEADERINALLVIEWS, LVS_EX_COLUMNOVERFLOW (#627).
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            old
+        }
+        0x1037 => with_list(ctx, hwnd, |list| list.ex_style),
+        // LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_GETCOUNTPERPAGE
+        0x1032 => with_list(ctx, hwnd, |list| list.items.selected_count() as u32),
+        0x1027 => match view_of(ctx, hwnd) {
+            LVS_REPORT => with_list(ctx, hwnd, |list| list.top as u32),
+            // (A list view's: the first item of its first column on show.)
+            LVS_LIST => {
+                let font = ListFont::of(ctx, hwnd);
+                let layout = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &[icon_widest(ctx, hwnd, LVS_LIST, &font)]);
+                (with_list(ctx, hwnd, |list| list.scrolled) * layout.per_line) as u32
+            }
+            _ => 0,
+        },
+        0x1028 => visible_rows(ctx, hwnd) as u32,
+        // LVM_SETITEMCOUNT: a list that asks its parent for its items
+        // (LVS_OWNERDATA) has that many; others only make room.
+        0x102F => {
+            let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
+            if style & LVS_OWNERDATA != 0 {
+                // Only the count is kept (#356); an int's, so a
+                // negative one is FALSE.
+                let Ok(count) = usize::try_from(wparam as i32) else { return 0 };
+                with_list(ctx, hwnd, |list| {
+                    list.items.set_virtual_count(count);
+                    list.top = list.top.min(count.saturating_sub(1));
+                });
+                invalidate_control(ctx, hwnd);
+                return 1;
+            }
+            1
+        }
+        // LVM_SETIMAGELIST(which, list): the old one. LVM_GETIMAGELIST.
+        // Small images of another height than the last, or another state
+        // list, measure version 6's small icons' rows again (#1087).
+        0x1003 => {
+            let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
+            let height = list_image(ctx, lparam, -1).0.map_or(0, |i| i.1);
+            let measure = match wparam {
+                1 => lparam != 0 && with_list(ctx, hwnd, |list| core::mem::replace(&mut list.small_rows.1, height) != height),
+                2 => old.is_some_and(|old| old != lparam),
+                _ => false,
+            };
+            if measure {
+                measure_small_rows(ctx, hwnd);
+            }
+            invalidate_control(ctx, hwnd);
+            old.unwrap_or(0)
+        }
+        0x1002 => with_list(ctx, hwnd, |list| list.images.get(wparam as usize).copied().unwrap_or(0)),
+        // LVM_SETVIEW (LV_VIEW_ICON..LV_VIEW_LIST; tiles are not drawn),
+        // LVM_GETVIEW.
+        0x108E => {
+            if wparam > LVS_LIST {
+                return u32::MAX;
+            }
+            with_list(ctx, hwnd, |list| {
+                if list.view != Some(wparam) {
+                    list.scrolled = 0;
+                    list.scrolled_across = 0;
+                }
+                list.view = Some(wparam);
+            });
+            if wparam == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd);
+            }
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        0x108F => view_of(ctx, hwnd),
+        // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR: kept,
+        // drawn in (#609); LVM_GETBKCOLOR and the others: the colour,
+        // else the system's (the text's and its background's
+        // CLR_DEFAULT).
+        0x1001 | 0x1024 | 0x1026 => {
+            with_list(ctx, hwnd, |list| {
+                *match msg {
+                    0x1001 => &mut list.bk_colour,
+                    0x1024 => &mut list.text_colour,
+                    _ => &mut list.text_bk_colour,
+                } = Some(lparam)
+            });
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        0x1000 => with_list(ctx, hwnd, |list| list.bk_colour).unwrap_or_else(|| crate::win32::gfx::rgb_to_colorref(crate::win32::gdi::sys_color(5))),
+        0x1023 => with_list(ctx, hwnd, |list| list.text_colour).unwrap_or(CLR_DEFAULT),
+        0x1025 => with_list(ctx, hwnd, |list| list.text_bk_colour).unwrap_or(CLR_DEFAULT),
+        // LVM_REDRAWITEMS, LVM_UPDATE: accepted.
+        0x1015 | 0x102A => {
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        // LVM_SORTITEMS(lParamSort, compare), LVM_SORTITEMSEX (#712).
+        0x1030 | 0x1051 => sort_items(ctx, memory, hwnd, lparam, wparam, msg == 0x1051),
+        // LVM_GETHEADER: the column header, made in report view (#534).
+        0x101F => {
+            if view_of(ctx, hwnd) == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd)
+            } else {
+                header_of(ctx, hwnd)
+            }
+        }
+        // LVM_EDITLABELA/W(item): edit its label (-1: end the edit, as
+        // losing the focus does); the edit, or 0 (#532).
+        0x1017 | 0x1076 => {
+            if wparam as i32 == -1 {
+                end_label_edit(ctx, memory, hwnd, true);
+                return 0;
+            }
+            begin_label_edit(ctx, memory, hwnd, wparam as usize)
+        }
+        // LVM_GETEDITCONTROL: the edit while a label is edited.
+        0x1018 => with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd)),
+        // LVM_CANCELEDITLABEL: the edit ends, its text not taken.
+        0x10B3 => {
+            end_label_edit(ctx, memory, hwnd, false);
+            0
+        }
+        // LVM_GETCOLUMNDROPDOWNRECT(column, RECT*): its drop-down part's
+        // rectangle, as the header gives it (HDM_GETITEMDROPDOWNRECT);
+        // FALSE without one (#627).
+        0x10A2 => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 || lparam == 0 {
+                return 0;
+            }
+            send_header(ctx, memory, header, crate::win32::header::HDM_GETITEMDROPDOWNRECT, wparam, lparam)
+        }
+        // LVM_GETFOCUSEDCOLUMN: the header's focused item while the
+        // header has the keyboard focus, else -1 (#627).
+        0x10BA => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 || ctx.shared.borrow().gui.focus_hwnd != header {
+                return u32::MAX;
+            }
+            send_header(ctx, memory, header, crate::win32::header::HDM_GETFOCUSEDITEM, 0, 0)
+        }
+        // LVM_CREATEDRAGIMAGE(item, &upper left): an image list of the
+        // item's icon and label as the list draws them (#723).
+        LVM_CREATEDRAGIMAGE => create_drag_image(ctx, memory, hwnd, wparam as usize, lparam),
+        // LVM_SCROLL(dx, dy), pixels: a report view goes down by the rows
+        // they come to and a list view across by the columns (a part of
+        // one counts as one: 40 pixels are 3 rows of 16, 100 are 2
+        // columns of 96 and 1 is one), the icons by the pixels (#898).
+        0x1014 => {
+            let (dx, dy) = (wparam as i32, lparam as i32);
+            let whole = |pixels: i32, unit: i32| (pixels.abs() + unit.max(1) - 1) / unit.max(1) * pixels.signum();
+            match view_of(ctx, hwnd) {
+                LVS_REPORT => {
+                    move_list(ctx, hwnd, true, whole(dy, row_height(ctx, hwnd)));
+                    move_list(ctx, hwnd, false, dx);
+                }
+                LVS_LIST => {
+                    let font = ListFont::of(ctx, hwnd);
+                    let widest = [icon_widest(ctx, hwnd, LVS_LIST, &font)];
+                    let column = IconLayout::of(ctx, hwnd, LVS_LIST, &font, &widest).cell.0;
+                    move_list(ctx, hwnd, false, whole(dx, column));
+                }
+                // (Large and small icons go by their bar's position back,
+                // and on no further than the bar's last position: Windows,
+                // lvicon927.c, run 50481418143: from 29 above the items,
+                // the bar at 21, 0,-500 goes to 50 above them, the bar at
+                // 0; then 0,5000 to 333, the bar's last, not 283, #978.)
+                _ => {
+                    for (vertical, by) in [(true, dy), (false, dx)] {
+                        let (_, max, pos, page) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0, 0, 0), |w| w.scroll[vertical as usize]);
+                        let last = user::scroll_position(0, max, page, i32::MAX);
+                        // (The bar counts from the view rectangle's left
+                        // or top, #989.)
+                        let (origin, start) = with_list(ctx, hwnd, |list| {
+                            let rect = list.view_rect.map_or((0, 0, 0, 0), |kept| kept.0);
+                            if vertical { (list.scrolled, rect.1) } else { (list.scrolled_across, rect.0) }
+                        });
+                        let last = last.saturating_add(start);
+                        if by <= 0 || origin.saturating_add(by) <= last {
+                            move_list(ctx, hwnd, vertical, by);
+                            continue;
+                        }
+                        let to = last.max(origin);
+                        with_list(ctx, hwnd, |list| {
+                            let (at, synced) = if vertical { (&mut list.scrolled, &mut list.synced.0) } else { (&mut list.scrolled_across, &mut list.synced.1) };
+                            *at = to;
+                            *synced = to;
+                        });
+                        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                            w.scroll[vertical as usize].2 = (last - start).max(pos);
+                        }
+                        invalidate_control(ctx, hwnd);
+                    }
+                }
+            }
+            1
+        }
+        // LVM_GETITEMPOSITION(index, POINT*): where the item is (#977;
+        // Windows, lv977.c, run 50496805347): a large or small icon's
+        // point (`ListItem::place`, a large icon's image's corner: 21,2
+        // in a cell of 43 at 0,0), a list-mode item's cell's corner, a
+        // report row's image's (2 and the row's top).
+        0x1010 => {
+            let total = count();
+            if wparam as usize >= total || lparam == 0 {
+                return 0;
+            }
+            let index = wparam as usize;
+            let view = view_of(ctx, hwnd);
+            let point = if matches!(view, LVS_ICON | LVS_SMALLICON) {
+                settle_icons(ctx, hwnd);
+                let font = ListFont::of(ctx, hwnd);
+                let widths = icon_widths(ctx, hwnd, &font);
+                IconLayout::of(ctx, hwnd, view, &font, &widths).point(index)
+            } else {
+                let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
+                if view == LVS_REPORT {
+                    (rects.icon.left, rects.bounds.top)
+                } else {
+                    (rects.bounds.left, rects.bounds.top)
+                }
+            };
+            let _ = memory.write_u32(lparam, point.0 as u32);
+            let _ = memory.write_u32(lparam + 4, point.1 as u32);
+            1
+        }
+        // LVM_SETITEMPOSITION(index, MAKELPARAM(x, y)) and
+        // LVM_SETITEMPOSITION32(index, POINT*): a large or small icon's
+        // point, as given (-1,-1 too); the others added then go to the
+        // first cells free (`free_slot`), and LVS_AUTOARRANGE arranges
+        // the items by their points. TRUE in large and small icons and
+        // in report view (where it changes nothing), FALSE in a list
+        // and for no such item (Windows, the same run).
+        0x100F | 0x1031 => {
+            let view = view_of(ctx, hwnd);
+            if view == LVS_LIST || wparam as usize >= count() || (msg == 0x1031 && lparam == 0) {
+                return 0;
+            }
+            let point = if msg == 0x1031 {
+                let mut word = |at: u32| memory.read_bytes(at, 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                (word(lparam), word(lparam + 4))
+            } else {
+                (i32::from(lparam as u16 as i16), i32::from((lparam >> 16) as u16 as i16))
+            };
+            // (The items added and not yet placed take theirs after it:
+            // Windows' three items, the first moved to 100,50 before the
+            // view shows, are then at 100,50, 21,2 and 64,2.)
+            if matches!(view, LVS_ICON | LVS_SMALLICON) && !with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                with_list(ctx, hwnd, |list| {
+                    list.free_slot = 0;
+                    if let Some(item) = list.items.kept.get_mut(wparam as usize) {
+                        item.place = Some(point);
+                    }
+                });
+                settle_icons(ctx, hwnd);
+                invalidate_control(ctx, hwnd);
+            }
+            1
+        }
+        // LVM_GETORIGIN(POINT): how far large and small icons are
+        // scrolled; a report and a list view have none (FALSE).
+        0x1029 => {
+            if matches!(view_of(ctx, hwnd), LVS_REPORT | LVS_LIST) || lparam == 0 {
+                return 0;
+            }
+            let (across, scrolled) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+            // (Version 6's small icons: 2 above, where their bounds are 2
+            // under their points; #1066, lv1066.c, run 50547136013:
+            // "origin 0,-2" as made, 0,19 at SB_VERT's 21.)
+            let above = if view_of(ctx, hwnd) == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { 2 } else { 0 };
+            let _ = memory.write_u32(lparam, across as u32);
+            let _ = memory.write_u32(lparam + 4, (scrolled - above) as u32);
+            1
+        }
+        // LVM_GETIMAGELIST and the rest: none.
+        0x1000..=0x10FF => 0,
+        // DI_GETDRAGIMAGE ("ShellGetDragImage", from the source helper's
+        // InitializeFromWindow): comctl32 v6 fills the SHDRAGIMAGE with
+        // the image of its selected items (#723).
+        m if m >= 0xC000 && m == crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, DI_GETDRAGIMAGE) => shell_drag_image(ctx, memory, hwnd, lparam),
+        0x000F => {
+            paint_list(ctx, memory, hwnd);
+            0
+        }
+        0x0014 => 1, // WM_ERASEBKGND
+        // WM_LBUTTONDOWN / WM_LBUTTONDBLCLK: select (Ctrl and Shift
+        // select several, #743); the checkbox toggles. A press on an item
+        // that moves past the drag rectangle is LVN_BEGINDRAG (#741); one on
+        // no item, a marquee (#764).
+        0x0201 | 0x0203 => {
+            let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            // A second click on a selected item's label, in a list that
+            // had the focus, edits it unless a double click follows
+            // (LVS_EDITLABELS, #532); a double click edits nothing. The
+            // wait starts here: Windows' list takes the button's release
+            // in a loop of its own inside WM_LBUTTONDOWN, and WinForms
+            // never passes WM_LBUTTONUP on to it.
+            let had_focus = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+            edit_timer(ctx, memory, hwnd, false);
+            let editable = msg == 0x0201 && had_focus && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+            let again = if editable {
+                let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+                let selected = hit >= 0 && with_list(ctx, hwnd, |list| list.items.state(hit as usize).unwrap_or(0) & LVIS_SELECTED != 0);
+                (selected && flags & LVHT_ONITEMLABEL != 0).then_some((hit as usize, true))
+            } else {
+                None
+            };
+            with_list(ctx, hwnd, |list| list.slow_click = again);
+            if again.is_some() {
+                edit_timer(ctx, memory, hwnd, true);
+            }
+            user::set_focus(ctx, memory, hwnd);
+            let index = match pressed_item(ctx, memory, hwnd, x, y) {
+                Pressed::Scrolled => return 0,
+                Pressed::Item(index) => Some(index),
+                Pressed::Nothing => None,
+            };
+            let (ctrl, shift) = (wparam & MK_CONTROL != 0, wparam & MK_SHIFT != 0);
+            let Some(index) = index else {
+                // No item: the selection goes (but with Ctrl or Shift).
+                if !(ctrl || shift) {
+                    deselect_all(ctx, memory, hwnd);
+                }
+                // Dragged past the drag rectangle: a marquee, unless the
+                // list keeps one item or its parent refuses it (#764).
+                if msg == 0x0201 {
+                    let screen = {
+                        let shared = ctx.shared.borrow();
+                        let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+                        (cx + x, cy + y)
+                    };
+                    if user::drag_detect(ctx, memory, screen, 0) {
+                        with_list(ctx, hwnd, |list| list.slow_click = None);
+                        edit_timer(ctx, memory, hwnd, false);
+                        if !single_selection(ctx, hwnd) && notify_hdr(ctx, memory, hwnd, LVN_MARQUEEBEGIN) == 0 && is_window(ctx, hwnd) {
+                            marquee(ctx, memory, hwnd, (x, y));
+                        }
+                        return 0;
+                    }
+                }
+                notify_at(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, -1, (x, y));
+                return 0;
+            };
+            let checkboxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
+            if checkboxes && x < 18 && view_of(ctx, hwnd) == LVS_REPORT {
+                let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
+                let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
+                set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
+            }
+            if msg == 0x0203 {
+                // The first click selected already; a double click on one
+                // of several selected items opens them all.
+                if with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED == 0) && !(ctrl || shift) {
+                    set_selection(ctx, memory, hwnd, index);
+                }
+                notify_at(ctx, memory, hwnd, NM_DBLCLK, index as i32, (x, y));
+                list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+                return 0;
+            }
+            let keep = click_selection(ctx, memory, hwnd, index, wparam);
+            // As Windows' list: the button followed until it is let go
+            // (a click) or the pointer leaves the drag rectangle (a drag
+            // of the selected items).
+            let screen = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+                (cx + x, cy + y)
+            };
+            if user::drag_detect(ctx, memory, screen, 0) {
+                with_list(ctx, hwnd, |list| list.slow_click = None);
+                edit_timer(ctx, memory, hwnd, false);
+                notify_at(ctx, memory, hwnd, LVN_BEGINDRAG, index as i32, (x, y));
+                return 0;
+            }
+            if keep {
+                set_selection(ctx, memory, hwnd, index);
+            }
+            notify_at(ctx, memory, hwnd, NM_CLICK, index as i32, (x, y));
+            0
+        }
+        // WM_RBUTTONDOWN: the item pressed takes the focus (and the
+        // selection, unless selected or with Ctrl or Shift); a drag is
+        // LVN_BEGINRDRAG (#741), else NM_RCLICK and, unless the parent
+        // answers it, WM_CONTEXTMENU, as Windows' list does in its own
+        // loop: WM_RBUTTONUP never comes after it.
+        0x0204 => {
+            let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            user::set_focus(ctx, memory, hwnd);
+            let index = match pressed_item(ctx, memory, hwnd, x, y) {
+                Pressed::Scrolled => return 0,
+                Pressed::Item(index) => Some(index),
+                Pressed::Nothing => None,
+            };
+            match index {
+                Some(index) => {
+                    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+                    let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+                    if wparam & (MK_CONTROL | MK_SHIFT) == 0 && !selected {
+                        set_selection(ctx, memory, hwnd, index);
+                    }
+                }
+                None => deselect_all(ctx, memory, hwnd),
+            }
+            let screen = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = user::client_screen_origin(&shared.gui, hwnd);
+                (cx + x, cy + y)
+            };
+            if user::drag_detect(ctx, memory, screen, 1) {
+                if let Some(index) = index {
+                    notify_at(ctx, memory, hwnd, LVN_BEGINRDRAG, index as i32, (x, y));
+                }
+                return 0;
+            }
+            if notify_at(ctx, memory, hwnd, crate::win32::header::NM_RCLICK, index.map_or(-1, |i| i as i32), (x, y)) == 0 && is_window(ctx, hwnd) {
+                let (sx, sy) = ctx.shared.borrow().gui.cursor;
+                user::send(ctx, memory, hwnd, user::WM_CONTEXTMENU, hwnd, (sx as u32 & 0xFFFF) | (sy as u32) << 16);
+            }
+            0
+        }
+        // WM_RBUTTONUP: taken by WM_RBUTTONDOWN's loop (sent by a program
+        // after it, it is no second context menu).
+        0x0205 => 0,
+        // WM_MOUSEWHEEL: three rows a notch in report view; a column in
+        // list view; in large and small icons three lines, or as many as
+        // leave a line of the page in sight (#898: 63 of a page of 96,
+        // 42 of one of 79; run 50468784227).
+        0x020A => {
+            let delta = (wparam >> 16) as i16 as i32;
+            match view_of(ctx, hwnd) {
+                LVS_REPORT => {
+                    let rows = visible_rows(ctx, hwnd);
+                    with_list(ctx, hwnd, |list| {
+                        let max = list.items.len().saturating_sub(rows) as i32;
+                        list.top = (list.top as i32 - delta / 40).clamp(0, max) as usize;
+                    });
+                }
+                LVS_LIST => move_list(ctx, hwnd, false, -delta / 120),
+                _ => {
+                    let page = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[1].3 as i32);
+                    let line = icon_line(ctx, hwnd).1;
+                    move_list(ctx, hwnd, true, -delta / 120 * (page / line - 1).clamp(1, 3) * line);
+                }
+            }
+            invalidate_control(ctx, hwnd);
+            0
+        }
+        // WM_VSCROLL, WM_HSCROLL: the window's own bars.
+        0x0115 | 0x0114 => {
+            scroll_list(ctx, hwnd, msg == 0x0115, wparam & 0xFFFF);
+            0
+        }
+        // WM_KEYDOWN: the parent hears of every key (LVN_KEYDOWN: 7-Zip
+        // goes up a folder on Backspace); arrows move, Space toggles the
+        // checkbox, Enter opens.
+        0x0100 => {
+            list_key_down(ctx, memory, hwnd, wparam);
+            let total = count();
+            if total == 0 {
+                return 0;
+            }
+            // F2 edits the focused item's label (LVS_EDITLABELS, #532).
+            if wparam == VK_F2 {
+                let editable = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0);
+                let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED).or_else(|| list.items.next(0, LVIS_SELECTED)));
+                if let (true, Some(index)) = (editable, focused) {
+                    begin_label_edit(ctx, memory, hwnd, index);
+                }
+                return 0;
+            }
+            let current = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_SELECTED));
+            // Enter opens the selected item.
+            if wparam == 0x0D {
+                list_notify(ctx, memory, hwnd, NM_RETURN, current.map_or(-1, |c| c as i32), 0, 0);
+                if let Some(index) = current {
+                    list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+                }
+                return 0;
+            }
+            // The keys move from the focused item (#743), through the
+            // view's layout (#764): a grid's rows and columns, a page.
+            let focused = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_FOCUSED)).or(current);
+            let next = match wparam {
+                0x21..=0x28 => {
+                    // (A mirrored list's Left and Right the other way
+                    // round, #845.)
+                    let mirrored = ctx.shared.borrow().gui.window(hwnd).is_some_and(user::rtl::mirrored);
+                    let Some(next) = grid_of(ctx, memory, hwnd).key(crate::win32::listselect::turned(wparam, mirrored), focused) else { return 0 };
+                    next
+                }
+                // Space: the focused item's checkbox toggles, and it is
+                // selected (Ctrl+Space: toggled).
+                0x20 => {
+                    let Some(index) = focused else { return 0 };
+                    if with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0) {
+                        let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
+                        let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
+                        set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
+                    }
+                    index
+                }
+                _ => return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            };
+            if Some(next) != focused || wparam == 0x20 {
+                key_selection(ctx, memory, hwnd, next, wparam == 0x20);
+            }
+            0
+        }
+        // WM_GETDLGCODE: the arrow keys belong to the list.
+        0x0087 => 0x1,
+        0x0007 | 0x0008 => {
+            invalidate_control(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        0x0002 => {
+            edit_timer(ctx, memory, hwnd, false);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
+            0
+        }
+        // WM_CREATE: a report view makes its header (#534).
+        0x0001 => {
+            if view_of(ctx, hwnd) == LVS_REPORT {
+                ensure_header(ctx, memory, hwnd);
+            }
+            0
+        }
+        // WM_SIZE, WM_STYLECHANGED: the header follows.
+        0x0005 | 0x007D => {
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_THEMECHANGED (SetWindowTheme sends it) measures version 6's
+        // small icons' rows again while the list has check boxes, whose
+        // state list follows the theme; WM_SETTINGCHANGE of the icon
+        // title font, or of nothing named, while the list has its own
+        // font (none set; #1087, lv1087b and lv1087c).
+        0x031A | 0x001A => {
+            let measure = match msg {
+                0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
+                _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.font == 0),
+            };
+            if measure {
+                measure_small_rows(ctx, hwnd);
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_SETFONT: the header and an open edit take it too; version
+        // 6's small icons' rows are measured again (#1087).
+        0x0030 => {
+            let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            measure_small_rows(ctx, hwnd);
+            let header = header_of(ctx, hwnd);
+            let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
+            for child in [header, edit] {
+                if child != 0 {
+                    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(child) {
+                        window.font = wparam;
+                    }
+                    invalidate_control(ctx, child);
+                }
+            }
+            layout_header(ctx, memory, hwnd);
+            invalidate_control(ctx, hwnd);
+            result
+        }
+        // WM_NOTIFY from the header (#534).
+        0x004E => {
+            let header = header_of(ctx, hwnd);
+            let from = if lparam == 0 { 0 } else { crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0) };
+            if header != 0 && from == header {
+                return header_notification(ctx, memory, hwnd, lparam);
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_COMMAND from the label's edit: losing the focus ends the
+        // edit (its text kept); the rest goes to the parent.
+        0x0111 => {
+            let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
+            if edit == 0 || lparam != edit {
+                return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            }
+            if wparam >> 16 == EN_KILLFOCUS {
+                end_label_edit(ctx, memory, hwnd, true);
+                return 0;
+            }
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            if parent != 0 { user::send(ctx, memory, parent, msg, wparam, lparam) } else { 0 }
+        }
+        // WM_TIMER: a slow second click on a label edits it.
+        0x0113 if wparam == EDIT_TIMER => {
+            edit_timer(ctx, memory, hwnd, false);
+            if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click.take()) {
+                if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_EDITLABELS != 0) {
+                    begin_label_edit(ctx, memory, hwnd, index);
+                }
+            }
+            0
+        }
+        // WM_LBUTTONUP (when a program passes it on): let go off the
+        // label clicked again, it is not edited.
+        0x0202 => {
+            if let Some((index, true)) = with_list(ctx, hwnd, |list| list.slow_click) {
+                let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+                let (hit, _, flags) = hit_test(ctx, memory, hwnd, x, y, false);
+                if hit != index as i32 || flags & LVHT_ONITEMLABEL == 0 {
+                    with_list(ctx, hwnd, |list| list.slow_click = None);
+                    edit_timer(ctx, memory, hwnd, false);
+                }
+            }
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}

@@ -1,0 +1,518 @@
+//! The list view's scroll bars, icon labels and scrolling.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// A list view's scroll bars are its window's own (#881, #898: Windows
+/// Server 2022 and 2025, windows-oracle runs 50393678413 and 50468784227,
+/// core's testdata/frame883-windows.txt and wrap897-windows.txt), each
+/// set and cleared as the items, the columns and the room change (one may
+/// bring the other: it takes 17 pixels of the room), whatever the style
+/// it was made with said; none with LVS_NOSCROLL.
+///
+/// * Report view: WS_VSCROLL while its rows do not fit under the header,
+///   counting rows (0 to the count less one, a page the rows that fit
+///   whole, the position the top row); WS_HSCROLL while its columns are
+///   wider than its client area, counting pixels (0 to the columns' width
+///   less one, a page the client's width).
+/// * List view: WS_HSCROLL while it has more columns than fit whole,
+///   counting columns (a page the columns that fit whole); no vertical
+///   bar.
+/// * Large and small icons: WS_VSCROLL while the items end below the
+///   client area, counting pixels (0 to the last item's bottom and one
+///   more, a page the client's height), and WS_HSCROLL while they end
+///   right of it (#927: the last of a row may, being laid out without
+///   the vertical bar; with LVS_ALIGNLEFT they go on in columns).
+///
+/// The bars follow the list by what it moved, not to where it is: after
+/// a program's own SetScrollInfo the bar says the program's position
+/// and the list has not moved, and the next line down moves both by one
+/// from where each was. Large and small icons go where that leaves them,
+/// out of their items too (#927); a report and a list view stay inside
+/// theirs.
+pub(super) fn sync_list_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some((style, width, height)) = ctx.shared.borrow().gui.window(hwnd).map(|w| {
+        // The room without either bar.
+        let (l, t, r, b) = user::nc_insets_for(w.style & !(user::WS_VSCROLL | user::WS_HSCROLL), w.ex_style, false);
+        (w.style, w.width - l - r, w.height - t - b)
+    }) else {
+        return;
+    };
+    note_view(ctx, hwnd);
+    let view = view_of(ctx, hwnd);
+    let bar = user::SCROLL_SIZE;
+    let scrolls = style & LVS_NOSCROLL == 0;
+    let total = with_list(ctx, hwnd, |list| list.items.len());
+    // Each bar's last value and page, and where the list is: down, across
+    // (`raw` before it is kept inside its items).
+    let (down, across, place, raw);
+    let mut icons = false;
+    if view == LVS_REPORT {
+        let (total, columns) = (total as i32, with_list(ctx, hwnd, |list| list.columns.iter().map(|c| c.1).sum::<i32>()));
+        let (header, row) = (header_height(ctx, hwnd), row_height(ctx, hwnd).max(1));
+        let fit = |height: i32| ((height - header) / row).max(0);
+        let (vertical, horizontal) = if scrolls {
+            let mut horizontal = columns > width;
+            let vertical = total > fit(height - if horizontal { bar } else { 0 });
+            if vertical && !horizontal {
+                horizontal = columns > width - bar;
+            }
+            (total > fit(height - if horizontal { bar } else { 0 }), horizontal)
+        } else {
+            (false, false)
+        };
+        user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+        user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+        let client = width - if vertical { bar } else { 0 };
+        let rows = fit(height - if horizontal { bar } else { 0 });
+        (raw, place) = with_list(ctx, hwnd, |list| {
+            let raw = (list.top.min(i32::MAX as usize) as i32, list.left);
+            list.top = list.top.min((total - rows.max(1)).max(0) as usize);
+            list.left = list.left.clamp(0, (columns - client).max(0));
+            (raw, (list.top as i32, list.left))
+        });
+        down = ((total - 1).max(0), rows.min(total).max(1) as u32);
+        across = ((columns - 1).max(0), columns.min(client).max(0) as u32);
+    } else if view == LVS_LIST {
+        let font = ListFont::of(ctx, hwnd);
+        let widest = [icon_widest(ctx, hwnd, view, &font)];
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widest);
+        let columns = layout.columns(total);
+        let page = (width / layout.cell.0.max(1)).max(0);
+        user::show_scroll_bar(ctx, memory, hwnd, 1, false);
+        user::show_scroll_bar(ctx, memory, hwnd, 0, scrolls && columns > page.max(1));
+        let last = (columns - page.max(1)).max(0);
+        down = (0, 0);
+        across = ((columns - 1).max(0), page as u32);
+        // The item to bring into view, by the least that shows its
+        // column whole (as the bars now leave the client area).
+        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < total);
+        let wanted = reveal.map(|index| index as i32 / IconLayout::of(ctx, hwnd, view, &font, &widest).per_line);
+        let (was, scrolled) = with_list(ctx, hwnd, |list| {
+            if let Some(column) = wanted {
+                if column < list.scrolled {
+                    list.scrolled = column;
+                } else if column + 1 > list.scrolled + page.max(1) {
+                    list.scrolled = column + 1 - page.max(1);
+                }
+            }
+            let was = list.scrolled;
+            list.scrolled = list.scrolled.clamp(0, last);
+            (was, list.scrolled)
+        });
+        (raw, place) = ((0, was), (0, scrolled));
+    } else {
+        icons = true;
+        // (Where the items added would go, for the bars; they take
+        // those places when next asked for, in the image lists and
+        // room they have then: `settle_icons`.)
+        let (unplaced, free_slot) = with_list(ctx, hwnd, |list| (list.items.kept.iter().enumerate().filter(|(_, item)| item.place.is_none()).map(|(index, _)| index).collect::<Vec<_>>(), list.free_slot));
+        place_icons(ctx, hwnd);
+        let font = ListFont::of(ctx, hwnd);
+        let widths = icon_widths(ctx, hwnd, &font);
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        with_list(ctx, hwnd, |list| {
+            list.free_slot = free_slot;
+            for index in unplaced {
+                if let Some(item) = list.items.kept.get_mut(index) {
+                    item.place = None;
+                }
+            }
+        });
+        let room = (height - layout.top).max(0);
+        // The view rectangle (#989; Windows, lv977.c and lv989.c, runs
+        // 50496805347 and 50504499585): the items' bounds and the origin,
+        // taken again when the items, the room or the view change, not
+        // when the view scrolls. Its bars count from its left and top: an
+        // item at -20,300 among large icons of 75 makes it 170 wide from
+        // -28, SB_HORZ 0..169 page 169.
+        let extent = layout.extent(&widths);
+        let key = (extent, (width, height), view | style & LVS_NOSCROLL);
+        let origin = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+        // (After LVA_SNAPTOGRID the view rectangle is the one before it:
+        // Windows' bars stay as they were, though items go past them.)
+        let kept = with_list(ctx, hwnd, |list| match core::mem::take(&mut list.snapped) {
+            true => list.view_rect.map(|kept| (kept.0, key, kept.2)),
+            false => list.view_rect.filter(|kept| kept.1 == key),
+        });
+        let rect = kept.map_or_else(|| extent.map_or((origin.0, origin.1, origin.0, origin.1), |e| (e.0.min(origin.0), e.1.min(origin.1), e.2, e.3)), |kept| kept.0);
+        let size = (rect.2 - rect.0, rect.3 - rect.1);
+        // Each bar's way: shown while the view is wider (higher) than the
+        // client area, or as wide and reaching past it; not shown but
+        // given the view's range, whole in its page, where the view fits
+        // but reaches past the client area (Windows: an item at 3,4 makes
+        // 0..146 page 147 and moves the origin to -5, the view's left);
+        // else left as it is (`hidden`). One bar takes 17 pixels of the
+        // room from the other (#927; Windows: 12 large icons in rows of 3
+        // cells of 43 end at 131 and 154 in a client area 146 x 96: the
+        // vertical bar leaves 129, so the horizontal one comes too: SB_HORZ
+        // 0..130 page 129, SB_VERT 0..153 page 79; lv977.c: a view 146
+        // wide from -18 in a client area 146 wide from 0 brings both).
+        // Taken with the view rectangle, not again as the view scrolls.
+        let ways = kept.map_or_else(
+            || {
+                let reaches = |start: i32, end: i32, at: i32, room: i32| start < at || end > at + room;
+                let needs = |extent: i32, start: i32, end: i32, at: i32, room: i32| extent > room || extent == room && reaches(start, end, at, room);
+                let (mut vertical, mut horizontal) = (false, false);
+                if scrolls {
+                    vertical = needs(size.1, rect.1, rect.3, origin.1, room);
+                    horizontal = needs(size.0, rect.0, rect.2, origin.0, width - if vertical { bar } else { 0 });
+                    if horizontal && !vertical {
+                        vertical = needs(size.1, rect.1, rect.3, origin.1, room - bar);
+                    }
+                }
+                let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
+                let way = |shown: bool, start: i32, end: i32, at: i32, page: i32| match () {
+                    _ if shown => IconBar::Shown,
+                    _ if scrolls && reaches(start, end, at, page) => IconBar::Set,
+                    _ => IconBar::Hidden,
+                };
+                [way(horizontal, rect.0, rect.2, origin.0, page.1), way(vertical, rect.1, rect.3, origin.1, page.0)]
+            },
+            |kept| kept.2,
+        );
+        let (horizontal, vertical) = (ways[0] == IconBar::Shown, ways[1] == IconBar::Shown);
+        user::show_scroll_bar(ctx, memory, hwnd, 0, horizontal);
+        user::show_scroll_bar(ctx, memory, hwnd, 1, vertical);
+        let page = ((room - if horizontal { bar } else { 0 }).max(0), (width - if vertical { bar } else { 0 }).max(0));
+        let derive = kept.is_none();
+        // A bar not shown (#978; Windows, lvicon927.c, run 50481418143):
+        // one that never was keeps the range a window's bar has before it
+        // is set, 0..100 with no page, once the other bar was shown or
+        // set, and scrolls the view by it (WM_HSCROLL SB_RIGHT goes 100
+        // across); one that was shown is 0..0 with a page of 1; one that
+        // was set keeps what it was set to (Windows' small icons after
+        // LVM_ARRANGE: SB_HORZ 0..158 page 159 as an item at -20 left it).
+        // Both bars shown and both going leaves the window none at all
+        // (Windows: GetScrollInfo then fails on either, 0..0 page 0, and
+        // a bar shown later is as if neither ever was), where one going
+        // while the other stays or was never shown is 0..0 page 1.
+        let wiped = style & (user::WS_HSCROLL | user::WS_VSCROLL) == user::WS_HSCROLL | user::WS_VSCROLL && ways == [IconBar::Hidden; 2];
+        let (shown, set) = with_list(ctx, hwnd, |list| {
+            if wiped {
+                list.bars_shown = [false; 2];
+                list.bars_set = [None; 2];
+            }
+            list.bars_shown[0] |= horizontal;
+            list.bars_shown[1] |= vertical;
+            for (index, extent) in [(0, size.0), (1, size.1)] {
+                if ways[index] == IconBar::Set {
+                    list.bars_set[index] = Some(((extent - 1).max(0), extent.max(0) as u32));
+                }
+            }
+            list.view_rect = Some((rect, key, ways));
+            (list.bars_shown, list.bars_set)
+        });
+        let hidden = |index: usize| match (shown[index], set[index]) {
+            (true, _) => (0, 1),
+            (false, Some(range)) => range,
+            _ if shown[1 - index] || set[1 - index].is_some() => (100, 0),
+            _ => (0, 0),
+        };
+        down = if vertical || !scrolls { ((size.1 - 1).max(0), page.0 as u32) } else if ways[1] == IconBar::Set { ((size.1 - 1).max(0), size.1.max(0) as u32) } else { hidden(1) };
+        across = if horizontal {
+            ((size.0 - 1).max(0), page.1 as u32)
+        } else if !scrolls {
+            (0, 0)
+        } else if ways[0] == IconBar::Set {
+            ((size.0 - 1).max(0), size.0.max(0) as u32)
+        } else {
+            hidden(0)
+        };
+        // The item to bring into view, by the least that shows it whole
+        // (Windows: LVM_ENSUREVISIBLE of the last of 30 large icons puts
+        // its bottom on the client's; of one above, its top on the top).
+        let reveal = with_list(ctx, hwnd, |list| list.reveal.take()).filter(|&index| index < widths.len());
+        let wanted = reveal.map(|index| layout.content_item(index, widths[index]).bounds);
+        raw = with_list(ctx, hwnd, |list| {
+            if let Some(item) = wanted {
+                for (at, start, end, page) in [(&mut list.scrolled, item.top, item.bottom, page.0.max(1)), (&mut list.scrolled_across, item.left, item.right, page.1.max(1))] {
+                    if start < *at {
+                        *at = start;
+                    } else if end > *at + page {
+                        *at = end - page;
+                    }
+                }
+            }
+            (list.scrolled, list.scrolled_across)
+        });
+        place = raw;
+        // A view rectangle taken again puts each bar where the origin is
+        // in it, and the origin where the bar can go (Windows: the origin
+        // at -5 with the view from -28 and a bar of 0..169 page 169 goes
+        // to the bar's last position, 1, and the origin to -27).
+        if derive && scrolls {
+            let rect_at = (rect.1, rect.0);
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                for (index, at) in [(1, raw.0 - rect_at.0), (0, raw.1 - rect_at.1)] {
+                    w.scroll[index].2 = at;
+                }
+            }
+            with_list(ctx, hwnd, |list| {
+                list.synced = place;
+                list.asked = (0, 0);
+            });
+        }
+    }
+    // What the list moved by since the bars were last brought up to
+    // date, and what its bars' arrows, tracks and thumbs asked for (all
+    // of it, where the list had less to go: Windows' SB_LEFT of a bar a
+    // program put at 4 over a list at its first column leaves the bar at
+    // 0).
+    let (before, asked) = with_list(ctx, hwnd, |list| (core::mem::replace(&mut list.synced, place), core::mem::take(&mut list.asked)));
+    if scrolls {
+        // What each bar could not go of what the list moved (down,
+        // across).
+        let mut short = (0, 0);
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            for (index, (last, page), moved) in [(1, down, raw.0 - before.0 + asked.0), (0, across, raw.1 - before.1 + asked.1)] {
+                let wanted = w.scroll[index].2.saturating_add(moved);
+                let pos = user::scroll_position(0, last, page, wanted);
+                w.scroll[index] = (0, last, pos, page);
+                *(if index == 1 { &mut short.0 } else { &mut short.1 }) = wanted - pos;
+            }
+        }
+        // Large and small icons are not kept inside their items (#927):
+        // they go as far as their bar does, from where they are. After a
+        // program's own SetScrollInfo to 50, the thumb dragged to the
+        // top leaves the view 50 above its items (Windows:
+        // LVM_GETORIGIN 2,-50).
+        if icons && short != (0, 0) {
+            with_list(ctx, hwnd, |list| {
+                list.scrolled -= short.0;
+                list.scrolled_across -= short.1;
+                list.synced = (list.scrolled, list.scrolled_across);
+            });
+        }
+    }
+    layout_header(ctx, memory, hwnd);
+}
+
+/// The widths of an icon view's labels in its font, kept while no label,
+/// image list or font changes (`widths_after`), so that a list filled
+/// item by item measures each label once. The labels its parent keeps
+/// (LPSTR_TEXTCALLBACK) are not asked for here: they count as empty.
+pub(super) fn icon_widths(ctx: &ApiContext, hwnd: u32, font: &ListFont) -> Vec<i32> {
+    if let Some(widths) = with_list(ctx, hwnd, |list| list.widths.as_ref().filter(|kept| kept.0 == font.handle && kept.1.len() == list.items.len()).map(|kept| kept.1.clone())) {
+        return widths;
+    }
+    let labels: Vec<Option<Vec<u16>>> = with_list(ctx, hwnd, |list| list.items.labels().map(|label| label.map(<[u16]>::to_vec)).collect());
+    let widths: Vec<i32> = labels.iter().map(|label| label.as_ref().map_or(0, |label| font.line_width(label))).collect();
+    with_list(ctx, hwnd, |list| list.widths = Some((font.handle, widths.clone())));
+    widths
+}
+
+/// The widest label a small-icon or list view keeps (its cells' width;
+/// large icons' cells are the icon spacing), in its font.
+pub(super) fn icon_widest(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont) -> i32 {
+    if view == LVS_ICON {
+        return 0;
+    }
+    icon_widths(ctx, hwnd, font).into_iter().max().unwrap_or(0)
+}
+
+/// The labels' widths kept (`icon_widths`) after message `msg`, which
+/// gave `result`: an item put in is measured alone; what may change the
+/// other labels, their order or their size forgets them.
+pub(super) fn widths_after(ctx: &ApiContext, hwnd: u32, msg: u32, result: u32) {
+    match msg {
+        // LVM_INSERTITEMA/W
+        0x1007 | 0x104D if result != u32::MAX => {
+            let Some(handle) = with_list(ctx, hwnd, |list| list.widths.as_ref().map(|kept| kept.0)) else { return };
+            let font = ListFont::of(ctx, hwnd);
+            let label = with_list(ctx, hwnd, |list| list.items.labels().nth(result as usize).flatten().map(<[u16]>::to_vec));
+            let width = label.as_ref().map_or(0, |label| font.line_width(label));
+            with_list(ctx, hwnd, |list| match &mut list.widths {
+                Some((_, widths)) if font.handle == handle && result as usize <= widths.len() => widths.insert(result as usize, width),
+                kept => *kept = None,
+            });
+            let Some(handle) = with_list(ctx, hwnd, |list| list.boxes.as_ref().map(|kept| kept.0)) else { return };
+            let measured = label_box(ctx, hwnd, &font, &label.unwrap_or_default(), width);
+            with_list(ctx, hwnd, |list| match &mut list.boxes {
+                Some((_, boxes)) if font.handle == handle && result as usize <= boxes.len() => boxes.insert(result as usize, measured),
+                kept => *kept = None,
+            });
+        }
+        // LVM_SETITEM, LVM_SETITEMTEXT, LVM_DELETEITEM, LVM_DELETEALLITEMS,
+        // LVM_SETIMAGELIST, LVM_SETVIEW, WM_SETFONT, LVM_SETITEMCOUNT,
+        // LVM_SORTITEMS, LVM_SORTITEMSEX.
+        // (And a change of style: LVS_NOLABELWRAP.)
+        0x1006 | 0x104C | 0x102E | 0x1074 | 0x1008 | 0x1009 | 0x1003 | 0x108E | 0x0030 | 0x102F | 0x1030 | 0x1051 | 0x007D => with_list(ctx, hwnd, |list| {
+            list.widths = None;
+            list.boxes = None;
+        }),
+        _ => {}
+    }
+}
+
+/// Large icons' labels (`ListView::boxes`), measured in the room the
+/// spacing leaves when they are first asked for.
+pub(super) fn label_boxes(ctx: &ApiContext, hwnd: u32, font: &ListFont) -> Vec<LabelBox> {
+    if let Some(boxes) = with_list(ctx, hwnd, |list| list.boxes.as_ref().filter(|kept| kept.0 == font.handle && kept.1.len() == list.items.len()).map(|kept| kept.1.clone())) {
+        return boxes;
+    }
+    let widths = icon_widths(ctx, hwnd, font);
+    let labels: Vec<Vec<u16>> = with_list(ctx, hwnd, |list| list.items.labels().map(|label| label.map_or_else(Vec::new, <[u16]>::to_vec)).collect());
+    let boxes: Vec<LabelBox> = labels.iter().zip(widths).map(|(label, width)| label_box(ctx, hwnd, font, label, width)).collect();
+    with_list(ctx, hwnd, |list| list.boxes = Some((font.handle, boxes.clone())));
+    boxes
+}
+
+/// A large icon's label `text`, `single` wide on one line, as Windows
+/// measures it (#975; lv977.c, run 50496805347, the system font, lines
+/// of 15): it stays on one line, its text and 4 wide, while its text is
+/// no wider than the spacing less 4 (39 of 43: "item 10", 39, is one
+/// line 43 wide; 56 of 60: "abcd efghi", 56, one line 60 wide), and
+/// with LVS_NOLABELWRAP, whatever its width (111 for "wide label number
+/// 0", 107). Wider, it breaks as DrawText's DT_WORDBREAK |
+/// DT_EDITCONTROL does in that room (`wrapped_extent`: a word wider than
+/// the room in pieces) and is as wide as its widest line and 4 ("wide
+/// label", 53: 29 on 2 lines; "one two three four five six seven" in
+/// 39: 39 on 6 lines; in 116: 102 on 2); shown on 2 lines at most but
+/// for the focused item, and on one when its words do not break
+/// ("averyveryverylongsinglewordlabel0", 185, 43 wide on one line of a
+/// spacing of 43, on 5 when focused).
+pub(super) fn label_box(ctx: &ApiContext, hwnd: u32, font: &ListFont, text: &[u16], single: i32) -> LabelBox {
+    if list_style(ctx, hwnd) & LVS_NOLABELWRAP != 0 {
+        return LabelBox { width: single + 4, folded: 0, lines: 0 };
+    }
+    let (normal, spacing) = with_list(ctx, hwnd, |list| (list.images[0], list.icon_spacing));
+    let room = icon_cell_size(LVS_ICON, list_image(ctx, normal, -1).0, 0, 0, spacing, None).0 - 4;
+    if single <= room {
+        return LabelBox { width: single + 4, folded: 1, lines: 1 };
+    }
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { font.line_width(piece) };
+    let (widest, lines) = crate::win32::controls::wrapped_extent(&width, text, room.max(1));
+    LabelBox { width: widest + 4, folded: word_lines(&width, text, room).len().min(2) as i32, lines }
+}
+
+/// `text` on lines of `room` pixels, broken at its blanks only (a word
+/// wider than the room on a line of its own), as DrawText's
+/// DT_WORDBREAK breaks it.
+pub(super) fn word_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> Vec<Vec<u16>> {
+    let space = u16::from(b' ');
+    let mut lines = Vec::new();
+    let mut line: Vec<u16> = Vec::new();
+    for word in text.split(|u| *u == space) {
+        let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
+        if line.is_empty() || width(&joined) <= room {
+            line = joined;
+        } else {
+            lines.push(core::mem::replace(&mut line, word.to_vec()));
+        }
+    }
+    lines.push(line);
+    lines
+}
+
+/// `text` on lines of `room` pixels as DrawText's DT_WORDBREAK |
+/// DT_EDITCONTROL breaks it (`controls::wrapped_extent`'s lines): a word
+/// wider than the room in pieces of the characters that fit.
+pub(super) fn piece_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32) -> Vec<Vec<u16>> {
+    let space = u16::from(b' ');
+    let mut lines = Vec::new();
+    let mut line: Vec<u16> = Vec::new();
+    for word in text.split(|u| *u == space) {
+        let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
+        if width(&joined) <= room {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(core::mem::take(&mut line));
+        }
+        let mut rest = word;
+        while width(rest) > room && rest.len() > 1 {
+            let fits = (1..rest.len()).take_while(|&n| width(&rest[..n]) <= room).last().unwrap_or(1);
+            lines.push(rest[..fits].to_vec());
+            rest = &rest[fits..];
+        }
+        line = rest.to_vec();
+    }
+    lines.push(line);
+    lines
+}
+
+/// A line of large and small icons' scroll bars, across and down: half
+/// the large icons' spacing, in both views (#927; Windows: 21 of 43 with
+/// no image list, 29 with images of 16, 37 with 32, 45 with 48, and 30
+/// by 20 after LVM_SETICONSPACING 60 x 40; runs 50468784227 and
+/// 50481418143).
+pub(super) fn icon_line(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    let (normal, spacing) = with_list(ctx, hwnd, |list| (list.images[0], list.icon_spacing));
+    let cell = icon_cell_size(LVS_ICON, list_image(ctx, normal, -1).0, 0, 0, spacing, None);
+    ((cell.0 / 2).max(1), (cell.1 / 2).max(1))
+}
+
+/// WM_VSCROLL and WM_HSCROLL (#881, #898): the bar's arrows, track and
+/// thumb. A report view's vertical line is a row and its page the rows
+/// that fit, its horizontal line 6 pixels and its page the client's
+/// width; a list view's line is a column and its page the columns that
+/// fit; the icons' line is `icon_line` and their page the client's
+/// size that way. The thumb's place is the bar's (GetScrollInfo's nTrackPos),
+/// not the message's high word: sent SB_THUMBTRACK with a position while
+/// nobody drags the thumb, a list view stays where it is. The list moves
+/// by as much as the bar's position does, from where it is.
+pub(super) fn scroll_list(ctx: &ApiContext, hwnd: u32, vertical: bool, code: u32) {
+    let Some((min, max, pos, page)) = ctx.shared.borrow().gui.window(hwnd).map(|w| w.scroll[vertical as usize]) else { return };
+    let (line, turn) = match (view_of(ctx, hwnd), vertical) {
+        (LVS_REPORT, true) => (1, visible_rows(ctx, hwnd) as i32),
+        (LVS_REPORT, false) => (6, client_size(ctx, hwnd).0),
+        (LVS_LIST, false) => (1, (page as i32).max(1)),
+        (LVS_ICON | LVS_SMALLICON, true) => (icon_line(ctx, hwnd).1, page as i32),
+        (LVS_ICON | LVS_SMALLICON, false) => (icon_line(ctx, hwnd).0, page as i32),
+        _ => return,
+    };
+    let last = user::scroll_position(min, max, page, i32::MAX);
+    let target = match code {
+        0 => pos - line,
+        1 => pos + line,
+        2 => pos - turn,
+        3 => pos + turn,
+        4 | 5 => user::scroll_track_pos(ctx, hwnd, vertical as usize),
+        6 => min,
+        7 => last,
+        _ => pos,
+    };
+    move_list(ctx, hwnd, vertical, target.clamp(min, last) - pos);
+}
+
+/// Move the list by `by` of its bar's units, down or across; its bars
+/// follow when they are next brought up to date, which also keeps the
+/// list inside its items.
+pub(super) fn move_list(ctx: &ApiContext, hwnd: u32, vertical: bool, by: i32) {
+    let view = view_of(ctx, hwnd);
+    with_list(ctx, hwnd, |list| {
+        match (view, vertical) {
+            (LVS_REPORT, true) => {
+                list.top = (list.top as i64 + i64::from(by)).max(0) as usize;
+                list.synced.0 = list.top.min(i32::MAX as usize) as i32;
+            }
+            (LVS_REPORT, false) => {
+                list.left = list.left.saturating_add(by).max(0);
+                list.synced.1 = list.left;
+            }
+            (LVS_LIST, false) => {
+                list.scrolled = list.scrolled.saturating_add(by).max(0);
+                list.synced.1 = list.scrolled;
+            }
+            // (Not kept inside the items: `sync_list_scroll`.)
+            (LVS_ICON | LVS_SMALLICON, true) => {
+                list.scrolled = list.scrolled.saturating_add(by);
+                list.synced.0 = list.scrolled;
+            }
+            (LVS_ICON | LVS_SMALLICON, false) => {
+                list.scrolled_across = list.scrolled_across.saturating_add(by);
+                list.synced.1 = list.scrolled_across;
+            }
+            _ => return,
+        }
+        let asked = if vertical { &mut list.asked.0 } else { &mut list.asked.1 };
+        *asked = asked.saturating_add(by);
+    });
+    invalidate_control(ctx, hwnd);
+}

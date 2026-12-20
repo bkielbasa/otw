@@ -1,0 +1,1179 @@
+//! The list view (SysListView32): its items, selection and notifications.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── List view (SysListView32) ───────────────────────────────────────────
+
+pub(super) const ROW_HEIGHT: i32 = 16;
+pub(super) const HEADER_HEIGHT: i32 = 18;
+/// The views (LVS_TYPEMASK of the style, or LVM_SETVIEW's LV_VIEW_*).
+pub(super) const LVS_ICON: u32 = 0;
+pub(super) const LVS_REPORT: u32 = 1;
+pub(super) const LVS_SMALLICON: u32 = 2;
+pub(super) const LVS_LIST: u32 = 3;
+pub(super) const LVIF_IMAGE: u32 = 0x2;
+/// What a large icon's cell is wider and higher than its image list's
+/// images (SM_CXICONSPACING and SM_CYICONSPACING, 75, less SM_CXICON;
+/// Windows, lvicon927.c: a spacing of 43 x 43 with no image list, 59 with
+/// images of 16, 75 with 32, 91 with 48).
+pub(super) const ICON_SPACING: i32 = 43;
+/// The narrowest column of a list view, less its image (Windows: 96
+/// with no image list, 112 with images of 16).
+pub(super) const LIST_COLUMN: i32 = 96;
+pub(super) const LVS_AUTOARRANGE: u32 = 0x100;
+pub(super) const LVS_ALIGNLEFT: u32 = 0x800;
+pub(super) const LVS_EX_CHECKBOXES: u32 = 0x4;
+/// LVCOLUMN's fmt: where a column's texts go (#606).
+pub(super) const LVCFMT_RIGHT: u32 = 0x1;
+pub(super) const LVCFMT_CENTER: u32 = 0x2;
+pub(super) const LVCFMT_JUSTIFYMASK: u32 = 0x3;
+/// LVCOLUMN's mask: iOrder, the column's place left to right (#605).
+pub(super) const LVCF_ORDER: u32 = 0x20;
+pub(super) const LVS_NOCOLUMNHEADER: u32 = 0x4000;
+pub(super) const LVIS_FOCUSED: u32 = 0x1;
+pub(super) const LVIS_SELECTED: u32 = 0x2;
+pub(super) const LVIS_STATEIMAGEMASK: u32 = 0xF000;
+pub(super) const LVN_ITEMCHANGED: u32 = -101i32 as u32;
+/// An item dragged with the left or the right button (#741).
+pub(super) const LVN_BEGINDRAG: u32 = -109i32 as u32;
+pub(super) const LVN_BEGINRDRAG: u32 = -111i32 as u32;
+/// A virtual list's rows from one to another changed state
+/// (NMLVODSTATECHANGE, #765).
+pub(super) const LVN_ODSTATECHANGED: u32 = -115i32 as u32;
+/// A drag on no item: a marquee may start (a plain NMHDR; non-zero
+/// refuses it, #764).
+pub(super) const LVN_MARQUEEBEGIN: u32 = -156i32 as u32;
+pub(super) const LVS_SINGLESEL: u32 = 0x4;
+pub(super) const MK_SHIFT: u32 = 0x4;
+pub(super) const MK_CONTROL: u32 = 0x8;
+pub(super) const NM_CLICK: u32 = -2i32 as u32;
+pub(super) const NM_DBLCLK: u32 = -3i32 as u32;
+pub(super) const NM_RETURN: u32 = -4i32 as u32;
+/// An item opened: double-clicked, or Enter pressed on it.
+pub(super) const LVN_ITEMACTIVATE: u32 = -114i32 as u32;
+/// A key went down in the list (NMLVKEYDOWN: the virtual key).
+pub(super) const LVN_KEYDOWN: u32 = -155i32 as u32;
+const LVN_GETDISPINFOA: u32 = -150i32 as u32;
+const LVN_GETDISPINFOW: u32 = -177i32 as u32;
+/// The list asks its parent for every item (LVM_SETITEMCOUNT says how many).
+pub(super) const LVS_OWNERDATA: u32 = 0x1000;
+/// `pszText` of an item whose text the parent gives when asked.
+pub(super) const LPSTR_TEXTCALLBACK: u32 = u32::MAX;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct ListItem {
+    /// Text of the item and its subitems, as UTF-16 (a W program's
+    /// whole, #717).
+    pub(super) texts: Vec<Vec<u16>>,
+    /// Which of them the parent gives when asked (LVN_GETDISPINFO): bit
+    /// `n` for subitem `n`. Subitems never given a text are asked for too,
+    /// as Windows does.
+    pub(super) callback: u64,
+    /// Which subitems were given a text of their own.
+    pub(super) given: u64,
+    pub(super) state: u32,
+    pub(super) lparam: u32,
+    /// Its image in the list's image lists (LVIF_IMAGE).
+    pub(super) image: i32,
+    /// Where it is in large or small icons (#977): Windows' point of the
+    /// item, the top left of a large icon's image (of a small icon's
+    /// cell), in the items' coordinates; None until it takes a place
+    /// (`place_icons`), and again in the other of the two views.
+    pub(super) place: Option<(i32, i32)>,
+}
+
+impl ListItem {
+    /// Set subitem `sub`'s text, or make the parent give it (None).
+    pub(super) fn set_text(&mut self, sub: usize, value: Option<Vec<u16>>) {
+        if self.texts.len() <= sub {
+            self.texts.resize(sub + 1, Vec::new());
+        }
+        let bit = 1u64 << sub.min(63);
+        match value {
+            Some(value) => {
+                self.texts[sub] = value;
+                self.callback &= !bit;
+                self.given |= bit;
+            }
+            None => {
+                self.texts[sub].clear();
+                self.callback |= bit;
+                self.given &= !bit;
+            }
+        }
+    }
+
+    pub(super) fn is_callback(&self, sub: usize) -> bool {
+        let bit = 1u64 << sub.min(63);
+        self.callback & bit != 0 || (sub > 0 && self.given & bit == 0)
+    }
+}
+
+/// A list view's rows. A list that keeps its items has one ListItem a
+/// row. A virtual one (LVS_OWNERDATA) keeps, as Windows does, only how
+/// many rows its owner has, which are selected (in ranges, #765) and the
+/// other states (focus, ...) of the rows that have one: the owner gives
+/// the rest when asked (LVN_GETDISPINFO), so 100 million rows cost
+/// nothing, all of them selected included (#356).
+#[derive(Clone, Debug, Default)]
+pub(super) struct Rows {
+    pub(super) kept: Vec<ListItem>,
+    /// LVS_OWNERDATA: the owner's rows.
+    pub(super) virtual_rows: Option<VirtualRows>,
+    /// Bumped whenever rows come, go or move: a sort that called the
+    /// program finds out whether the rows it sorted are still those
+    /// (#712).
+    generation: u64,
+}
+
+/// A virtual list's rows: their count, the selected ones and the states
+/// but LVIS_SELECTED not 0.
+#[derive(Clone, Debug, Default)]
+pub(super) struct VirtualRows {
+    count: usize,
+    states: std::collections::BTreeMap<usize, u32>,
+    pub(super) selected: crate::win32::listselect::Ranges,
+}
+
+impl VirtualRows {
+    pub(super) fn state(&self, index: usize) -> u32 {
+        self.states.get(&index).copied().unwrap_or(0) | if self.selected.contains(index) { LVIS_SELECTED } else { 0 }
+    }
+}
+
+impl Rows {
+    /// A virtual list's row: everything asked of the owner.
+    fn owner_row(state: u32) -> ListItem {
+        ListItem { callback: u64::MAX, state, ..ListItem::default() }
+    }
+
+    pub(super) fn is_virtual(&self) -> bool {
+        self.virtual_rows.is_some()
+    }
+
+    pub(super) fn len(&self) -> usize {
+        match &self.virtual_rows {
+            Some(rows) => rows.count,
+            None => self.kept.len(),
+        }
+    }
+
+    pub(super) fn get(&self, index: usize) -> Option<ListItem> {
+        match &self.virtual_rows {
+            Some(rows) => (index < rows.count).then(|| Rows::owner_row(rows.state(index))),
+            None => self.kept.get(index).cloned(),
+        }
+    }
+
+    pub(super) fn state(&self, index: usize) -> Option<u32> {
+        match &self.virtual_rows {
+            Some(rows) => (index < rows.count).then(|| rows.state(index)),
+            None => self.kept.get(index).map(|item| item.state),
+        }
+    }
+
+    /// Set row `index`'s state; its old one, or None past the rows.
+    pub(super) fn set_state(&mut self, index: usize, state: u32) -> Option<u32> {
+        match &mut self.virtual_rows {
+            Some(rows) => {
+                if index >= rows.count {
+                    return None;
+                }
+                let old = rows.state(index);
+                let rest = state & !LVIS_SELECTED;
+                if rest == 0 {
+                    rows.states.remove(&index);
+                } else {
+                    rows.states.insert(index, rest);
+                }
+                if state & LVIS_SELECTED != 0 {
+                    rows.selected.add(index, index + 1);
+                } else {
+                    rows.selected.remove(index, index + 1);
+                }
+                Some(old)
+            }
+            None => self.kept.get_mut(index).map(|item| core::mem::replace(&mut item.state, state)),
+        }
+    }
+
+    /// The rows whose state may have bits other than LVIS_SELECTED, with
+    /// it: every row of a list that keeps its items, only those with one
+    /// of a virtual list (whose selection is in ranges: `selected_count`,
+    /// `next`).
+    pub(super) fn states(&self) -> Vec<(usize, u32)> {
+        match &self.virtual_rows {
+            Some(rows) => rows.states.keys().map(|&i| (i, rows.state(i))).collect(),
+            None => self.kept.iter().map(|item| item.state).enumerate().collect(),
+        }
+    }
+
+    /// How many rows are selected (LVM_GETSELECTEDCOUNT).
+    pub(super) fn selected_count(&self) -> usize {
+        match &self.virtual_rows {
+            Some(rows) => rows.selected.count(),
+            None => self.kept.iter().filter(|item| item.state & LVIS_SELECTED != 0).count(),
+        }
+    }
+
+    /// The selected rows, at most `limit` of them, in order.
+    pub(super) fn selected(&self, limit: usize) -> Vec<usize> {
+        match &self.virtual_rows {
+            Some(rows) => rows.selected.iter().flat_map(|(s, e)| s..e).take(limit).collect(),
+            None => self.kept.iter().enumerate().filter(|(_, item)| item.state & LVIS_SELECTED != 0).map(|(i, _)| i).take(limit).collect(),
+        }
+    }
+
+    /// A virtual list's selected rows, to change in ranges (#765).
+    fn selection_mut(&mut self) -> Option<(&mut crate::win32::listselect::Ranges, usize)> {
+        self.virtual_rows.as_mut().map(|rows| (&mut rows.selected, rows.count))
+    }
+
+    /// The first row from `start` on with any of the `wanted` state bits
+    /// (all rows when 0).
+    pub(super) fn next(&self, start: usize, wanted: u32) -> Option<usize> {
+        if wanted == 0 {
+            return (start < self.len()).then_some(start);
+        }
+        match &self.virtual_rows {
+            Some(rows) => {
+                let selected = if wanted & LVIS_SELECTED != 0 { rows.selected.next_from(start).filter(|&i| i < rows.count) } else { None };
+                let other = rows.states.range(start..).find(|(_, s)| **s & wanted != 0).map(|(&i, _)| i);
+                match (selected, other) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                }
+            }
+            None => self.kept.iter().enumerate().skip(start).find(|(_, item)| item.state & wanted != 0).map(|(i, _)| i),
+        }
+    }
+
+    /// Insert a row at `at` (at the end if past it); where it went. A
+    /// virtual list's new row is its last, as on Windows.
+    pub(super) fn insert(&mut self, at: usize, item: ListItem) -> usize {
+        self.generation += 1;
+        match &mut self.virtual_rows {
+            Some(rows) => {
+                rows.count += 1;
+                rows.count - 1
+            }
+            None => {
+                let at = at.min(self.kept.len());
+                self.kept.insert(at, item);
+                at
+            }
+        }
+    }
+
+    /// Remove row `index`; the rows after it move up one.
+    pub(super) fn remove(&mut self, index: usize) -> bool {
+        self.generation += 1;
+        match &mut self.virtual_rows {
+            Some(rows) => {
+                if index >= rows.count {
+                    return false;
+                }
+                rows.count -= 1;
+                let after = rows.states.split_off(&index);
+                rows.states.extend(after.into_iter().filter(|(i, _)| *i != index).map(|(i, s)| (i - 1, s)));
+                rows.selected.delete_row(index);
+                true
+            }
+            None => index < self.kept.len() && {
+                self.kept.remove(index);
+                true
+            },
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.generation += 1;
+        self.kept.clear();
+        if let Some(rows) = &mut self.virtual_rows {
+            *rows = VirtualRows::default();
+        }
+    }
+
+    /// LVM_SETITEMCOUNT on a virtual list: `count` rows, the states of
+    /// those past them gone.
+    pub(super) fn set_virtual_count(&mut self, count: usize) {
+        self.generation += 1;
+        let rows = self.virtual_rows.get_or_insert_with(Default::default);
+        rows.count = count;
+        let _ = rows.states.split_off(&count);
+        rows.selected.truncate(count);
+        self.kept = Vec::new();
+    }
+
+    /// Row `index` of a list that keeps its items, to change.
+    pub(super) fn kept_mut(&mut self, index: usize) -> Option<&mut ListItem> {
+        if self.is_virtual() { None } else { self.kept.get_mut(index) }
+    }
+
+    /// The labels of a list that keeps its items (None: the parent's).
+    pub(super) fn labels(&self) -> impl Iterator<Item = Option<&[u16]>> {
+        self.kept.iter().map(|item| (!item.is_callback(0)).then(|| item.texts.first().map_or(&[][..], |t| &t[..])))
+    }
+
+    /// Put the kept rows in `order` (row `i` becomes row `order[i]`'s),
+    /// which names each row once (#712).
+    fn reorder(&mut self, order: &[usize]) {
+        debug_assert_eq!(order.len(), self.kept.len());
+        let mut old: Vec<Option<ListItem>> = core::mem::take(&mut self.kept).into_iter().map(Some).collect();
+        self.kept = order.iter().filter_map(|&i| old.get_mut(i).and_then(Option::take)).collect();
+        // Anything not named stays, after (never so: `order` is whole).
+        self.kept.extend(old.into_iter().flatten());
+        self.generation += 1;
+    }
+}
+
+/// A list view: columns, rows, checkboxes and one selection, in report
+/// view or as icons (large, small, a list), with its image lists.
+#[derive(Clone, Debug, Default)]
+pub struct ListView {
+    /// The columns' titles (UTF-16) and widths.
+    pub(super) columns: Vec<(Vec<u16>, i32)>,
+    pub(super) items: Rows,
+    pub(super) ex_style: u32,
+    pub(super) top: usize,
+    /// A report view scrolled sideways: the pixels left of its client
+    /// area (its horizontal scroll bar's position, #881).
+    pub(super) left: i32,
+    /// Image lists: LVSIL_NORMAL, LVSIL_SMALL, LVSIL_STATE.
+    pub(super) images: [u32; 3],
+    /// LVM_SETVIEW's view (LV_VIEW_*), over the style's.
+    pub(super) view: Option<u32>,
+    /// Its column header (SysHeader32, #534), once made.
+    pub(super) header: u32,
+    /// The label being edited (#532).
+    pub(super) edit: Option<LabelEdit>,
+    /// An item clicked again on its label (LVS_EDITLABELS), edited when
+    /// no double click follows: pressed (false), then let go there and
+    /// waiting for the double-click time (true).
+    pub(super) slow_click: Option<(usize, bool)>,
+    /// LVM_SETBKCOLOR's, LVM_SETTEXTCOLOR's and LVM_SETTEXTBKCOLOR's
+    /// colours (COLORREFs; CLR_NONE, CLR_DEFAULT), else the system's.
+    pub(super) bk_colour: Option<u32>,
+    pub(super) text_colour: Option<u32>,
+    pub(super) text_bk_colour: Option<u32>,
+    /// An LVM_SORTITEMS(EX) calling the program (#712): another one
+    /// meanwhile fails.
+    pub(super) sorting: bool,
+    /// The selection mark (LVM_GETSELECTIONMARK): where a Shift click's
+    /// range starts (#743).
+    pub(super) mark: Option<usize>,
+    /// The marquee being dragged on no item (#764): its frame on the
+    /// client, drawn dotted over the items.
+    pub(super) marquee: Option<crate::win32::gfx::Rect>,
+    /// An icon view scrolled (#898): in list view the columns left of its
+    /// client area, in large and small icons the pixels above it.
+    pub(super) scrolled: i32,
+    /// Large and small icons scrolled across (#927): the pixels left of
+    /// the client area.
+    pub(super) scrolled_across: i32,
+    /// A list view's column width as LVM_SETCOLUMNWIDTH set it (#918).
+    pub(super) list_column: Option<i32>,
+    /// LVM_SETICONSPACING's spacing of large icons, each way (#918).
+    pub(super) icon_spacing: (Option<i32>, Option<i32>),
+    /// The client area the items added since the list was last asked
+    /// where its items are take their places in (#977): Windows places
+    /// them when it is next asked (`settle_icons`), with the room as it
+    /// was before the bars they bring.
+    pub(super) room: Option<(i32, i32)>,
+    /// The view its items were last laid out in: large and small icons
+    /// take new places when it changes from one to the other (#977).
+    pub(super) shown_view: Option<u32>,
+    /// A list view's column as measured when the view changed from large
+    /// icons (#976): the small images, the widest label and 12.
+    pub(super) measured_column: Option<i32>,
+    /// Whether large and small icons' bars (across, down) have been
+    /// shown (#978: a bar that never was keeps a window's first range).
+    pub(super) bars_shown: [bool; 2],
+    /// The range a large or small icons' bar (across, down) was last
+    /// given while not shown (#989: a view that fits its client area but
+    /// reaches left of or above it, Windows' 0..146 page 147).
+    pub(super) bars_set: [Option<(i32, u32)>; 2],
+    /// Large and small icons' view rectangle (#989): their items' bounds
+    /// and the origin (left, top, right, bottom, in the items'
+    /// coordinates), what it was taken from (the items' extent, the
+    /// window's room and the view) and each bar's way then (`IconBar`).
+    /// Taken again only when those change, not when the view scrolls.
+    pub(super) view_rect: Option<((i32, i32, i32, i32), (Option<(i32, i32, i32, i32)>, (i32, i32), u32), [IconBar; 2])>,
+    /// LVA_SNAPTOGRID moved the items since the bars last followed
+    /// them: the view rectangle stays as it was (#989).
+    pub(super) snapped: bool,
+    /// The cell large and small icons added look for a free one from
+    /// (#977): the one after the last found, from the first again once
+    /// an item is moved or deleted or the icons are arranged.
+    pub(super) free_slot: i64,
+    /// Where the list was when its scroll bars last followed it: down
+    /// (the top row, or the icons' pixels) and across (the report's
+    /// pixels, or the list view's columns). The bars move by what the
+    /// list moved since, not to where it is (`sync_list_scroll`).
+    pub(super) synced: (i32, i32),
+    /// What its bars were asked to move by since then (down, across):
+    /// `move_list`.
+    pub(super) asked: (i32, i32),
+    /// An item an icon view brings into view when its bars next follow
+    /// it (LVM_ENSUREVISIBLE, the keys: its place needs the labels).
+    pub(super) reveal: Option<usize>,
+    /// The widths of an icon view's labels, in font `.0`: their cells'
+    /// width and how far the items reach. Kept while no label, image
+    /// list or font changes (`listview_proc`), so that a list filled
+    /// item by item measures each label once.
+    pub(super) widths: Option<(u32, Vec<i32>)>,
+    /// Large icons' labels as measured in font `.0` (#975), kept as the
+    /// widths are, and not measured again when the spacing changes
+    /// (Windows' labels stay as they were after LVM_SETICONSPACING).
+    pub(super) boxes: Option<(u32, Vec<LabelBox>)>,
+    /// Version 6's small icons' rows as last measured (#1087;
+    /// `measure_small_rows`): whether the list had the Explorer theme
+    /// then, and the small images' height (0 for none; a list taken away
+    /// leaves it).
+    pub(super) small_rows: (bool, i32),
+}
+
+/// A large or small icons' scroll bar's way (#989; `ListView::view_rect`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum IconBar {
+    /// Not shown: its range as it was (`sync_list_scroll`).
+    #[default]
+    Hidden,
+    /// Not shown, but given the view's range, which its page holds.
+    Set,
+    /// Shown.
+    Shown,
+}
+
+/// A large icon's label as Windows measures it (#975): its box's width
+/// (the text and 4), and its lines when its item is not the focused one
+/// (`folded`, 2 at most) and when it is (`lines`); 0 and 0 for a label
+/// that stays on one line, LVS_NOLABELWRAP's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct LabelBox {
+    pub(super) width: i32,
+    pub(super) folded: i32,
+    pub(super) lines: i32,
+}
+
+/// A label edited in place (LVM_EDITLABEL): its Edit control and item;
+/// `ending` once LVN_ENDLABELEDIT is on its way (the edit losing the focus
+/// meanwhile ends nothing more).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct LabelEdit {
+    pub(super) hwnd: u32,
+    pub(super) item: usize,
+    pub(super) ending: bool,
+}
+
+impl ListView {
+    /// Whether `sub` is an item's (0) or a column's subitem.
+    pub(super) fn is_subitem(&self, sub: usize) -> bool {
+        sub == 0 || sub < self.columns.len()
+    }
+
+    /// Rows moved: the label being edited and the item clicked again
+    /// follow their items (`new` gives a row's new index).
+    pub(super) fn remap(&mut self, new: impl Fn(usize) -> usize) {
+        if let Some(edit) = &mut self.edit {
+            edit.item = new(edit.item);
+        }
+        if let Some((item, _)) = &mut self.slow_click {
+            *item = new(*item);
+        }
+        self.mark = self.mark.map(&new);
+    }
+}
+
+pub(super) const LVS_NOSCROLL: u32 = 0x2000;
+pub(super) const LVS_NOLABELWRAP: u32 = 0x80;
+/// LVM_ARRANGE's LVA_SNAPTOGRID.
+pub(super) const LVA_SNAPTOGRID: u32 = 5;
+pub(super) const LVS_SORTASCENDING: u32 = 0x10;
+pub(super) const LVS_SORTDESCENDING: u32 = 0x20;
+pub(super) const LVS_OWNERDRAWFIXED: u32 = 0x400;
+
+pub(super) fn list_style(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style)
+}
+
+/// Whether a list keeps its items in its labels' order
+/// (LVS_SORTASCENDING, LVS_SORTDESCENDING; neither a virtual nor an
+/// LVS_OWNERDRAWFIXED one, as Wine's LISTVIEW_InsertItemT), and which way:
+/// Some(descending) (#712).
+pub(super) fn label_order(ctx: &ApiContext, hwnd: u32) -> Option<bool> {
+    let style = list_style(ctx, hwnd);
+    (style & (LVS_SORTASCENDING | LVS_SORTDESCENDING) != 0 && style & (LVS_OWNERDATA | LVS_OWNERDRAWFIXED) == 0).then_some(style & LVS_SORTDESCENDING != 0)
+}
+
+/// Whether a list refuses a label the parent gives (LPSTR_TEXTCALLBACK):
+/// a sorted one does, its insert and its set failing (#712).
+pub(super) fn refuses_callback_label(ctx: &ApiContext, hwnd: u32) -> bool {
+    list_style(ctx, hwnd) & (LVS_SORTASCENDING | LVS_SORTDESCENDING) != 0
+}
+
+/// Whether LVM_INSERTITEM takes an LVITEM at `item` (its iItem `index`,
+/// its iSubItem `sub`), as Wine's LISTVIEW_InsertItemT and its tests
+/// (#725): a virtual list takes any (the item goes last); no LVITEM and a
+/// subitem fail (-1, Windows' too in Wine's test_create); a negative
+/// index fails unless the list puts the item where its label sorts
+/// (`sorted`); an index past the end is the end.
+pub(super) fn insert_index_valid(virtual_list: bool, sorted: bool, item: u32, index: i32, sub: u32) -> bool {
+    virtual_list || (item != 0 && sub == 0 && (index >= 0 || sorted))
+}
+
+/// Where row `i` is once row `from` moved to `to`.
+pub(super) fn moved(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        to
+    } else if from < to && i > from && i <= to {
+        i - 1
+    } else if to < from && i >= to && i < from {
+        i + 1
+    } else {
+        i
+    }
+}
+
+/// A sorted list's item `index`, its label changed, goes where an item
+/// inserted with that label would, among the others (#712).
+pub(super) fn resort_label(ctx: &ApiContext, hwnd: u32, index: usize) {
+    let Some(descending) = label_order(ctx, hwnd) else { return };
+    with_list(ctx, hwnd, |list| {
+        if list.items.is_virtual() || index >= list.items.kept.len() {
+            return;
+        }
+        let item = list.items.kept.remove(index);
+        let label = item.texts.first().cloned().unwrap_or_default();
+        let to = crate::win32::listsort::sorted_place(list.items.labels(), &label, descending);
+        list.items.kept.insert(to, item);
+        if to != index {
+            list.items.generation += 1;
+            list.remap(|i| moved(i, index, to));
+        }
+    });
+}
+
+/// LVM_SORTITEMS(lParamSort, PFNLVCOMPARE) and LVM_SORTITEMSEX (#712):
+/// the program's `compare(a, b, lParamSort)` orders the items, given their
+/// lParams, or (`by_index`) their indexes as they were before the sort
+/// (Wine sorts a copy and the program may read the items by them, which
+/// stay where they were until the end). The items take their states
+/// (selection, focus) along. Fails for a virtual list, without a
+/// function, during another sort, when a call fails, and when the
+/// function changed the rows meanwhile; 1 or no item is sorted.
+pub(super) fn sort_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, compare: u32, lparam_sort: u32, by_index: bool) -> u32 {
+    if compare == 0 {
+        return 0;
+    }
+    let Some((params, generation)) = with_list(ctx, hwnd, |list| {
+        (!list.items.is_virtual() && !list.sorting).then(|| (list.items.kept.iter().map(|item| item.lparam).collect::<Vec<u32>>(), list.items.generation))
+    }) else {
+        return 0;
+    };
+    if params.len() < 2 {
+        return 1;
+    }
+    with_list(ctx, hwnd, |list| list.sorting = true);
+    let x64 = memory.ptr_size() == 8;
+    let mut order: Vec<usize> = (0..params.len()).collect();
+    let sorted = crate::win32::listsort::merge_sort(&mut order, |a, b| {
+        let (a, b) = if by_index { (a as u32, b as u32) } else { (params[a], params[b]) };
+        let answer = if x64 {
+            memory.call_guest_at(u64::from(compare), &[u64::from(a), u64::from(b), u64::from(lparam_sort)]).map(|r| r as u32)
+        } else {
+            memory.call_guest(compare, &[a, b, lparam_sort])
+        };
+        answer.map(|r| r as i32).ok_or(())
+    });
+    // The program may have destroyed the list meanwhile.
+    if !is_window(ctx, hwnd) {
+        return 0;
+    }
+    let done = with_list(ctx, hwnd, |list| {
+        list.sorting = false;
+        if sorted.is_err() || list.items.generation != generation || list.items.kept.len() != order.len() {
+            return false;
+        }
+        // (Large and small icons' places stay where they were, the items
+        // sorted into them in order, as before #977 they were laid out
+        // by their index; not measured.)
+        let places: Vec<Option<(i32, i32)>> = list.items.kept.iter().map(|item| item.place).collect();
+        list.items.reorder(&order);
+        for (item, place) in list.items.kept.iter_mut().zip(places) {
+            item.place = place;
+        }
+        let mut new = vec![0; order.len()];
+        for (to, &from) in order.iter().enumerate() {
+            new[from] = to;
+        }
+        list.remap(|i| new.get(i).copied().unwrap_or(i));
+        true
+    });
+    invalidate_control(ctx, hwnd);
+    u32::from(done)
+}
+
+pub(super) fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R) -> R {
+    let mut shared = ctx.shared.borrow_mut();
+    f(shared.gui.ext.get_mut::<Controls>().list_views.entry(hwnd).or_default())
+}
+
+/// Read an LVITEM's text (pszText at 20), in either character set.
+fn item_text(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
+    let va = lvi(memory, item, 5);
+    (va >= 0x10000 && va != LPSTR_TEXTCALLBACK).then(|| text(memory, va, wide))
+}
+
+/// An LVITEM's text as the list keeps it: `None` for LPSTR_TEXTCALLBACK
+/// (the parent gives it when asked), else the text (empty without one).
+pub(super) fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u16>> {
+    if lvi(memory, item, 5) == LPSTR_TEXTCALLBACK {
+        None
+    } else {
+        Some(item_text(memory, item, wide).unwrap_or_default())
+    }
+}
+
+/// Subitem `sub` of item `index`'s text: kept, or asked of the parent
+/// (LVN_GETDISPINFO, in the parent's character set).
+pub(super) fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize) -> Vec<u16> {
+    let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
+        return Vec::new();
+    };
+    if !item.is_callback(sub) {
+        return item.texts.get(sub).cloned().unwrap_or_default();
+    }
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return Vec::new(),
+    };
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    // NMLVDISPINFO: NMHDR, then an LVITEM; and a buffer for the text.
+    const CAPACITY: u32 = 260;
+    let x64 = memory.ptr_size() == 8;
+    let header = crate::win32::x64::NMHDR.size(x64);
+    let size = header + crate::win32::x64::LVITEM.size(x64);
+    let block = ctx.shared.borrow_mut().heap.alloc(size + CAPACITY * 2).unwrap_or(0);
+    if block == 0 {
+        return Vec::new();
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (size + CAPACITY * 2) as usize]);
+    let buffer = block + size;
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, if wide { LVN_GETDISPINFOW } else { LVN_GETDISPINFOA }].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let lvitem = block + header;
+    for (field, value) in [(0, 1), (1, index as u32), (2, sub as u32), (5, buffer), (6, CAPACITY), (8, item.lparam)] {
+        set_lvi(memory, lvitem, field, value);
+    }
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    // The parent may point pszText at text of its own.
+    let va = lvi(memory, lvitem, 5);
+    let value = if va == LPSTR_TEXTCALLBACK { Vec::new() } else { text(memory, va, wide) };
+    ctx.shared.borrow_mut().heap.free(block);
+    value
+}
+
+/// LVITEM field `index` in the process's layout: mask, iItem, iSubItem,
+/// state, stateMask, pszText, cchTextMax, iImage, lParam, ...
+pub(super) fn lvi(memory: &mut dyn GuestMemory, item: u32, index: usize) -> u32 {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).get32(memory, index)
+}
+
+/// LVCOLUMN field `index`: mask, fmt, cx, pszText, ...
+pub(super) fn lvc(memory: &mut dyn GuestMemory, column: u32, index: usize) -> u32 {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, column).get32(memory, index)
+}
+
+pub(super) fn set_lvi(memory: &mut dyn GuestMemory, item: u32, index: usize, value: u32) {
+    crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
+}
+
+/// Write `value` into a caller buffer of `capacity` characters: UTF-16
+/// for a W caller, the code page's for an A one; the characters written.
+pub(super) fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u16], wide: bool) -> u32 {
+    if va == 0 || capacity == 0 {
+        return 0;
+    }
+    if wide {
+        let count = value.len().min(capacity as usize - 1);
+        unicode::write_wide(memory, va, &value[..count], true);
+        count as u32
+    } else {
+        let mut bytes = unicode::wide_to_ansi(value);
+        bytes.truncate(capacity as usize - 1);
+        let count = bytes.len();
+        bytes.push(0);
+        let _ = memory.write_bytes(va, &bytes);
+        count as u32
+    }
+}
+
+/// Tell the parent about a list view event (WM_NOTIFY with NMLISTVIEW).
+pub(super) fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, new_state: u32, old_state: u32) {
+    notify_list(ctx, memory, hwnd, code, item, 0, new_state, old_state);
+}
+
+/// NM_CLICK, NM_DBLCLK, NM_RCLICK (an NMITEMACTIVATE), LVN_BEGINDRAG
+/// and LVN_BEGINRDRAG (an NMLISTVIEW) of item `item` (-1: none) at
+/// client point `at` (ptAction); the parent's answer.
+pub(super) fn notify_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, at: (i32, i32)) -> u32 {
+    // A click's iSubItem is the column under it (`click_subitem`).
+    let sub = if matches!(code, NM_CLICK | NM_DBLCLK | crate::win32::header::NM_RCLICK) {
+        let column = (view_of(ctx, hwnd) == LVS_REPORT).then(|| {
+            let columns = with_list(ctx, hwnd, |list| list.columns.clone());
+            report_layout(ctx, hwnd, &columns).column_at(at.0)
+        });
+        click_subitem(column)
+    } else {
+        0
+    };
+    notify_list_at(ctx, memory, hwnd, code, item, sub as u32, 0, 0, at)
+}
+
+/// NM_CLICK's iSubItem (NM_DBLCLK's and NM_RCLICK's too): in report
+/// view (`column`: the column at the click's x, if any) the column
+/// clicked, whether or not an item is under the click, and -1 past the
+/// last column; 0 in the other views. Windows (#844: Server 2022 and
+/// 2025, the MIRROR guest's run 50333635996), of a list with columns 60
+/// and 80 wide: on an item's label 0, 0; on its row in the second
+/// column -1, 1; below the rows there -1, 1 and in the first column
+/// -1, 0; on its row past the columns -1, -1.
+pub(super) fn click_subitem(column: Option<Option<usize>>) -> i32 {
+    match column {
+        Some(Some(column)) => column as i32,
+        Some(None) => -1,
+        None => 0,
+    }
+}
+
+/// What a press in the list is on.
+pub(super) enum Pressed {
+    Item(usize),
+    Nothing,
+    /// The report view's scroll bar, which stepped or paged.
+    Scrolled,
+}
+
+/// The item under client point (x, y) pressed; in report view the
+/// scroll bar's arrows step and its track pages.
+pub(super) fn pressed_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32) -> Pressed {
+    let view = view_of(ctx, hwnd);
+    if view != LVS_REPORT {
+        return icon_item_at(ctx, memory, hwnd, view, x, y).map_or(Pressed::Nothing, Pressed::Item);
+    }
+    let header = header_height(ctx, hwnd);
+    let row_height = row_height(ctx, hwnd);
+    let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
+    if y < header {
+        return Pressed::Scrolled;
+    }
+    let index = top + ((y - header) / row_height) as usize;
+    if index >= total {
+        return Pressed::Nothing;
+    }
+    // Without LVS_EX_FULLROWSELECT (or LVS_OWNERDRAWFIXED) only the
+    // item's checkbox, image and label's text are it: a press right of
+    // the label or in another column is on no item (Wine's
+    // LISTVIEW_HitTest with `select`, #776).
+    if full_row(ctx, hwnd) || hit_test(ctx, memory, hwnd, x, y, false).0 == index as i32 { Pressed::Item(index) } else { Pressed::Nothing }
+}
+
+/// Whether a report view's whole row is its item, for pressing and hit
+/// tests: LVS_EX_FULLROWSELECT or LVS_OWNERDRAWFIXED (Wine's
+/// `is_fullrow`).
+pub(super) fn full_row(ctx: &ApiContext, hwnd: u32) -> bool {
+    let owner_draw = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDRAWFIXED != 0);
+    owner_draw || with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_FULLROWSELECT != 0)
+}
+
+/// WM_NOTIFY with an NMLISTVIEW of item `item` (-1: none) and subitem
+/// `sub` (LVN_COLUMNCLICK's column), in the process's layout; the
+/// parent's answer.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn notify_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32) -> u32 {
+    notify_list_at(ctx, memory, hwnd, code, item, sub, new_state, old_state, (0, 0))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn notify_list_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, sub: u32, new_state: u32, old_state: u32, at: (i32, i32)) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) => (window.parent, window.id),
+        None => return 0,
+    };
+    if parent == 0 {
+        return 0;
+    }
+    let lparam = if item < 0 { 0 } else { with_list(ctx, hwnd, |list| list.items.get(item as usize).map(|i| i.lparam).unwrap_or(0)) };
+    let x64 = memory.ptr_size() == 8;
+    let size = crate::win32::x64::NMLISTVIEW.size(x64);
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
+    let changed = if code == LVN_ITEMCHANGED { 8 } else { 0 };
+    for (index, value) in [(0, hwnd), (1, id), (2, code), (4, item as u32), (5, sub), (6, new_state), (7, old_state), (8, changed), (9, at.0 as u32), (10, at.1 as u32), (11, lparam)] {
+        view.set(memory, index, value);
+    }
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// Send LVN_KEYDOWN (NMLVKEYDOWN: NMHDR, WORD wVKey, UINT flags).
+pub(super) fn list_key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let x64 = memory.ptr_size() == 8;
+    let header = crate::win32::x64::NMHDR.size(x64);
+    let block = ctx.shared.borrow_mut().heap.alloc(header + 8).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (header + 8) as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, LVN_KEYDOWN].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let _ = memory.write_bytes(block + header, &(key as u16).to_le_bytes());
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+}
+
+/// Change rows' state bits, notifying the parent of each row that
+/// changed, in order: (row, state, mask).
+pub(super) fn set_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wanted: &[(usize, u32, u32)]) {
+    let changes = with_list(ctx, hwnd, |list| {
+        let mut changes = Vec::new();
+        for &(index, state, mask) in wanted {
+            if let Some(old) = list.items.state(index) {
+                let new = (old & !mask) | (state & mask);
+                if new != old {
+                    list.items.set_state(index, new);
+                    changes.push((index, new, old));
+                }
+            }
+        }
+        changes
+    });
+    for (index, new, old) in changes {
+        list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, index as i32, new, old);
+    }
+    invalidate_control(ctx, hwnd);
+}
+
+/// The rows other than `keep` with any of the `bits`, those bits cleared
+/// (a virtual list's selection is in ranges: `clear_selection`).
+fn others_cleared(list: &ListView, keep: impl Fn(usize) -> bool, bits: u32) -> Vec<(usize, u32, u32)> {
+    let bits = if list.items.is_virtual() { bits & !LVIS_SELECTED } else { bits };
+    list.items.states().into_iter().filter(|&(i, s)| !keep(i) && s & bits != 0).map(|(i, _)| (i, 0, bits)).collect()
+}
+
+pub(super) fn single_selection(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SINGLESEL != 0)
+}
+
+/// The selection taken from the rows but `keep`. A virtual list's goes
+/// whole, `keep` included, in one LVN_ITEMCHANGED of row -1 (none when
+/// nothing was selected), as Windows' (Wine's test_ownerdata_multiselect,
+/// #765); another list's row by row.
+fn clear_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, keep: impl Fn(usize) -> bool) {
+    let cleared = with_list(ctx, hwnd, |list| match list.items.selection_mut() {
+        Some((selected, _)) => {
+            let any = !selected.is_empty();
+            selected.clear();
+            Some(any)
+        }
+        None => None,
+    });
+    match cleared {
+        Some(true) => {
+            list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, 0, LVIS_SELECTED);
+            invalidate_control(ctx, hwnd);
+        }
+        Some(false) => {}
+        None => {
+            let wanted = with_list(ctx, hwnd, |list| others_cleared(list, keep, LVIS_SELECTED));
+            set_states(ctx, memory, hwnd, &wanted);
+        }
+    }
+}
+
+/// Change an item's state bits (LVM_SETITEMSTATE's), notifying the
+/// parent. Only that item changes, as on Windows (#744): selecting it
+/// adds it to the selection, but for an LVS_SINGLESEL list's; focusing it
+/// takes the focus from the item that had it (one item has the focus),
+/// and the first item focused is the selection mark when there is none.
+pub(super) fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
+    let single = single_selection(ctx, hwnd);
+    let Some(virtual_list) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| list.items.is_virtual())) else { return };
+    let set = state & mask;
+    let clear = (if set & LVIS_SELECTED != 0 && single { LVIS_SELECTED } else { 0 }) | (set & LVIS_FOCUSED);
+    // A virtual list's selection goes whole (#765).
+    if clear & LVIS_SELECTED != 0 && virtual_list {
+        clear_selection(ctx, memory, hwnd, |i| i == index);
+    }
+    let wanted = with_list(ctx, hwnd, |list| {
+        if set & LVIS_FOCUSED != 0 && list.mark.is_none() && list.items.next(0, LVIS_FOCUSED).is_none() {
+            list.mark = Some(index);
+        }
+        let mut wanted = if clear != 0 { others_cleared(list, |i| i == index, clear) } else { Vec::new() };
+        wanted.push((index, state, mask));
+        wanted
+    });
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// Item `index` selected and focused alone, the selection mark (a click,
+/// an arrow key without Shift or Ctrl).
+pub(super) fn set_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
+    if with_list(ctx, hwnd, |list| list.items.state(index).is_none()) {
+        return;
+    }
+    let virtual_list = with_list(ctx, hwnd, |list| list.items.is_virtual());
+    if virtual_list {
+        clear_selection(ctx, memory, hwnd, |i| i == index);
+    }
+    let wanted = with_list(ctx, hwnd, |list| {
+        list.mark = Some(index);
+        let mut wanted = others_cleared(list, |i| i == index, LVIS_SELECTED | LVIS_FOCUSED);
+        wanted.push((index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED));
+        wanted
+    });
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// Every item deselected (a click on no item).
+pub(super) fn deselect_all(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    clear_selection(ctx, memory, hwnd, |_| false);
+}
+
+/// LVN_ODSTATECHANGED (NMLVODSTATECHANGE: NMHDR, iFrom, iTo, uNewState,
+/// uOldState): a virtual list's rows `from` to `to` changed state (#765).
+fn notify_od_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (from, to): (usize, usize), new_state: u32, old_state: u32) {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let header = crate::win32::x64::NMHDR.size(memory.ptr_size() == 8);
+    let block = ctx.shared.borrow_mut().heap.alloc(header + 16).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; (header + 16) as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, LVN_ODSTATECHANGED].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    for (at, value) in [(0, from as u32), (4, to as u32), (8, new_state), (12, old_state)] {
+        let _ = memory.write_u32(block + header + at, value);
+    }
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+}
+
+/// A plain NMHDR notification (LVN_MARQUEEBEGIN); the parent's answer.
+pub(super) fn notify_hdr(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return 0,
+    };
+    let size = crate::win32::x64::NMHDR.size(memory.ptr_size() == 8);
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let nmhdr = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
+    for (field, value) in [hwnd, id, code].into_iter().enumerate() {
+        nmhdr.set(memory, field, value);
+    }
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// Rows `runs` (half-open ranges, in order) selected. A virtual list
+/// keeps them as ranges and tells its parent once, LVN_ODSTATECHANGED
+/// from the first row to the last, as Windows does for more than one row
+/// (one row: LVN_ITEMCHANGED, #765); another list row by row.
+fn select_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, runs: &[(usize, usize)]) {
+    let (Some(&(first, _)), Some(&(_, end))) = (runs.first(), runs.last()) else { return };
+    let virtual_list = with_list(ctx, hwnd, |list| list.items.is_virtual());
+    if virtual_list && end - first > 1 {
+        with_list(ctx, hwnd, |list| {
+            if let Some((selected, count)) = list.items.selection_mut() {
+                for &(start, stop) in runs {
+                    selected.add(start, stop.min(count));
+                }
+            }
+        });
+        notify_od_state(ctx, memory, hwnd, (first, end - 1), LVIS_SELECTED, 0);
+        invalidate_control(ctx, hwnd);
+        return;
+    }
+    let wanted: Vec<_> = runs.iter().flat_map(|&(start, stop)| start..stop).map(|i| (i, LVIS_SELECTED, LVIS_SELECTED)).collect();
+    set_states(ctx, memory, hwnd, &wanted);
+}
+
+/// The items Shift selects from the selection mark `mark` to `index`:
+/// those between them in the report and list views, and in every view of
+/// comctl32 version 6; in version 5's icon views those whose place is in
+/// the rectangle the two items' cells span (#764, Wine's
+/// LISTVIEW_SetGroupSelection). (#1058; Windows, lv1058.c, run
+/// 50529942212: in rows of two, mark 1 and Shift+End or Shift+click on
+/// the last of six selects 1 3 5 in version 5, 1 to 5 in version 6.)
+/// Half-open runs, in order.
+fn group_runs(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, mark: usize, index: usize) -> Vec<(usize, usize)> {
+    let view = view_of(ctx, hwnd);
+    let count = with_list(ctx, hwnd, |list| list.items.len());
+    let (low, high) = (mark.min(index), mark.max(index).min(count.saturating_sub(1)));
+    let version_6 = ctx.shared.borrow().uxtheme.themed;
+    if view == LVS_REPORT || view == LVS_LIST || version_6 || low > high {
+        return vec![(low, high + 1)];
+    }
+    let grid = grid_of(ctx, memory, hwnd);
+    crate::win32::listselect::rectangle_runs(grid.per_row, count, mark, index)
+}
+
+/// Shift with a click or an arrow: the items from the selection mark to
+/// `index` selected (the mark is `index` without one), the others
+/// deselected unless `add` (Ctrl too); `index` takes the focus.
+fn select_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, add: bool) {
+    let Some(mark) = with_list(ctx, hwnd, |list| list.items.state(index).map(|_| *list.mark.get_or_insert(index))) else { return };
+    let runs = group_runs(ctx, memory, hwnd, mark, index);
+    if !add {
+        clear_selection(ctx, memory, hwnd, |i| runs.iter().any(|&(s, e)| (s..e).contains(&i)));
+    }
+    select_runs(ctx, memory, hwnd, &runs);
+    set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+}
+
+/// Item `index` pressed with the left button and the keys of the
+/// message's wParam (MK_CONTROL, MK_SHIFT), as Windows' list selects
+/// (#743): Ctrl toggles it, Shift selects the range from the selection
+/// mark, both add that range; without them it is selected alone, unless
+/// it is selected already: then the selection stays until the button is
+/// let go without a drag (true), so all of it can be dragged. An
+/// LVS_SINGLESEL list selects the one item.
+pub(super) fn click_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, keys: u32) -> bool {
+    let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+    let (ctrl, shift) = (keys & MK_CONTROL != 0, keys & MK_SHIFT != 0);
+    if single_selection(ctx, hwnd) || !(ctrl || shift) {
+        if selected {
+            set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+            return !single_selection(ctx, hwnd);
+        }
+        set_selection(ctx, memory, hwnd, index);
+    } else if ctrl && shift {
+        select_range(ctx, memory, hwnd, index, true);
+    } else if ctrl {
+        set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED } | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        with_list(ctx, hwnd, |list| list.mark = Some(index));
+    } else {
+        select_range(ctx, memory, hwnd, index, false);
+    }
+    false
+}
+
+/// A key moved to item `index` (Space: on it), as Windows' list selects
+/// (#743): alone without Shift or Ctrl (and in an LVS_SINGLESEL list);
+/// Shift selects the range from the selection mark; Ctrl moves only the
+/// focus, and Ctrl+Space toggles the item.
+pub(super) fn key_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, space: bool) {
+    let (shift, ctrl) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.keys[0x10] & 0x80 != 0, shared.gui.keys[0x11] & 0x80 != 0)
+    };
+    if single_selection(ctx, hwnd) || !(shift || ctrl) {
+        set_selection(ctx, memory, hwnd, index);
+    } else if shift {
+        select_range(ctx, memory, hwnd, index, false);
+    } else {
+        if space {
+            let selected = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0) & LVIS_SELECTED != 0);
+            set_state(ctx, memory, hwnd, index, if selected { 0 } else { LVIS_SELECTED }, LVIS_SELECTED);
+            if !selected {
+                with_list(ctx, hwnd, |list| list.mark = Some(index));
+            }
+        }
+        set_state(ctx, memory, hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
+    }
+    ensure_visible(ctx, hwnd, index);
+}
+
+/// LVM_SETITEMSTATE of every row (-1) of a virtual list, as Windows'
+/// (Wine's test_ownerdata): selecting them all keeps one range of all
+/// the rows (#765); clearing a state clears it from the rows that have
+/// it. The parent hears of it once, of row -1 (uNewState the state set,
+/// uOldState LVIS_SELECTED when a deselection took some, LVIS_FOCUSED
+/// when the focus went); deselecting with nothing selected is TRUE and
+/// silent. The focus on every row, or a selection of every row of an
+/// LVS_SINGLESEL list, is FALSE; other states on every row too, as a
+/// virtual list keeps them only for the rows that have one.
+pub(super) fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, state: u32, mask: u32) -> u32 {
+    let set = state & mask;
+    if set & LVIS_FOCUSED != 0 || (set & LVIS_SELECTED != 0 && single_selection(ctx, hwnd)) || set & !LVIS_SELECTED != 0 {
+        return 0;
+    }
+    let (old, notify) = with_list(ctx, hwnd, |list| {
+        let had_selection = list.items.selected_count() > 0;
+        let mut old = 0;
+        for (i, s) in list.items.states() {
+            let rest = s & !LVIS_SELECTED & mask;
+            old |= rest;
+            if rest != 0 {
+                let selected = s & LVIS_SELECTED;
+                list.items.set_state(i, (s & !mask) | selected);
+            }
+        }
+        if let Some((selected, count)) = list.items.selection_mut() {
+            if mask & LVIS_SELECTED != 0 {
+                if set & LVIS_SELECTED != 0 {
+                    selected.clear();
+                    selected.add(0, count);
+                } else {
+                    selected.clear();
+                    if had_selection {
+                        old |= LVIS_SELECTED;
+                    }
+                }
+            }
+        }
+        (old, set != 0 || old != 0)
+    });
+    if notify {
+        list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, set, old);
+    }
+    invalidate_control(ctx, hwnd);
+    1
+}
+
+pub(super) fn invalidate_control(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    user::invalidate(&mut shared.gui, hwnd, None, true, false);
+    shared.gui.mark_dirty();
+}
+
+pub(super) fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    ctx.shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .map(|window| {
+            let (l, t, r, b) = user::nc_insets(window);
+            (window.width - l - r, window.height - t - b)
+        })
+        .unwrap_or((0, 0))
+}
