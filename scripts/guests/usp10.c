@@ -89,7 +89,7 @@
  *
  * A program to run by hand (`otw-vm --run`) and on Windows. OTW's tests
  * hold its strings, tables and Windows' answers without it: the
- * usp_guest_* tests of crates/otw-win32-dwrite/src/win32/usp10/gdi_tests.rs
+ * usp_guest_* tests of crates/otw-win32-dwrite/src/win32/usp10/usp_guest_tests.rs
  * and, check by check, the other tests there and in tests.rs,
  * state_tests.rs and opentype_tests.rs beside it.
  */

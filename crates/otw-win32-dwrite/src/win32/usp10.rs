@@ -909,3 +909,9 @@ mod bidi60_tests;
 mod state60_tests;
 #[cfg(test)]
 mod gdi_tests;
+#[cfg(test)]
+mod gdi_support;
+#[cfg(test)]
+mod usp_guest_tests;
+#[cfg(test)]
+mod edit_tests;
