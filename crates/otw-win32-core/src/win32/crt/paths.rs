@@ -1,0 +1,805 @@
+//! Guest paths: their text (code page or UTF-8), their host paths through the caller's token, the 32-bit redirector, full path names and the change notes.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── A path's text ────────────────────────────────────────────────────────
+//
+// Inside OTW a guest path is UTF-8 (`translate` reads it so). A program's
+// A function takes and gives its paths in the ANSI code page, as on
+// Windows: "café" is 0x63 0x61 0x66 0xE9, and a name with a character the
+// code page lacks reaches it with '?' there. Its W function takes and
+// gives any Unicode name, and reaches the A function's code (OTW's W
+// functions call their A ones) with the path in UTF-8. Which form an A
+// function has is the call's: the program's own call (`SystemCalls::call`)
+// is in the code page, a call of OTW's own code (`dispatch_with_memory`:
+// a W function's, the shell's) in UTF-8 (#706).
+
+/// Which form the paths of a thread's current call are in, while it lasts
+/// (the form before it comes back when it is dropped).
+pub struct PathText<'a> {
+    ctx: &'a ApiContext,
+    thread: u32,
+    was_utf8: bool,
+    utf8: bool,
+}
+
+impl<'a> PathText<'a> {
+    /// OTW's own call: paths in UTF-8.
+    pub fn utf8(ctx: &'a ApiContext, thread: u32) -> Self {
+        Self::set(ctx, thread, true)
+    }
+
+    /// The program's call: paths in the code page.
+    pub fn code_page(ctx: &'a ApiContext, thread: u32) -> Self {
+        Self::set(ctx, thread, false)
+    }
+
+    pub(super) fn set(ctx: &'a ApiContext, thread: u32, utf8: bool) -> Self {
+        let was_utf8 = mark_utf8(ctx, thread, utf8);
+        Self { ctx, thread, was_utf8, utf8 }
+    }
+}
+
+impl Drop for PathText<'_> {
+    fn drop(&mut self) {
+        if self.was_utf8 != self.utf8 {
+            mark_utf8(self.ctx, self.thread, self.was_utf8);
+        }
+    }
+}
+
+/// Mark `thread`'s paths UTF-8 or not; whether they were.
+fn mark_utf8(ctx: &ApiContext, thread: u32, utf8: bool) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let list = &mut shared.utf8_paths;
+    let at = list.iter().position(|&t| t == thread);
+    match (at, utf8) {
+        (Some(_), true) | (None, false) => {}
+        (None, true) => list.push(thread),
+        (Some(at), false) => {
+            list.swap_remove(at);
+        }
+    }
+    at.is_some()
+}
+
+/// Whether the current call of the thread `memory` runs takes its paths
+/// in UTF-8 (OTW's own call) rather than in the code page.
+pub fn paths_utf8(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    let thread = memory.current_thread();
+    ctx.shared.borrow().utf8_paths.contains(&thread)
+}
+
+/// A path an A function was given, as OTW's paths are (UTF-8): from the
+/// code page for the program's call.
+pub fn path_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.is_ascii() || paths_utf8(ctx, memory) {
+        bytes
+    } else {
+        ansi_path(&bytes)
+    }
+}
+
+/// Code-page bytes as a UTF-8 path.
+pub fn ansi_path(bytes: &[u8]) -> Vec<u8> {
+    crate::win32::unicode::ansi_to_string(bytes).into_bytes()
+}
+
+/// The NUL-terminated path an A function was given at `va` ([`path_in`]).
+pub fn read_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
+    let bytes = read_cstr(memory, va);
+    path_in(ctx, memory, bytes)
+}
+
+/// A path (UTF-8) as an A function gives it: in the code page for the
+/// program's call, a best fit or '?' for what it lacks, as Windows gives
+/// it (#707).
+pub fn path_out(ctx: &ApiContext, memory: &dyn GuestMemory, path: &[u8]) -> Vec<u8> {
+    if path.is_ascii() || paths_utf8(ctx, memory) {
+        path.to_vec()
+    } else {
+        crate::win32::unicode::string_to_cp(&String::from_utf8_lossy(path))
+    }
+}
+
+/// Text an A function was given (an environment variable's name or
+/// value, #783) as a string: from the code page for the program's call
+/// (0xE9 is é in Windows-1252), UTF-8 for OTW's own ([`path_in`]'s rule).
+pub fn text_in(ctx: &ApiContext, memory: &dyn GuestMemory, bytes: &[u8]) -> String {
+    if paths_utf8(ctx, memory) {
+        String::from_utf8_lossy(bytes).into_owned()
+    } else {
+        String::from_utf16_lossy(&crate::win32::unicode::cp_to_wide(crate::win32::unicode::ACP, bytes))
+    }
+}
+
+/// A path a W function was given (UTF-16) as OTW's paths are (UTF-8).
+pub fn wide_path(units: &[u16]) -> Vec<u8> {
+    String::from_utf16_lossy(units).into_bytes()
+}
+
+/// A path (UTF-8) as a W function gives it.
+pub fn path_wide(path: &[u8]) -> Vec<u16> {
+    String::from_utf8_lossy(path).encode_utf16().collect()
+}
+
+/// Translate a guest path to a host path. Existing components are matched
+/// case-insensitively; missing ones are kept as given.
+///
+/// Always the drive's own file, never one OTW only shows there (a font
+/// of OTW's set in the fonts folder: [`shown_path`]): what comes back
+/// may be written, renamed or deleted, and callers do (a move put off
+/// until restart, a sandbox's broker deleting for its child, attributes
+/// set through a handle: #892).
+pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
+    translate_for(guest, true).map(|(host, _)| host)
+}
+
+/// [`host_path`] for a caller that writes the file itself (`std::fs::write`
+/// and the like) and not through an open ([`open_host_with`], which
+/// refuses a file a drive only shows): on a drive that shows a host
+/// folder, a file that is still a link to the host's becomes the drive's
+/// own copy first, as [`resolve`] makes it for a write (#933).
+/// `a_host_path_is_written_only_by_the_writers_listed` holds who writes
+/// what [`host_path`] gave.
+pub fn host_path_to_write(guest: &[u8]) -> Option<PathBuf> {
+    let host = host_path(guest)?;
+    #[cfg(all(feature = "std", unix))]
+    if any_shown_drive() {
+        own_on_shown_drive(&host, true);
+    }
+    Some(host)
+}
+
+/// The host file a guest path shows, to read and never to change: the
+/// drive's own file, or where it has none a file OTW shows in its place
+/// (a font of OTW's set in C:\WINDOWS\Fonts, on a host a file of
+/// `fonts/` beside the sources).
+pub fn shown_path(guest: &[u8]) -> Option<PathBuf> {
+    translate(guest).map(|(host, _)| host)
+}
+
+/// Whether `host` is a file OTW shows on the drive without the drive
+/// holding it: one in a folder OTW's fonts are read from that is not on
+/// a drive. No guest call may change such a file (on a host it is the
+/// checkout's `fonts/`, or the host's own fonts with OTW_FONT_DIRS).
+/// Never on bare metal, where OTW's fonts are drive C:'s own files.
+pub fn shown_only(host: &std::path::Path) -> bool {
+    (crate::win32::fonts::is_in_font_dirs(host) && !(b'C'..=b'Z').filter_map(root_of).any(|root| host.starts_with(root))) || in_shown_folder(host)
+}
+
+/// Whether the guest path `guest` (absolute) shows such a file
+/// ([`shown_only`]): a font of OTW's set the drive has no file of its
+/// own for.
+pub fn shows_only(guest: &[u8]) -> bool {
+    // (Asked on every open: nothing is looked up for a path elsewhere.)
+    if in_fonts_folder(guest) {
+        return translate(guest).is_some_and(|(host, _)| shown_only(&host));
+    }
+    // A file of the host folder a drive shows, until the drive has its
+    // own copy (#894).
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    guest.len() >= 2 && guest[1] == b':' && drive_shows(guest[0]).is_some() && translate(guest).is_some_and(|(host, _)| host.exists() && in_shown_folder(&host))
+}
+
+/// Whether a guest path is a file's in C:\WINDOWS\Fonts.
+fn in_fonts_folder(guest: &[u8]) -> bool {
+    const FOLDER: &[u8] = b"C:\\WINDOWS\\FONTS\\";
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    guest.len() > FOLDER.len() && guest[..FOLDER.len()].iter().zip(FOLDER).all(|(&a, &b)| a.to_ascii_uppercase() == b || (a == b'/' && b == b'\\'))
+}
+
+/// The rights of a file handle that change the file beside its data
+/// (which `kernel32::file_access` reads): FILE_WRITE_EA,
+/// FILE_WRITE_ATTRIBUTES (SetFileTime, SetFileInformationByHandle),
+/// DELETE, WRITE_DAC, WRITE_OWNER.
+pub const CHANGING_RIGHTS: u32 = 0x10 | 0x100 | 0x1_0000 | 0x4_0000 | 0x8_0000;
+
+/// The name in a folder of `names` whose 8.3 name is `alias`
+/// (`otw_fs::filesystem::short_names`: what the file dialogs give an
+/// old-style program for a name with a space, #748).
+pub fn short_alias_of(names: &[String], alias: &str) -> Option<String> {
+    if !alias.contains('~') {
+        return None;
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let short = otw_fs::filesystem::short_names(&refs);
+    short.iter().position(|s| s.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(alias))).map(|i| names[i].clone())
+}
+
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there (any case names an entry, and its 8.3 name), else as
+/// given.
+#[cfg(feature = "std")]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    let mut path = root.to_path_buf();
+    let mut names = Vec::new();
+    for component in components {
+        let listed = || std::fs::read_dir(&path).ok().into_iter().flatten().filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned());
+        let matched = listed().find(|name| otw_fs::filesystem::same_name(name, component)).or_else(|| {
+            // (Listed again only for a name that may be an 8.3 one.)
+            component.contains('~').then(|| short_alias_of(&listed().collect::<Vec<_>>(), component)).flatten()
+        });
+        let name = matched.unwrap_or_else(|| component.to_string());
+        path.push(&name);
+        names.push(name);
+    }
+    names
+}
+
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there, else as given. The drive matches names in any case
+/// and by 8.3 alias in one walk down the path: translating a path listed
+/// every folder on it, a component at a time (each a walk from the root),
+/// on every file call, and one of the folders was IndexedDB's, with a file
+/// per record (Firefox's first run, #93).
+#[cfg(not(feature = "std"))]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    std::fs::spelled(root, components)
+}
+
+/// A guest path's host file and the path spelled as the drive stores it
+/// (`C:\Program Files\x` for `c:\progra~1\X`): what access is decided on.
+pub(super) fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
+    translate_for(guest, false)
+}
+
+/// [`translate`]; `changing`: for a call that writes the file or deletes
+/// it, which is the drive's own file, never one of OTW's set of fonts.
+/// On a host that set is `fonts/` beside the sources, shown in the fonts
+/// folder: an installer that put its own Carlito-Regular.ttf in
+/// C:\WINDOWS\Fonts (LibreOffice's, an older one whose full name is
+/// "Carlito", not "Carlito Regular") wrote over the committed file, and
+/// whatever read the set afterwards got the installer's fonts (#891).
+/// A file the program put there is the one it reads back.
+fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
+    let text = String::from_utf8_lossy(guest).replace('/', "\\");
+    // Win32 file namespace paths (\\?\C:\...) are the plain paths.
+    let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
+    // The fonts folder shows the host's fonts (see `win32::fonts`).
+    let upper = text.to_ascii_uppercase();
+    if let Some(name) = upper.strip_prefix("C:\\WINDOWS\\FONTS\\") {
+        if !changing && !name.contains('\\') && std::env::var_os("OTW_NO_HOST_FONTS").is_none() {
+            if let Some(path) = crate::win32::fonts::db().host_path(name) {
+                let own = on_drive(&text).is_some_and(|(own, _)| own != path && own.exists());
+                if !own {
+                    return Some((path, format!("C:\\WINDOWS\\FONTS\\{name}")));
+                }
+            }
+        }
+    }
+    let found = on_drive(&text);
+    // On a drive that only shows a host folder, what a caller may change
+    // is in folders of the drive's own (#894): never a file reached
+    // through a link to one of the host's folders, which deleting or
+    // making a file would change.
+    #[cfg(all(feature = "std", unix))]
+    if changing && any_shown_drive() {
+        if let Some((host, _)) = &found {
+            own_on_shown_drive(host, false);
+        }
+    }
+    found
+}
+
+/// The host file of a path on one of the drives, and the path as the
+/// drive spells it.
+pub(super) fn on_drive(text: &str) -> Option<(PathBuf, String)> {
+    let mut rest = text;
+    let mut drive = b'C';
+    if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+        drive = rest.as_bytes()[0];
+        rest = &rest[2..];
+    }
+    let root = root_of(drive)?;
+    let _ = std::fs::create_dir_all(&root);
+    // `..` goes up (not above the drive's root), then the names are
+    // looked up as the drive spells them.
+    let mut parts: Vec<&str> = Vec::new();
+    for component in rest.split('\\').filter(|c| !c.is_empty() && *c != ".") {
+        if component == ".." {
+            parts.pop();
+        } else {
+            parts.push(component);
+        }
+    }
+    let stored = stored_names(&root, &parts);
+    let mut path = root.clone();
+    for name in &stored {
+        path.push(name);
+    }
+    let guest = format!("{}:\\{}", drive.to_ascii_uppercase() as char, stored.join("\\"));
+    Some((path, guest))
+}
+
+/// The host file behind a guest path for `op`, as the process's token
+/// allows (`security::access`): `Err(5)` (ERROR_ACCESS_DENIED) when it may
+/// not, `Err(3)` off the drives. Every file API comes through here (or
+/// [`host_path_in`] for reading), so a program cannot get around it.
+/// Redirected to the user's virtual store (an old program writing to
+/// `C:\WINDOWS`), the store's file comes back, its folder made — and for
+/// a write to a file only the original has, a copy of the original first,
+/// so the program changes its own copy of what was there.
+pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx);
+    // (Matching each component lists its folder: disk work.)
+    crate::win32::slow::io(ctx, || paths.resolve(guest, op))
+}
+
+/// [`resolve`] past the file system redirector: the path as it is, for a
+/// 32-bit process too (Windows Installer, a 64-bit service on Windows;
+/// the loader's search by name, which takes only DLLs of the process's
+/// kind wherever it finds them).
+pub fn resolve_unredirected(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx).unredirected();
+    crate::win32::slow::io(ctx, || paths.resolve(guest, op))
+}
+
+/// What turning a process's guest paths into host files needs from the
+/// process — who it acts as and its current directory — taken out of it,
+/// so that the disk work can be done without the process's lock (`slow`).
+#[derive(Clone, Debug)]
+pub struct Paths {
+    token: Token,
+    current_dir: Vec<u8>,
+    /// A 32-bit process: it reads a system file from the other of its
+    /// system folders when its own lacks it ([`other_system_folder`]).
+    x86: bool,
+    /// A thread of a 32-bit process under WOW64 (one told it runs on
+    /// 64-bit Windows) with the file system redirector on
+    /// ([`wow64_path`]). A Windows 95 program has none: it is told its
+    /// system folder is `SYSTEM`, and knows nothing of `System32`.
+    redirect: bool,
+}
+
+impl Paths {
+    pub fn of(ctx: &ApiContext) -> Self {
+        let token = crate::win32::security::handles::effective(ctx);
+        let shared = ctx.shared.borrow();
+        let x86 = !shared.x64;
+        let redirect = x86 && shared.needs_nt && !shared.fs_redirection_off.contains(&shared.current_thread);
+        Self { token, current_dir: shared.current_dir.clone(), x86, redirect }
+    }
+
+    /// The token the paths are checked for.
+    pub fn token(&self) -> &Token {
+        &self.token
+    }
+
+    /// The paths as they are, with no file system redirector (Windows
+    /// Installer's, which is a 64-bit service on Windows).
+    pub fn unredirected(mut self) -> Self {
+        self.x86 = false;
+        self.redirect = false;
+        self
+    }
+
+    /// [`absolute`] against the process's current directory, as the
+    /// process's file system redirector shows it ([`wow64_path`]).
+    pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
+        let path = absolute_in(&self.current_dir, guest);
+        if self.redirect { wow64_path(&path).unwrap_or(path) } else { path }
+    }
+
+    /// [`resolve`].
+    pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        let path = self.absolute(guest);
+        let host = resolve_as(&self.token, &path, op);
+        self.or_other_system_folder(&path, op, host, |path| resolve_as(&self.token, path, op))
+    }
+
+    /// [`resolve_existing`].
+    pub fn resolve_existing(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        let path = self.absolute(guest);
+        let host = resolve_checked(&self.token, &path, op, true);
+        self.or_other_system_folder(&path, op, host, |path| resolve_checked(&self.token, path, op, true))
+    }
+
+    /// A 32-bit process reading a file in one of its system folders that
+    /// is only in the other: a drive's 32-bit system files from before
+    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]).
+    fn or_other_system_folder(
+        &self,
+        path: &[u8],
+        op: FileOp,
+        host: Result<PathBuf, u32>,
+        again: impl FnOnce(&[u8]) -> Result<PathBuf, u32>,
+    ) -> Result<PathBuf, u32> {
+        if !self.x86 || op != FileOp::Read {
+            return host;
+        }
+        let Some(other) = other_system_folder(path) else {
+            return host;
+        };
+        let missing = match &host {
+            Ok(found) => !found.exists(),
+            Err(code) => *code == 2 || *code == 3,
+        };
+        if !missing {
+            return host;
+        }
+        match again(&other) {
+            Ok(other) if other.is_file() && !is_64_bit_image(&other) => Ok(other),
+            _ => host,
+        }
+    }
+}
+
+/// 64-bit Windows' system folder for 32-bit programs.
+pub const SYSWOW64: &str = "C:\\WINDOWS\\SysWOW64";
+
+/// The folders under `System32` that 64-bit Windows does not redirect for
+/// 32-bit programs.
+const NOT_REDIRECTED: [&str; 5] = ["catroot", "catroot2", "drivers\\etc", "logfiles", "spool"];
+
+/// What a 32-bit program's path names under 64-bit Windows' file system
+/// redirector, when it is not the path itself: `C:\WINDOWS\System32\...`
+/// is `C:\WINDOWS\SysWOW64\...` (but for a few folders, [`NOT_REDIRECTED`]),
+/// and `C:\WINDOWS\Sysnative\...` the 64-bit system folder, OTW's
+/// `C:\WINDOWS\SYSTEM`. `path` is absolute.
+pub fn wow64_path(path: &[u8]) -> Option<Vec<u8>> {
+    let under = |folder: &[u8]| -> Option<&[u8]> {
+        let head = path.get(..folder.len())?;
+        if !head.eq_ignore_ascii_case(folder) {
+            return None;
+        }
+        let rest = &path[folder.len()..];
+        (rest.is_empty() || rest[0] == b'\\' || rest[0] == b'/').then_some(rest)
+    };
+    if let Some(rest) = under(b"C:\\WINDOWS\\System32") {
+        let inner = String::from_utf8_lossy(rest).replace('/', "\\");
+        let inner = inner.trim_start_matches('\\');
+        let exempt = NOT_REDIRECTED.iter().any(|folder| {
+            inner.len() >= folder.len()
+                && inner[..folder.len()].eq_ignore_ascii_case(folder)
+                && inner[folder.len()..].chars().next().is_none_or(|c| c == '\\')
+        });
+        return (!exempt).then(|| [SYSWOW64.as_bytes(), rest].concat());
+    }
+    under(b"C:\\WINDOWS\\Sysnative").map(|rest| [b"C:\\WINDOWS\\SYSTEM".as_slice(), rest].concat())
+}
+
+/// The same file in the other of a 32-bit program's system folders:
+/// `SysWOW64`'s in `SYSTEM` and the other way round. A drive's 32-bit
+/// system files from before OTW had SysWOW64 are in `SYSTEM`, which a
+/// Windows 95 program still has as its system folder.
+pub fn other_system_folder(path: &[u8]) -> Option<Vec<u8>> {
+    const SYSTEM: &[u8] = b"C:\\WINDOWS\\SYSTEM\\";
+    const WOW64: &[u8] = b"C:\\WINDOWS\\SysWOW64\\";
+    for (from, to) in [(WOW64, SYSTEM), (SYSTEM, WOW64)] {
+        if !path.get(..from.len()).is_some_and(|head| head.eq_ignore_ascii_case(from)) {
+            continue;
+        }
+        // A file in the folder itself, not further down.
+        let name = &path[from.len()..];
+        if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+            return None;
+        }
+        return Some([to, name].concat());
+    }
+    None
+}
+
+/// A file in the 64-bit `System32` as it may be in `SYSTEM`, OTW's
+/// 64-bit system folder, where its built-in programs' files are.
+pub fn system32_in_system(path: &[u8]) -> Option<Vec<u8>> {
+    const SYSTEM32: &[u8] = b"C:\\WINDOWS\\SYSTEM32\\";
+    if !path.get(..SYSTEM32.len()).is_some_and(|head| head.eq_ignore_ascii_case(SYSTEM32)) {
+        return None;
+    }
+    let name = &path[SYSTEM32.len()..];
+    if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+        return None;
+    }
+    Some([b"C:\\WINDOWS\\SYSTEM\\".as_slice(), name].concat())
+}
+
+/// Whether a file is a 64-bit (PE32+) image: not one a 32-bit program
+/// finds in place of its own.
+fn is_64_bit_image(host: &std::path::Path) -> bool {
+    let Ok(bytes) = std::fs::read(host) else { return false };
+    let Some(pe) = bytes.get(0x3C..0x40).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else { return false };
+    bytes.get(pe..pe + 4) == Some(b"PE\0\0".as_slice()) && bytes.get(pe + 24..pe + 26) == Some([0x0B, 0x02].as_slice())
+}
+
+/// [`resolve`] for a call that only works on a file that is there (open
+/// an existing file for writing, change its attributes): a file that is
+/// not there is `ERROR_FILE_NOT_FOUND` even where the process could not
+/// write (#162).
+pub fn resolve_existing(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx);
+    crate::win32::slow::io(ctx, || paths.resolve_existing(guest, op))
+}
+
+/// [`resolve`] for a full guest path, as `token` (the shell acting for
+/// its user, a program being loaded).
+pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    resolve_checked(token, guest, op, false)
+}
+
+/// What Windows answers for a denied `op` on `host` before it checks the
+/// caller's rights (#162): it looks the name up first. A folder on the way
+/// that is not there is `ERROR_PATH_NOT_FOUND`; a file that is not there
+/// is `ERROR_FILE_NOT_FOUND` for what needs the file (reading, listing,
+/// deleting, being renamed, or `existing`: opening it for writing); a
+/// folder that is there is `ERROR_ALREADY_EXISTS` for making it. `None`:
+/// the denial stands (making a new file, writing one that is there).
+pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Option<u32> {
+    let there = host.exists();
+    if !there && !host.parent().is_some_and(|parent| parent.is_dir()) {
+        return Some(3); // ERROR_PATH_NOT_FOUND
+    }
+    match op {
+        FileOp::Read | FileOp::List | FileOp::Delete if !there => Some(2), // ERROR_FILE_NOT_FOUND
+        FileOp::Write if existing && !there => Some(2),
+        FileOp::CreateFolder if there => Some(183), // ERROR_ALREADY_EXISTS
+        _ => None,
+    }
+}
+
+pub(super) fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
+    use crate::win32::security::object_acl;
+    // (Anything but reading and listing: making a folder too.)
+    let (host, stored) = translate_for(guest, !matches!(op, FileOp::Read | FileOp::List)).ok_or(3u32)?;
+    // A font of OTW's set the program opens to write: its own copy on
+    // the drive (#891).
+    let font = if op == FileOp::Write && !host.exists() { translate(guest).map(|(font, _)| font).filter(|font| *font != host && font.is_file()) } else { None };
+    let making = matches!(op, FileOp::Write | FileOp::CreateFolder) && !existing && !host.exists();
+    // Making one that is not there: what was kept for an old one of that
+    // name (a DACL, a label, an owner) is gone with it (#530).
+    if matches!(op, FileOp::Write | FileOp::CreateFolder) && object_acl::any_file_security() && !host.exists() {
+        if let Some(object) = object_acl::file(&stored) {
+            object_acl::forget_tree(&object);
+        }
+    }
+    let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
+    match access::file(token, op, &stored, &exists) {
+        Decision::Allow => {
+            // Made in C:\ProgramData: its creator's to change (#537).
+            if making && access::records_creator(&stored) {
+                if let Some(object) = object_acl::file(&stored) {
+                    object_acl::set_owner(object, object_acl::default_owner(token));
+                }
+            }
+            if let Some(font) = font {
+                if let Some(parent) = host.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::copy(font, &host);
+            }
+            // On a drive that only shows a host folder: what the call
+            // changes is the drive's own first (#894).
+            #[cfg(all(feature = "std", unix))]
+            if op == FileOp::Write && any_shown_drive() {
+                // (Not a copy of a file the caller replaces whole, #933.)
+                own_on_shown_drive(&host, !REPLACING.with(std::cell::Cell::get));
+            }
+            Ok(host)
+        }
+        Decision::Deny => {
+            if let Some(code) = lookup_error(&host, op, existing) {
+                return Err(code);
+            }
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!("[access] {} denied {op:?} {stored}", token.user.name);
+            }
+            Err(access::ACCESS_DENIED)
+        }
+        Decision::Redirect(store) => {
+            let target = host_path(store.as_bytes()).ok_or(3u32)?;
+            if matches!(op, FileOp::Write | FileOp::CreateFolder) {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let original = font.as_ref().unwrap_or(&host);
+                if !target.exists() && original.is_file() {
+                    let _ = std::fs::copy(original, &target);
+                }
+            }
+            Ok(target)
+        }
+    }
+}
+
+/// A guest path made absolute against the process's current directory
+/// (`C:\` unless SetCurrentDirectory changed it).
+pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
+    let current = ctx.shared.borrow().current_dir.clone();
+    absolute_in(&current, guest)
+}
+
+/// Whether a path is a UNC path (`\\server\...`, `//server/...`), not a
+/// device's (`\\.\`, `\\?\`).
+pub fn is_unc(path: &[u8]) -> bool {
+    let slash = |b: u8| b == b'\\' || b == b'/';
+    path.len() > 2 && slash(path[0]) && slash(path[1]) && !(matches!(path[2], b'.' | b'?') && path.get(3).is_none_or(|&b| slash(b)))
+}
+
+/// A UNC path's `\\server\share`.
+fn unc_root(path: &[u8]) -> Vec<u8> {
+    let parts: Vec<&[u8]> = path[2..].split(|&b| b == b'\\' || b == b'/').take(2).collect();
+    [b"\\\\".as_slice(), &parts.join(&b'\\')].concat()
+}
+
+/// [`absolute`] against `current` (a current directory).
+pub fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+    // A network path (#479): `\\?\UNC\server\share` is `\\server\share`.
+    if let Some(rest) = guest.strip_prefix(b"\\\\?\\UNC\\") {
+        return [b"\\\\".as_slice(), rest].concat();
+    }
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    let has_drive = guest.len() >= 2 && guest[1] == b':';
+    if has_drive || is_unc(guest) {
+        return guest.to_vec();
+    }
+    if guest.first().is_some_and(|b| *b == b'\\' || *b == b'/') {
+        // The root of the current drive (of the current share, #479).
+        if is_unc(current) {
+            return [unc_root(current).as_slice(), guest].concat();
+        }
+        let drive = if current.len() >= 2 && current[1] == b':' { current[..2].to_vec() } else { b"C:".to_vec() };
+        return [drive.as_slice(), guest].concat();
+    }
+    let mut path = current.to_vec();
+    if !path.ends_with(b"\\") {
+        path.push(b'\\');
+    }
+    path.extend_from_slice(guest);
+    path
+}
+
+/// GetFullPathName: `path` made absolute against `current_dir` with `.`
+/// and `..` resolved, as Windows does it. Device and file namespace paths
+/// (`\\?\C:\...`, `\\.\PIPE\...`) come back as they are: SQLite opens
+/// Firefox's `\\?\` paths through GetFullPathNameW, and `C:` put before
+/// one named a file that is not there.
+pub fn full_path_name(current_dir: &[u8], path: &[u8]) -> Vec<u8> {
+    if path.starts_with(b"\\\\?\\") || path.starts_with(b"\\\\.\\") {
+        return path.to_vec();
+    }
+    // Relative to a current directory on a share (#479).
+    let has_drive = path.len() >= 2 && path[1] == b':';
+    if is_unc(current_dir) && !is_unc(path) && !has_drive {
+        return full_path_name(b"C:\\", &absolute_in(current_dir, path));
+    }
+    let path: Vec<u8> = path.iter().map(|&b| if b == b'/' { b'\\' } else { b }).collect();
+    let drive = if current_dir.len() >= 2 && current_dir[1] == b':' { current_dir[..2].to_vec() } else { b"C:".to_vec() };
+    // The root that `..` may not climb above, and the rest of the path.
+    let (root, rest): (Vec<u8>, Vec<u8>) = if path.starts_with(b"\\\\") {
+        // \\server\share is the root of a UNC path.
+        let parts: Vec<&[u8]> = path[2..].splitn(3, |&b| b == b'\\').collect();
+        let share = parts.iter().take(2).copied().collect::<Vec<_>>().join(&b'\\');
+        ([b"\\\\".as_slice(), &share].concat(), parts.get(2).map(|r| r.to_vec()).unwrap_or_default())
+    } else if path.len() >= 2 && path[1] == b':' {
+        let tail = &path[2..];
+        let tail = if tail.first() == Some(&b'\\') {
+            tail.to_vec()
+        } else if current_dir.len() >= 2 && current_dir[..2].eq_ignore_ascii_case(&path[..2]) {
+            // C:name is relative to the current directory of that drive.
+            [&current_dir[2..], b"\\".as_slice(), tail].concat()
+        } else {
+            [b"\\".as_slice(), tail].concat()
+        };
+        (path[..2].to_vec(), tail)
+    } else if path.first() == Some(&b'\\') {
+        (drive, path.clone())
+    } else {
+        let dir = if current_dir.len() >= 2 && current_dir[1] == b':' { &current_dir[2..] } else { b"\\".as_slice() };
+        (drive, [dir, b"\\".as_slice(), &path].concat())
+    };
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for part in rest.split(|&b| b == b'\\') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    let mut full = root;
+    for part in &parts {
+        full.push(b'\\');
+        full.extend_from_slice(part);
+    }
+    // A path that names a folder keeps its closing backslash (and a
+    // drive's root is `C:\`).
+    if (parts.is_empty() || path.ends_with(b"\\")) && !full.ends_with(b"\\") {
+        full.push(b'\\');
+    }
+    full
+}
+
+/// A virtualized process's virtual-store copy of a folder, when it has
+/// one: its contents show as part of the folder (FindFirstFile).
+pub fn virtual_dir(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
+    let (_, stored) = translate(&absolute(ctx, guest))?;
+    let token = ctx.shared.borrow().token.clone();
+    let store = access::virtual_store_path(&token, &stored)?;
+    host_path(store.as_bytes()).filter(|p| p.is_dir())
+}
+
+/// The host file behind a guest path, to read or ask about (relative
+/// paths resolved against the current directory): [`resolve`] for
+/// [`FileOp::Read`], `None` when the process may not.
+pub fn host_path_in(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
+    match resolve(ctx, guest, FileOp::Read) {
+        Ok(path) => Some(path),
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            None
+        }
+    }
+}
+
+/// Why moving `from` to `to` failed, as Windows says it: no such file
+/// (2), no such folder to move it to (3), or access denied (5).
+pub fn move_error(from: &std::path::Path, to: &std::path::Path) -> u32 {
+    if !from.exists() {
+        2
+    } else if to.parent().is_some_and(|p| !p.is_dir()) {
+        3
+    } else {
+        5
+    }
+}
+
+/// What a host file or folder on one of the drives is to what OTW keeps
+/// for files (`object_acl`): its guest path's object. None off the drives.
+pub fn object_of_host(host: &std::path::Path) -> Option<crate::win32::security::object_acl::Object> {
+    let (letter, rest) = (b'C'..=b'Z').find_map(|letter| {
+        let root = root_of(letter)?;
+        host.strip_prefix(&root).ok().map(|rest| (letter, rest.to_path_buf()))
+    })?;
+    let mut path = format!("{}:", letter as char);
+    for component in rest.components() {
+        path.push('\\');
+        path.push_str(&component.as_os_str().to_string_lossy());
+    }
+    crate::win32::security::object_acl::file(&path)
+}
+
+/// A file or folder was moved or renamed from `from` to `to` (host
+/// files, `to` there now): what is kept for it goes with it (#536).
+/// Every move a program asks for comes here when it is done: MoveFile,
+/// MoveFileEx (and NtSetInformationFile's rename through it),
+/// SHFileOperation, the CRT's rename, the moves pending until a restart.
+pub fn note_moved(from: &std::path::Path, to: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let (Some(from), Some(target)) = (object_of_host(from), object_of_host(to)) {
+        object_acl::moved(&from, &target, to.is_dir());
+    }
+}
+
+/// A file or folder (and what was in it) was deleted: what is kept for it
+/// is forgotten (#536).
+pub fn note_deleted(host: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let Some(object) = object_of_host(host) {
+        object_acl::forget_tree(&object);
+    }
+}
+
+/// A file or folder `token`'s process made at `host` without a descriptor
+/// of its own (a copy): it inherits what its folder hands down, and is
+/// its creator's where that matters (`object_acl::created`).
+pub fn note_made(token: &Token, host: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let Some(object) = object_of_host(host) {
+        object_acl::created(object, object_acl::default_owner(token));
+    }
+}

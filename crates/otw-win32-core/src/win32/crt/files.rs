@@ -1,0 +1,272 @@
+//! The host files behind file handles: opening, reading, writing, seeking, closing, and the NUL device.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// What `file_paths` holds for a handle to the NUL device.
+const NUL_DEVICE: &[u8] = b"\\\\.\\NUL";
+
+/// Whether a path names the NUL device: `NUL` in any folder (Windows
+/// keeps the device names everywhere), `NUL.txt`, `\\.\NUL`.
+pub fn is_null_device(path: &[u8]) -> bool {
+    let path = path.strip_suffix(b":").unwrap_or(path);
+    let name = path.rsplit(|&b| b == b'\\' || b == b'/' || b == b':').next().unwrap_or(path);
+    let stem = name.split(|&b| b == b'.').next().unwrap_or(name);
+    let stem = stem.strip_suffix(b" ").unwrap_or(stem);
+    stem.eq_ignore_ascii_case(b"nul")
+}
+
+pub fn is_null_handle(ctx: &ApiContext, handle: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    !shared.files.contains_key(&handle) && shared.file_paths.get(&handle).is_some_and(|path| path == NUL_DEVICE)
+}
+
+/// Open a host file and register it under a new guest handle. `NUL` is
+/// the device that reads as empty and takes any writes.
+pub fn open_file(
+    ctx: &ApiContext,
+    path: &[u8],
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+) -> Result<u32, u32> {
+    open_file_with(ctx, path, read, write, create, truncate, must_not_exist, false)
+}
+
+/// `open_file`, for a handle that appends if `append`: every write at the
+/// end of the file, wherever its position is (FILE_APPEND_DATA without
+/// FILE_WRITE_DATA, the C library's `_O_APPEND`, #580).
+#[allow(clippy::too_many_arguments)]
+pub fn open_file_with(
+    ctx: &ApiContext,
+    path: &[u8],
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+    append: bool,
+) -> Result<u32, u32> {
+    if is_null_device(path) {
+        return Ok(register_null_device(ctx));
+    }
+    let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
+    let paths = Paths::of(ctx);
+    // The file is read (whole, on the bare-metal kernel) without the
+    // process's lock; the handle is made with it.
+    let file = crate::win32::slow::io(ctx, || {
+        // Opening one that is there: not there is "not found" first (#162).
+        let resolve = || if create { paths.resolve(path, op) } else { paths.resolve_existing(path, op) };
+        // (Emptied as it is opened: no copy of what a drive shows, #933.)
+        let host = if truncate { replacing_whole(resolve)? } else { resolve()? };
+        if truncate && !(must_not_exist && host.exists()) {
+            replace_shown(&host);
+        }
+        open_host_with(&host, read, write, create, truncate, must_not_exist, append)
+    })?;
+    Ok(register_file(ctx, file))
+}
+
+/// Open a host file (no process state: what `open_file` does without the
+/// process's lock).
+pub fn open_host(
+    host: &std::path::Path,
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+) -> Result<std::fs::File, u32> {
+    open_host_with(host, read, write, create, truncate, must_not_exist, false)
+}
+
+/// `open_host`, appending if `append` (see `open_file_with`): the host's
+/// own append mode (O_APPEND), which every copy of the handle
+/// (`try_clone`, DuplicateHandle) shares, and which no seek changes.
+pub fn open_host_with(
+    host: &std::path::Path,
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+    append: bool,
+) -> Result<std::fs::File, u32> {
+    if must_not_exist && host.exists() {
+        return Err(80); // ERROR_FILE_EXISTS
+    }
+    // A file OTW only shows on the drive (a font of its own set) is never
+    // opened to write, whatever path led here (#892): `resolve` gives a
+    // write the drive's own copy.
+    if (write || create || truncate || append) && shown_only(host) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
+    // A read-only file is not written (#773): not on a host that would
+    // let OTW (as root, or a drive without permissions), not on FAT.
+    if (write || truncate || append) && crate::win32::fileattr::read_only(host) {
+        return Err(5); // ERROR_ACCESS_DENIED
+    }
+    // A folder opened for writing (CreateFile with
+    // FILE_FLAG_BACKUP_SEMANTICS and GENERIC_WRITE, to set its times or
+    // attributes) is opened for reading on the host, which opens no
+    // directory to write: a handle to it writes no data anyway.
+    let folder = !must_not_exist && host.is_dir();
+    let write = write && !folder;
+    let append = append && write;
+    let host_error = |error: std::io::Error| -> u32 {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => 2,
+            std::io::ErrorKind::PermissionDenied => 5,
+            _ => 31,
+        }
+    };
+    // Appending and truncating at once is refused by the host's
+    // OpenOptions, and a handle that only appends cannot set the file's
+    // length on a Windows host (SetEndOfFile needs FILE_WRITE_DATA): the
+    // file is emptied through a handle of its own first.
+    if append && truncate {
+        std::fs::OpenOptions::new().write(true).create(create).truncate(true).open(host).map_err(host_error)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options
+        .read(read || !write)
+        .write(write)
+        .append(append)
+        .create(create && write)
+        .truncate(truncate && write && !append);
+    // A folder (CreateFile with FILE_FLAG_BACKUP_SEMANTICS, NtOpenFile
+    // with FILE_DIRECTORY_FILE: what FindFirstFile's NtOpenFile through a
+    // sandbox's broker opens, #398): a Windows host opens a directory only
+    // with FILE_FLAG_BACKUP_SEMANTICS, and is "access denied" without it.
+    #[cfg(all(feature = "std", windows))]
+    if host.is_dir() {
+        use ::std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0200_0000);
+    }
+    options.open(host).map_err(host_error)
+}
+
+/// A new guest handle for an open file.
+pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.files.insert(handle, file);
+    handle
+}
+
+/// A new guest handle for the NUL device.
+pub fn register_null_device(ctx: &ApiContext) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
+    handle
+}
+
+/// Let go of a file a handle had: what its handles changed is written
+/// back (the whole file, on the bare-metal kernel) without the process's
+/// lock, once the handle is out of the process's tables.
+pub fn drop_file(ctx: &ApiContext, file: std::fs::File) {
+    crate::win32::slow::io(ctx, move || drop(file));
+}
+
+pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
+    if is_null_handle(ctx, handle) {
+        return Some(Vec::new());
+    }
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it): what there is,
+        // nothing at its end.
+        if let Some(read) = crate::win32::ipc::pipe_read(ctx, handle, length.min(u32::MAX as usize) as u32) {
+            return Some(read.unwrap_or_default());
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let file = shared.files.get_mut(&handle)?;
+    // No more than the file has left: a program reading a small file with
+    // a big buffer does not have that much memory cleared for nothing.
+    let left = match (file.stream_position(), file.metadata()) {
+        (Ok(at), Ok(metadata)) if metadata.is_file() => metadata.len().saturating_sub(at) as usize,
+        _ => length,
+    };
+    let mut buffer = vec![0u8; length.min(left).min(64 << 20)];
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match file.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(_) => return None,
+        }
+    }
+    buffer.truncate(filled);
+    Some(buffer)
+}
+
+pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+    if is_null_handle(ctx, handle) {
+        return Some(bytes.len());
+    }
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it).
+        if let Some(written) = crate::win32::ipc::pipe_write(ctx, handle, bytes) {
+            return written.ok();
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let file = shared.files.get_mut(&handle)?;
+        file.write_all(bytes).ok()?;
+    }
+    // (A handle given a time of -1 keeps it, #752.)
+    crate::win32::kernel32::after_handle_write(ctx, handle);
+    Some(bytes.len())
+}
+
+pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let file = shared.files.get_mut(&handle)?;
+    let from = match whence {
+        // Before the start: refused (ERROR_NEGATIVE_SEEK, see
+        // SetFilePointer).
+        0 if offset < 0 => return None,
+        0 => SeekFrom::Start(offset as u64),
+        1 => SeekFrom::Current(offset),
+        _ => SeekFrom::End(offset),
+    };
+    file.seek(from).ok()
+}
+
+pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
+    let shared = ctx.shared.borrow();
+    shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
+}
+
+pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
+    if is_null_handle(ctx, handle) {
+        return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
+    }
+    let file = ctx.shared.borrow_mut().files.remove(&handle);
+    match file {
+        Some(file) => {
+            crate::win32::kernel32::release_kept_times(ctx, handle, &file);
+            drop_file(ctx, file);
+            // A file on a share: what the handle wrote goes back (#479).
+            crate::win32::netfs::close(ctx, handle);
+            true
+        }
+        None => false,
+    }
+}
