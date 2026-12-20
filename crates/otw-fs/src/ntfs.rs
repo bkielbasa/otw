@@ -445,6 +445,15 @@ fn read_runs(volume: &dyn Volume, cluster_size: u64, runs: &[Run], offset: u64, 
     Ok(())
 }
 
+/// Unicode's upper case, the table a volume is read with until (and
+/// unless) its own $UpCase is: made once for every volume mounted, not
+/// for each (65536 characters looked up, 3 ms a mount in a debug build;
+/// a test that mounts 400 corrupted copies spent 1.3 s on it, #937).
+fn default_upcase() -> Arc<UpCase> {
+    static TABLE: std::sync::OnceLock<Arc<UpCase>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Arc::new(UpCase::default())).clone()
+}
+
 impl NtfsFileSystem {
     /// A volume whose image is in memory.
     pub fn new(image: Vec<u8>) -> Result<Self, NtfsError> {
@@ -469,7 +478,7 @@ impl NtfsFileSystem {
             mftmirr_lcn: geometry.mftmirr_lcn,
             mirror_records: 0,
             mft_runs: Arc::new(std::sync::Mutex::new((Vec::new(), 0))),
-            upcase: Arc::new(UpCase::default()),
+            upcase: default_upcase(),
             label: String::new(),
             version: (0, 0),
             volume_flags: 0,
