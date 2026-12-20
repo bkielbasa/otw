@@ -180,7 +180,7 @@ impl Inf {
                     let Some(entry) = entries.get(index).or(entries.last()) else { continue };
                     let value = key_path(entry)
                         .and_then(|path| registry::query(&path, entry.get(2).map(String::as_str).unwrap_or("")))
-                        .map(|(_, data)| data.iter().map(|&b| b as char).collect::<String>())
+                        .map(|(_, data)| folder_value(&data.iter().map(|&b| b as char).collect::<String>()))
                         .filter(|v| !v.is_empty())
                         .or_else(|| entry.get(4).cloned())
                         .unwrap_or_default();
@@ -323,6 +323,19 @@ fn root(name: &str) -> Option<&'static str> {
         "HKU" | "HKEY_USERS" => "HKEY_USERS",
         _ => return None,
     })
+}
+
+/// A folder read from the registry for a custom destination, as ADVPACK
+/// takes it: without the `;` and spaces at its end (a search path's
+/// separator, as in IE5's `App Paths\IEXPLORE.EXE` "Path"
+/// `C:\PROGRA~1\INTERN~1\;`) nor then a `\` after a folder's name; a
+/// `;` inside stays (measured, scripts/windows-oracle/adv431.c, #431).
+fn folder_value(value: &str) -> String {
+    let value = value.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+    match value.strip_suffix('\\') {
+        Some(folder) if !folder.ends_with(':') => folder.to_string(),
+        _ => value.to_string(),
+    }
 }
 
 fn key_path(fields: &[String]) -> Option<String> {
@@ -562,6 +575,14 @@ mod tests {
         registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"D:\\IE");
         inf.apply_custom_destinations("Install");
         assert_eq!(inf.destination("App.Files").as_deref(), Some("D:\\IE\\Plugins"));
+        // A search path's `;` at the end is no part of the folder (IE5's
+        // App Paths "Path"); one inside is.
+        for (value, folder) in [("C:\\PROGRA~1\\INTERN~1\\;", "C:\\PROGRA~1\\INTERN~1\\Plugins"), ("D:\\sp ;", "D:\\sp\\Plugins"), ("D:\\A;D:\\B", "D:\\A;D:\\B\\Plugins")] {
+            registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, value.as_bytes());
+            inf.apply_custom_destinations("Install");
+            assert_eq!(inf.destination("App.Files").as_deref(), Some(folder), "{value}");
+        }
+        assert_eq!(folder_value("C:\\"), "C:\\");
         // A command keeps its commas.
         assert_eq!(inf.directive_lines("Install", "RunPostSetupCommands"), ["rundll32.exe advpack.dll,DelNodeRunDLL32 C:\\WINDOWS\\TEMP\\x,1"]);
     }
