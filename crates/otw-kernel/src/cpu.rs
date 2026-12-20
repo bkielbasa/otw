@@ -585,7 +585,7 @@ impl HostStack {
 /// before). Counted in instructions, not time: the same program changes
 /// threads at the same places every run. Threads that make calls change
 /// places there after `OTW_SLICE_MS` as well.
-fn insn_slice() -> u32 {
+pub(crate) fn insn_slice() -> u32 {
     static SLICE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *SLICE.get_or_init(|| std::env::var("OTW_SLICE_INSNS").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(4_000_000))
 }
@@ -1421,9 +1421,11 @@ fn apply_resume(uc: &mut Unicorn<'_, ()>, resume: &memory::Resume) -> Result<(),
 /// That level ends (its emulation runs on to the sentinel), and so does
 /// every level the thread has left, as for an exception's resume: the
 /// call is then made again, with these registers, in the level the thread
-/// is in. Left counted inside the level, the thread could never come off
-/// the CPU, and the threads under it on the host stack never went on
-/// (#459). True when the level ends.
+/// is in. Left counted inside the level, the thread could never again
+/// come off the CPU at its top level (#459), and each level it leaves so
+/// would stay on its host stack and in the engine's count of nested runs
+/// for as long as the thread lives (CoreCLR leaves one per exception it
+/// catches). True when the level ends.
 fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, thunk: u64, sp: u32) -> bool {
     let (boundary, tib, x64) = {
         let s = state.borrow();

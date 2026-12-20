@@ -1136,11 +1136,11 @@ pub trait GuestMemory {
         Vec::new()
     }
 
-    /// Threads under the running one on the host stack, outermost first:
-    /// each let the next run nested inside one of its calls, and goes on
-    /// only once the ones above it have come off the CPU or ended. Not
-    /// among `waiting_threads`, yet one of them may still set what the
-    /// running thread waits for (#274).
+    /// The threads that gave the running one the CPU from inside one of
+    /// their calls, outermost first (on the headless runner the first
+    /// thread, which runs the others): each goes on once the thread it
+    /// ran waits or ends. Not among `waiting_threads`, yet one of them
+    /// may still set what the running thread waits for (#274).
     fn threads_beneath(&self) -> Vec<u32> {
         Vec::new()
     }

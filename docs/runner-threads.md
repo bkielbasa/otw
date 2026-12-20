@@ -106,6 +106,25 @@ once another returns.
    the CPU to another has them in `RunState::beneath` until it gets the
    CPU back.
 
+### What it replaced
+
+With nothing run over a waiting thread, these are gone (#489, step 3):
+
+- exceptions put off while a thread under the raising one might hold a
+  lock (`put_off_dispatch`, up to a second, with the list of critical
+  sections it looked through, #475);
+- the 100 ms the first thread had to keep the CPU inside a callback
+  before it ran the others there (`kept_cpu_in_callback`);
+- the "waits for good" notes (#274, #475): the situations they named
+  cannot arise.
+
+Kept: `leave_left_levels` (#459). A thread that leaves a callback
+without returning from it (CoreCLR going on after a catch, a `longjmp`
+out of a window procedure) still has that level's frames on its host
+stack and in the engine's count of nested runs; they are ended at its
+next call so that they do not pile up, one per exception caught. It no
+longer has anything to do with other threads.
+
 ### What still runs one thread from another
 
 - The first thread runs every other thread: from its waits, at the end

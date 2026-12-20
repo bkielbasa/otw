@@ -1878,16 +1878,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
-    // Raised in another thread's preemption: the thread comes off the CPU
-    // and raises it when it next runs (#475). Not where handlers run in
-    // guest code: there they come off the CPU themselves when they wait
-    // (#478).
-    if matches!(name, "OTW_DispatchException64" | "RaiseException" | "RtlRaiseException")
-        && handler_return_thunk(ctx, memory).is_none()
-        && super::sync::put_off_dispatch(ctx, memory)
-    {
-        return Some(ApiOutcome::new(0, count));
-    }
     match name {
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
         HANDLER_RETURN => Some(handler_returned(ctx, memory, count)),
