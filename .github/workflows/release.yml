@@ -35,6 +35,12 @@
 # the release: `otw-disk crash-stack otw-kernel.sym 'OTW1|...'` names the
 # stack of a crash report that has bare addresses.
 #
+# The two images are built side by side, each by a job of its own (`image`,
+# once for x86_64 and once for ARM64): each builds its kernel, its App
+# Center and its image, and hands its files on as a workflow artifact. The
+# `publish` job then takes both, signs the manifests (the only job that sees
+# the signing key) and attaches everything to the release.
+#
 # Run by hand (workflow_dispatch), it keeps them as a workflow artifact
 # instead (signed only if the secret is there).
 name: Release images
@@ -49,7 +55,22 @@ permissions:
 
 jobs:
   image:
+    name: Image (${{ matrix.arch }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # suffix: what the ARM64 files' names carry; kernel: the target
+          # folder of the kernel the image boots (x86_64: the SSE one, #289).
+          - arch: x86_64
+            suffix: ""
+            kernel: x86_64-otw-uefi
+            windows: x86_64-pc-windows-gnullvm
+          - arch: aarch64
+            suffix: "-aarch64"
+            kernel: aarch64-unknown-uefi
+            windows: aarch64-pc-windows-gnullvm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,87 +96,92 @@ jobs:
             ~/.local/share/otw-toolchain
             baremetal/target
             apps/app-center/target
-          key: release-all-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock', 'apps/app-center/Cargo.lock') }}
+          key: release-${{ matrix.arch }}-${{ hashFiles('baremetal/Cargo.lock', 'Cargo.lock', 'apps/app-center/Cargo.lock') }}
 
       - name: Versions
         id: version
-        run: |
-          if [[ "${{ github.event_name }}" == release ]]; then
-            tag="${{ github.event.release.tag_name }}"
-          else
-            # A development build: the last release and the commits since
-            # ("v0.2.0+dev.15.gabc1234"), never offered that release again.
-            tag="$(git describe --tags --long --match 'v[0-9]*' | sed -E 's/^(v[0-9.]+)-([0-9]+)-(g[0-9a-f]+)$/\1+dev.\2.\3/')"
-            [[ "$tag" == *+dev.* ]] || tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)+dev"
-          fi
-          app_center="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/app-center/Cargo.toml | head -1)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-          echo "app_center=$app_center" >> "$GITHUB_OUTPUT"
-          echo "OTW $tag (kernel ${tag#v}), App Center $app_center"
+        run: scripts/release-version.sh "${{ github.event_name == 'release' && github.event.release.tag_name || '' }}"
 
-      - name: Windows toolchain and the App Center (x86_64 and ARM64)
-        run: |
-          ARCH=x86_64 scripts/build-app-center.sh --fetch
-          ARCH=aarch64 scripts/build-app-center.sh --fetch
+      - name: Windows toolchain and the App Center
+        run: ARCH=${{ matrix.arch }} scripts/build-app-center.sh --fetch
 
-      - name: Build and compress the x86_64 disk image
+      - name: Build and compress the disk image
         env:
-          ARCH: x86_64
+          ARCH: ${{ matrix.arch }}
           OTW_DRIVE_C: ""
           OTW_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # A release kernel trusts only the release key and GitHub.
           unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT
           scripts/build-os-image.sh
-          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the x86_64 image has no App Center" >&2; exit 1; }
+          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the $ARCH image has no App Center" >&2; exit 1; }
+          if [[ "$ARCH" == aarch64 ]]; then
+            test -f "target/os/extra/OTW/SEH64.EXE" || { echo "the ARM64 image has no ARM64 guest suite" >&2; exit 1; }
+          fi
           mkdir -p dist
-          name="otw-${{ steps.version.outputs.tag }}.img"
-          mv target/os/otw.img "dist/$name"
-          xz -T0 -9 "dist/$name"
-          (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
-
-      - name: Build and compress the ARM64 disk image
-        env:
-          ARCH: aarch64
-          OTW_DRIVE_C: ""
-          OTW_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          unset OTW_UPDATE_URL OTW_UPDATE_KEY OTW_TEST_FAIL_BOOT
-          scripts/build-os-image.sh
-          test -f "target/os/extra/Program Files/App Center/otw-update.exe" || { echo "the ARM64 image has no App Center" >&2; exit 1; }
-          test -f "target/os/extra/OTW/SEH64.EXE" || { echo "the ARM64 image has no ARM64 guest suite" >&2; exit 1; }
-          mkdir -p dist
-          name="otw-${{ steps.version.outputs.tag }}-aarch64.img"
-          mv target/os/otw-aarch64.img "dist/$name"
+          name="otw-${{ steps.version.outputs.tag }}${{ matrix.suffix }}.img"
+          mv "target/os/otw${{ matrix.suffix }}.img" "dist/$name"
           xz -T0 -9 "dist/$name"
           (cd dist && sha256sum "$name.xz" > "$name.xz.sha256")
 
       - name: The parts
         run: |
-          mkdir -p dist
-          cp baremetal/target/x86_64-otw-uefi/release/otw-kernel.efi dist/otw-kernel.efi  # the SSE kernel the image boots (#289)
-          apps_x64=apps/app-center/target/x86_64-pc-windows-gnullvm/release
-          cp "$apps_x64"/app-center.exe "$apps_x64"/app-center-gui.exe "$apps_x64"/otw-update.exe "$apps_x64"/libunwind.dll dist/
-
-          cp baremetal/target/aarch64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel-aarch64.efi
-          # Each kernel's symbol file, from the map its link wrote (the
+          s="${{ matrix.suffix }}"
+          kernel="baremetal/target/${{ matrix.kernel }}/release"
+          cp "$kernel/otw-kernel.efi" "dist/otw-kernel$s.efi"
+          # The kernel's symbol file, from the map its link wrote (the
           # newest; make-update-manifest.py checks it is that kernel's).
-          newest_map() { find "$1" -name otw_kernel.map -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-; }
-          target/debug/otw-disk symbols "$(newest_map baremetal/target/x86_64-otw-uefi/release)" dist/otw-kernel.sym
-          target/debug/otw-disk symbols "$(newest_map baremetal/target/aarch64-unknown-uefi/release)" dist/otw-kernel-aarch64.sym
-          apps_aa64=apps/app-center/target/aarch64-pc-windows-gnullvm/release
-          cp "$apps_aa64/app-center.exe" dist/app-center-aarch64.exe
-          cp "$apps_aa64/app-center-gui.exe" dist/app-center-gui-aarch64.exe
-          cp "$apps_aa64/otw-update.exe" dist/otw-update-aarch64.exe
-          cp "$apps_aa64/libunwind.dll" dist/libunwind-aarch64.dll
+          map="$(find "$kernel" -name otw_kernel.map -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
+          target/debug/otw-disk symbols "$map" "dist/otw-kernel$s.sym"
+          apps="apps/app-center/target/${{ matrix.windows }}/release"
+          cp "$apps/app-center.exe" "dist/app-center$s.exe"
+          cp "$apps/app-center-gui.exe" "dist/app-center-gui$s.exe"
+          cp "$apps/otw-update.exe" "dist/otw-update$s.exe"
+          cp "$apps/libunwind.dll" "dist/libunwind$s.dll"
 
-          # Both kernels know OTW's release key, and no test server.
+          # The kernel knows OTW's release key, and no test server.
           key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' crates/otw-fs/src/update/mod.rs)"
-          for efi in dist/otw-kernel.efi dist/otw-kernel-aarch64.efi; do
-            LC_ALL=C grep -qa "$key" "$efi"
-            ! LC_ALL=C grep -qa "10.0.2.2" "$efi"
+          LC_ALL=C grep -qa "$key" "dist/otw-kernel$s.efi"
+          ! LC_ALL=C grep -qa "10.0.2.2" "dist/otw-kernel$s.efi"
+          ls -lh dist
+
+      - name: Hand the files to the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: parts-${{ matrix.arch }}
+          path: dist/*
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Sign and attach
+    needs: image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Versions
+        id: version
+        run: scripts/release-version.sh "${{ github.event_name == 'release' && github.event.release.tag_name || '' }}"
+
+      - name: Both images' files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parts-*
+          path: dist
+          merge-multiple: true
+
+      - name: What was built
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          for f in "otw-$tag.img.xz" "otw-$tag-aarch64.img.xz" otw-kernel.efi otw-kernel.sym otw-kernel-aarch64.efi otw-kernel-aarch64.sym \
+                   app-center.exe app-center-gui.exe otw-update.exe libunwind.dll \
+                   app-center-aarch64.exe app-center-gui-aarch64.exe otw-update-aarch64.exe libunwind-aarch64.dll; do
+            test -s "dist/$f" || { echo "missing: $f (the two image jobs must build the same version)" >&2; exit 1; }
           done
+          (cd dist && sha256sum -c ./*.sha256)
           ls -lh dist
 
       - name: The update manifests, signed
