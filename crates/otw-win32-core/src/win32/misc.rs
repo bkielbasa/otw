@@ -511,6 +511,7 @@ pub fn dispatch(
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
                                 .and_then(|()| crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
                                 .map(|()| shares::with(|s| s.rename(&from_key, &to_key)))
+                                .map(|()| crate::win32::locks::with(|l| l.rename(&from_key, &to_key)))
                                 .map(|()| crate::win32::crt::note_moved(&from, &to))
                         }
                         Err(code) => Err(code),

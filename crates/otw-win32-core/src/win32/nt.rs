@@ -117,7 +117,7 @@ pub fn declared_delay_import(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll
 }
 
 /// Lock (`Some(exclusive)`) or unlock (`None`) a range of an open file
-/// (see `locks`): the file is named by its full path, the owner by the
+/// (see `locks`): the file is named by [`locked_file`], the owner by the
 /// process and handle.
 pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Option<bool>) -> Result<(), u32> {
     let (path, pid) = {
@@ -125,11 +125,26 @@ pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Op
         (shared.file_paths.get(&file).cloned(), shared.pid)
     };
     let Some(path) = path else { return Err(6) }; // ERROR_INVALID_HANDLE
-    let full = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, &path)).into_owned();
+    let key = locked_file(ctx, pid, file, &path);
     crate::win32::locks::with(|locks| match lock {
-        Some(exclusive) => locks.lock(&full, (pid, file), start, length, exclusive),
-        None => locks.unlock(&full, (pid, file), start, length),
+        Some(exclusive) => locks.lock(&key, (pid, file), start, length, exclusive),
+        None => locks.unlock(&key, (pid, file), start, length),
     })
+}
+
+/// The file whose locks a handle meets: the host file the share-mode
+/// table has for it (CreateFile noted it there, a duplicate shares it,
+/// a rename moved it), else the host file its path names now, else (a
+/// file on a network share) its full guest path. Never the path as the
+/// program wrote it: two names of one file are one file (#1110).
+fn locked_file(ctx: &ApiContext, pid: u32, handle: u32, guest: &[u8]) -> String {
+    if let Some(key) = crate::win32::shares::with(|s| s.path_of((pid, handle)).map(str::to_owned)) {
+        return key;
+    }
+    match crate::win32::crt::resolve(ctx, guest, crate::win32::security::FileOp::Read) {
+        Ok(host) => crate::win32::shares::key(&host.to_string_lossy()),
+        Err(_) => String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest)).into_owned(),
+    }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

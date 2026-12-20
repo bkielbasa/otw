@@ -73,7 +73,9 @@ pub struct Shares {
     files: BTreeMap<String, Vec<Open>>,
 }
 
-fn key(path: &str) -> String {
+/// The name a file is kept under, here and in `locks`: its host path,
+/// with `/` for `\\`, in lower case.
+pub fn key(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 

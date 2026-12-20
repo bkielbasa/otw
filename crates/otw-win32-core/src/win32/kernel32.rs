@@ -2040,6 +2040,7 @@ pub fn dispatch(
                         return Err(crt::move_error(&from, &to));
                     }
                     crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+                    crate::win32::locks::with(|l| l.rename(&from_key, &to_key));
                     crt::note_moved(&from, &to);
                     Ok(true)
                 } else if fail_if_exists && to.exists() {
@@ -4422,14 +4423,13 @@ mod tests {
         let closed = ::std::sync::Barrier::new(2);
         let handles = ::std::sync::Mutex::new(Vec::new());
         let run = |closes: bool| {
+            // (One name on each test's own drive C:: two files, as
+            // locks and shares both go by the host file, #1110.)
             let drive = crate::win32::crt::TestDir::drive("parallel-shares");
-            // (Files of different names: locks are kept by the program's
-            // path, the same on each test's own drive C:.)
-            let name = if closes { "closer.txt" } else { "keeper.txt" };
-            ::std::fs::write(drive.join(name), b"a test's file").unwrap();
+            ::std::fs::write(drive.join("shared.txt"), b"a test's file").unwrap();
             let ctx = crate::win32::ApiContext::default();
             let mut m = crate::win32::nt6::testing::Sparse::new(4);
-            m.write_bytes(0x1_0000, format!("C:\\{name}\0").as_bytes()).unwrap();
+            m.write_bytes(0x1_0000, b"C:\\shared.txt\0").unwrap();
             let call = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| -> (u32, u32) {
                 ctx.shared.borrow_mut().last_error = 0;
                 let value = crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value;

@@ -1,0 +1,88 @@
+Windows 10.0.26100
+8.3 name: C:\LOCK11~1\LOCKTA~1.DAT
+subst Q: ok
+hard link: ok
+
+== a exclusive lock on bytes 0-15 through C:\Lock1110Dir\LockTargetFile1110.data
+holder: lock ok; its own read ok, write ok
+same-process same-path: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process other-case: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process short-name: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process long-prefix: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process subst-drive: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process hard-link: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process relative: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process same-name-other-folder: lock ok, read ok, write ok, read-beside ok, write-beside ok
+other-process same-path: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process other-case: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process short-name: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process long-prefix: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process subst-drive: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process hard-link: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process relative: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+
+== a shared lock on bytes 0-15 through C:\Lock1110Dir\LockTargetFile1110.data
+holder: lock ok; its own read ok, write err 33
+same-process same-path: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process other-case: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process short-name: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process long-prefix: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process subst-drive: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process hard-link: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process relative: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+same-process same-name-other-folder: lock ok, read ok, write ok, read-beside ok, write-beside ok
+other-process same-path: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process other-case: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process short-name: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process long-prefix: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process subst-drive: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process hard-link: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+other-process relative: lock err 33, read ok, write err 33, read-beside ok, write-beside ok
+
+== rename of the open, locked file
+lock ok
+MoveFileEx to renamed.data ok
+same-process new-name: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+other-process new-name: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process new-file-under-old-name: lock ok, read ok, write ok, read-beside ok, write-beside ok
+holder unlock after the rename ok
+rename back ok
+
+== close: a duplicate of the locking handle in the same process
+lock ok
+duplicate: read ok, write ok
+duplicate: lock again err 33
+close the locking handle ok
+same-process after-close-with-duplicate-open: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+unlock through the duplicate ok
+same-process after-unlock-through-duplicate: lock ok, read ok, write ok, read-beside ok, write-beside ok
+lock ok
+unlock through the duplicate (locking handle open) ok
+same-process after-unlock-through-duplicate-first: lock ok, read ok, write ok, read-beside ok, write-beside ok
+lock ok
+close the duplicate ok
+same-process after-closing-the-duplicate: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process after-closing-both: lock ok, read ok, write ok, read-beside ok, write-beside ok
+
+== process end: a child locks and ends without closing
+holder: lock ok, then ends without closing
+same-process after-the-holder-ended: lock ok, read ok, write ok, read-beside ok, write-beside ok
+
+== a handle duplicated into another process
+lock ok
+DuplicateHandle into the child ok
+duplicated-into-child: read err 33, write err 33, read-beside ok
+duplicated-into-child: lock again err 33
+duplicated-into-child: unlock err 158
+duplicated-into-child: lock beside ok
+duplicated-into-child: close ok
+same-process after-the-child-closed-the-duplicate: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process: lock beside (bytes 32-47) ok
+DuplicateHandle into the child ok
+duplicated-into-child: read err 33, write err 33, read-beside ok
+duplicated-into-child: lock again err 33
+duplicated-into-child: unlock err 158
+duplicated-into-child: lock beside ok
+same-process after-the-child-ended-holding-the-duplicate: lock err 33, read err 33, write err 33, read-beside ok, write-beside ok
+same-process: lock beside (bytes 32-47) ok
+holder unlock ok
