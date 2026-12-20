@@ -94,7 +94,7 @@ Atomicity: the installed kernel is never written until the new one has run. File
 
 ## Testing
 
-Unit tests: `crates/otw-fs/src/update/*` (SHA-256, JSON, versions, manifest and signature, staging, install, rollback and the boot decisions on a FAT32 image), `src/shell/updates.rs` (looking, quiet failures, a bad signature, a tampered file, installing, the App Center replaced when it closes, the notices, the page's states and buttons), `src/shell/tests.rs` (Restart, the Updates page, the tray icon and the toast), `apps/app-center/src/fetch.rs` (the updater), `tests/update_release.rs` (the release script and the verifier).
+Unit tests: `crates/otw-fs/src/update/*` (SHA-256, JSON, versions, manifest and signature, staging, install, rollback and the boot decisions on a FAT32 image), `src/shell/updates.rs` (looking, quiet failures, a bad signature, a tampered file, installing, the App Center replaced when it closes, the notices, the page's states and buttons), `src/shell/tests/settings_window.rs` (Restart, the Updates page, the tray icon and the toast), `apps/app-center/src/fetch.rs` (the updater), `tests/update_release.rs` (the release script and the verifier).
 
 In a VM, against a fake release server on this computer:
 
