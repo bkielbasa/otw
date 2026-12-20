@@ -1,0 +1,659 @@
+//! A loaded module's exports and the context an API call runs in: what it resolves to and the system calls of the kernel.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// Export facts for a genuine PE module mapped into guest memory.
+#[derive(Clone, Debug, Default)]
+pub struct LoadedModule {
+    pub name: String,
+    pub image_base: u32,
+    pub size: u32,
+    pub exports_by_name: HashMap<String, u32>,
+    pub exports_by_ordinal: HashMap<u16, u32>,
+    /// Exports that forward to another DLL (`DLL.Name` or `DLL.#ordinal`).
+    pub forwards_by_name: HashMap<String, String>,
+    pub forwards_by_ordinal: HashMap<u16, String>,
+    /// Where it was loaded from (`C:\\...`), for modules loaded at run time.
+    pub path: Vec<u8>,
+    /// Its entry point (DllMain), if any.
+    pub entry: u32,
+}
+
+impl LoadedModule {
+    pub fn from_image(name: String, image: &PeImage) -> Self {
+        Self::at(name, image, image.image_base)
+    }
+
+    /// A module mapped at `base` (its preferred base unless relocated).
+    pub fn at(name: String, image: &PeImage, base: u32) -> Self {
+        let mut module = Self {
+            name,
+            image_base: base,
+            size: image.size_of_image,
+            entry: if image.entry_rva == 0 { 0 } else { base.wrapping_add(image.entry_rva) },
+            ..Self::default()
+        };
+        let Some(exports) = &image.export_directory else {
+            return module;
+        };
+        let ordinal_of = |index: usize| {
+            exports
+                .ordinal_base
+                .checked_add(index as u32)
+                .and_then(|value| u16::try_from(value).ok())
+        };
+        for (index, rva) in exports.addresses.iter().enumerate() {
+            if *rva == 0 {
+                continue;
+            }
+            let Some(ordinal) = ordinal_of(index) else {
+                continue;
+            };
+            match exports.forwarders.get(&index) {
+                Some(target) => {
+                    module.forwards_by_ordinal.insert(ordinal, target.clone());
+                }
+                None => {
+                    module.exports_by_ordinal.insert(ordinal, base.wrapping_add(*rva));
+                }
+            }
+        }
+        for (name, index) in &exports.names {
+            let Some(rva) = exports.addresses.get(*index).filter(|rva| **rva != 0) else {
+                continue;
+            };
+            match exports.forwarders.get(index) {
+                Some(target) => {
+                    module.forwards_by_name.insert(name.clone(), target.clone());
+                }
+                None => {
+                    module.exports_by_name.insert(name.clone(), base.wrapping_add(*rva));
+                }
+            }
+        }
+        module
+    }
+}
+
+/// Context shared by API handlers.
+#[derive(Clone, Debug)]
+pub struct ApiContext {
+    pub image_base: u32,
+    pub command_line_va: u32,
+    /// Genuine modules available to `LoadLibraryA`/`GetProcAddress`: those
+    /// mapped at start, then those loaded at run time.
+    pub modules: Rc<RefCell<Vec<LoadedModule>>>,
+    pub shared: Rc<RefCell<SharedState>>,
+    /// Guest-callable addresses of Rust-backed USER32 window procedures,
+    /// keyed by address (for direct dispatch) and by name.
+    pub procs: Rc<HashMap<u32, String>>,
+    pub builtin: Rc<HashMap<String, u32>>,
+}
+
+impl Default for ApiContext {
+    fn default() -> Self {
+        Self {
+            image_base: 0,
+            command_line_va: 0,
+            modules: Rc::new(RefCell::new(Vec::new())),
+            shared: Rc::new(RefCell::new(SharedState::default())),
+            procs: Rc::new(HashMap::new()),
+            builtin: Rc::new(HashMap::new()),
+        }
+    }
+}
+
+impl ApiContext {
+    /// Address of a built-in window procedure such as `DefWindowProcA`.
+    pub fn builtin_proc(&self, name: &str) -> u32 {
+        self.builtin.get(name).copied().unwrap_or(0)
+    }
+
+    /// The Win32 side of a new process whose image the kernel loaded with
+    /// [`entry_points`].
+    pub fn for_image(image: &Image, shared: Rc<RefCell<SharedState>>) -> Self {
+        let procs: HashMap<u32, String> = image
+            .iat
+            .entries
+            .iter()
+            .filter(|entry| entry.dll.eq_ignore_ascii_case("user32.dll"))
+            .filter_map(|entry| {
+                let name = entry.name.as_str()?;
+                (name.starts_with("Def") || name.starts_with("OTW_"))
+                    .then(|| (entry.thunk_va, name.to_owned()))
+            })
+            .collect();
+        let mut builtin = HashMap::new();
+        for (dll, name) in entry_points() {
+            if dll != DYNAMIC_DLL {
+                builtin.insert(name.clone(), image.entry_point(&dll, &name).unwrap_or(0));
+            }
+        }
+        for module in &image.modules {
+            let start = module.image.image_base & !0xFFF;
+            let end = (module.image.image_base + module.memory.len() as u32 + 0xFFF) & !0xFFF;
+            shared.borrow_mut().heap.reserve(start, end);
+        }
+        shared.borrow_mut().x64 = image.main().is64;
+        shared.borrow_mut().command_line = image.command_line.clone();
+        shared.borrow_mut().arm64 = image.main().is_arm64();
+        shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
+        shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
+        shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
+        shared.borrow_mut().uxtheme.themed = crate::kernel::resources::manifest(image.main()).is_some_and(|text| uxtheme::manifest_uses_common_controls_6(&text));
+        {
+            // UAC virtualization: an old 32-bit program, unelevated, that
+            // does not say what it needs (no requestedExecutionLevel).
+            let mut state = shared.borrow_mut();
+            let token = &mut state.token;
+            token.virtualized = !image.main().is64 && !token.elevated && !token.is_legacy() && !image.main().requests_execution_level();
+        }
+        if image.main().is64 {
+            shared.borrow_mut().heap.add_range(crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
+        }
+        // MSVCRT's program path variables, for its start-up to fill in
+        // once the path is known (`msvcrt64`).
+        for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && msvcrt::is_msvcrt(&e.dll)) {
+            if let Some(name @ ("_pgmptr" | "_wpgmptr")) = entry.name.as_str() {
+                if let Some(variable) = image.read_u32(entry.slot_va) {
+                    builtin.insert(format!("__variable_{name}"), variable);
+                }
+            }
+        }
+        builtin.insert(
+            "__dynamic_base".to_owned(),
+            image.entry_point(DYNAMIC_DLL, "slot0").unwrap_or(0),
+        );
+        Self {
+            image_base: image.main().image_base,
+            command_line_va: image.command_line_va,
+            modules: Rc::new(RefCell::new(
+                image
+                    .modules
+                    .iter()
+                    .map(|module| LoadedModule::from_image(module.name.clone(), &module.image))
+                    .collect(),
+            )),
+            shared,
+            procs: Rc::new(procs),
+            builtin: Rc::new(builtin),
+        }
+    }
+
+    /// Whether a call is a system service: a `syscall` of NTDLL's stubs
+    /// (`nt::service_thunk`).
+    /// Whether a call came through the thunk of a system service
+    /// (`nt::SERVICE_DLL`).
+    fn is_service(&self, dll: &str, name: &ImportName) -> bool {
+        if dll != DYNAMIC_DLL {
+            return false;
+        }
+        let Some(slot) = name.as_str().and_then(|n| n.strip_prefix("slot")).and_then(|n| n.parse::<usize>().ok()) else {
+            return false;
+        };
+        self.shared.borrow().dynamic_imports.get(slot).is_some_and(|(dll, _)| dll == nt::SERVICE_DLL)
+    }
+
+    /// The function behind a call: `GetProcAddress` results for Rust-backed
+    /// DLLs are handed out as numbered dynamic thunks. Nothing is copied
+    /// (#394: the slot's DLL and function name were, twice per call: for
+    /// its argument count, then for the call).
+    fn resolve<'a>(&self, dll: &'a str, name: &'a ImportName) -> Option<Resolved<'a>> {
+        if dll != DYNAMIC_DLL {
+            return Some(Resolved::Direct(dll, name));
+        }
+        let slot = name.as_str()?.strip_prefix("slot")?.parse::<usize>().ok()?;
+        self.shared.borrow().dynamic_resolved.get(slot).cloned().map(Resolved::Dynamic)
+    }
+}
+
+/// A call's DLL and function after `ApiContext::resolve`.
+pub(super) enum Resolved<'a> {
+    /// As the call named them.
+    Direct(&'a str, &'a ImportName),
+    /// A dynamic thunk's (`GetProcAddress`).
+    Dynamic(std::rc::Rc<(String, ImportName)>),
+}
+
+impl Resolved<'_> {
+    fn dll(&self) -> &str {
+        match self {
+            Resolved::Direct(dll, _) => dll,
+            Resolved::Dynamic(target) => &target.0,
+        }
+    }
+
+    fn name(&self) -> &ImportName {
+        match self {
+            Resolved::Direct(_, name) => name,
+            Resolved::Dynamic(target) => &target.1,
+        }
+    }
+}
+
+/// A dynamic thunk's target as `ApiContext::resolve` hands it out: a
+/// system service is NTDLL's function (see `is_service`), `#n` an
+/// ordinal.
+pub(crate) fn dynamic_target(dll: &str, name: &str) -> std::rc::Rc<(String, ImportName)> {
+    let dll = if dll == nt::SERVICE_DLL { "ntdll.dll".to_string() } else { dll.to_string() };
+    let import = match name.strip_prefix('#').and_then(|n| n.parse::<u16>().ok()) {
+        Some(ordinal) => ImportName::Ordinal(ordinal),
+        None => ImportName::ByName(name.to_string()),
+    };
+    std::rc::Rc::new((dll, import))
+}
+
+/// Pseudo-DLL of the thunks handed out by `GetProcAddress`.
+pub(super) const DYNAMIC_DLL: &str = "OTW_DYNAMIC";
+
+pub fn entry_points() -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = BUILTIN_PROCS
+        .iter()
+        .map(|name| ("USER32.dll".to_owned(), (*name).to_owned()))
+        .collect();
+    entries.extend(
+        BUILTIN_COM
+            .iter()
+            .chain(shellfolder::METHODS)
+            .chain(dragdrop::DATA_METHODS)
+            .chain(dragdrop::HELPER_METHODS)
+            .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
+    );
+    // The leaves' COM methods (DirectWrite's, Direct3D 11's, sound's, the
+    // shell's, OLE's objects', the Windows Runtime's, the Task
+    // Scheduler's).
+    dlls::registry::entry_points(&mut entries);
+    entries.extend(nt6::objctx::methods().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    entries.extend(nt6::typelib::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    entries.extend(nt6::typeinfo::METHODS.iter().chain(nt6::typeinfo::STD_DISPATCH_METHODS).chain(nt6::typecomp::METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    entries.extend(xp_user::UIA_RESERVED_METHODS.iter().map(|name| ("UIAutomationCore.dll".to_owned(), (*name).to_owned())));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_IpChangeCallbacks".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), netcfg::watch::THREAD.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), "OTW_CtrlRoutine".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), workers::TIMER_THREAD.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), workers::POOL_CALL.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), workers::WAIT_THREAD.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), apc::APC_RETURN.to_owned()));
+    // The Windows Runtime's metadata builder (RoGetParameterizedTypeInstanceIID).
+    entries.extend(nt6::roiid::entry_names().into_iter().map(|name| ("KERNEL32.dll".to_owned(), name)));
+    entries.extend(
+        (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
+    );
+    entries
+}
+
+/// A 32-bit thread's own last error, made the process's for a call while
+/// other threads of the process run on CPUs of their own (#395): its
+/// thread, to keep what the call leaves when it ends. Taking turns, the
+/// threads keep theirs as they come off the CPU (`sync::run_ready_threads`);
+/// a 64-bit thread keeps it in its TEB. With one last error for every
+/// thread at once, a thread's ReadFile left ERROR_IO_PENDING and another's
+/// call cleared it before the first asked GetLastError: 32-bit Firefox
+/// read 0, took its IPC pipe for broken and closed it.
+fn own_last_error(ctx: &ApiContext, memory: &dyn GuestMemory, x64: bool) -> Option<u32> {
+    if x64 || !(memory.is_worker() || memory.others_running()) {
+        return None;
+    }
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.last_error = shared.sync.last_error_of(thread);
+    Some(thread)
+}
+
+/// The subsystem's entry point (`SystemCalls::call`), before what is done
+/// on the way out of a call.
+impl ApiContext {
+    fn call_subsystem(
+        &self,
+        memory: &mut dyn GuestMemory,
+        dll: &str,
+        name: &ImportName,
+        args: &crate::kernel::syscall::Args,
+        caller: u32,
+    ) -> Option<ApiOutcome> {
+        let (dll_in, name_in) = (dll, name);
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
+        // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
+        let name = ole::import_as_named(dll, name);
+        // Its first call into USER or GDI makes the thread a GUI thread (#879).
+        user::made_call(self, memory.current_thread(), dll, name);
+        // A file call's disk work may run without the process's lock (`slow`).
+        let _file_call = name.as_str().and_then(slow::file_call);
+        // Now and then the process tells the others about itself (`procs`).
+        procs::tick(self, memory);
+        // What its sound has done since (buffers played, events due): the
+        // leaves' polls.
+        dlls::registry::poll(self, memory);
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        // What other processes asked of this one's memory.
+        remote::serve(self, memory);
+        // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
+        // 32-bit one's `call edx` through its service table): marked while
+        // it runs, so that what it does is not handed to a sandbox's
+        // interception again (#360: a 32-bit process's denied CreateFile
+        // went back into the interception it came from, 48 levels deep).
+        let _service = self.is_service(dll_in, name_in).then(|| ServiceMark::enter(self));
+        if args.x64() {
+            // Each thread has its own last error, in its TEB (where the
+            // program's own GetLastError and SetLastError read and write
+            // it, see native.rs).
+            let thread = memory.current_thread();
+            let teb = memory.current_tib();
+            {
+                let own = memory.read_u32(teb + native::TEB_LAST_ERROR).unwrap_or(0);
+                let mut shared = self.shared.borrow_mut();
+                shared.last_error = own;
+                shared.sync.tebs.insert(thread, teb);
+            }
+            let outcome = match name.as_str().and_then(|text| sync::tls64(self, memory, teb, text, args)) {
+                Some(outcome) => Some(outcome),
+                None => x64::call(self, memory, &dll, &name, args, caller),
+            };
+            let error = self.shared.borrow().last_error;
+            let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
+            return outcome;
+        }
+        if let Some(text) = name.as_str().filter(|text| sandbox::wants(text)) {
+            // What confines the process (`sandbox`).
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            if let Some(outcome) = sandbox::call(self, memory, &dll, text, &wide) {
+                return Some(outcome);
+            }
+        }
+        if let Some(outcome) = name.as_str().and_then(|text| console::call32(self, memory, text, args)) {
+            return Some(outcome);
+        }
+        if msvcrt::is_msvcrt(&dll) {
+            return msvcrt::call(self, memory, &name, args);
+        }
+        // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
+        // the 64-bit code, through the 32-bit convention (#153).
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
+            return ucrt::x86::call(self, memory, name.as_str()?, args);
+        }
+        // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
+        // and GLU (floats and doubles on the stack), Direct3D 11 and DXGI
+        // (#66) and DirectWrite (#207), whose COM methods pop their own
+        // stack slots.
+        if let Some(outcome) = dlls::registry::wide32_call(self, memory, &dll, &name, args) {
+            return outcome;
+        }
+        // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
+        if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            if let Some(outcome) = procs::api::call(self, memory, text, &wide) {
+                return Some(outcome);
+            }
+        }
+        if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return nt::call(self, memory, text, &wide);
+        }
+        // The leaves whose 32-bit calls run the 64-bit code after the NT
+        // functions: the Task Scheduler's objects (#73) and the Windows
+        // Runtime (#133), each method popping its own stack slots.
+        if let Some(outcome) = dlls::registry::late32_call(self, memory, &dll, &name, args) {
+            return outcome;
+        }
+        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || dlls::registry::nt6_for_32_bit(text)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            return nt6::call(self, memory, text, &wide);
+        }
+        if let Some(text) = name.as_str().filter(|text| IPC_FOR_32_BIT.contains(text) || ipc_for_32_bit(text, args)) {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            // A file another process passed on (a standard handle).
+            ipc::adopt_files(self, &wide);
+            if let Some(outcome) = ipc::call(self, memory, text, &wide) {
+                return Some(outcome);
+            }
+            // This process's own handles (files, its own objects).
+            match text {
+                "SetHandleInformation" => return Some(ApiOutcome::new(1, 3)),
+                "GetHandleInformation" => {
+                    let _ = memory.write_u32(args[1], 0);
+                    return Some(ApiOutcome::new(1, 2));
+                }
+                "PeekNamedPipe" => {
+                    self.shared.borrow_mut().last_error = 6; // ERROR_INVALID_HANDLE
+                    return Some(ApiOutcome::new(0, 6));
+                }
+                _ => {}
+            }
+        }
+        // What only the 64-bit path's modules have: the same code, the
+        // 32-bit stack (#166).
+        if let Some(text) = name.as_str().filter(|text| x86::serves(&dll, text) && own_arg_count(&dll, &name).is_none()) {
+            return x86::call(self, memory, &dll, text, args);
+        }
+        dispatch_forwarded(self, memory, &dll, &name, args, caller)
+    }
+}
+
+/// Win32 is the environment subsystem of its processes.
+impl SystemCalls for ApiContext {
+    fn windows_version(&self) -> (u32, u32, u32) {
+        let version = unicode::os_version(self);
+        (version.major, version.minor, version.build)
+    }
+
+    fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        // Another process ended this one while it ran its own code (#770).
+        if let Some(code) = sync::ended_by_another(self) {
+            return Some(code);
+        }
+        console::poll(self, memory)
+    }
+
+    fn slice_ended(&self, memory: &mut dyn GuestMemory) {
+        // The thread was stopped in its own code, perhaps in a callback
+        // made with the process's state in use: then it just goes on
+        // (nobody else may get at that state; its next slice asks again).
+        if self.shared.try_borrow_mut().is_err() || self.modules.try_borrow_mut().is_err() {
+            return;
+        }
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        sync::slice_ended(self, memory);
+    }
+
+    fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
+        // The PEB names the program's image (a broker reads it there).
+        let teb = memory.current_tib();
+        if memory.ptr_size() == 8 {
+            if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
+                let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
+            }
+        } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && self.shared.borrow().needs_nt) {
+            // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
+            // launcher and sandbox broker read it in their child and check
+            // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
+            let _ = memory.write_u32(peb + 8, self.image_base);
+        }
+        // NTDLL's exports and their stubs, before anything runs (they are
+        // at the same places in every process, as Windows' are: a broker
+        // reads its target's stubs at its own NTDLL's addresses).
+        nt::ntdll_exports(self, memory);
+        // The program's own imports from NTDLL, bound to those exports
+        // (Firefox's launcher checks they lie in NTDLL's image, #208).
+        nt::bind_ntdll_imports(self, memory);
+        let pid = self.shared.borrow().pid;
+        remote::open(pid);
+        // Created suspended: it waits here to be resumed, doing what
+        // others ask of its memory meanwhile.
+        loop {
+            let generation = kobj::generation();
+            remote::serve(self, memory);
+            if !spawn::suspended(pid) {
+                break;
+            }
+            crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
+        }
+        // Ended while it waited (TerminateProcess: a broker that could not
+        // set it up): it does not run.
+        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
+    }
+
+    fn exception_handlers(&self) -> crate::kernel::eh::Vectored {
+        nt::exception_handlers(self)
+    }
+
+    fn unhandled_exception(&self, memory: &mut dyn GuestMemory, record: u64, context: u64) {
+        werfault::report(self, memory, record, context);
+    }
+
+    fn service_thunk(&self, service: u32) -> Option<u64> {
+        nt::service_thunk(self, service).map(u64::from)
+    }
+
+    fn thread_start(&self, memory: &mut dyn GuestMemory) -> Option<u64> {
+        native::thread_start(self, memory).map(u64::from)
+    }
+
+    fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
+        let resolved = self.resolve(dll, name)?;
+        arg_count(resolved.dll(), resolved.name())
+    }
+
+    fn call(
+        &self,
+        memory: &mut dyn GuestMemory,
+        dll: &str,
+        name: &ImportName,
+        args: &crate::kernel::syscall::Args,
+        caller: u32,
+    ) -> Option<ApiOutcome> {
+        let own = own_last_error(self, memory, args.x64());
+        // The program's call: its A functions' paths are in the code page
+        // (a call back into it from OTW's own call too, #706).
+        let _code_page = crt::PathText::code_page(self, memory.current_thread());
+        let outcome = self.call_subsystem(memory, dll, name, args, caller);
+        // Another process ended this one meanwhile: it ends as the call
+        // returns, as with ExitProcess, its program code run no more
+        // (#770).
+        if sync::end_if_ended_by_another(self, memory) {
+            return outcome;
+        }
+        // An alertable wait that ended for calls has them made on its way
+        // out (#314).
+        if let Some(outcome) = &outcome {
+            apc::deliver(self, memory, outcome);
+        }
+        if let Some(thread) = own {
+            let mut shared = self.shared.borrow_mut();
+            let error = shared.last_error;
+            shared.sync.set_last_error_of(thread, error);
+        }
+        outcome
+    }
+
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> Option<usize> {
+        let resolved = self.resolve(dll, name)?;
+        x64::arg_count(self, resolved.dll(), resolved.name())
+    }
+
+    fn thread_suspended(&self, id: u32) -> bool {
+        sync::thread_suspended(self, id)
+    }
+
+    fn process_id(&self) -> u32 {
+        self.shared.borrow().pid
+    }
+
+    fn first_thread_id(&self) -> u32 {
+        let pid = self.shared.borrow().pid;
+        // Process 1 is every program the headless runner runs at the top,
+        // and each has a first thread of its own (#594).
+        let id = if pid == 1 { tid::first_thread_anew(pid) } else { tid::first_thread(pid) };
+        self.shared.borrow_mut().main_thread = id;
+        id
+    }
+
+    fn new_thread_id(&self, _local: u32) -> u32 {
+        tid::new_thread(self.shared.borrow().pid)
+    }
+
+    fn missing(&self, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName) -> Option<u64> {
+        if !stub_missing() {
+            return None;
+        }
+        // (Named as the log names it: an API set as the DLL behind it.)
+        let (dll, name) = match self.resolve(dll, name) {
+            Some(resolved) => (resolved.dll().to_string(), resolved.name().display()),
+            None => (dll.to_string(), name.display()),
+        };
+        Some(stubs::stub(self, memory, &dll, &name))
+    }
+
+    fn ended(&self) {
+        stubs::ended(self);
+        // Its thread handles go from the list read without its lock (#595).
+        crate::kernel::terminate::forget_process(self.shared.borrow().pid);
+    }
+
+    fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
+        sync::thread_exited(self, id, code);
+        ucrt::thread_exited(self, id);
+    }
+
+    fn first_thread_ended(&self, memory: &mut dyn GuestMemory, code: u32) -> u32 {
+        sync::first_thread_ends(self, memory, code)
+    }
+
+    fn native_x64(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
+        if self.shared.borrow().arm64 {
+            return None;
+        }
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
+        let text = name.as_str()?;
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
+            return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
+        }
+        if msvcrt::is_msvcrt(&dll) {
+            return msvcrt64::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
+        }
+        // KERNEL32's own, when the subsystem has the function (the slow
+        // path is its system call).
+        if native::is_kernel_dll(&dll) && x64::arg_count(self, &dll, &name).is_some() {
+            return native::kernel_native(text);
+        }
+        None
+    }
+
+    fn native_placed(&self, native: crate::kernel::syscall::Native, at: u64) {
+        native::placed_at(self, native, at);
+    }
+
+    fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
+            return ucrt::x86::native(name.as_str()?);
+        }
+        match &*name {
+            // An ordinal as GetProcAddress names it (`#17`).
+            ImportName::Ordinal(ordinal) => native::x86_native(&dll, &format!("#{ordinal}")),
+            ImportName::ByName(text) => native::x86_native(&dll, text),
+        }
+    }
+
+    fn page_executable(&self, memory: &mut dyn GuestMemory, va: u64) -> Option<bool> {
+        vmem::executable(self, memory, va)
+    }
+
+    fn describe(&self, dll: &str, name: &ImportName) -> String {
+        match self.resolve(dll, name) {
+            Some(resolved) => format!("{}!{}", resolved.dll(), resolved.name().display()),
+            None => format!("{dll}!{}", name.display()),
+        }
+    }
+}

@@ -1,0 +1,449 @@
+//! The state all of a process's Win32 layers share.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// A FindFirstFile search: the folder's matching entries, listed once
+/// when it starts (listing again for each FindNextFile made a big folder
+/// on an NTFS drive take minutes), and how far the program got.
+#[derive(Clone, Debug)]
+pub struct FindSearch {
+    pub entries: Vec<(Vec<u8>, std::fs::Metadata)>,
+    pub next: usize,
+    /// Each entry's FILE_ATTRIBUTE_* flags and 8.3 name (empty: none
+    /// other than its name), as far as they were found (#772, #773).
+    pub details: Vec<(u32, String)>,
+}
+
+/// State shared between API handlers, the CPU backend and the host GUI.
+#[derive(Debug)]
+pub struct SharedState {
+    pub gui: GuiState,
+    /// The state of the DLL families outside the core, by type
+    /// (`dlls::Ext`, #401).
+    pub ext: dlls::Ext,
+    /// A 64-bit process (see [`x64`]).
+    pub x64: bool,
+    /// An ARM64 (`0xAA64`) 64-bit process.
+    pub arm64: bool,
+    /// A 32-bit process whose image is large address aware: 4 GiB, as
+    /// under WOW64, with its system DLLs' handles below 2 GiB (#250).
+    pub large_address_aware: bool,
+    /// A 32-bit program that needs Windows NT: told Windows 10
+    /// (`unicode::needs_nt`).
+    pub needs_nt: bool,
+    /// Started by a program for Windows NT (a 64-bit one, or a 32-bit one
+    /// under WOW64): a built-in program it runs as from `SYSTEM` (the 64-bit
+    /// System32) is the x86-64 kind (`spawn::builtin_program_for`, #535).
+    pub started_by_nt: bool,
+    /// How many processors run the process's threads at the same time
+    /// (see [`processor_count`]): 1 where they take turns, the machine's
+    /// on the bare-metal kernel, which gives each thread a task of its own
+    /// (#468), and the host's (at most 8) under the runner with
+    /// `OTW_PARALLEL_THREADS` (#435); [`machine_processors`] to start with.
+    pub processors: u32,
+    /// The newest Windows the program's manifest says it supports
+    /// (`<supportedOS>`): what GetVersionEx and VerifyVersionInfo tell it
+    /// (`unicode::compat_version`).
+    pub supported_os: Option<crate::kernel::resources::SupportedOs>,
+    /// Visual styles: whether the program uses comctl32 6 and sees OTW's
+    /// built-in theme (`uxtheme`).
+    pub uxtheme: uxtheme::State,
+    pub heap_next: u32,
+    pub next_handle: u32,
+    pub registered_messages: u32,
+    pub last_error: u32,
+    /// Win95 offers 64 per-process thread-local storage slots. `None` means
+    /// the slot has not been allocated by `TlsAlloc`.
+    pub tls_slots: Vec<Option<u32>>,
+    pub crt: CrtGlobals,
+    /// MSVCRT's wide start-up variables (made when first asked for).
+    pub msvcrt: msvcrt::WideGlobals,
+    pub heap: GuestHeap,
+    pub gdi: crate::win32::gdi::GdiState,
+    /// Host files opened by CreateFileA/_lopen/fopen, keyed by guest handle.
+    pub files: HashMap<u32, std::fs::File>,
+    /// This process's own handles (files, processes, threads: not `kobj`'s,
+    /// whose marks `kobj` keeps) marked inheritable: by SECURITY_ATTRIBUTES,
+    /// an Open call's or DuplicateHandle's bInheritHandle, or
+    /// SetHandleInformation. A child started with bInheritHandles gets
+    /// these, at their numbers, and no others of its own (#298, #299).
+    pub own_inheritable: std::collections::HashSet<u32>,
+    /// Process start (GetProcessTimes' creation time).
+    pub started: std::time::Instant,
+    pub crt_tables: crate::win32::crt::CrtTables,
+    pub ucrt: ucrt::State,
+    pub nt: nt::State,
+    /// NT keyed events and the releases kept for their keys.
+    pub keyed: keyed::State,
+    pub nt6: nt6::State,
+    pub seh: seh64::State,
+    /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
+    pub ttfont: ttfont::State,
+    /// Each DC's path (BeginPath).
+    pub gdipath: gdipath::State,
+    pub vmem: vmem::State,
+    pub env: env::State,
+    /// A floating-point result the CPU backend must load into ST(0).
+    pub fpu_result: Option<f64>,
+    /// Global atoms (GlobalAddAtomA).
+    pub global_atoms: Vec<String>,
+    /// Paths of open file handles, for GetFileTime and friends.
+    pub file_paths: HashMap<u32, Vec<u8>>,
+    /// Open files given a time of -1 (SetFileTime, FILE_BASIC_INFORMATION):
+    /// the times this handle's own writes leave as they are (#752).
+    pub kept_times: HashMap<u32, crate::win32::kernel32::KeptTimes>,
+    /// Sizes of resources located by FindResourceA.
+    pub resource_sizes: HashMap<u32, u32>,
+    /// Open FindFirstFileA searches: (directory, pattern, next index).
+    pub finds: HashMap<u32, FindSearch>,
+    /// Guest address of the IMalloc object returned by CoGetMalloc.
+    pub imalloc: u32,
+    /// UIAutomationCore's two reserved values, once asked for: the mixed
+    /// attribute value and the not-supported value (#457).
+    pub uia_reserved: [u32; 2],
+    /// Guest address of the running object table object.
+    pub rot: u32,
+    /// C++ exceptions whose catch block is running: (object, ThrowInfo),
+    /// innermost last. `throw;` rethrows the top entry.
+    pub eh_current: Vec<(u32, u32)>,
+    /// The IDataObject returned by OleGetClipboard in this process.
+    pub clipboard_object: u32,
+    /// System clipboard contents (kept across process launches).
+    pub clipboard: crate::win32::clipboard::Clipboard,
+    /// Functions handed out by GetProcAddress for Rust-backed DLLs, indexed
+    /// by dynamic thunk slot: (dll, name).
+    pub dynamic_imports: Vec<(String, String)>,
+    /// The same, as calls resolve them (`ApiContext::resolve`): the DLL
+    /// (a system service's as NTDLL's) and the function's import name,
+    /// made once per slot rather than copied on every call (#394).
+    pub dynamic_resolved: Vec<std::rc::Rc<(String, ImportName)>>,
+    /// `dynamic_imports` by (lower-case DLL, name).
+    pub dynamic_index: HashMap<(String, String), usize>,
+    /// UTF-16 strings handed out once per process (GetCommandLineW).
+    pub wide_strings: HashMap<String, u32>,
+    /// The process's command line whole (GetCommandLineW's, #726); the
+    /// code page's form of it is at `ApiContext::command_line_va`. Empty
+    /// for code run without an image (that form is then all there is).
+    pub command_line: String,
+    /// The program's SetUnhandledExceptionFilter function.
+    pub unhandled_filter: u64,
+    /// The process's error mode (SetErrorMode): SEM_NOGPFAULTERRORBOX
+    /// keeps UnhandledExceptionFilter from reporting a crash (#310).
+    pub error_mode: u32,
+    /// The program's own guest path (GetModuleFileName), when known.
+    pub program_path: Vec<u8>,
+    /// Its AppUserModelID (`SetCurrentProcessExplicitAppUserModelID`).
+    pub app_user_model_id: Option<String>,
+    /// File mapping objects: handle to (file handle or 0, size).
+    pub file_mappings: HashMap<u32, (u32, u32)>,
+    /// The file mappings made with SEC_IMAGE: their views show the file
+    /// as an executable image (sections at their addresses), not as it is
+    /// on disk.
+    pub image_mappings: std::collections::HashSet<u32>,
+    /// Mapped views: address to (mapping handle, offset, size).
+    pub mapped_views: HashMap<u32, (u32, u32, u32)>,
+    /// The contents of mappings backed by the paging file (no file),
+    /// as of the last view unmapped or synchronised.
+    pub section_bytes: HashMap<u32, Vec<u8>>,
+    /// The large and small system image lists (SHGetFileInfo).
+    pub system_image_lists: [u32; 2],
+    /// Class objects registered with CoRegisterClassObject.
+    pub class_objects: Vec<crate::win32::com::ClassObject>,
+    /// The objects CoSetState keeps, by thread.
+    pub com_state: HashMap<u32, u32>,
+    /// Each thread's DPI awareness context (a pseudo-handle, -1 to -5)
+    /// SetThreadDpiAwarenessContext gave it; a thread not here has the
+    /// process's, per monitor v2 (-4).
+    pub dpi_contexts: HashMap<u32, i32>,
+    /// Shell folder and item enumeration objects, by guest address.
+    pub shell_folders: HashMap<u32, shellfolder::Folder>,
+    pub shell_enumerations: HashMap<u32, shellfolder::Enumeration>,
+    pub desktop_folder: u32,
+    /// System calls run as jobs (see `jobs`).
+    pub jobs: jobs::JobState,
+    /// Threads and synchronisation objects.
+    pub sync: sync::SyncState,
+    /// Starts programs for CreateProcess.
+    pub launcher: LauncherSlot,
+    /// The process id (1 for the first program; processes started to run
+    /// alongside it get their own). In OTW's unit tests each new state
+    /// is a process of its own ([`test_process`]).
+    pub pid: u32,
+    /// The process a unit test's new state was made as ([`test_process`]),
+    /// ended with it; 0 outside the unit tests.
+    #[cfg(any(test, feature = "testing"))]
+    test_process: u32,
+    /// Its parent's helper (`spawn::is_helper`): headless input scripts
+    /// and idle exits are not its own.
+    pub helper: bool,
+    /// Its standard input, output and error handles (0: the console's).
+    pub std_handles: [u32; 3],
+    /// The token for the program being started instead of this process's
+    /// (ShellExecute after the user agreed to elevate it).
+    pub pending_token: Option<security::Token>,
+    /// The thread making the current call (whose impersonation token
+    /// access checks use).
+    pub current_thread: u32,
+    /// The threads of a 32-bit process that turned the file system
+    /// redirector off (Wow64DisableWow64FsRedirection, `crt::wow64_path`).
+    pub fs_redirection_off: std::collections::BTreeSet<u32>,
+    /// The threads whose current call is OTW's own (not the program's):
+    /// an A function such a call reaches takes and gives paths in UTF-8,
+    /// OTW's own form, not in the code page (`crt::PathText`, #706).
+    pub utf8_paths: Vec<u32>,
+    /// The id of the process's first thread: system-wide, as every thread
+    /// id (`tid`), set as the process starts (1 for code run without a
+    /// runner, such as unit tests).
+    pub main_thread: u32,
+    /// The functions OTW lacks that the process called, stubbed
+    /// (`OTW_STUB_MISSING`), with how often: told as it ends (`stubs`).
+    pub stubbed: std::collections::BTreeMap<String, u64>,
+    /// Low jumps to a 64-bit program's code above 4 GiB, which the 32-bit
+    /// subsystem keeps and calls in their place (`x64::code`, #280).
+    pub code_thunks: x64::Thunks,
+    /// The upper halves of a 64-bit program's data values on their way
+    /// through the subsystem (`x64::whole`, #283).
+    pub wide_data: x64::WideData,
+    /// The waits (RegisterWaitForSingleObject) and timers registered (`waits`, `workers`).
+    pub waits: std::collections::HashSet<u32>,
+    /// Waits UnregisterWaitEx(INVALID_HANDLE_VALUE) has stopped and still
+    /// waits for the thread of (a call made again after the caller came
+    /// off the CPU goes on waiting: #124).
+    pub waits_stopping: std::collections::HashSet<u32>,
+    /// Timer queues and their timers (`workers`, #309).
+    pub timer_queues: workers::Queues,
+    /// Pipes, sections and completion ports of this process.
+    pub ipc: ipc::State,
+    /// What confines this process (jobs, desktop, mitigations), as last
+    /// looked up (`sandbox`).
+    pub sandbox: sandbox::Local,
+    /// What the process tells the others of itself, its heartbeat and
+    /// toolhelp snapshots (`procs`).
+    pub procs: procs::Local,
+    /// The program asked Windows to restart (ExitWindowsEx).
+    pub restart_requested: bool,
+    /// The current directory (a guest path such as `C:\\WINDOWS`).
+    pub current_dir: Vec<u8>,
+    /// Who the process runs as (`security`): its parent's, or the
+    /// logged-on user's for a program the shell starts.
+    pub token: security::Token,
+}
+
+/// The process a unit test's new state is: one of its own, which the
+/// kernel knows and runs, and which ends when the state goes (None
+/// outside the unit tests: process 1, the first program).
+///
+/// The tests run side by side in one host process, and the kernel's
+/// tables are one for all of them: open files' share modes and locks,
+/// objects shared by handle, scripted input, windows, all keyed by
+/// process. As process 1, every test's state was the same process, and
+/// one test's CloseHandle let go of another's share mode and lock of the
+/// same handle number, one test's script was another's, and a test
+/// ending process 1 ended them all (#1096).
+#[cfg(any(test, feature = "testing"))]
+fn test_process() -> Option<u32> {
+    crate::unit_tests().then(|| crate::win32::kobj::with(|k| k.new_pid(0, false)))
+}
+
+/// A unit test's state ends its process with it ([`test_process`]): its
+/// windows, files, locks and sounds go, and its window handles' slot is
+/// free again.
+#[cfg(any(test, feature = "testing"))]
+impl Drop for SharedState {
+    fn drop(&mut self) {
+        if self.test_process != 0 {
+            let pid = self.test_process;
+            crate::win32::kobj::with(|k| k.end(pid, 0));
+        }
+    }
+}
+
+impl Default for SharedState {
+    fn default() -> Self {
+        #[cfg(any(test, feature = "testing"))]
+        let test_process = test_process();
+        #[cfg(not(any(test, feature = "testing")))]
+        let test_process: Option<u32> = None;
+        Self {
+            gui: GuiState::default(),
+            ext: dlls::Ext::default(),
+            x64: false,
+            arm64: false,
+            large_address_aware: false,
+            needs_nt: false,
+            started_by_nt: false,
+            processors: machine_processors(),
+            supported_os: None,
+            uxtheme: uxtheme::State::default(),
+            heap_next: HEAP_BASE,
+            next_handle: 0x200,
+            registered_messages: 0xC000,
+            last_error: 0,
+            tls_slots: vec![None; 64],
+            crt: CrtGlobals::default(),
+            msvcrt: msvcrt::WideGlobals::default(),
+            heap: GuestHeap::default(),
+            gdi: crate::win32::gdi::GdiState::default(),
+            files: HashMap::new(),
+            own_inheritable: std::collections::HashSet::new(),
+            started: std::time::Instant::now(),
+            crt_tables: crate::win32::crt::CrtTables::default(),
+            ucrt: ucrt::State::default(),
+            nt: nt::State::default(),
+            keyed: keyed::State::default(),
+            nt6: nt6::State::default(),
+            seh: seh64::State::default(),
+            ttfont: ttfont::State::default(),
+            gdipath: gdipath::State::default(),
+            vmem: vmem::State::default(),
+            env: env::State::default(),
+            fpu_result: None,
+            global_atoms: Vec::new(),
+            file_paths: HashMap::new(),
+            kept_times: HashMap::new(),
+            resource_sizes: HashMap::new(),
+            finds: HashMap::new(),
+            imalloc: 0,
+            uia_reserved: [0; 2],
+            rot: 0,
+            clipboard: crate::win32::clipboard::Clipboard::default(),
+            clipboard_object: 0,
+            eh_current: Vec::new(),
+            dynamic_imports: Vec::new(),
+            dynamic_resolved: Vec::new(),
+            dynamic_index: HashMap::new(),
+            wide_strings: HashMap::new(),
+            unhandled_filter: 0,
+            error_mode: 0,
+            current_dir: b"C:\\".to_vec(),
+            shell_folders: HashMap::new(),
+            shell_enumerations: HashMap::new(),
+            desktop_folder: 0,
+            jobs: jobs::JobState::default(),
+            sync: sync::SyncState::default(),
+            launcher: LauncherSlot::default(),
+            pid: test_process.unwrap_or(1),
+            #[cfg(any(test, feature = "testing"))]
+            test_process: test_process.unwrap_or(0),
+            helper: false,
+            std_handles: [0; 3],
+            pending_token: None,
+            current_thread: 1,
+            fs_redirection_off: Default::default(),
+            utf8_paths: Vec::new(),
+            command_line: String::new(),
+            main_thread: 1,
+            stubbed: Default::default(),
+            code_thunks: Default::default(),
+            wide_data: Default::default(),
+            waits: Default::default(),
+            waits_stopping: Default::default(),
+            timer_queues: Default::default(),
+            ipc: ipc::State::default(),
+            sandbox: sandbox::Local::default(),
+            procs: procs::Local::default(),
+            restart_requested: false,
+            system_image_lists: [0; 2],
+            class_objects: Vec::new(),
+            com_state: HashMap::new(),
+            dpi_contexts: HashMap::new(),
+            program_path: Vec::new(),
+            app_user_model_id: None,
+            file_mappings: HashMap::new(),
+            image_mappings: Default::default(),
+            mapped_views: HashMap::new(),
+            section_bytes: HashMap::new(),
+            token: security::store::default_token(),
+        }
+    }
+}
+
+impl SharedState {
+    /// A handle for a new window, unique across the processes running: the
+    /// process's slot in the high bits (see `kobj::window_process`).
+    pub fn new_hwnd(&mut self) -> u32 {
+        let pid = self.pid;
+        let high = *self.gui.hwnd_high.get_or_insert_with(|| crate::win32::kobj::window_slot(pid) << crate::win32::kobj::HWND_SLOT_SHIFT);
+        let low = self.gui.next_hwnd;
+        self.gui.next_hwnd = if low + 2 >= 1 << crate::win32::kobj::HWND_SLOT_SHIFT { 0x1000 } else { low + 2 };
+        let hwnd = high | low;
+        crate::win32::kobj::with(|k| k.add_window(hwnd, pid));
+        hwnd
+    }
+
+    /// Clear all per-process state before another desktop shortcut starts.
+    /// The `Rc` itself is preserved so the host GUI keeps observing it.
+    pub fn reset_for_process(&mut self) {
+        self.gui = GuiState::default();
+        self.arm64 = false;
+        self.heap_next = HEAP_BASE;
+        self.next_handle = 0x200;
+        self.registered_messages = 0xC000;
+        self.last_error = 0;
+        // The leaves' state that goes with the program (WinSock's).
+        dlls::registry::reset_for_process(self);
+        self.ext.reset::<netcfg::watch::Watch>();
+        self.tls_slots = vec![None; 64];
+        self.crt = CrtGlobals::default();
+        self.heap.reset();
+        self.gdi = crate::win32::gdi::GdiState::default();
+        self.files.clear();
+        self.started = std::time::Instant::now();
+        self.crt_tables = crate::win32::crt::CrtTables::default();
+        self.fpu_result = None;
+        self.global_atoms.clear();
+        self.file_paths.clear();
+        self.resource_sizes.clear();
+        self.finds.clear();
+        self.imalloc = 0;
+        self.rot = 0;
+        // Clipboard data outlives the process; its handles do not.
+        self.clipboard.reset_process();
+        self.clipboard_object = 0;
+        self.eh_current.clear();
+        self.dynamic_imports.clear();
+        self.dynamic_resolved.clear();
+        self.dynamic_index.clear();
+        self.sync = sync::SyncState::default();
+    }
+
+    /// Milliseconds since the machine started (GetTickCount): one clock for
+    /// every process, as on Windows (see `clock::boot`).
+    pub fn ticks(&self) -> u64 {
+        crate::win32::clock::uptime_ms()
+    }
+
+    /// A handle for a kernel object (an event, a mutex, a thread...): a
+    /// multiple of 4, as Windows' are. Programs use the low two bits: an
+    /// OVERLAPPED's hEvent with bit 0 set asks for no completion-port
+    /// packet, and Qt's QLocalServer gave ConnectNamedPipe its event
+    /// 0x20d, read as 0x20c with the bit set, so the event was never
+    /// signalled and a second NotepadNext's connection was never seen
+    /// (#35).
+    pub fn alloc_kernel_handle(&mut self) -> u32 {
+        self.next_handle = self.next_handle.wrapping_add(4) & !3;
+        if self.next_handle < 0x200 {
+            self.next_handle = 0x200;
+        }
+        self.next_handle
+    }
+
+    pub fn alloc_handle(&mut self) -> u32 {
+        self.next_handle = self.next_handle.wrapping_add(1);
+        if self.next_handle < 0x200 {
+            self.next_handle = 0x200;
+        }
+        self.next_handle
+    }
+
+    /// Allocate guest heap memory. The name is historical: allocations are
+    /// now freeable through [`GuestHeap::free`].
+    pub fn bump_alloc(&mut self, size: u32) -> u32 {
+        self.heap.alloc(size).unwrap_or(0)
+    }
+}
