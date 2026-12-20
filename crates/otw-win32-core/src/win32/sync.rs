@@ -1481,6 +1481,17 @@ pub fn alone(memory: &dyn GuestMemory) -> bool {
 /// Give the CPU in turn to the threads that can go on. Returns whether any
 /// ran.
 pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    // A thread with a host stack of its own to wait on (#489: on the
+    // headless runner every thread but the first) does not run the others
+    // over itself: it gives the CPU back, where it stands, to the thread
+    // that runs them all, for a moment (it is polling: this is the way
+    // out of a call that could not come off the CPU), and is run again in
+    // its turn. Run over it, the others went on only once it returned,
+    // and one it waited for never did.
+    let me = memory.current_thread();
+    if park_for(ctx, memory, me, Some(Wait { deadline: Some(deadline_after(1)), timeout: 1, ..Wait::default() })) {
+        return true;
+    }
     let mut ran = false;
     // Pipe reads whose data came from another process.
     crate::win32::ipc::poll(ctx, memory);
@@ -1492,7 +1503,8 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
     for thread in memory.waiting_threads() {
         // Ended by TerminateThread meanwhile (another process's, #582):
         // never run again.
-        if let Some(code) = crate::kernel::terminate::code_of(thread) {
+        let terminated = crate::kernel::terminate::code_of(thread);
+        if let Some(code) = terminated {
             if memory.terminate_thread(thread) {
                 thread_exited(ctx, thread, code);
                 crate::win32::ucrt::thread_exited(ctx, thread);
@@ -1500,7 +1512,10 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
                 continue;
             }
         }
-        if !ready(ctx, memory, thread, now) {
+        // (A terminated thread still here waits in the middle of a call,
+        // on a host stack of its own, #489: it is run, whatever it waits
+        // for, and ends as its call returns.)
+        if terminated.is_none() && !ready(ctx, memory, thread, now) {
             continue;
         }
         // Each thread keeps its own last error.
@@ -1541,6 +1556,39 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
         }
     }
     ran
+}
+
+/// The running thread gives the CPU up where it is, in the middle of its
+/// call, until `wait` lets it go on (`ready`; None: at once) and it is run again; true
+/// once it is, false if it cannot (`GuestMemory::park_thread`: the first
+/// thread, a thread on a CPU of its own, bare metal, a process that is
+/// ending). For a thread that cannot come off the CPU by making its call
+/// again (it is inside a callback): on the headless runner it has a host
+/// stack of its own, where its call's frames wait (#489).
+///
+/// The wait is filed as for a thread off the CPU at its top level, so the
+/// thread that runs the others (`run_ready_threads`) sees when this one
+/// can go on; what that one notes for a call made again (`resumed`,
+/// `remaking`) is dropped here, where the same call goes on.
+fn park_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, wait: Option<Wait>) -> bool {
+    // (No wait: it can go on at once, in its turn.)
+    let filed = wait.is_some();
+    let before = match wait {
+        Some(wait) => ctx.shared.borrow_mut().sync.waits.insert(thread, wait),
+        None => None,
+    };
+    let parked = memory.park_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    if filed {
+        shared.sync.waits.remove(&thread);
+    }
+    if parked {
+        shared.sync.resumed.remove(&thread);
+        shared.sync.remaking.remove(&thread);
+    } else if let Some(before) = before {
+        shared.sync.waits.insert(thread, before);
+    }
+    parked
 }
 
 /// Run a newly created internal thread (`OTW_CtrlRoutine`) right away on a
@@ -1866,6 +1914,13 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     if memory.suspend_thread() {
         return true;
     }
+    // Inside a callback, on a host stack of its own (#489): it gives the
+    // CPU up where it is and goes on with this call in its turn.
+    let me = memory.current_thread();
+    if park_for(ctx, memory, me, None) {
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now());
+        return false;
+    }
     // (Already letting the others run, further down this thread's stack.)
     if preempting {
         return false;
@@ -1964,7 +2019,8 @@ fn yield_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         return true;
     }
     if !memory.suspend_thread() {
-        return false;
+        // (Inside a callback: where it is, #489.)
+        return park_for(ctx, memory, thread, None);
     }
     ctx.shared.borrow_mut().sync.yielded.insert(thread);
     true
@@ -3010,6 +3066,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
                 return Outcome::Suspended;
             }
+            // (Inside a callback: off the CPU where it is, #489.)
+            if park_for(ctx, memory, thread, Some(wait.clone())) {
+                continue;
+            }
             if run_ready_threads(ctx, memory) {
                 continue;
             }
@@ -3122,6 +3182,15 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if memory.suspend_thread() {
             ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
             return Outcome::Suspended;
+        }
+        // Inside a callback (a window procedure, an APC, a `__finally`)
+        // the call cannot be made again, but the thread has a host stack
+        // of its own (#489): it waits on it, off the CPU, and looks
+        // again when what it waits for has come (`ready`) and it is run.
+        // Nothing is run over it, so whatever thread it waits for goes
+        // on, the one that gave it the CPU included.
+        if park_for(ctx, memory, thread, Some(wait.clone())) {
+            continue;
         }
         if !owner_told && wait.section != 0 {
             // A section held by a thread under this one on the host stack
@@ -5081,6 +5150,199 @@ mod tests {
         assert!(!preempt(&ctx, &mut threads), "the first thread stays on the CPU");
         assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "thread 2 ran, and its exceptions were put off");
         assert!(!ctx.shared.borrow().sync.preempting);
+    }
+
+    /// A thread other than the first, inside a callback (it cannot come
+    /// off the CPU by making its call again), on a runner that gives it a
+    /// host stack of its own (#489): `park_thread` gives the CPU up where
+    /// it is. `meanwhile` stands for what the other threads do before it
+    /// is run again.
+    struct Parks<'a> {
+        memory: Flat,
+        ctx: &'a ApiContext,
+        waiting: Vec<u32>,
+        parks: u32,
+        meanwhile: fn(&ApiContext, &mut Parks<'_>),
+    }
+    impl GuestMemory for Parks<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.1
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.waiting.clone()
+        }
+        fn suspend_thread(&mut self) -> bool {
+            false
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            vec![0x5440_f9d8]
+        }
+        fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+            panic!("thread {id} run over thread {}, which waits inside a callback", self.memory.1);
+        }
+        fn park_thread(&mut self) -> bool {
+            self.parks += 1;
+            let meanwhile = self.meanwhile;
+            meanwhile(self.ctx, self);
+            true
+        }
+    }
+
+    #[test]
+    fn a_wait_inside_a_callback_parks_where_it_is_and_goes_on_when_its_event_is_set() {
+        // #489: thread 2, in a window procedure, waits for an event that
+        // only a thread it would have been run over can set. It runs
+        // nobody over itself: it parks, with its wait filed where the
+        // thread that runs the others looks, and goes on in the same call
+        // once the event is set and it is run again.
+        let ctx = ApiContext::default();
+        let mut parks = Parks {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![3],
+            parks: 0,
+            meanwhile: |ctx, parks| {
+                let event = parks.read_u32(0x40).unwrap();
+                let shared = ctx.shared.borrow();
+                let wait = shared.sync.waits.get(&2).expect("its wait is filed while it is parked");
+                assert_eq!(wait.handles, [event]);
+                drop(shared);
+                assert!(!ready(ctx, parks, 2, 0), "not run again before the event is set");
+                signal(ctx, event);
+                assert!(ready(ctx, parks, 2, 0));
+            },
+        };
+        let event = dispatch(&ctx, &mut parks, "CreateEventA", &[0, 1, 0, 0]).unwrap().value;
+        parks.write_u32(0x40, event).unwrap();
+        assert_eq!(dispatch(&ctx, &mut parks, "WaitForSingleObject", &[event, u32::MAX]).unwrap().value, 0);
+        assert_eq!(parks.parks, 1);
+        let shared = ctx.shared.borrow();
+        assert!(!shared.sync.waits.contains_key(&2), "the wait is over");
+        assert!(!shared.sync.resumed.contains_key(&2) && !shared.sync.remaking.contains(&2), "the same call went on: none is made again");
+    }
+
+    #[test]
+    fn a_thread_parked_inside_a_callback_parks_again_until_what_it_waits_for_comes() {
+        // Run again for another reason (a deadline of another wait, a
+        // wake-up that was not for it), it looks, finds nothing and parks
+        // again.
+        let ctx = ApiContext::default();
+        let mut parks = Parks {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: Vec::new(),
+            parks: 0,
+            meanwhile: |ctx, parks| {
+                if parks.parks == 3 {
+                    signal(ctx, parks.read_u32(0x40).unwrap());
+                }
+            },
+        };
+        let event = dispatch(&ctx, &mut parks, "CreateEventA", &[0, 1, 0, 0]).unwrap().value;
+        parks.write_u32(0x40, event).unwrap();
+        assert_eq!(dispatch(&ctx, &mut parks, "WaitForSingleObject", &[event, u32::MAX]).unwrap().value, 0);
+        assert_eq!(parks.parks, 3);
+    }
+
+    #[test]
+    fn a_thread_inside_a_callback_gives_the_cpu_up_where_it_is_when_its_slice_is_over_or_it_yields() {
+        // #489: its time slice up at an API call, or Sleep(0): it parks
+        // (it can go on at once: no wait is filed) and then goes on with
+        // the call, which is not made again. The others are run by the
+        // thread that gave it the CPU, not over it.
+        let ctx = ApiContext::default();
+        let mut parks = Parks {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![3],
+            parks: 0,
+            meanwhile: |ctx, parks| {
+                if parks.parks < 3 {
+                    assert!(!ctx.shared.borrow().sync.waits.contains_key(&2));
+                    assert!(ready(ctx, parks, 2, 0), "it goes on in its turn");
+                } else {
+                    // (Looking for threads to run: for a moment.)
+                    assert!(ctx.shared.borrow().sync.waits[&2].deadline.is_some());
+                }
+            },
+        };
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(!preempt(&ctx, &mut parks), "the call it is making goes on");
+        assert_eq!(parks.parks, 1);
+        assert!(!preempt(&ctx, &mut parks), "a new slice began");
+        assert_eq!(parks.parks, 1);
+        assert_eq!(dispatch(&ctx, &mut parks, "Sleep", &[0]).unwrap().value, 0);
+        assert_eq!(parks.parks, 2);
+        assert!(ctx.shared.borrow().sync.yielded.is_empty(), "nothing to make again");
+        // And where a wait has it look for threads to run meanwhile.
+        assert!(run_ready_threads(&ctx, &mut parks));
+        assert_eq!(parks.parks, 3);
+    }
+
+    #[test]
+    fn a_terminated_thread_parked_inside_a_callback_is_run_to_end_there() {
+        // #489: TerminateThread on a thread parked in the middle of a
+        // call: its frames are on its host stack, so the runner does not
+        // just drop it (`terminate_thread` false). It is run, whatever it
+        // waits for, and ends as its call returns.
+        struct Parked<'a>(Threads<'a>);
+        impl GuestMemory for Parked<'_> {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn current_thread(&self) -> u32 {
+                self.0.current_thread()
+            }
+            fn waiting_threads(&self) -> Vec<u32> {
+                self.0.waiting_threads()
+            }
+            fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+                self.0.run_thread(id)
+            }
+            fn terminate_thread(&mut self, _id: u32) -> bool {
+                false
+            }
+        }
+        const THREAD: u32 = 0x4890_0002;
+        let ctx = ApiContext::default();
+        let mut memory = Parked(Threads {
+            memory: Flat(vec![0; 0x100], 1, 0),
+            ctx: &ctx,
+            waiting: vec![THREAD],
+            run: |_, threads| {
+                threads.write_u32(0x40, 1).unwrap();
+                ThreadRun::Exited(7)
+            },
+        });
+        // It waits for an event nobody sets.
+        let event = dispatch(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]).unwrap().value;
+        ctx.shared.borrow_mut().sync.waits.insert(THREAD, Wait { handles: vec![event], ..Wait::default() });
+        assert!(!run_ready_threads(&ctx, &mut memory), "it waits");
+        crate::kernel::terminate::mark(THREAD, 7);
+        assert!(run_ready_threads(&ctx, &mut memory));
+        crate::kernel::terminate::forget(THREAD);
+        assert_eq!(memory.read_bytes(0x40, 1), Some(vec![1]), "it was run");
     }
 
     #[test]

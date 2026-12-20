@@ -1192,7 +1192,9 @@ pub trait GuestMemory {
     /// its mutexes abandoned). Otherwise false: it runs on a CPU of its
     /// own or is under the running thread on the host stack, and ends
     /// where its runner next looks (`terminate::code_of`); a thread on a
-    /// CPU of its own is taken back from program code meanwhile.
+    /// CPU of its own is taken back from program code meanwhile. Or it
+    /// is off the CPU in the middle of a call (`park_thread`): it is to
+    /// be run once more, and ends as its call returns.
     fn terminate_thread(&mut self, _id: u32) -> bool {
         false
     }
