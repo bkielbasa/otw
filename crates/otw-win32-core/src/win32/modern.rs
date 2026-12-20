@@ -855,6 +855,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Composition is on for 64-bit programs (Windows 8 and later
         // cannot turn it off), whose frame pacing waits on DwmFlush.
         "DwmIsCompositionEnabled" => {
+            // (It loads the theme in the process: IsAppThemed 1 after it,
+            // theme1082, #1082.)
+            crate::win32::uxtheme::load(ctx);
             let _ = memory.write_u32(args[0], u32::from(ctx.shared.borrow().x64));
             ok(S_OK)
         }

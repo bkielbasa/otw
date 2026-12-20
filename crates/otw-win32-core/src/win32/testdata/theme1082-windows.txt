@@ -1,0 +1,342 @@
+
+Microsoft Windows [Version 10.0.20348.6019]
+== theme1082.exe
+none:
+  at start                           IsAppThemed 0
+  200 ms later                       IsAppThemed 0
+peek:
+  at start                           IsAppThemed 0
+  after PeekMessage                  IsAppThemed 0
+getdc:
+  at start                           IsAppThemed 0
+  after GetDC(NULL)                  IsAppThemed 0
+register:
+  at start                           IsAppThemed 0
+  after RegisterClass                IsAppThemed 0
+opentheme:
+  at start                           IsAppThemed 0
+  after OpenThemeData(NULL) opened   IsAppThemed 1
+msgonly:
+  at start                           IsAppThemed 0
+  after a message-only window        IsAppThemed 1
+  message-only, pumped               IsAppThemed 1
+  message-only destroyed             IsAppThemed 1
+hidden:
+  at start                           IsAppThemed 0
+  after a hidden top-level window    IsAppThemed 1
+  hidden, pumped                     IsAppThemed 1
+  after ShowWindow                   IsAppThemed 1
+  shown, pumped                      IsAppThemed 1
+  after DestroyWindow                IsAppThemed 1
+popup:
+  at start                           IsAppThemed 0
+  after a hidden popup               IsAppThemed 1
+  popup destroyed                    IsAppThemed 1
+static:
+  at start                           IsAppThemed 0
+  after a STATIC popup               IsAppThemed 1
+thread:
+  at start                           IsAppThemed 0
+  other thread, after its window     IsAppThemed 1
+  main thread, the other's window gone IsAppThemed 1
+props0:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(0)     IsAppThemed 0
+  then a window                      IsAppThemed 0
+  then SetThemeAppProperties(3)      IsAppThemed 0
+  then SetThemeAppProperties(1)      IsAppThemed 0
+  then SetThemeAppProperties(2)      IsAppThemed 0
+props0after:
+  at start                           IsAppThemed 0
+  after a shown window               IsAppThemed 1
+  then SetThemeAppProperties(0)      IsAppThemed 1
+  then SetThemeAppProperties(7)      IsAppThemed 1
+create:
+  at start                           IsAppThemed 0
+  in WM_NCCREATE                     IsAppThemed 1
+  in WM_CREATE                       IsAppThemed 1
+  after CreateWindowEx returned      IsAppThemed 1
+times:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+late:
+  IsAppThemed first asked after 300 ms: 0
+spin:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+uxonly:
+  IsAppThemed 0 IsThemeActive 1 IsAppThemed 1 GetThemeAppProperties 3 IsAppThemed 1
+active:
+  at start                           IsAppThemed 0
+  after IsThemeActive (1)            IsAppThemed 1
+getprops:
+  GetThemeAppProperties 3
+  after GetThemeAppProperties        IsAppThemed 0
+setprops:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(3)     IsAppThemed 0
+activethread:
+  at start                           IsAppThemed 0
+  after IsThemeActive on another thread IsAppThemed 1
+composition:
+  at start                           IsAppThemed 0
+  after DwmIsCompositionEnabled      IsAppThemed 1
+  after IsCompositionActive (1)      IsAppThemed 1
+loadlib:
+  at start                           IsAppThemed 0
+  after LoadLibrary(comctl32)        IsAppThemed 0
+== theme1082m.exe
+none:
+  at start                           IsAppThemed 0
+  200 ms later                       IsAppThemed 0
+peek:
+  at start                           IsAppThemed 0
+  after PeekMessage                  IsAppThemed 0
+getdc:
+  at start                           IsAppThemed 0
+  after GetDC(NULL)                  IsAppThemed 0
+register:
+  at start                           IsAppThemed 0
+  after RegisterClass                IsAppThemed 0
+opentheme:
+  at start                           IsAppThemed 0
+  after OpenThemeData(NULL) opened   IsAppThemed 1
+msgonly:
+  at start                           IsAppThemed 0
+  after a message-only window        IsAppThemed 1
+  message-only, pumped               IsAppThemed 1
+  message-only destroyed             IsAppThemed 1
+hidden:
+  at start                           IsAppThemed 0
+  after a hidden top-level window    IsAppThemed 1
+  hidden, pumped                     IsAppThemed 1
+  after ShowWindow                   IsAppThemed 1
+  shown, pumped                      IsAppThemed 1
+  after DestroyWindow                IsAppThemed 1
+popup:
+  at start                           IsAppThemed 0
+  after a hidden popup               IsAppThemed 1
+  popup destroyed                    IsAppThemed 1
+static:
+  at start                           IsAppThemed 0
+  after a STATIC popup               IsAppThemed 1
+thread:
+  at start                           IsAppThemed 0
+  other thread, after its window     IsAppThemed 1
+  main thread, the other's window gone IsAppThemed 1
+props0:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(0)     IsAppThemed 0
+  then a window                      IsAppThemed 0
+  then SetThemeAppProperties(3)      IsAppThemed 0
+  then SetThemeAppProperties(1)      IsAppThemed 0
+  then SetThemeAppProperties(2)      IsAppThemed 0
+props0after:
+  at start                           IsAppThemed 0
+  after a shown window               IsAppThemed 1
+  then SetThemeAppProperties(0)      IsAppThemed 1
+  then SetThemeAppProperties(7)      IsAppThemed 1
+create:
+  at start                           IsAppThemed 0
+  in WM_NCCREATE                     IsAppThemed 1
+  in WM_CREATE                       IsAppThemed 1
+  after CreateWindowEx returned      IsAppThemed 1
+times:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+late:
+  IsAppThemed first asked after 300 ms: 0
+spin:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+uxonly:
+  IsAppThemed 0 IsThemeActive 1 IsAppThemed 1 GetThemeAppProperties 3 IsAppThemed 1
+active:
+  at start                           IsAppThemed 0
+  after IsThemeActive (1)            IsAppThemed 1
+getprops:
+  GetThemeAppProperties 3
+  after GetThemeAppProperties        IsAppThemed 0
+setprops:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(3)     IsAppThemed 0
+activethread:
+  at start                           IsAppThemed 0
+  after IsThemeActive on another thread IsAppThemed 1
+composition:
+  at start                           IsAppThemed 0
+  after DwmIsCompositionEnabled      IsAppThemed 1
+  after IsCompositionActive (1)      IsAppThemed 1
+loadlib:
+  at start                           IsAppThemed 0
+  after LoadLibrary(comctl32)        IsAppThemed 0
+== theme1082w.exe
+none:
+  at start                           IsAppThemed 0
+  200 ms later                       IsAppThemed 0
+peek:
+  at start                           IsAppThemed 0
+  after PeekMessage                  IsAppThemed 0
+getdc:
+  at start                           IsAppThemed 0
+  after GetDC(NULL)                  IsAppThemed 0
+register:
+  at start                           IsAppThemed 0
+  after RegisterClass                IsAppThemed 0
+opentheme:
+  at start                           IsAppThemed 0
+  after OpenThemeData(NULL) opened   IsAppThemed 1
+msgonly:
+  at start                           IsAppThemed 0
+  after a message-only window        IsAppThemed 1
+  message-only, pumped               IsAppThemed 1
+  message-only destroyed             IsAppThemed 1
+hidden:
+  at start                           IsAppThemed 0
+  after a hidden top-level window    IsAppThemed 1
+  hidden, pumped                     IsAppThemed 1
+  after ShowWindow                   IsAppThemed 1
+  shown, pumped                      IsAppThemed 1
+  after DestroyWindow                IsAppThemed 1
+popup:
+  at start                           IsAppThemed 0
+  after a hidden popup               IsAppThemed 1
+  popup destroyed                    IsAppThemed 1
+static:
+  at start                           IsAppThemed 0
+  after a STATIC popup               IsAppThemed 1
+thread:
+  at start                           IsAppThemed 0
+  other thread, after its window     IsAppThemed 1
+  main thread, the other's window gone IsAppThemed 1
+props0:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(0)     IsAppThemed 0
+  then a window                      IsAppThemed 0
+  then SetThemeAppProperties(3)      IsAppThemed 0
+  then SetThemeAppProperties(1)      IsAppThemed 0
+  then SetThemeAppProperties(2)      IsAppThemed 0
+props0after:
+  at start                           IsAppThemed 0
+  after a shown window               IsAppThemed 1
+  then SetThemeAppProperties(0)      IsAppThemed 1
+  then SetThemeAppProperties(7)      IsAppThemed 1
+create:
+  at start                           IsAppThemed 0
+  in WM_NCCREATE                     IsAppThemed 1
+  in WM_CREATE                       IsAppThemed 1
+  after CreateWindowEx returned      IsAppThemed 1
+times:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+late:
+  IsAppThemed first asked after 300 ms: 0
+spin:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+uxonly:
+  IsAppThemed 0 IsThemeActive 1 IsAppThemed 1 GetThemeAppProperties 3 IsAppThemed 1
+active:
+  at start                           IsAppThemed 0
+  after IsThemeActive (1)            IsAppThemed 1
+getprops:
+  GetThemeAppProperties 3
+  after GetThemeAppProperties        IsAppThemed 0
+setprops:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(3)     IsAppThemed 0
+activethread:
+  at start                           IsAppThemed 0
+  after IsThemeActive on another thread IsAppThemed 1
+composition:
+  at start                           IsAppThemed 0
+  after DwmIsCompositionEnabled      IsAppThemed 1
+  after IsCompositionActive (1)      IsAppThemed 1
+loadlib:
+  at start                           IsAppThemed 0
+  after LoadLibrary(comctl32)        IsAppThemed 0
+== theme1082wm.exe
+none:
+  at start                           IsAppThemed 0
+  200 ms later                       IsAppThemed 0
+peek:
+  at start                           IsAppThemed 0
+  after PeekMessage                  IsAppThemed 0
+getdc:
+  at start                           IsAppThemed 0
+  after GetDC(NULL)                  IsAppThemed 0
+register:
+  at start                           IsAppThemed 0
+  after RegisterClass                IsAppThemed 0
+opentheme:
+  at start                           IsAppThemed 0
+  after OpenThemeData(NULL) opened   IsAppThemed 1
+msgonly:
+  at start                           IsAppThemed 0
+  after a message-only window        IsAppThemed 1
+  message-only, pumped               IsAppThemed 1
+  message-only destroyed             IsAppThemed 1
+hidden:
+  at start                           IsAppThemed 0
+  after a hidden top-level window    IsAppThemed 1
+  hidden, pumped                     IsAppThemed 1
+  after ShowWindow                   IsAppThemed 1
+  shown, pumped                      IsAppThemed 1
+  after DestroyWindow                IsAppThemed 1
+popup:
+  at start                           IsAppThemed 0
+  after a hidden popup               IsAppThemed 1
+  popup destroyed                    IsAppThemed 1
+static:
+  at start                           IsAppThemed 0
+  after a STATIC popup               IsAppThemed 1
+thread:
+  at start                           IsAppThemed 0
+  other thread, after its window     IsAppThemed 1
+  main thread, the other's window gone IsAppThemed 1
+props0:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(0)     IsAppThemed 0
+  then a window                      IsAppThemed 0
+  then SetThemeAppProperties(3)      IsAppThemed 0
+  then SetThemeAppProperties(1)      IsAppThemed 0
+  then SetThemeAppProperties(2)      IsAppThemed 0
+props0after:
+  at start                           IsAppThemed 0
+  after a shown window               IsAppThemed 1
+  then SetThemeAppProperties(0)      IsAppThemed 1
+  then SetThemeAppProperties(7)      IsAppThemed 1
+create:
+  at start                           IsAppThemed 0
+  in WM_NCCREATE                     IsAppThemed 1
+  in WM_CREATE                       IsAppThemed 1
+  after CreateWindowEx returned      IsAppThemed 1
+times:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+late:
+  IsAppThemed first asked after 300 ms: 0
+spin:
+  first IsAppThemed then 0 flips
+  at the end                         IsAppThemed 0
+uxonly:
+  IsAppThemed 0 IsThemeActive 1 IsAppThemed 1 GetThemeAppProperties 3 IsAppThemed 1
+active:
+  at start                           IsAppThemed 0
+  after IsThemeActive (1)            IsAppThemed 1
+getprops:
+  GetThemeAppProperties 3
+  after GetThemeAppProperties        IsAppThemed 0
+setprops:
+  at start                           IsAppThemed 0
+  after SetThemeAppProperties(3)     IsAppThemed 0
+activethread:
+  at start                           IsAppThemed 0
+  after IsThemeActive on another thread IsAppThemed 1
+composition:
+  at start                           IsAppThemed 0
+  after DwmIsCompositionEnabled      IsAppThemed 1
+  after IsCompositionActive (1)      IsAppThemed 1
+loadlib:
+  at start                           IsAppThemed 0
+  after LoadLibrary(comctl32)        IsAppThemed 0

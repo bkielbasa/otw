@@ -4578,6 +4578,9 @@ pub fn create_window(
         };
         crate::win32::kobj::with(|k| k.add_top_level(window));
     }
+    // The process's first window loads the theme: IsAppThemed is 1 from
+    // its WM_NCCREATE on (theme1082, #1082).
+    crate::win32::uxtheme::window_made(ctx);
 
     // CREATESTRUCT in guest memory, in the process's layout, followed by
     // the CBT_CREATEWND that points to it.

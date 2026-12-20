@@ -2,12 +2,13 @@
 //! (no .msstyles file). Programs that use comctl32 6 (a manifest naming
 //! Microsoft.Windows.Common-Controls 6, or an activation context made
 //! from one, as Windows Forms' `Application.EnableVisualStyles` makes)
-//! see a theme: `IsAppThemed` is true, `OpenThemeData` gives handles for
-//! the classes Windows' style has, whose parts are there, measure and
+//! draw OTW's controls through the theme, and `OpenThemeData` gives
+//! handles for the classes Windows' style has, whose parts are there, measure and
 //! take fonts as Windows' ([`parts`], measured) and draw and colour
-//! themselves as [`look`] says (OTW's look). Every other program sees
-//! none, as before (Windows 95's classic look), since a program that asks
-//! takes its themed path.
+//! themselves as [`look`] says (OTW's look). Every other program opens
+//! the same theme data (theme1080, #1080), but OTW's controls draw
+//! classic for it. `IsAppThemed` follows neither: it says whether the
+//! theme is loaded in the process ([`State::loaded`], theme1082, #1082).
 //!
 //! A theme handle is a class: [`HANDLE_BASE`] plus the class's index.
 
@@ -52,8 +53,9 @@ pub const HANDLE_BASE: u32 = 0x7A70_0100;
 /// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS | STAP_ALLOW_WEBCONTENT.
 const STAP_ALL: u32 = 7;
 const STAP_ALLOW_CONTROLS: u32 = 2;
-/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS: what a program that names
-/// no comctl32 6 is allowed (theme1080).
+/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS: what GetThemeAppProperties
+/// says until SetThemeAppProperties, with comctl32 6 or without
+/// (theme1080, theme1082).
 const STAP_NONCLIENT_CONTROLS: u32 = 3;
 
 /// The name Windows 10 gives its theme, so that programs keyed to known
@@ -73,6 +75,18 @@ pub struct State {
     pub themed: bool,
     /// `SetThemeAppProperties`'s flags, `None` until set (all allowed).
     pub app_properties: Option<u32>,
+    /// The theme is loaded in the process: what `IsAppThemed` says
+    /// (theme1082, #1082; the same with comctl32 6 or without, console or
+    /// GUI program, Server 2022 and 2025). Not at the start; from the
+    /// first window the process makes (any: hidden, message-only, a
+    /// control, on any thread; already in its WM_NCCREATE) unless
+    /// `SetThemeAppProperties(0)` came first, and from the first
+    /// `IsThemeActive`, `IsCompositionActive`, `OpenThemeData` or
+    /// `DwmIsCompositionEnabled`. Not
+    /// from PeekMessage, GetDC, RegisterClass, LoadLibrary(comctl32),
+    /// `GetThemeAppProperties`, `SetThemeAppProperties` or time; it stays
+    /// once loaded (the window destroyed, `SetThemeAppProperties(0)`).
+    pub loaded: bool,
     /// The theme each window last opened (`GetWindowTheme`).
     pub window_themes: BTreeMap<u32, u32>,
     /// Windows themed off with `SetWindowTheme(hwnd, L"", L"")`.
@@ -96,10 +110,10 @@ pub struct State {
 
 impl State {
     /// `GetThemeAppProperties`: what `SetThemeAppProperties` set, else
-    /// all for a themed program and the non-client area and controls for
-    /// one without comctl32 6 (theme1080: Windows answers 3 there).
+    /// the non-client area and controls, with comctl32 6 or without
+    /// (Windows answers 3 both ways: theme1080, theme1082).
     pub fn app_properties(&self) -> u32 {
-        self.app_properties.unwrap_or(if self.themed { STAP_ALL } else { STAP_NONCLIENT_CONTROLS })
+        self.app_properties.unwrap_or(STAP_NONCLIENT_CONTROLS)
     }
 
     /// Whether window `hwnd` draws themed: the program is, and the window
@@ -853,6 +867,22 @@ pub fn themed(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().uxtheme.themed
 }
 
+/// The theme is loaded in the process ([`State::loaded`]): IsThemeActive,
+/// IsCompositionActive, OpenThemeData and DwmIsCompositionEnabled load it.
+pub fn load(ctx: &ApiContext) {
+    ctx.shared.borrow_mut().uxtheme.loaded = true;
+}
+
+/// The process made a window: the theme is loaded with it, unless
+/// SetThemeAppProperties(0) came first (theme1082's props0: IsAppThemed
+/// stayed 0 through the window and a later SetThemeAppProperties(3)).
+pub fn window_made(ctx: &ApiContext) {
+    let mut shared = ctx.shared.borrow_mut();
+    if shared.uxtheme.app_properties != Some(0) {
+        shared.uxtheme.loaded = true;
+    }
+}
+
 /// Whether window `hwnd`, one of OTW's own controls, draws through the
 /// theme's parts (#488): the program is themed and the window was not
 /// themed off (`SetWindowTheme(hwnd, L"", L"")`). Its layout is comctl32
@@ -873,10 +903,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let value = match name {
         // (High contrast: no theme, as Windows, #1051.) The visual style
         // is active for a program without comctl32 6 too (theme1080, #1080).
-        "IsThemeActive" => u32::from(!crate::win32::access::high_contrast()),
-        "IsAppThemed" => u32::from(themed(ctx) && !crate::win32::access::high_contrast()),
-        // (Desktop composition is always on, as since Windows 8.)
-        "IsCompositionActive" => 1,
+        "IsThemeActive" => {
+            load(ctx);
+            u32::from(!crate::win32::access::high_contrast())
+        }
+        // Whether the theme is loaded in the process, not comctl32 6
+        // (theme1082, #1082).
+        "IsAppThemed" => u32::from(ctx.shared.borrow().uxtheme.loaded && !crate::win32::access::high_contrast()),
+        // (Desktop composition is always on, as since Windows 8.) It
+        // loads the theme: theme488b asked it first (MSVC evaluates
+        // printf's arguments right to left) and IsAppThemed said 1 next.
+        "IsCompositionActive" => {
+            load(ctx);
+            1
+        }
         "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => S_OK,
         "BeginBufferedPaint" => buffered::begin(ctx, memory, args),
         "EndBufferedPaint" => buffered::end(ctx, memory, args[0], args[1] != 0),
@@ -897,6 +937,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "EnableTheming" | "EnableThemeDialogTexture" => S_OK,
         "IsThemeDialogTextureEnabled" => 0,
         "OpenThemeData" | "OpenThemeDataEx" | "OpenThemeDataForDpi" => {
+            load(ctx);
             let hwnd = args[0];
             let list = wide_string(memory, args[1]);
             let opened = {

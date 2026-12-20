@@ -34,16 +34,18 @@ fn themed_ctx() -> ApiContext {
 /// names no comctl32 6 (LibreOffice's soffice.bin) still sees the visual
 /// style on and opens theme data for every class, with a window or
 /// without; GetThemeAppProperties says non-client and controls. Only
-/// OTW's own controls draw classic there; IsAppThemed stays the
-/// comctl32 6 program's.
+/// OTW's own controls draw classic there. (The header's calls ran right
+/// to left, as MSVC evaluates printf's arguments: GetThemeAppProperties,
+/// IsAppThemed, then IsThemeActive, which loads the theme: theme1082.)
 #[test]
 fn a_program_without_comctl32_6_still_opens_theme_data() {
     const WINDOWS: &str = include_str!("../testdata/theme1080-windows.txt");
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
     let header: Vec<&str> = WINDOWS.lines().nth(1).unwrap().split(' ').collect();
-    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), header[1].parse::<u32>().unwrap());
     assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), header[5].parse::<u32>().unwrap());
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), header[3].parse::<u32>().unwrap());
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), header[1].parse::<u32>().unwrap());
     let mut classes = 0;
     for line in WINDOWS.lines() {
         let Some((name, rest)) = line.split_once(": null-window ") else { continue };
@@ -60,17 +62,21 @@ fn a_program_without_comctl32_6_still_opens_theme_data() {
     let _ = memory.write_u32(0x300, 0xABCDEF);
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[0, 0, 0, 3802, 0x300]), E_HANDLE);
     assert_eq!(memory.read_u32(0x300), Some(0xABCDEF));
-    // OTW's controls stay classic there, and IsAppThemed with them.
-    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+    // OTW's controls stay classic there; IsAppThemed says the theme is
+    // loaded (IsThemeActive and OpenThemeData loaded it, theme1082).
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1);
     assert!(!ctx.shared.borrow().uxtheme.window_themed(0x50));
     let theme_name = ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0, 0, 0, 0]);
     assert_eq!(theme_name, S_OK);
 
+    // With comctl32 6 the same: 0 until the theme is loaded, and
+    // non-client and controls (what WinForms' VisualStyleRenderer.IsSupported
+    // asks), as Windows (theme1082).
     let ctx = themed_ctx();
-    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
     assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 1);
-    // What WinForms' VisualStyleRenderer.IsSupported asks.
-    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 7);
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 3);
     let button = wide(&mut memory, 0x100, "BUTTON");
     assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, button]), handle(Class::Button));
 }
@@ -266,10 +272,10 @@ fn enable_visual_styles_activation_context_themes_the_program() {
         let (resource, module) = if x64 { (32, 48) } else { (20, 28) };
         memory.write_u32(actctx + resource, 101).unwrap();
         memory.write_u32(actctx + module, 0x40_0000).unwrap();
-        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+        assert!(!themed(&ctx));
         let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[actctx]);
         assert_eq!(handle, ACTIVATION_CONTEXT, "x64 {x64}");
-        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1, "x64 {x64}");
+        assert!(themed(&ctx), "x64 {x64}");
     }
     // Another manifest: no context, and no theme.
     let ctx = ApiContext::default();
@@ -280,7 +286,7 @@ fn enable_visual_styles_activation_context_themes_the_program() {
     memory.write_u32(0x100 + 20, 2).unwrap();
     memory.write_u32(0x100 + 28, 0x40_0000).unwrap();
     assert_eq!(api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[0x100]), u32::MAX);
-    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+    assert!(!themed(&ctx));
 }
 
 #[test]
@@ -302,7 +308,7 @@ fn an_activation_context_of_a_manifest_file_themes_the_program() {
         memory.write_u32(0x108, 0x200).unwrap();
         let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxA", &[0x100]);
         assert_eq!(handle, if themed { ACTIVATION_CONTEXT } else { u32::MAX }, "{file}");
-        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), u32::from(themed), "{file}");
+        assert_eq!(super::themed(&ctx), themed, "{file}");
     }
 }
 
@@ -1330,6 +1336,266 @@ fn high_contrast_turns_the_theme_off_as_on_windows() {
             assert_eq!(edge, (crate::win32::gdi::sys_color(8), crate::win32::gdi::sys_color(5)), "classic, in the scheme's colours");
         } else {
             assert_ne!(edge.0, crate::win32::gdi::sys_color(8), "the theme's field border again");
+        }
+    }
+}
+
+/// theme1082 (#1082), Windows Server 2022 and 2025, the same with
+/// comctl32 6 in the manifest or not, console or GUI program: IsAppThemed
+/// says whether the theme is loaded in the process. Each of the probe's
+/// steps replayed in a fresh process (as the probe ran each in one), with
+/// comctl32 6 and without, and the IsAppThemed answers compared line by
+/// line (those asked inside WM_NCCREATE and WM_CREATE too).
+#[test]
+fn is_app_themed_says_whether_the_theme_is_loaded_as_on_windows() {
+    const WINDOWS: &str = include_str!("../testdata/theme1082-windows.txt");
+    // The four builds (with and without comctl32 6, console and GUI)
+    // answered the same.
+    let builds: Vec<&str> = WINDOWS.split("\n== ").skip(1).map(|b| b.split_once('\n').unwrap().1.trim_end()).collect();
+    assert_eq!(builds.len(), 4);
+    assert!(builds.iter().all(|b| *b == builds[0]));
+    // Each mode's lines, and the IsAppThemed answers in them.
+    let mut modes: Vec<(&str, Vec<u32>)> = Vec::new();
+    for line in builds[0].lines() {
+        if !line.starts_with(' ') && line.ends_with(':') {
+            modes.push((line.trim_end_matches(':'), Vec::new()));
+            continue;
+        }
+        let answers = &mut modes.last_mut().unwrap().1;
+        let mut rest = line;
+        while let Some(at) = rest.find("IsAppThemed ") {
+            rest = &rest[at + "IsAppThemed ".len()..];
+            answers.extend(rest.chars().next().and_then(|c| c.to_digit(10)));
+        }
+        if line.contains("IsAppThemed first asked") {
+            answers.extend(line.trim().chars().last().and_then(|c| c.to_digit(10)));
+        }
+    }
+    assert_eq!(modes.len(), 23);
+    for (mode, expected) in &modes {
+        let (mode, expected) = (*mode, expected.clone());
+        for comctl6 in [false, true] {
+            // (The STATIC control's procedure is OTW's own.)
+            const STATIC_PROC: u32 = 0x7F00_0100;
+            let ctx = ApiContext {
+                procs: std::rc::Rc::new([(STATIC_PROC, "OTW_StaticProc".to_string())].into_iter().collect()),
+                builtin: std::rc::Rc::new([("OTW_StaticProc".to_string(), STATIC_PROC)].into_iter().collect()),
+                ..ApiContext::default()
+            };
+            crate::win32::user::ensure_builtin_classes(&ctx);
+            ctx.shared.borrow_mut().uxtheme.themed = comctl6;
+            let mut probe = Probe { ctx: &ctx, memory: Sparse::new(4), asked: Vec::new(), log_create: false };
+            probe.run(mode);
+            assert_eq!(probe.asked, expected, "{mode} (comctl32 6: {comctl6})");
+        }
+    }
+}
+
+/// theme1082.c's program: its window procedure asks IsAppThemed in
+/// WM_NCCREATE and WM_CREATE in its "create" mode and hands every message
+/// to DefWindowProc.
+struct Probe<'a> {
+    ctx: &'a ApiContext,
+    memory: Sparse,
+    /// IsAppThemed's answers, in the order the probe printed them.
+    asked: Vec<u32>,
+    /// The probe's `log_create`.
+    log_create: bool,
+}
+
+impl GuestMemory for Probe<'_> {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn has_host(&self) -> bool {
+        true
+    }
+    fn pump(&mut self, _block: bool) {}
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        assert_eq!(func, Probe::PROC);
+        if self.log_create && (args[1] == crate::win32::user::WM_NCCREATE || args[1] == crate::win32::user::WM_CREATE) {
+            self.ask();
+        }
+        Some(self.call("USER32.dll", "DefWindowProcW", &args[..4]))
+    }
+}
+
+impl Probe<'_> {
+    const PROC: u32 = 0x40_1000;
+    // (Strings above 0xFFFF: a class name below is an atom.)
+    const CLASS: u32 = 0x2_0000;
+    const STATIC: u32 = 0x2_0100;
+    const WNDCLASS: u32 = 0x2_0200;
+    const BUFFER: u32 = 0x2_0300;
+    const BUTTON: u32 = 0x2_0400;
+
+    fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
+        let ctx = self.ctx;
+        crate::win32::dispatch_with_memory(ctx, self, dll, &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name} not handled")).value
+    }
+
+    fn ask(&mut self) {
+        let themed = self.call("UxTheme.dll", "IsAppThemed", &[]);
+        self.asked.push(themed);
+    }
+
+    fn register(&mut self) {
+        wide(&mut self.memory, Probe::CLASS, "theme1082");
+        // WNDCLASSW: lpfnWndProc, ..., lpszClassName.
+        for (index, value) in [0, Probe::PROC, 0, 0, 0x40_0000, 0, 0, 0, 0, Probe::CLASS].into_iter().enumerate() {
+            self.memory.write_u32(Probe::WNDCLASS + 4 * index as u32, value).unwrap();
+        }
+        assert_ne!(self.call("USER32.dll", "RegisterClassW", &[Probe::WNDCLASS]), 0);
+    }
+
+    fn window(&mut self, class: u32, style: u32, parent: u32) -> u32 {
+        let hwnd = self.call("USER32.dll", "CreateWindowExW", &[0, class, 0, style, 50, 50, 300, 200, parent, 0, 0x40_0000, 0]);
+        assert_ne!(hwnd, 0, "class {class:#x} style {style:#x} parent {parent:#x}: error {}", self.ctx.shared.borrow().last_error);
+        hwnd
+    }
+
+    fn top(&mut self, style: u32) -> u32 {
+        self.window(Probe::CLASS, style, 0)
+    }
+
+    fn destroy(&mut self, hwnd: u32) {
+        self.call("USER32.dll", "DestroyWindow", &[hwnd]);
+    }
+
+    fn props(&mut self, flags: u32) {
+        self.call("UxTheme.dll", "SetThemeAppProperties", &[flags]);
+    }
+
+    /// The probe's `mode`, its "at start" first where it asks one.
+    fn run(&mut self, mode: &str) {
+        const OVERLAPPED: u32 = 0x00CF_0000;
+        const VISIBLE: u32 = 0x1000_0000;
+        const POPUP: u32 = 0x8000_0000;
+        if !["times", "spin", "late", "uxonly", "getprops"].contains(&mode) {
+            self.ask();
+        }
+        match mode {
+            // Time loads nothing.
+            "none" | "times" | "spin" | "late" => self.ask(),
+            "peek" => {
+                self.call("USER32.dll", "PeekMessageW", &[Probe::BUFFER, 0, 0, 0, 0]);
+                self.ask();
+            }
+            "getdc" => {
+                let dc = self.call("USER32.dll", "GetDC", &[0]);
+                self.ask();
+                self.call("USER32.dll", "ReleaseDC", &[0, dc]);
+            }
+            "register" => {
+                self.register();
+                self.ask();
+            }
+            "opentheme" => {
+                wide(&mut self.memory, Probe::BUTTON, "Button");
+                assert_ne!(self.call("UxTheme.dll", "OpenThemeData", &[0, Probe::BUTTON]), 0);
+                self.ask();
+            }
+            "msgonly" => {
+                self.register();
+                let hwnd = self.window(Probe::CLASS, 0, crate::win32::user::HWND_MESSAGE);
+                self.ask();
+                self.ask();
+                self.destroy(hwnd);
+                self.ask();
+            }
+            "hidden" => {
+                self.register();
+                let hwnd = self.top(OVERLAPPED);
+                self.ask();
+                self.ask();
+                self.call("USER32.dll", "ShowWindow", &[hwnd, 5]);
+                self.ask();
+                self.ask();
+                self.destroy(hwnd);
+                self.ask();
+            }
+            "popup" => {
+                self.register();
+                let hwnd = self.top(POPUP);
+                self.ask();
+                self.destroy(hwnd);
+                self.ask();
+            }
+            "static" => {
+                wide(&mut self.memory, Probe::STATIC, "STATIC");
+                self.window(Probe::STATIC, POPUP, 0);
+                self.ask();
+            }
+            // (The other thread's window: the theme is the process's.)
+            "thread" => {
+                self.register();
+                let hwnd = self.top(OVERLAPPED);
+                self.ask();
+                self.destroy(hwnd);
+                self.ask();
+            }
+            "props0" => {
+                self.props(0);
+                self.ask();
+                self.register();
+                self.top(OVERLAPPED | VISIBLE);
+                self.ask();
+                for flags in [3, 1, 2] {
+                    self.props(flags);
+                    self.ask();
+                }
+            }
+            "props0after" => {
+                self.register();
+                self.top(OVERLAPPED | VISIBLE);
+                self.ask();
+                self.props(0);
+                self.ask();
+                self.props(7);
+                self.ask();
+            }
+            "create" => {
+                self.register();
+                self.log_create = true;
+                self.top(OVERLAPPED);
+                self.log_create = false;
+                self.ask();
+            }
+            "uxonly" => {
+                self.ask();
+                assert_eq!(self.call("UxTheme.dll", "IsThemeActive", &[]), 1);
+                self.ask();
+                assert_eq!(self.call("UxTheme.dll", "GetThemeAppProperties", &[]), 3);
+                self.ask();
+            }
+            "active" | "activethread" => {
+                assert_eq!(self.call("UxTheme.dll", "IsThemeActive", &[]), 1);
+                self.ask();
+            }
+            "getprops" => {
+                assert_eq!(self.call("UxTheme.dll", "GetThemeAppProperties", &[]), 3);
+                self.ask();
+            }
+            "setprops" => {
+                self.props(3);
+                self.ask();
+            }
+            "composition" => {
+                self.call("dwmapi.dll", "DwmIsCompositionEnabled", &[Probe::BUFFER]);
+                self.ask();
+                assert_eq!(self.call("UxTheme.dll", "IsCompositionActive", &[]), 1);
+                self.ask();
+            }
+            // (LoadLibrary is the loader's, not a call here: comctl32
+            // loaded is no theme loaded.)
+            "loadlib" => self.ask(),
+            other => panic!("mode {other} not replayed"),
         }
     }
 }
