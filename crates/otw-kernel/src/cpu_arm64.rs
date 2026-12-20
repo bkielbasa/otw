@@ -570,6 +570,43 @@ fn end_process(state: &Rc<RefCell<RunState<'_>>>, code: u32) {
     s.exit_code = Some(code);
 }
 
+/// The thread this CPU runs now.
+fn running_thread(state: &RunState<'_>) -> u32 {
+    state.running.last().copied().unwrap_or_else(|| state.process.first_thread())
+}
+
+/// SuspendThread on the thread this CPU runs, in its own code on a CPU of
+/// its own (#642), as `cpu::hold_if_suspended`: it stops here until it is
+/// resumed, its registers left in `suspend`, and goes on from those
+/// SetThreadContext gave it. Whether it stopped.
+fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
+    if !super::suspend::any() && !super::suspend::any_parked() {
+        return false;
+    }
+    let (id, process, worker) = {
+        let s = state.borrow();
+        (running_thread(&s), s.process.clone(), s.worker)
+    };
+    if !process.parallel {
+        return false;
+    }
+    let ending = || process.ending.load(Ordering::SeqCst) || (!worker && process.exit_request.lock().is_ok_and(|r| r.is_some()));
+    if !super::suspend::holds(id, ending()) {
+        super::suspend::unpark(id);
+        return false;
+    }
+    super::suspend::park(id, read_full(uc), false);
+    while super::suspend::holds(id, ending()) {
+        memory::idle_wait(std::time::Duration::from_millis(1));
+    }
+    if let Some(full) = super::suspend::unpark(id) {
+        // (X18 stays the thread's TEB.)
+        let teb = process.tib_of(id).unwrap_or(uc.reg_read(Reg::X18).unwrap_or(0) as u32);
+        let _ = write_full(uc, &full, teb);
+    }
+    true
+}
+
 fn emulate(
     uc: &mut Unicorn<'_, ()>,
     state: &Rc<RefCell<RunState<'_>>>,
@@ -645,6 +682,9 @@ fn emulate(
                         break result;
                     }
                 }
+                // SuspendThread on a thread running its own code on a CPU
+                // of its own (#642): it stops where it was stopped.
+                hold_if_suspended(uc, state);
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
@@ -1546,6 +1586,14 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         if run.borrow().running.last() == Some(&id) {
             return None;
         }
+        // On a CPU of its own (#642): the registers it stopped with.
+        let here = {
+            let state = run.borrow();
+            state.threads.iter().any(|t| t.id == id) || state.beneath.iter().any(|(t, _)| *t == id)
+        };
+        if !here {
+            return super::suspend::parked(id).map(|parked| parked.registers);
+        }
         let mut current = self.uc.context_alloc().ok()?;
         self.uc.context_save(&mut current).ok()?;
         let (mut full, in_call) = {
@@ -1567,6 +1615,28 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn thread_teb(&self, id: u32) -> Option<u64> {
         self.run?.borrow().process.tib_of(id).map(u64::from)
+    }
+
+    fn kick_thread(&mut self, _id: u32) {
+        let Some(run) = self.run else { return };
+        let process = run.borrow().process.clone();
+        if process.parallel {
+            process.space.interrupt();
+        }
+    }
+
+    fn park_in_call(&mut self) {
+        let Some(run) = self.run else { return };
+        let (id, parallel) = {
+            let state = run.borrow();
+            (running_thread(&state), state.process.parallel)
+        };
+        if !parallel || super::suspend::parked(id).is_some() {
+            return;
+        }
+        let mut full = read_full(self.uc);
+        memory::at_call_return(&mut full, true, true, &mut |_| None);
+        super::suspend::park(id, full, true);
     }
 
     fn terminate_thread(&mut self, id: u32) -> bool {
@@ -1690,8 +1760,22 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
         }
         let handle = uc.get_handle() as usize;
         process.engines.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
+        // Created suspended: its registers at its start kept for
+        // GetThreadContext and SetThreadContext (#642).
+        let suspended = recipe.syscalls.thread_suspended(id);
+        if suspended {
+            let mut full = read_full(&uc);
+            full.arm64_pc = entry.into();
+            super::suspend::park(id, full, false);
+        }
         while recipe.syscalls.thread_suspended(id) && !process.ending.load(Ordering::SeqCst) && super::terminate::code_of(id).is_none() {
             memory::idle_wait(std::time::Duration::from_millis(5));
+        }
+        let mut begin: u64 = entry.into();
+        if let Some(full) = suspended.then(|| super::suspend::unpark(id)).flatten() {
+            let teb = process.tib_of(id).unwrap_or(0);
+            let _ = write_full(&mut uc, &full, teb);
+            begin = full.arm64_pc;
         }
         let result = if process.ending.load(Ordering::SeqCst) {
             Ok(())
@@ -1700,7 +1784,7 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
             state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code));
             Ok(())
         } else {
-            emulate(&mut uc, &state, entry.into(), THREAD_STOP, 0, 0)
+            emulate(&mut uc, &state, begin, THREAD_STOP, 0, 0)
         };
         let signal = state.borrow_mut().thread_signal.take();
         let (exit_code, error) = {
@@ -1990,6 +2074,11 @@ fn dispatch_thunk<'a>(
         return;
     }
     thunk_state.borrow_mut().api_calls += 1;
+    // SuspendThread on this thread while it was in the call (#642): it
+    // stops as the call returns to its code.
+    if hold_if_suspended(uc, thunk_state) {
+        end_terminated(uc, thunk_state);
+    }
 }
 
 fn install_hooks<'a>(

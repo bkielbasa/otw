@@ -1205,6 +1205,18 @@ pub trait GuestMemory {
         None
     }
 
+    /// SuspendThread or GetThreadContext on thread `id` of this process,
+    /// not the running one (#642): one running its own code on a CPU of
+    /// its own is brought back to the kernel, where it looks whether it is
+    /// to stop (`suspend`), as TerminateThread's kick does (#582).
+    fn kick_thread(&mut self, _id: u32) {}
+
+    /// The running thread, asked to stop (`suspend`) while it waits in a
+    /// call (#642): its registers where the call returns are left in
+    /// `suspend` for GetThreadContext (runners whose other threads' calls
+    /// `thread_registers` cannot see).
+    fn park_in_call(&mut self) {}
+
     /// Ask the CPU backend to continue at `resume` instead of returning from
     /// the current API call, unwinding nested callbacks as needed.
     fn request_resume(&mut self, _resume: Resume) {}
@@ -1455,6 +1467,12 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn thread_teb(&self, id: u32) -> Option<u64> {
         self.0.thread_teb(id)
+    }
+    fn kick_thread(&mut self, id: u32) {
+        self.0.kick_thread(id)
+    }
+    fn park_in_call(&mut self) {
+        self.0.park_in_call()
     }
     fn request_resume(&mut self, resume: Resume) {
         self.0.request_resume(resume)

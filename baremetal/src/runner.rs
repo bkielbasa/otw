@@ -875,6 +875,38 @@ impl Runner {
             || kobj::terminated(pid)
             // TerminateThread on the thread it runs (#582).
             || otw_vm::kernel::terminate::code_of(task.thread).is_some()
+            // SuspendThread on it (#642): it stops in the kernel.
+            || otw_vm::kernel::suspend::asked(task.thread)
+    }
+
+    /// SuspendThread on the running thread, about to run its own code on
+    /// a CPU of its own (stopped there by the timer or a wake-up, or as a
+    /// call returns; #642): it stops here, its registers left in
+    /// `suspend` for GetThreadContext and the crash dump, without the
+    /// lock, until it is resumed, ended (TerminateThread) or its process
+    /// ends, and goes on from the registers SetThreadContext gave it, if
+    /// it did. Threads taking turns on the first CPU are not held here:
+    /// the subsystem does not run them while suspended. With the lock.
+    fn hold_if_suspended(&self, regs: &mut UserRegs) {
+        use otw_vm::kernel::suspend;
+        if !self.parallel || (!suspend::any() && !suspend::any_parked()) {
+            return;
+        }
+        let Some((id, _)) = self.running_thread() else { return };
+        let ending = || self.has_ended() || self.terminated();
+        if !suspend::holds(id, ending()) {
+            // (Registers it left in a wait of a call that has returned.)
+            suspend::unpark(id);
+            return;
+        }
+        suspend::park(id, Arch::to_full_registers(regs), false);
+        while suspend::holds(id, ending()) {
+            otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
+        }
+        if let Some(full) = suspend::unpark(id) {
+            let teb = self.current_tib();
+            Arch::from_full_registers(regs, &full, teb, true);
+        }
     }
 
     /// The program's thread the running task runs now, and whether it is
@@ -1029,6 +1061,10 @@ impl Runner {
     /// returns, or the thread waits or ends.
     fn execute(&self, regs: &mut UserRegs) -> Stop {
         loop {
+            // SuspendThread on this thread (#642): it stops before its
+            // code runs on (from where the timer stopped it, or where a
+            // call returns).
+            self.hold_if_suspended(regs);
             if self.has_ended() {
                 return Stop::Ended;
             }
@@ -1708,7 +1744,11 @@ impl Runner {
             let at = if cfg!(target_arch = "aarch64") { pc.arm64_pc } else { pc.rip };
             (pc, self.entries.iter().any(|e| e.thunk_va as u64 == at))
         } else {
-            let &(_, regs) = self.in_call.borrow().iter().rev().find(|&&(t, _)| t == id)?;
+            // On a CPU of its own, stopped by SuspendThread in its own
+            // code (#642): the registers it stopped with.
+            let Some(&(_, regs)) = self.in_call.borrow().iter().rev().find(|&&(t, _)| t == id) else {
+                return otw_vm::kernel::suspend::parked(id).map(|parked| parked.registers);
+            };
             // SAFETY: the thread is in its call, which it cannot leave
             // without the lock this thread holds: its registers stay.
             (Arch::to_full_registers(unsafe { &*regs }), true)
@@ -2147,6 +2187,12 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.thread_teb(id)
     }
 
+    fn kick_thread(&mut self, _id: u32) {
+        // A thread in its own code on another CPU comes back to the
+        // kernel (`ending`) and stops there (#642).
+        self.runner.kick_workers();
+    }
+
     fn request_resume(&mut self, resume: Resume) {
         *self.runner.resume.borrow_mut() = Some(resume);
     }
@@ -2226,9 +2272,18 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     crate::sched::current().pid = runner.state.borrow().pid;
     crate::sched::current().thread = id;
     runner.set_thread_block(tib);
-    // Created suspended: it waits to be resumed (or ended, #582).
+    // Created suspended: it waits to be resumed (or ended, #582), its
+    // registers at its start kept for GetThreadContext and
+    // SetThreadContext (#642).
+    let suspended = runner.syscalls.thread_suspended(id);
+    if suspended {
+        otw_vm::kernel::suspend::park(id, Arch::to_full_registers(&regs), false);
+    }
     while runner.syscalls.thread_suspended(id) && !runner.has_ended() && otw_vm::kernel::terminate::code_of(id).is_none() {
         otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
+    }
+    if let Some(full) = suspended.then(|| otw_vm::kernel::suspend::unpark(id)).flatten() {
+        Arch::from_full_registers(&mut regs, &full, tib, true);
     }
     if otw_vm::platform::env::var_os("OTW_TRACE_THREADS").is_some() || id <= 6 {
         log!("OTW kernel: thread {id} starts on CPU {}", apic::cpu_index());

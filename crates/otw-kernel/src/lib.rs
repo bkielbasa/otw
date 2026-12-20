@@ -57,6 +57,7 @@ pub mod scheduler;
 pub mod space;
 pub mod symbols;
 pub mod syscall;
+pub mod suspend;
 pub mod terminate;
 pub mod unwind_arm64;
 
