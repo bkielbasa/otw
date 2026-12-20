@@ -1019,25 +1019,26 @@ fn times_come_from_standard_information() {
 // ── Corruption: errors, never panics or endless loops ──
 
 /// Every record of the volume, with bytes changed by `seed`.
-fn corrupt_copies(image: &[u8], fs: &NtfsFileSystem, seed: u32) -> Vec<Vec<u8>> {
+/// 300 copies of `image` with one to four bytes of one of the first 40
+/// MFT records changed, made one at a time as they are asked for (all
+/// 300 at once were 2.4 GB of an 8 MiB volume, #937).
+fn corrupt_copies<'a>(image: &'a [u8], fs: &NtfsFileSystem, seed: u32) -> impl Iterator<Item = Vec<u8>> + 'a {
     let mft = fs.mft_runs();
     let start = mft[0].lcn.unwrap() as usize * fs.cluster_size() as usize;
-    let mut out = Vec::new();
     let mut state = seed;
-    let mut next = || {
+    let mut next = move || {
         state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
         state >> 8
     };
-    for _ in 0..300 {
+    (0..300).map(move |_| {
         let mut copy = image.to_vec();
         let record = (next() % 40) as usize;
         for _ in 0..1 + next() % 4 {
             let at = start + record * RECORD + (next() as usize % RECORD);
             copy[at] = next() as u8;
         }
-        out.push(copy);
-    }
-    out
+        copy
+    })
 }
 
 fn exercise(fs: &NtfsFileSystem, depth: usize, path: &str) {
@@ -1062,7 +1063,7 @@ fn corrupt_records_give_errors_not_panics() {
     }
     fs.write_file("/a.txt", b"a").unwrap();
     let image = volume.image();
-    for (n, copy) in corrupt_copies(&image, &fs, 7).into_iter().enumerate() {
+    for (n, copy) in corrupt_copies(&image, &fs, 7).enumerate() {
         let Ok(fs) = NtfsFileSystem::new(copy) else { continue };
         exercise(&fs, 0, "");
         let _ = n;

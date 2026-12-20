@@ -270,9 +270,11 @@ fn webrender_bench() {
 }
 
 /// Heap allocations of an instanced draw of `case` (the same quad
-/// `instances` times) into a 72 x 72 target on one processor.
+/// `instances` times) into a 16 x 16 target on one processor. (The
+/// pixels are not what is counted: each instance fills the target, and on
+/// a 72 x 72 one the test spent 4.7 s running the shaders, #937.)
 fn allocations(case: &Case, instances: u32) -> u64 {
-    let (mut resources, pipeline) = setup(case, 72);
+    let (mut resources, pipeline) = setup(case, 16);
     crate::kernel::sized::TestHeap::counted(|| draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, instances, 0), 1).unwrap()).1
 }
 
@@ -285,7 +287,7 @@ fn an_instance_allocates_only_its_six_corners() {
     // corners (the primitives the pixel stage takes) and nothing else:
     // no cache, no invocation, no list of its own, and rasterizing its
     // triangles allocates nothing.
-    // (40 instances more, each filling the 72 x 72 target: with 20 and 120
+    // (40 instances more, each filling the 16 x 16 target: with 20 and 120
     // of them the test drew 140 for each shader and took 7 s, #937; with
     // 4 and 24 the two or three times a growing list is moved in between
     // were more than the tenth of an allocation allowed.)
@@ -294,10 +296,15 @@ fn an_instance_allocates_only_its_six_corners() {
     // grow: a draw of the larger count first leaves the steady state that
     // the two counted draws compare (without it brush_image once counted
     // 6.95 an instance on a loaded h13, 2026-12-19).
+    // Another test's draw can take a scratch this one would have reused
+    // (they are shared, #394), which only adds allocations: the least of
+    // three draws is the draw's own (a 16 x 16 draw once counted 6.225 an
+    // instance beside the other tests, #937).
     for case in cases() {
         allocations(&case, 50);
-        let few = allocations(&case, 10);
-        let many = allocations(&case, 50);
+        let least = |instances: u32| (0..3).map(|_| allocations(&case, instances)).min().unwrap();
+        let few = least(10);
+        let many = least(50);
         let per_instance = (many - few) as f64 / 40.0;
         assert!(per_instance <= 6.1, "{}: {per_instance} allocations an instance ({few} for 10, {many} for 50)", case.name);
     }
