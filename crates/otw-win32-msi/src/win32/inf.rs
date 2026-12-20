@@ -200,6 +200,17 @@ impl Inf {
         Some(dir)
     }
 
+    /// The cabinet a file to copy is in, by the INF's own lists:
+    /// `[SourceDisksFiles]` gives the file's disk (`name=disk`) and
+    /// `[SourceDisksNames]` the disk's cabinet, its second field (`disk =
+    /// description,cabinet,...`). IE5's DirectX INFs copy their DLLs out of
+    /// their cabinet this way (`1 = %DiskName%,DXMINI.CAB,0`, #1114).
+    pub fn source_cabinet(&self, file: &str) -> Option<String> {
+        let disk = self.value_fields("SourceDisksFiles", file)?.into_iter().next()?;
+        let cabinet = self.value_fields("SourceDisksNames", &disk)?.into_iter().nth(1)?;
+        (!cabinet.is_empty()).then_some(cabinet)
+    }
+
     /// The fields of a `key=` line.
     fn value_fields(&self, section: &str, key: &str) -> Option<Vec<String>> {
         self.section(section)?.iter().find_map(|line| {
@@ -466,6 +477,24 @@ mod tests {
         assert_eq!(inf.directive("Install", "AddReg"), ["A", "B"]);
         assert_eq!(inf.fields(&inf.section("A").unwrap()[0]), ["HKCR", "CLSID\\{1}", "", "", "Say \"hi\""]);
         assert_eq!(inf.substitute("%11%\\X.DLL %% %UNKNOWN%"), "C:\\WINDOWS\\SYSTEM\\X.DLL % %UNKNOWN%");
+    }
+
+    /// A file's cabinet: its disk in `[SourceDisksFiles]`, that disk's
+    /// second field in `[SourceDisksNames]`, strings substituted and quotes
+    /// gone (IE5's msdxmini.inf and swflash.inf, #1114).
+    #[test]
+    fn a_files_cabinet_is_its_disks_second_field() {
+        let inf = Inf::parse(
+            "[SourceDisksNames]\r\n1 = %DiskName%,DX.CAB,0\r\n2=\"Files\",\"Other.cab\",1\r\n3=\"No cabinet\"\r\n\
+             [SourceDisksFiles]\r\nddraw.dll=1\r\nflash.ocx = 2\r\nloose.dll=3\r\nlost.dll=9\r\n\
+             [Strings]\r\nDiskName=\"Disk\"\r\n",
+        );
+        assert_eq!(inf.source_cabinet("DDRAW.DLL").as_deref(), Some("DX.CAB"), "names compared without case");
+        assert_eq!(inf.source_cabinet("flash.ocx").as_deref(), Some("Other.cab"));
+        assert_eq!(inf.source_cabinet("loose.dll"), None, "a disk without a cabinet");
+        assert_eq!(inf.source_cabinet("lost.dll"), None, "a disk not listed");
+        assert_eq!(inf.source_cabinet("unlisted.dll"), None, "a file not listed");
+        assert_eq!(Inf::parse("[Version]\r\n").source_cabinet("ddraw.dll"), None);
     }
 
     /// A component's INF names its Active Setup entry with

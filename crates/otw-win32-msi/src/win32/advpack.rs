@@ -9,9 +9,14 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
 use crate::{
     kernel::pe::ImportName,
-    win32::{crt, inf::Inf, module, read_cstr, security::FileOp, user, write_cstr, ApiContext, ApiOutcome, GuestMemory},
+    win32::{cab::CabSet, crt, inf::Inf, module, read_cstr, security::FileOp, user, write_cstr, ApiContext, ApiOutcome, GuestMemory},
 };
 
 const S_OK: u32 = 0;
@@ -106,8 +111,66 @@ pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf
     }
 }
 
-/// Copy the files of a section's `CopyFiles` lists from the INF's folder.
+/// The cabinets a section's files come out of, each opened once and each
+/// of its folders unpacked once (DXMINI.CAB's one Quantum folder holds
+/// all ten of its files).
+#[derive(Default)]
+struct Cabinets {
+    /// By the cabinet's host path: the set, and its folders unpacked so far.
+    open: HashMap<PathBuf, Option<(CabSet, HashMap<usize, Vec<u8>>)>>,
+}
+
+impl Cabinets {
+    /// A file's contents out of the cabinet at `path` (its name compared
+    /// without case), or None when the cabinet cannot be read or lacks it.
+    fn file(&mut self, path: &Path, name: &str) -> Option<Vec<u8>> {
+        let entry = self.open.entry(path.to_path_buf()).or_insert_with(|| match CabSet::open(path) {
+            Ok(set) => Some((set, HashMap::new())),
+            Err(error) => {
+                if trace() {
+                    eprintln!("[setup] {}: {error}", path.display());
+                }
+                None
+            }
+        });
+        let (set, folders) = entry.as_mut()?;
+        let file = set.files.iter().find(|f| f.name.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case(name)))?;
+        if !folders.contains_key(&file.folder) {
+            folders.insert(file.folder, set.folder_data(file.folder).ok()?);
+        }
+        let start = file.offset as usize;
+        folders.get(&file.folder)?.get(start..start + file.size as usize).map(<[u8]>::to_vec)
+    }
+}
+
+/// Find a file in a host folder by name, ignoring case.
+fn find_ignoring_case(dir: &Path, name: &str) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+    })
+}
+
+/// A file to copy out of the cabinet in the INF's folder (`folder`) that
+/// the INF's `[SourceDisksNames]` names for it.
+fn from_cabinet(inf: &Inf, cabinets: &mut Cabinets, folder: Option<&Path>, source: &str, from: &str) -> Option<Vec<u8>> {
+    let cabinet = inf.source_cabinet(source)?;
+    let cab_host = find_ignoring_case(folder?, &cabinet)?;
+    let bytes = cabinets.file(&cab_host, source);
+    if trace() {
+        eprintln!("[setup] copy {from}: from {cabinet}: {}", if bytes.is_some() { "found" } else { "not in it" });
+    }
+    bytes
+}
+
+/// Copy the files of a section's `CopyFiles` lists from the INF's folder,
+/// or out of the cabinet there that the INF's `[SourceDisksNames]` names
+/// for the file (#1114).
 fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
+    let mut cabinets = Cabinets::default();
     for list in inf.directive(section, "CopyFiles") {
         let Some(dir) = inf.destination(&list) else {
             if trace() {
@@ -124,17 +187,15 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
                 }
                 continue;
             };
-            let source_file = if from_host.is_file() {
-                Some(from_host)
-            } else {
-                // The file may differ in case.
-                from_host.parent().and_then(|parent| {
-                    std::fs::read_dir(parent).ok()?.flatten().map(|e| e.path()).find(|p| {
-                        p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&source))
-                    })
-                })
+            // The file itself (its name may differ in case), else the
+            // cabinet the INF names for it, in the INF's folder.
+            let folder = from_host.parent().map(Path::to_path_buf);
+            let loose = folder.as_deref().and_then(|dir| find_ignoring_case(dir, &source));
+            let contents = match loose {
+                Some(file) => std::fs::read(file).ok(),
+                None => from_cabinet(inf, &mut cabinets, folder.as_deref(), &source, &from),
             };
-            let Some(source_file) = source_file else {
+            let Some(contents) = contents else {
                 if trace() {
                     eprintln!("[setup] copy {from}: missing");
                 }
@@ -143,7 +204,7 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
             if let Some(parent) = to_host.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let result = std::fs::copy(&source_file, &to_host);
+            let result = std::fs::write(&to_host, contents);
             if trace() {
                 eprintln!("[setup] copy {from} -> {to}: {}", if result.is_ok() { "ok" } else { "failed" });
             }
@@ -384,7 +445,7 @@ pub fn dispatch(
             match crate::win32::cab::CabSet::open(&cab_host).and_then(|set| set.extract(&dir_host, wanted.as_deref())) {
                 Ok(names) => {
                     if trace() {
-                        eprintln!("[setup] extracted {} files from {cabinet} to {folder}", names.len());
+                        eprintln!("[setup] extracted {} files from {cabinet} to {folder} (asked for {wanted:?}): {names:?}", names.len());
                     }
                     S_OK
                 }
@@ -545,6 +606,55 @@ mod tests {
         assert!(root.join("PACK/PACKED.INF").is_file());
         assert!(!root.join("PACK/other.bin").exists(), "only the INF is taken out");
         assert_eq!(registry::query("HKEY_LOCAL_MACHINE\\Software\\T", "FromCab"), Some((4, vec![1, 0, 0, 0])));
+    }
+
+    /// IE5's install engine takes only the INF out of DXMINI.CAB and
+    /// DXDDEX.CAB (the CIF's `URL1="DXMINI.CAB",3,MSDXMINI.INF`) and runs
+    /// it with RunSetupCommand: the INF's `[SourceDisksNames]` names the
+    /// cabinet, still in the INF's folder, that its files are copied out
+    /// of, names compared without case (`Ddrawex.dll` in the cabinet,
+    /// `ddrawex.dll` in the INF). A file already in the folder is taken as
+    /// it is (#1114).
+    #[test]
+    fn an_infs_files_are_copied_out_of_the_cabinet_its_source_disks_name() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-source-cab");
+        let root = drive.to_path_buf();
+        std::fs::create_dir_all(root.join("TMP/AS1")).unwrap();
+        std::fs::create_dir_all(root.join("WINDOWS/SYSTEM")).unwrap();
+        let inf = "[version]\r\nSignature=\"$CHICAGO$\"\r\n\
+            [SourceDisksNames]\r\n1 = %DiskName%,DX.CAB,0\r\n\
+            [SourceDisksFiles]\r\nddraw.dll=1\r\ndsound.dll=1\r\nddhelp.exe=1\r\nloose.dll=1\r\nabsent.dll=1\r\ndx.inf=1\r\n\
+            [DestinationDirs]\r\ncopy.inf=17\r\ncopy.files=11\r\n\
+            [DefaultInstall]\r\nCopyFiles=copy.files,copy.inf\r\n\
+            [copy.files]\r\nddraw.dll,,,33\r\ndsound.dll,,,33\r\nddhelp.exe,,,33\r\nloose.dll,,,33\r\nabsent.dll,,,33\r\nunlisted.dll,,,33\r\n\
+            [copy.inf]\r\ndx.inf,,,33\r\n\
+            [Strings]\r\nDiskName=\"Disk\"\r\n";
+        std::fs::write(root.join("TMP/AS1/dx.inf"), inf).unwrap();
+        std::fs::write(root.join("TMP/AS1/loose.dll"), b"MZ loose").unwrap();
+        std::fs::write(root.join("TMP/AS1/dx.cab"), cabinet(&[
+            ("dx.inf", inf.as_bytes()),
+            ("Ddraw.dll", b"MZ ddraw"),
+            ("DSOUND.DLL", b"MZ dsound"),
+            ("ddhelp.exe", b"MZ ddhelp"),
+            ("loose.dll", b"MZ packed"),
+            ("unlisted.dll", b"MZ unlisted"),
+        ])).unwrap();
+        let mut p = Program::new();
+        // (window, file, section, directory, title, &process, flags, 0)
+        let (file, empty) = (p.text("C:\\TMP\\AS1\\dx.inf"), p.text(""));
+        assert_eq!(p.call("RunSetupCommand", &[0, file, empty, empty, 0, 0, 0x20d, 0]), S_OK);
+        let system = root.join("WINDOWS/SYSTEM");
+        assert_eq!(std::fs::read(system.join("ddraw.dll")).unwrap(), b"MZ ddraw");
+        assert_eq!(std::fs::read(system.join("dsound.dll")).unwrap(), b"MZ dsound");
+        assert_eq!(std::fs::read(system.join("ddhelp.exe")).unwrap(), b"MZ ddhelp");
+        assert_eq!(std::fs::read(system.join("loose.dll")).unwrap(), b"MZ loose", "the folder's own file");
+        assert!(!system.join("absent.dll").exists(), "in neither: passed over");
+        assert!(!system.join("unlisted.dll").exists(), "no source disk: not looked for in the cabinet");
+        assert_eq!(std::fs::read(root.join("WINDOWS/INF/dx.inf")).unwrap(), inf.as_bytes());
+        // Nothing is left in the folder but what was there.
+        let mut left: Vec<String> = std::fs::read_dir(root.join("TMP/AS1")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["dx.cab", "dx.inf", "loose.dll"]);
     }
 
     /// TranslateInfString(inf, install section, section, key, buffer,
