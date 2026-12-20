@@ -1,0 +1,104 @@
+//! Another process's memory: read, written and queried by asking that process.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// Another process `handle` names (not the caller).
+pub(super) fn other_process(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let me = ctx.shared.borrow().pid;
+    if handle == u32::MAX {
+        return None;
+    }
+    crate::win32::sync::process_id(ctx, handle).filter(|&pid| pid != me)
+}
+
+/// ReadProcessMemory and its kin on another process: asked of it
+/// (`remote`). `a` are the call's arguments, the process first.
+pub(super) fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, target: u32, a: &[u64]) -> Option<ApiOutcome> {
+    use crate::win32::remote::{ask, Reply, Request};
+    let count = arg_count(name)?;
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let native = name.starts_with("Nt");
+    let failure = |ctx: &ApiContext, code: u32| {
+        set_error(ctx, code);
+        Some(ApiOutcome::wide(if native { 0xC000_0005 } else { 0 }, count))
+    };
+    let request = match name {
+        "ReadProcessMemory" | "NtReadVirtualMemory" => Request::Read { address: arg(1), size: arg(3).min(64 << 20) as u32 },
+        "WriteProcessMemory" | "NtWriteVirtualMemory" => {
+            let Some(bytes) = memory.read_bytes(arg(2) as u32, arg(3).min(64 << 20) as usize) else {
+                return failure(ctx, 998);
+            };
+            Request::Write { address: arg(1), bytes }
+        }
+        "VirtualAllocEx" => Request::Alloc { address: arg(1), size: arg(2), kind: arg(3) as u32, protect: arg(4) as u32 },
+        "VirtualFreeEx" => Request::Free { address: arg(1), size: arg(2), kind: arg(3) as u32 },
+        "VirtualProtectEx" => Request::Protect { address: arg(1), size: arg(2), protect: arg(3) as u32 },
+        "VirtualQueryEx" => Request::Query { address: arg(1) },
+        // MemoryBasicInformation only, as here (#247: Firefox's launcher
+        // walks its suspended child's address space with it, for a free
+        // region near a module).
+        "NtQueryVirtualMemory" if arg(2) != 0 => return Some(ApiOutcome::wide(STATUS_INVALID_INFO_CLASS, count)),
+        "NtQueryVirtualMemory" => Request::Query { address: arg(1) },
+        _ => return None,
+    };
+    let reply = ask(target, request);
+    if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
+        eprintln!("[remote] {name} in {target:#x} at {:#x}: {reply:x?}", arg(1));
+    }
+    let reply = match reply {
+        Some(reply) => reply,
+        None => return failure(ctx, 299), // ERROR_PARTIAL_COPY
+    };
+    match (name, reply) {
+        // An address past the process's space, as here.
+        ("NtQueryVirtualMemory", Reply::Failed(_)) => Some(ApiOutcome::wide(0xC000_000D, count)),
+        (_, Reply::Failed(code)) => failure(ctx, code),
+        ("ReadProcessMemory" | "NtReadVirtualMemory", Reply::Bytes(bytes)) => {
+            if memory.write_bytes(arg(2) as u32, &bytes).is_none() {
+                return failure(ctx, 998);
+            }
+            if arg(4) != 0 {
+                let _ = memory.write_ptr(arg(4) as u32, bytes.len() as u64);
+            }
+            Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
+        }
+        ("WriteProcessMemory" | "NtWriteVirtualMemory", Reply::Value(written)) => {
+            if arg(4) != 0 {
+                let _ = memory.write_ptr(arg(4) as u32, written);
+            }
+            Some(ApiOutcome::wide(if native { STATUS_SUCCESS } else { 1 }, count))
+        }
+        ("VirtualAllocEx", Reply::Value(at)) => Some(ApiOutcome::wide(at, count)),
+        ("VirtualFreeEx", Reply::Value(_)) => Some(ApiOutcome::wide(1, count)),
+        ("VirtualProtectEx", Reply::Value(old)) => {
+            if arg(4) != 0 {
+                let _ = memory.write_u32(arg(4) as u32, old as u32);
+            }
+            Some(ApiOutcome::wide(1, count))
+        }
+        ("VirtualQueryEx", Reply::Bytes(bytes)) => {
+            let n = bytes.len().min(arg(3) as usize);
+            let _ = memory.write_bytes(arg(2) as u32, &bytes[..n]);
+            Some(ApiOutcome::wide(n as u64, count))
+        }
+        // (process, address, class, buffer, length, &returned)
+        ("NtQueryVirtualMemory", Reply::Bytes(bytes)) => {
+            if arg(4) < bytes.len() as u64 {
+                return Some(ApiOutcome::wide(STATUS_INFO_LENGTH_MISMATCH, count));
+            }
+            if memory.write_bytes(arg(3) as u32, &bytes).is_none() {
+                return Some(ApiOutcome::wide(0xC000_0005, count));
+            }
+            if arg(5) != 0 {
+                let _ = memory.write_ptr(arg(5) as u32, bytes.len() as u64);
+            }
+            Some(ApiOutcome::wide(STATUS_SUCCESS, count))
+        }
+        _ => failure(ctx, 87),
+    }
+}
