@@ -1,0 +1,153 @@
+//! The fonts of a DC and of a SCRIPT_CACHE, the bitmap faces and SCRIPT_FONTPROPERTIES.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Fonts ────────────────────────────────────────────────────────────────
+
+/// The DC's font and LOGFONT.
+pub(super) fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, LogFont)> {
+    let (font, attrs) = ttfont::dc_font(ctx, hdc)?;
+    let lf = ctx.shared.borrow().gdi.font(attrs.font);
+    Some((font, lf))
+}
+
+/// The font of a SCRIPT_CACHE (`psc`), made from the DC's when it has
+/// none yet (E_PENDING without a DC).
+pub(super) fn cache_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Result<Font, u32> {
+    if psc == 0 {
+        return Err(E_INVALIDARG);
+    }
+    let token = read_ptr(memory, psc) as u32;
+    if token != 0 {
+        if let Some(cache) = ctx.shared.borrow().ext.get::<State>().caches.get(&token) {
+            return Ok(cache.font.clone());
+        }
+    }
+    if hdc == 0 {
+        return Err(E_PENDING);
+    }
+    let (font, _) = dc_font(ctx, hdc).ok_or(E_INVALIDARG)?;
+    let raster_dc = (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
+    let token = alloc(ctx, 16);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().caches.insert(token, Cache { font: font.clone(), raster_dc });
+    write_ptr(memory, psc, u64::from(token));
+    Ok(font)
+}
+
+/// The DC whose raster font (System, MS Sans Serif: a bitmap face) the
+/// item chain's calls measure and draw with (#799): `hdc` when its font
+/// is one, else (no DC given) the one the cache was made on, while it
+/// lives; None for a TrueType font.
+pub(super) fn raster_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64) -> Option<u32> {
+    if hdc != 0 {
+        return (!ttfont::is_truetype(ctx, hdc)).then_some(hdc);
+    }
+    let token = if psc != 0 { read_ptr(memory, psc) as u32 } else { 0 };
+    let shared = ctx.shared.borrow();
+    let dc = shared.ext.get::<State>().caches.get(&token)?.raster_dc?;
+    shared.gdi.dcs.contains_key(&dc).then_some(dc)
+}
+
+/// An item's SCRIPT_ANALYSIS at `psa` (0: none) as the chain's calls use
+/// it: with fNoGlyphIndex when the DC's (or the cache's) font is a raster
+/// one, whatever the caller's says (Windows does not set it there, #829).
+pub(super) fn item_analysis(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, psc: u64, psa: u64) -> Analysis {
+    let analysis = Analysis(if psa != 0 { read_u32(memory, psa) } else { 0 });
+    if !analysis.no_glyph_index() && raster_dc(ctx, memory, hdc, psc).is_some() {
+        return analysis.with(15, true);
+    }
+    analysis
+}
+
+/// A raster font's SCRIPT_FONTPROPERTIES, as Windows gives the System
+/// font's (#829, run 50312675457): wgBlank and wgInvalid the space,
+/// wgDefault its default character, no kashida.
+pub const RASTER_FONT_PROPERTIES: [u16; 4] = [0x20, RASTER_DEFAULT, 0x20, 0xFFFF];
+/// The bitmap faces' default character (tmDefaultChar; the System
+/// font's on Windows: 128).
+const RASTER_DEFAULT: u16 = 128;
+
+/// Whether ScriptShape refuses an item of this script on a raster font
+/// (USP_E_SCRIPT_NOT_IN_FONT): Windows does Hebrew's and Arabic's on the
+/// System font (#829, run 50312675457; an item of ALM alone too), so
+/// that the program takes another font. The control characters' items
+/// are shaped (blank).
+pub(super) fn raster_lacks_script(s: u16) -> bool {
+    s != script::CONTROL && has_engine(s)
+}
+
+/// The glyph ScriptShape gives a raster font's character (#829, the
+/// System font on Windows): its code, the blank (32) for one of no width
+/// (LRM, an embedding code), the default character for one the face has
+/// not (an isolate, U+2067: 128).
+pub(super) fn raster_glyph(code: u16, zero_width: bool) -> u16 {
+    if zero_width {
+        0x20
+    } else if gdi::mixed::bitmap_byte(u32::from(code)).is_none() {
+        RASTER_DEFAULT
+    } else {
+        code
+    }
+}
+
+/// SCRIPT_FONTPROPERTIES of a font: (wgBlank, wgDefault, wgInvalid,
+/// wgKashida), as Windows gives them for a TrueType font.
+pub fn font_properties(font: &Font) -> [u16; 4] {
+    let blank = font.glyph(0x20);
+    let invalid = [0xF71B, 0x200B, 0x20].into_iter().map(|c| font.glyph(c)).find(|&g| g != 0).unwrap_or(0);
+    let kashida = match font.glyph(0x640) {
+        0 => 0xFFFF,
+        g => g,
+    };
+    [blank, 0, invalid, kashida]
+}
+
+/// A font's kashida glyph and its advance (None: the font has none).
+pub fn font_kashida(font: &Font) -> Option<(u16, i32)> {
+    let glyph = font_properties(font)[3];
+    (glyph != 0xFFFF).then(|| (glyph, font.advance(glyph))).filter(|k| k.1 > 0)
+}
+
+/// Justified glyphs as ScriptTextOut and ScriptStringOut draw them, in
+/// visual order: each as (the glyph's index, its advance), a kashida
+/// glyph as (None, its advance). A glyph of `takes` whose justified
+/// advance is at least a kashida's `width` more than its own has
+/// kashidas drawn before it (`lpk::kashida_fill_drawn`) and keeps its
+/// own advance; any other glyph has the justified advance.
+///
+/// As Windows draws them (measured, #849, run 50470916569, `drawn6`:
+/// ScriptTextOut with piJustify, each glyph of four Arabic words in
+/// turn 1 to 30 wider, DejaVu Sans and Tahoma: under a kashida's width
+/// the picture is the one with the glyph at the left of a wider cell;
+/// from it on, the one with kashida glyphs before the glyph, whatever
+/// its uJustification — ScriptTextOut is given none. Latin's "abc" is
+/// always the wider cell). #931, run 50481723269, `drawn60`: of three
+/// kashidas or more the narrower one is the last but one, and an Arabic
+/// item's space (a blank glyph, not of `takes`) is only a wider cell
+/// however wide, in both fonts.
+pub fn with_kashidas(justified: &[i32], natural: &[i32], takes: &[bool], width: i32) -> Vec<(Option<usize>, i32)> {
+    let mut out = Vec::with_capacity(justified.len());
+    for (g, &advance) in justified.iter().enumerate() {
+        let own = natural.get(g).copied().unwrap_or(advance);
+        let fill = if takes.get(g).copied().unwrap_or(false) { crate::win32::lpk::kashida_fill_drawn(advance - own, width) } else { Vec::new() };
+        if fill.is_empty() {
+            out.push((Some(g), advance));
+        } else {
+            out.extend(fill.into_iter().map(|f| (None, f)));
+            out.push((Some(g), own));
+        }
+    }
+    out
+}
+
+/// A glyph's ABC widths, its advance the one GDI draws (a + b + c).
+pub(super) fn glyph_abc(font: &Font, glyph: u16) -> (i32, i32, i32) {
+    let (a, b, _) = font.abc(glyph);
+    let advance = font.advance(glyph);
+    (a, b as i32, advance - a - b as i32)
+}
