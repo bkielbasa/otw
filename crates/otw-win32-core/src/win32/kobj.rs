@@ -310,11 +310,30 @@ pub fn debug_monitor_maybe() -> bool {
     DBWIN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    /// Each unit test's foreground (they run side by side, and there is
+    /// one foreground for every process: one test's window took it from
+    /// another's, or was refused it while another test's process had it,
+    /// #1025, #1096).
+    static TEST_FOREGROUND: core::cell::Cell<crate::win32::foreground::Foreground> = core::cell::Cell::new(Default::default());
+}
+
 /// Work on the shared state.
 pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
     let (result, woken) = {
         let mut kernel = kernel();
+        #[cfg(any(test, feature = "testing"))]
+        let test = crate::unit_tests();
+        #[cfg(any(test, feature = "testing"))]
+        if test {
+            kernel.foreground = TEST_FOREGROUND.with(|fg| fg.get());
+        }
         let result = f(&mut kernel);
+        #[cfg(any(test, feature = "testing"))]
+        if test {
+            TEST_FOREGROUND.with(|fg| fg.set(kernel.foreground));
+        }
         (result, kernel.take_woken())
     };
     for (pid, key) in woken {

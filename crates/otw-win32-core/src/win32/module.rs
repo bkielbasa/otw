@@ -823,14 +823,14 @@ mod tests {
         std::fs::write(root.join("MS/AccessibleMarshal.dll"), proxy).unwrap();
         std::fs::write(root.join("MS/VCRUNTIME140.dll"), pe(false, true, &[], &["memcpy"])).unwrap();
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x7FF1; // its own, apart from other tests
+        let pid = ctx.shared.borrow().pid;
         ctx.shared.borrow_mut().program_path = b"C:\\WINDOWS\\SYSTEM\\regsvr32.exe".to_vec();
         ctx.shared.borrow_mut().current_dir = b"C:\\WINDOWS\\SYSTEM".to_vec();
         let dll = "C:\\MS\\AccessibleMarshal.dll";
         assert_eq!(load_library(&ctx, &mut Unmapped, dll, 0), Err(126), "not in the program's folder or the current one");
         // Found: the load goes on to map it.
         assert_eq!(load_library(&ctx, &mut Unmapped, dll, WITH_ALTERED_SEARCH_PATH), Err(8));
-        assert!(!altered_folders().contains_key(&0x7FF1), "the folder is forgotten afterwards");
+        assert!(!altered_folders().contains_key(&pid), "the folder is forgotten afterwards");
         // A bare name has no folder of its own to look in.
         assert_eq!(load_library(&ctx, &mut Unmapped, "AccessibleMarshal.dll", WITH_ALTERED_SEARCH_PATH), Err(126));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);

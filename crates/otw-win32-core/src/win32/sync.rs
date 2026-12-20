@@ -4150,16 +4150,6 @@ mod tests {
         assert!(wait.messages && wait.timeout == INFINITE, "{wait:?}");
     }
 
-    /// A context of a process of its own. The scripted input goes through
-    /// the kernel objects, which every test in the run shares: as process
-    /// 1 (`ApiContext::default()`), a test takes up the script another
-    /// test's child gave back to its process 1, as its own (#272).
-    fn own_process() -> ApiContext {
-        let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
-        ctx
-    }
-
     #[test]
     fn a_wait_of_no_time_has_its_deadline_reached_already() {
         // #412: counted from the next whole millisecond, a zero timeout's
@@ -4177,7 +4167,7 @@ mod tests {
         // MsgWaitForMultipleObjectsEx(0, NULL, 0, ..): one look, nothing
         // there, WAIT_TIMEOUT. Another thread ready to run does not run
         // first (it used to, and the poll took as long as that thread).
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |ctx, _| {
             ctx.shared.borrow_mut().gui.idle_exits = 99;
             ThreadRun::Waiting
@@ -4191,7 +4181,7 @@ mod tests {
     /// A 64-bit program's thread 1 with a window shown, its script played
     /// to the end, run with `OTW_IDLE_EXIT=limit`.
     fn idle_qt_program(limit: u32) -> ApiContext {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let mut shared = ctx.shared.borrow_mut();
         shared.x64 = true;
         shared.gui.idle_limit = Some(Some(limit));
@@ -4259,7 +4249,7 @@ mod tests {
         // the headless script (`t n`) brings no message, so the steps after
         // it come when the thread is looked at, as a waiting thread would
         // feed them.
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
         let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
         ctx.shared.borrow_mut().sync.waits.insert(2, Wait { messages: true, timeout: INFINITE, ..Wait::default() });
@@ -4637,7 +4627,7 @@ mod tests {
         // ERROR_IO_PENDING; another thread's call, on another CPU, set the
         // one last error the process had before the IPC thread asked for
         // it: it read 0 and closed its pipe ("pipe error: 0").
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let mut ipc = Worker(Flat(vec![0; 0x100], 5, 0));
         let mut other = Worker(Flat(vec![0; 0x100], 6, 0));
         call32(&ctx, &mut ipc, "SetLastError", &[997]);
@@ -4646,7 +4636,7 @@ mod tests {
         assert_eq!(call32(&ctx, &mut other, "GetLastError", &[]), 0);
         // Threads taking turns keep it as before: one for the thread on
         // the CPU, swapped as threads come off it.
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let mut alone = Flat(vec![0; 0x100], 1, 0);
         call32(&ctx, &mut alone, "SetLastError", &[5]);
         assert_eq!(ctx.shared.borrow().last_error, 5);
@@ -4659,7 +4649,7 @@ mod tests {
         // messages (MsgWaitForMultipleObjectsEx) on a CPU of its own while
         // the first thread waits for it without messages: the script
         // (`t 60; s shot.ppm; q`) must go on from the Qt thread's wait.
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().gui.script = Some(["m 10 20", "d"].into_iter().map(String::from).collect());
         let mut worker = Worker(Flat(vec![0; 0x100], 5, 0));
@@ -5467,7 +5457,9 @@ mod tests {
         // WaitForMultipleObjects returned before its workers had ended.
         use crate::kernel::syscall::SystemCalls;
         let (a, b) = (ApiContext::default(), ApiContext::default());
-        assert_eq!((a.shared.borrow().pid, b.shared.borrow().pid), (1, 1));
+        for ctx in [&a, &b] {
+            ctx.shared.borrow_mut().pid = 1;
+        }
         let a_main = a.first_thread_id();
         let b_main = b.first_thread_id();
         assert_ne!(a_main, b_main);
@@ -6079,8 +6071,6 @@ mod tests {
         // what brings messages, and looks again every 10 ms at most.
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
-        // (A process of its own: other tests' messages wake process 0's.)
-        ctx.shared.borrow_mut().pid = 0x7_5000;
         let mut thread = on_desktop();
         let began = std::time::Instant::now();
         let outcome = wait_for(&ctx, &mut thread, Wait { messages: true, ..Wait::default() }, 100);
@@ -6102,7 +6092,7 @@ mod tests {
     /// The main thread alone in its process (no other thread, none
     /// running): what made Sleep's old 50 ms shortcut.
     fn lone_main_thread() -> (ApiContext, Flat) {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().main_thread = 1;
         let memory = Flat(vec![0; 0x100], 1, 0);
         assert!(alone(&memory) && is_main_thread(&ctx, memory.current_thread()));
@@ -6678,7 +6668,7 @@ mod tests {
         // waiting thread applied the views mapped while it waited right
         // after it took the lock back, under it; ILSpy's UI thread waited
         // minutes for the lock. It catches up while it parks.
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
         let mut memory = Catching(Worker(Flat(vec![0; 0x100], 5, 0)), Vec::new());
         let (_lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "WaitForSingleObject");

@@ -14285,7 +14285,6 @@ mod tests {
     fn set_foreground_window_follows_the_foreground_rules_and_flashes_when_refused() {
         // Issue #138: SetForegroundWindow was SetActiveWindow, and
         // GetForegroundWindow the caller's own active window.
-        let _turn = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (front, front_hwnd) = process_with_window("OTW_Front_138", WS_POPUP | WS_VISIBLE, 0, "Front");
         let front_pid = front.shared.borrow().pid;
         // The user chose it: no other process may take the foreground on
@@ -15093,7 +15092,7 @@ mod tests {
 
     #[test]
     fn windows_are_found_among_a_parents_children() {
-        let mut gui = SharedState::default().gui;
+        let mut gui = GuiState::default();
         let window = |hwnd, parent, class: &str, title: &str| GuestWindow {
             hwnd,
             parent,
@@ -15120,7 +15119,7 @@ mod tests {
 
     #[test]
     fn siblings_paint_from_the_top_down_after_their_parent() {
-        let mut gui = SharedState::default().gui;
+        let mut gui = GuiState::default();
         let child = |hwnd, parent| GuestWindow { hwnd, parent, style: WS_CHILD, ..Default::default() };
         // The window list runs from the bottom of the z-order up; a child
         // made later goes to the bottom of its siblings.
@@ -15135,7 +15134,7 @@ mod tests {
     /// visible region, as on Windows.
     #[test]
     fn a_child_of_a_clipsiblings_window_does_not_paint_over_its_parents_siblings_above() {
-        let mut gui = SharedState::default().gui;
+        let mut gui = GuiState::default();
         let window = |hwnd, parent, style, (x, y, width, height)| GuestWindow { hwnd, parent, style, x, y, width, height, visible: true, ..Default::default() };
         gui.windows = vec![
             // The template (bottom), and its stc32 static over its top.
@@ -17016,17 +17015,8 @@ mod tests {
             }
             all
         };
-        // SetForegroundWindow follows the foreground rules, and there is
-        // one foreground for every test of the binary: a process another
-        // test runs and that has it would make the call a refusal (the
-        // button flashes, nothing is sent), now and then in a full run
-        // (#1025). This test's process is one the kernel knows and has
-        // the foreground while it holds the turn, as the user had picked
-        // its window.
-        let _turn = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for name in ["SetActiveWindow", "SetForegroundWindow", "SetFocus"] {
-            let ctx = own_process();
-            crate::win32::foreground::set_by_user(ctx.shared.borrow().pid, a);
+            let ctx = ApiContext::default();
             let mut program = order_program(&ctx, FRAME_WINDOW);
             {
                 // B on show, behind A.
@@ -17040,7 +17030,6 @@ mod tests {
             program.seen.clear();
             dispatch(&ctx, &mut program, &ImportName::ByName(name.into()), &[b], 0).unwrap();
             assert_eq!(program.seen, [], "{name} again");
-            end_process(&ctx);
         }
         // In front already (SetWindowPos(HWND_TOP, SWP_NOACTIVATE) before
         // SetFocus(B's child) on Windows): no WM_WINDOWPOSCHANGED.
@@ -18014,19 +18003,9 @@ mod tests {
     /// the foreground nothing after it is fed, and it looks again in a
     /// tenth of a second, as a timed wait (`t`) that every way of waiting
     /// for messages already honours.
-    /// A process of its own for a test that feeds a script. The script
-    /// goes through the kernel objects every test shares: one fed as
-    /// process 1 (`ApiContext::default`'s) took up what another test's
-    /// child had left there for its parent, process 1 too (#490).
-    fn own_process() -> ApiContext {
-        let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
-        ctx
-    }
-
     #[test]
     fn a_foreground_step_holds_back_the_keys_after_it() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.script = Some(["f NoSuchWindowClass408 5", "k 13"].map(String::from).into());
         let before = std::time::Instant::now();
         assert!(feed_script(&ctx));
@@ -18083,7 +18062,7 @@ mod tests {
     /// and the script goes on.
     #[test]
     fn a_scripted_move_to_no_control_moves_nothing() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.script = Some(["m #0x7fff 8 4", "k 13"].map(String::from).into());
         assert!(feed_script(&ctx));
         let shared = ctx.shared.borrow();
@@ -18116,7 +18095,7 @@ mod tests {
     /// where the script moved.
     #[test]
     fn a_scripted_click_goes_where_the_script_moved_while_the_program_lags() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.script = Some(["m 30 41", "d", "u", "m 630 70", "d", "u"].map(String::from).into());
         for _ in 0..4 {
             assert!(feed_script(&ctx));
@@ -18210,7 +18189,7 @@ mod tests {
     /// the teal desktop.
     #[test]
     fn screen_steps_hold_back_the_input_after_them() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.screen = (4, 3);
         ctx.shared.borrow_mut().gui.script = Some(["p 0 0 4 3 FF0000 1 5", "k 13"].map(String::from).into());
         let before = std::time::Instant::now();
@@ -18223,7 +18202,7 @@ mod tests {
             assert!(until >= before + std::time::Duration::from_millis(SCREEN_POLL_MS));
         }
         // The desktop's colour passes at once; the key comes next.
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.screen = (4, 3);
         ctx.shared.borrow_mut().gui.script = Some(["s", "c 0 0 4 3 1 5", "p 0 0 4 3 008080 12 5", "k 13"].map(String::from).into());
         assert!(feed_script(&ctx));
@@ -18294,7 +18273,7 @@ mod tests {
     /// screen step out of time goes on with the next step.
     #[test]
     fn a_screen_step_out_of_time_goes_on_by_default() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.screen = (4, 3);
         ctx.shared.borrow_mut().gui.script = Some(["p 0 0 4 3 FF0000 1 0", "k 13", "s"].map(String::from).into());
         assert!(feed_script(&ctx));
@@ -18310,7 +18289,7 @@ mod tests {
     /// lock while the step lasts.
     #[test]
     fn a_timed_script_step_waits_without_the_process_lock() {
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         ctx.shared.borrow_mut().gui.script = Some(["k 13"].map(String::from).into());
         ctx.shared.borrow_mut().gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
         let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
@@ -19131,13 +19110,7 @@ mod tests {
     fn a_minimized_foreground_window_is_the_foreground_no_longer() {
         // #698: the shell gave the foreground back to the window that had
         // it before its Run box, a minimized one, and restored it.
-        let _foreground = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // A process the kernel knows, so the foreground is its window's
-        // until that is minimized: one it does not know counts as ended,
-        // and the next window any other test shows takes the foreground
-        // from it (#874: an invented pid here, and now and then the
-        // foreground read below was another test's window).
-        let ctx = own_process();
+        let ctx = ApiContext::default();
         let pid = ctx.shared.borrow().pid;
         framed_window(&ctx);
         let mut program = DefProgram { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), sent: Vec::new(), thread: 0 };
@@ -19148,10 +19121,8 @@ mod tests {
         crate::win32::foreground::set_by_user(pid, 0x10);
         assert_eq!(foreground(), (pid, 0x10));
         show_window(&ctx, &mut program, 0x10, 6);
-        // (No window has it then, so another test's may have taken it by
-        // now: only that it is not this one is this test's to say.)
-        assert_ne!(foreground(), (pid, 0x10));
-        end_process(&ctx);
+        // No window has it then.
+        assert_eq!(foreground(), (pid, 0));
     }
 
     #[test]

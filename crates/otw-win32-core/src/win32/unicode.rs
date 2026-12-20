@@ -3693,8 +3693,6 @@ mod tests {
     #[test]
     fn a_cbt_hook_is_asked_before_min_max_syscommand_focus_activation_and_destruction() {
         const CLASS: u32 = 0x2_2000;
-        // (Its windows take the system's foreground.)
-        let _foreground = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ctx = ApiContext::default();
         let mut memory = Hooked::new(&ctx, false);
         hooked_class(&ctx);

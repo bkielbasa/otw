@@ -169,24 +169,6 @@ impl Kernel {
     }
 }
 
-/// Serialises the tests that set the system's foreground themselves
-/// (`set_by_user`, `Kernel::set_foreground` on `kobj`'s kernel) and
-/// count on it staying theirs: there is one foreground for every process
-/// of the test binary, and each such test would take it from the others
-/// (#413). Tests that only show windows need not hold it: they can take
-/// the foreground only while nobody running has it.
-///
-/// Holding it keeps the other tests that set the foreground away, not
-/// those that show windows: the rules do that, for a process the kernel
-/// knows and that runs (`Kernel::new_pid`). A pid a test made up is no
-/// process, so it counts as ended and the next window shown anywhere in
-/// the test binary takes the foreground from it (#874): [`set_by_user`]
-/// refuses one in a test. And once the window that had the foreground is
-/// hidden, minimized or destroyed, the next window shown takes it, so a
-/// test can say only that it is not that window's any more.
-#[cfg(test)]
-pub static TEST_FOREGROUND: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Who has the foreground now.
 pub fn current() -> Foreground {
     kobj::with(|k| k.foreground)
@@ -204,7 +186,10 @@ pub fn take(pid: u32, hwnd: u32) -> bool {
 
 /// See [`Kernel::set_foreground`].
 pub fn set_by_user(pid: u32, hwnd: u32) {
-    // (A test's process must be one the kernel knows: `TEST_FOREGROUND`.)
+    // A test's process must be one the kernel knows and runs (as its
+    // default context's is): a pid a test made up counts as ended, and
+    // the next window the test shows takes the foreground from it (#874).
+    // (Each test has a foreground of its own: `kobj::TEST_FOREGROUND`.)
     #[cfg(test)]
     assert!(pid == 0 || kobj::with(|k| k.processes.contains_key(&pid)), "process {pid:#x} is not one the kernel knows: any window shown takes the foreground from it (#874)");
     kobj::with(|k| k.set_foreground(pid, hwnd));
@@ -427,5 +412,30 @@ mod tests {
         assert!(descends(&k, 0x200, 0x200));
         assert!(!descends(&k, 0x100, 0x200));
         assert!(!descends(&k, 0x400, 0x100));
+    }
+
+    /// #1096: two tests running side by side, each with a default
+    /// context, each show a window that takes the foreground. Each keeps
+    /// its own: one test's window does not take the foreground from the
+    /// other's, nor is it refused because the other has it.
+    #[test]
+    fn parallel_tests_each_have_a_foreground_of_their_own() {
+        let taken = std::sync::Barrier::new(2);
+        let run = |hwnd: u32| {
+            let ctx = crate::win32::ApiContext::default();
+            let pid = ctx.shared.borrow().pid;
+            let took = take(pid, hwnd);
+            taken.wait();
+            assert!(took, "window {hwnd:#x} may not take the foreground");
+            assert_eq!(kobj::with(|k| k.foreground_window()), hwnd, "the other test's window took the foreground");
+        };
+        ::std::thread::scope(|scope| {
+            let first = scope.spawn(|| run(0x1010));
+            let second = scope.spawn(|| run(0x2020));
+            let (first, second) = (first.join(), second.join());
+            if let Err(panic) = first.and(second) {
+                ::std::panic::resume_unwind(panic);
+            }
+        });
     }
 }

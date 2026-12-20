@@ -4304,10 +4304,6 @@ mod tests {
         let is_own = |name: &str| ::std::fs::symlink_metadata(own(name)).is_ok_and(|m| !m.file_type().is_symlink());
 
         let ctx = crate::win32::ApiContext::default();
-        // (A process of its own: the open files' sharing table is one
-        // for every test, and another test ending process 1, or closing
-        // its handle of the same number, let go of this test's.)
-        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         let mut m = crate::win32::nt6::testing::Sparse::new(4);
         let api = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, strings: &[&str], rest: &[u32]| -> (u32, u32) {
             let mut args = Vec::new();
@@ -4411,5 +4407,67 @@ mod tests {
         assert!(is_own("there.txt"));
         assert_eq!(::std::fs::read(own("there.txt")).unwrap(), b"a program's copy.txt");
         assert!(host_is_as_it_was());
+    }
+
+    /// #1096: two tests running side by side, each with a default
+    /// context, are two processes. Their file handles have the same
+    /// numbers (each context starts its handles at the same value); one
+    /// closing its handle must not let go of the other's share mode or
+    /// byte-range lock, which the kernel-wide tables key by process and
+    /// handle.
+    #[test]
+    fn parallel_default_contexts_keep_their_own_shares_and_locks() {
+        use crate::win32::{GuestMemory, ImportName};
+        let opened = ::std::sync::Barrier::new(2);
+        let closed = ::std::sync::Barrier::new(2);
+        let handles = ::std::sync::Mutex::new(Vec::new());
+        let run = |closes: bool| {
+            let drive = crate::win32::crt::TestDir::drive("parallel-shares");
+            // (Files of different names: locks are kept by the program's
+            // path, the same on each test's own drive C:.)
+            let name = if closes { "closer.txt" } else { "keeper.txt" };
+            ::std::fs::write(drive.join(name), b"a test's file").unwrap();
+            let ctx = crate::win32::ApiContext::default();
+            let mut m = crate::win32::nt6::testing::Sparse::new(4);
+            m.write_bytes(0x1_0000, format!("C:\\{name}\0").as_bytes()).unwrap();
+            let call = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| -> (u32, u32) {
+                ctx.shared.borrow_mut().last_error = 0;
+                let value = crate::win32::dispatch_with_memory(&ctx, m, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value;
+                (value, ctx.shared.borrow().last_error)
+            };
+            // Read and write, sharing reading only; then the first 16
+            // bytes locked.
+            // (No test fails before both have waited: the other would
+            // wait for ever.)
+            let handle = call(&mut m, "CreateFileA", &[0x1_0000, 0xC000_0000, 1, 0, 3, 0, 0]).0;
+            let locked = call(&mut m, "LockFile", &[handle, 0, 0, 16, 0]).0;
+            handles.lock().unwrap().push(handle);
+            opened.wait();
+            let closed_it = closes.then(|| call(&mut m, "CloseHandle", &[handle]).0);
+            closed.wait();
+            assert_ne!(handle, u32::MAX);
+            assert_eq!(locked, 1);
+            assert_ne!(closed_it, Some(0));
+            if !closes {
+                // Its handle still keeps writers out and the range locked.
+                assert_eq!(call(&mut m, "CreateFileA", &[0x1_0000, 0x4000_0000, 7, 0, 3, 0, 0]), (u32::MAX, 32), "the share mode went with the other test's handle");
+                let reader = call(&mut m, "CreateFileA", &[0x1_0000, 0x8000_0000, 7, 0, 3, 0, 0]).0;
+                assert_ne!(reader, u32::MAX);
+                assert_eq!(call(&mut m, "LockFile", &[reader, 0, 0, 16, 0]), (0, 33), "the lock went with the other test's handle");
+                for handle in [reader, handle] {
+                    assert_eq!(call(&mut m, "CloseHandle", &[handle]).0, 1);
+                }
+            }
+        };
+        ::std::thread::scope(|scope| {
+            let keeper = scope.spawn(|| run(false));
+            let closer = scope.spawn(|| run(true));
+            let (keeper, closer) = (keeper.join(), closer.join());
+            if let Err(panic) = keeper.and(closer) {
+                ::std::panic::resume_unwind(panic);
+            }
+        });
+        let handles = handles.into_inner().unwrap();
+        assert_eq!(handles[0], handles[1], "both contexts' handles have the same number");
     }
 }

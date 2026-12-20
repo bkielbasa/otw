@@ -1848,8 +1848,13 @@ pub struct SharedState {
     /// Starts programs for CreateProcess.
     pub launcher: LauncherSlot,
     /// The process id (1 for the first program; processes started to run
-    /// alongside it get their own).
+    /// alongside it get their own). In OTW's unit tests each new state
+    /// is a process of its own ([`test_process`]).
     pub pid: u32,
+    /// The process a unit test's new state was made as ([`test_process`]),
+    /// ended with it; 0 outside the unit tests.
+    #[cfg(any(test, feature = "testing"))]
+    test_process: u32,
     /// Its parent's helper (`spawn::is_helper`): headless input scripts
     /// and idle exits are not its own.
     pub helper: bool,
@@ -1906,8 +1911,41 @@ pub struct SharedState {
     pub token: security::Token,
 }
 
+/// The process a unit test's new state is: one of its own, which the
+/// kernel knows and runs, and which ends when the state goes (None
+/// outside the unit tests: process 1, the first program).
+///
+/// The tests run side by side in one host process, and the kernel's
+/// tables are one for all of them: open files' share modes and locks,
+/// objects shared by handle, scripted input, windows, all keyed by
+/// process. As process 1, every test's state was the same process, and
+/// one test's CloseHandle let go of another's share mode and lock of the
+/// same handle number, one test's script was another's, and a test
+/// ending process 1 ended them all (#1096).
+#[cfg(any(test, feature = "testing"))]
+fn test_process() -> Option<u32> {
+    crate::unit_tests().then(|| crate::win32::kobj::with(|k| k.new_pid(0, false)))
+}
+
+/// A unit test's state ends its process with it ([`test_process`]): its
+/// windows, files, locks and sounds go, and its window handles' slot is
+/// free again.
+#[cfg(any(test, feature = "testing"))]
+impl Drop for SharedState {
+    fn drop(&mut self) {
+        if self.test_process != 0 {
+            let pid = self.test_process;
+            crate::win32::kobj::with(|k| k.end(pid, 0));
+        }
+    }
+}
+
 impl Default for SharedState {
     fn default() -> Self {
+        #[cfg(any(test, feature = "testing"))]
+        let test_process = test_process();
+        #[cfg(not(any(test, feature = "testing")))]
+        let test_process: Option<u32> = None;
         Self {
             gui: GuiState::default(),
             ext: dlls::Ext::default(),
@@ -1966,7 +2004,9 @@ impl Default for SharedState {
             jobs: jobs::JobState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
-            pid: 1,
+            pid: test_process.unwrap_or(1),
+            #[cfg(any(test, feature = "testing"))]
+            test_process: test_process.unwrap_or(0),
             helper: false,
             std_handles: [0; 3],
             pending_token: None,
