@@ -1,0 +1,546 @@
+//! DefWindowProc.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── DefWindowProc ────────────────────────────────────────────────────────
+
+pub fn def_window_proc(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    if let Some(result) = crate::win32::kbdapi::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam) {
+        return result;
+    }
+    // WM_SETICON and WM_GETICON: the window's own icons (#870).
+    if let Some(result) = crate::win32::icon::def_window_proc(ctx, hwnd, msg, wparam, lparam) {
+        return result;
+    }
+    match msg {
+        // WM_NOTIFYFORMAT: as the window takes its text (Wine's
+        // DefWindowProc): a tooltip asks its tools' windows (#729).
+        0x0055 => {
+            if crate::win32::misc::is_window_unicode(ctx, hwnd) { 2 } else { 1 }
+        }
+        WM_NCCREATE => {
+            if lparam != 0 {
+                let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 9);
+                if title_va >= 0x10000 {
+                    // (CreateWindowExW's title whole, #677.)
+                    let title = read_cstr(memory, title_va);
+                    let units = crate::win32::unicode::text_units(ctx, &title);
+                    let mut shared = ctx.shared.borrow_mut();
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.title = String::from_utf16_lossy(&units);
+                        if window.style & WS_CHILD == 0 {
+                            crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                        }
+                    }
+                }
+            }
+            1
+        }
+        WM_NCCALCSIZE => {
+            // The standard frame: the proposed window rectangle less the
+            // borders, caption and menu bar (wParam FALSE: lParam is that
+            // rectangle; TRUE: an NCCALCSIZE_PARAMS that starts with it).
+            if lparam != 0 {
+                // Fitted to the proposed rectangle's size, its right and
+                // bottom not before its left and top (#1018).
+                let window = ctx.shared.borrow().gui.window(hwnd).cloned();
+                if let (Some(window), Some(rect)) = (window, memory.read_bytes(lparam, 16)) {
+                    let v: Vec<i32> = rect.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                    let (l, t, r, b) = window_fit(&GuestWindow { width: v[2] - v[0], height: v[3] - v[1], ..window }).insets;
+                    let (left, top) = (v[0] + l, v[1] + t);
+                    let mut out = Vec::new();
+                    for value in [left, top, (v[2] - r).max(left), (v[3] - b).max(top)] {
+                        out.extend_from_slice(&value.to_le_bytes());
+                    }
+                    let _ = memory.write_bytes(lparam, &out);
+                }
+            }
+            0
+        }
+        WM_NCHITTEST => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(hwnd) else {
+                return HTNOWHERE as u32;
+            };
+            let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
+            nc_hit_test(window, lo(lparam) - wx, hi(lparam) - wy) as u32
+        }
+        WM_NCPAINT => {
+            paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
+            0
+        }
+        WM_NCACTIVATE => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.nc_dirty = true;
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            if shared.gui.window(hwnd).is_some() {
+                shared.gui.window_mut(hwnd).unwrap().nc_dirty = false;
+                paint_nc(&mut shared, hwnd);
+            }
+            1
+        }
+        WM_ERASEBKGND => {
+            let background = {
+                let shared = ctx.shared.borrow();
+                let class = shared
+                    .gui
+                    .window(hwnd)
+                    .map(|w| w.class.clone())
+                    .unwrap_or_default();
+                shared
+                    .gui
+                    .classes
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&class))
+                    .map(|c| c.background)
+                    .unwrap_or(0)
+            };
+            if background == 0 {
+                return 0;
+            }
+            let brush = if background <= 31 {
+                SYSBRUSH_BASE + (background - 1) * 4
+            } else {
+                background
+            };
+            fill_client(ctx, memory, wparam, hwnd, brush);
+            1
+        }
+        WM_PAINT => {
+            let ps = scratch(ctx, 80);
+            let hdc = begin_paint(ctx, memory, hwnd, ps);
+            end_paint(ctx, hwnd, hdc);
+            free_scratch(ctx, ps);
+            0
+        }
+        WM_CLOSE => {
+            destroy_window(ctx, memory, hwnd);
+            0
+        }
+        WM_SETTEXT => {
+            // (A W caller's text whole, #677.)
+            let text = read_cstr(memory, lparam);
+            let title = String::from_utf16_lossy(&crate::win32::unicode::text_units(ctx, &text));
+            if std::env::var_os("OTW_TRACE_TITLES").is_some() {
+                eprintln!("[title] {hwnd:#x} {title}");
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.title = title;
+                window.nc_dirty = true;
+                if window.style & WS_CHILD == 0 {
+                    crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                }
+            }
+            shared.gui.mark_dirty();
+            1
+        }
+        WM_GETTEXT => {
+            let units = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| crate::win32::unicode::title_units(&w.title))
+                .unwrap_or_default();
+            if wparam == 0 {
+                return 0;
+            }
+            let mut units = units;
+            units.truncate(wparam as usize - 1);
+            // (Best fit for what the code page lacks, #707.)
+            let title = crate::win32::unicode::fit_per_unit(&units);
+            let _ = write_cstr(memory, lparam, &title);
+            // (The UTF-16 title for a W caller, #677.)
+            crate::win32::unicode::wide_reply(ctx, &title, &units);
+            title.len() as u32
+        }
+        WM_GETTEXTLENGTH => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| crate::win32::unicode::string_to_ansi(&w.title).len() as u32)
+            .unwrap_or(0),
+        WM_SETFONT => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.font = wparam;
+            }
+            0
+        }
+        WM_GETFONT => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.font)
+            .unwrap_or(0),
+        WM_MOUSEACTIVATE => {
+            let parent = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .filter(|w| w.style & WS_CHILD != 0)
+                .map(|w| w.parent)
+                .unwrap_or(0);
+            if parent != 0 {
+                let result = send(ctx, memory, parent, WM_MOUSEACTIVATE, wparam, lparam);
+                if result != 0 {
+                    return result;
+                }
+            }
+            1 // MA_ACTIVATE
+        }
+        WM_SETCURSOR => {
+            let parent = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .filter(|w| w.style & WS_CHILD != 0)
+                .map(|w| w.parent)
+                .unwrap_or(0);
+            if parent != 0 && send(ctx, memory, parent, WM_SETCURSOR, wparam, lparam) != 0 {
+                return 1;
+            }
+            let set = default_set_cursor(&mut ctx.shared.borrow_mut().gui, hwnd, lo(lparam));
+            // A class cursor the program made or loaded shows its image
+            // (#709).
+            let handle = ctx.shared.borrow().gui.shown.cursor_handle();
+            if let Some(image) = cursor_image(ctx, handle) {
+                ctx.shared.borrow().gui.shown.set_cursor_image(handle, Some(image));
+            }
+            set as u32
+        }
+        WM_ACTIVATE => {
+            if lo(wparam) != 0 && hi(wparam) == 0 {
+                let focus = ctx.shared.borrow().gui.focus_hwnd;
+                let inside = focus == hwnd || is_descendant(&ctx.shared.borrow().gui, focus, hwnd);
+                if !inside {
+                    set_focus(ctx, memory, hwnd);
+                }
+            }
+            0
+        }
+        // WM_CANCELMODE: the window lets the mouse go (#940).
+        WM_CANCELMODE => {
+            release_held_capture(ctx, memory, hwnd);
+            0
+        }
+        // The size asked for, held between the window's track sizes
+        // (#925, above).
+        WM_WINDOWPOSCHANGING => {
+            if lparam != 0 {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam);
+                if view.get32(memory, 6) & 0x1 == 0 {
+                    let least = ctx.shared.borrow().gui.window(hwnd).map(least_size_of);
+                    if let (Some(least), Some((min, max))) = (least, ask_min_max(ctx, memory, hwnd)) {
+                        let asked = (view.get32(memory, 4) as i32, view.get32(memory, 5) as i32);
+                        let held = held_size(asked, min, max, least);
+                        view.set(memory, 4, held.0 as u32);
+                        view.set(memory, 5, held.1 as u32);
+                    }
+                }
+            }
+            0
+        }
+        WM_WINDOWPOSCHANGED => {
+            if lparam != 0 {
+                let flags = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
+                let (cw, ch, x, y, width_moves) = {
+                    let shared = ctx.shared.borrow();
+                    match shared.gui.window(hwnd) {
+                        Some(w) => {
+                            let (cw, ch) = client_size(w);
+                            let (l, t, _, _) = nc_insets(w);
+                            // (A mirrored parent's child: in device
+                            // units, and moved by a change of its width
+                            // too, as on Windows: #822.)
+                            (cw, ch, rtl::device_left(&shared.gui, w) + l, w.y + t, rtl::in_mirrored_parent(&shared.gui, w))
+                        }
+                        None => return 0,
+                    }
+                };
+                if flags & 0x2 == 0 || (width_moves && flags & 0x1 == 0) {
+                    send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
+                }
+                if flags & 0x1 == 0 || flags & 0x20 != 0 {
+                    let (maximized, minimized) = ctx
+                        .shared
+                        .borrow()
+                        .gui
+                        .window(hwnd)
+                        .map(|w| (w.maximized, w.minimized))
+                        .unwrap_or((false, false));
+                    let kind = if minimized {
+                        1
+                    } else if maximized {
+                        2
+                    } else {
+                        0
+                    };
+                    // A minimized window has no client area (SIZE_MINIMIZED, 0 x 0).
+                    let size = if minimized { 0 } else { make_long(cw, ch) };
+                    // (No WM_SIZE for a frame changed around a client area
+                    // as large as it was and in the state it was told
+                    // last, SWP_NOSIZE | SWP_NOCLIENTSIZE: SetWindowTheme's
+                    // on Windows, theme1080b, #1080. A minimize or restore
+                    // that changes no size still says its new state.)
+                    let unchanged = flags & 0x801 == 0x801
+                        && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.size_told == Some((kind, size)));
+                    if !unchanged {
+                        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                            w.size_told = Some((kind, size));
+                        }
+                        send(ctx, memory, hwnd, WM_SIZE, kind, size);
+                    }
+                }
+            }
+            0
+        }
+        WM_GETMINMAXINFO => 0,
+        // A WH_CBT hook may refuse it (HCBT_SYSCOMMAND, #793).
+        WM_SYSCOMMAND if cbt_refuses(ctx, memory, HCBT_SYSCOMMAND, wparam, lparam) => 0,
+        WM_SYSCOMMAND => {
+            match wparam & 0xFFF0 {
+                0xF060 => {
+                    // SC_CLOSE
+                    send(ctx, memory, hwnd, WM_CLOSE, 0, 0);
+                }
+                0xF020 => {
+                    show_window(ctx, memory, hwnd, 6);
+                }
+                0xF030 => {
+                    show_window(ctx, memory, hwnd, 3);
+                }
+                0xF120 => {
+                    show_window(ctx, memory, hwnd, 9);
+                }
+                0xF100 if lparam == 0x20 => {
+                    // SC_KEYMENU with a space (Alt+Space): the window menu.
+                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
+                }
+                0xF100 => {
+                    // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
+                    crate::win32::menu::key_menu(ctx, memory, hwnd, lparam);
+                }
+                0xF090 => {
+                    // SC_MOUSEMENU: the window menu from the caption icon.
+                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
+                }
+                // SC_MOVE and SC_SIZE: from the keyboard; with the frame
+                // part pressed in the low bits (HTCAPTION, WMSZ_LEFT to
+                // WMSZ_BOTTOMRIGHT), the press's loop at lParam's point,
+                // as WM_NCLBUTTONDOWN starts it (#994).
+                0xF010 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTCAPTION, lo(lparam), hi(lparam)),
+                0xF000 if wparam & 0xF != 0 => move_size_loop(ctx, memory, hwnd, HTLEFT + (wparam & 0xF) as i32 - 1, lo(lparam), hi(lparam)),
+                0xF010 => keyboard_move_size(ctx, memory, hwnd, false),
+                0xF000 => keyboard_move_size(ctx, memory, hwnd, true),
+                _ => {}
+            }
+            0
+        }
+        WM_NCLBUTTONDOWN => {
+            match wparam as i32 {
+                HTMENU => {
+                    crate::win32::menu::track_menu_bar(ctx, memory, hwnd, lo(lparam), hi(lparam))
+                }
+                HTCLOSE => {
+                    if track_caption_button(ctx, memory, hwnd, HTCLOSE) {
+                        send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, lparam);
+                    }
+                }
+                HTMAXBUTTON => {
+                    if track_caption_button(ctx, memory, hwnd, HTMAXBUTTON) {
+                        let maximized = ctx
+                            .shared
+                            .borrow()
+                            .gui
+                            .window(hwnd)
+                            .map(|w| w.maximized)
+                            .unwrap_or(false);
+                        send(
+                            ctx,
+                            memory,
+                            hwnd,
+                            WM_SYSCOMMAND,
+                            if maximized { 0xF120 } else { 0xF030 },
+                            lparam,
+                        );
+                    }
+                }
+                HTMINBUTTON => {
+                    if track_caption_button(ctx, memory, hwnd, HTMINBUTTON) {
+                        send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF020, lparam);
+                    }
+                }
+                HTSYSMENU => {
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090, lparam);
+                }
+                // The caption or the frame: WM_SYSCOMMAND SC_MOVE |
+                // HTCAPTION or SC_SIZE | the WMSZ edge, whose
+                // DefWindowProc runs the loop (#994: Windows' order, and a
+                // window that eats SC_MOVE stays where it is).
+                HTCAPTION => {
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF010 | HTCAPTION as u32, lparam);
+                }
+                HTLEFT..=HTBOTTOMRIGHT => {
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF000 | sizing_edge(wparam as i32), lparam);
+                }
+                HTHSCROLL | HTVSCROLL => scroll_track(
+                    ctx,
+                    memory,
+                    hwnd,
+                    wparam as i32 == HTVSCROLL,
+                    lo(lparam),
+                    hi(lparam),
+                ),
+                _ => {}
+            }
+            0
+        }
+        WM_NCLBUTTONDBLCLK => {
+            if wparam as i32 == HTSYSMENU {
+                send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, lparam);
+            }
+            if wparam as i32 == HTCAPTION {
+                let (style, maximized) = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(hwnd)
+                    .map(|w| (w.style, w.maximized))
+                    .unwrap_or((0, false));
+                if style & WS_MAXIMIZEBOX != 0 {
+                    send(
+                        ctx,
+                        memory,
+                        hwnd,
+                        WM_SYSCOMMAND,
+                        if maximized { 0xF120 } else { 0xF030 },
+                        lparam,
+                    );
+                }
+            }
+            0
+        }
+        WM_SYSKEYDOWN => {
+            // Alt or F10 alone arms the menu bar; any other key disarms it.
+            ctx.shared.borrow_mut().gui.alt_alone = (wparam == 0x12 || wparam == 0x79)
+                && lparam & 0x4000_0000 == 0
+                || (wparam == 0x12 && ctx.shared.borrow().gui.alt_alone);
+            if wparam == 0x73 && lparam & (1 << 29) != 0 {
+                // Alt+F4: SC_CLOSE posted to the top-level window, as
+                // Windows does, whichever of its windows has the focus.
+                // (Sent to a focused child, DefWindowProc's WM_CLOSE would
+                // destroy that child under the program: Notepad++ went on
+                // using its destroyed editor and faulted, #55.)
+                let top = {
+                    let shared = ctx.shared.borrow();
+                    let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+                    let class = shared.gui.window(top).map(|w| w.class.clone()).unwrap_or_default();
+                    let no_close = find_class(&shared.gui, &class).is_some_and(|c| c.style & CS_NOCLOSE != 0);
+                    (!no_close).then_some(top)
+                };
+                if let Some(top) = top {
+                    post(ctx, top, WM_SYSCOMMAND, SC_CLOSE, 0);
+                }
+            }
+            0
+        }
+        WM_SYSKEYUP => {
+            let armed = std::mem::take(&mut ctx.shared.borrow_mut().gui.alt_alone);
+            if armed && (wparam == 0x12 || wparam == 0x79) {
+                let top = ctx.shared.borrow().gui.top_level_for(hwnd).unwrap_or(hwnd);
+                send(ctx, memory, top, WM_SYSCOMMAND, 0xF100, 0);
+            }
+            0
+        }
+        WM_SYSCHAR => {
+            let top = ctx.shared.borrow().gui.top_level_for(hwnd).unwrap_or(hwnd);
+            if wparam != 0x0D {
+                send(ctx, memory, top, WM_SYSCOMMAND, 0xF100, wparam);
+            }
+            0
+        }
+        WM_CTLCOLORMSGBOX..=WM_CTLCOLORSTATIC => {
+            let hdc = wparam;
+            let (text, back, brush) = match msg {
+                WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => (8, 5, SYSBRUSH_BASE + 5 * 4),
+                WM_CTLCOLORSCROLLBAR => (8, 15, SYSBRUSH_BASE + 15 * 4),
+                _ => (18, 15, SYSBRUSH_BASE + 15 * 4),
+            };
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+                dc.attrs.text_color = gfx::rgb_to_colorref(sys_color(text));
+                dc.attrs.bk_color = gfx::rgb_to_colorref(sys_color(back));
+            }
+            brush
+        }
+        WM_NCRBUTTONUP => {
+            send(ctx, memory, hwnd, WM_CONTEXTMENU, hwnd, lparam);
+            0
+        }
+        WM_CONTEXTMENU if is_caption_point(ctx, hwnd, lo(lparam), hi(lparam)) => {
+            crate::win32::menu::track_system_menu(
+                ctx,
+                memory,
+                hwnd,
+                Some((lo(lparam), hi(lparam))),
+            );
+            0
+        }
+        WM_CONTEXTMENU | WM_PARENTNOTIFY => {
+            if msg == WM_CONTEXTMENU {
+                let parent = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(hwnd)
+                    .filter(|w| w.style & WS_CHILD != 0)
+                    .map(|w| w.parent)
+                    .unwrap_or(0);
+                if parent != 0 {
+                    send(ctx, memory, parent, msg, wparam, lparam);
+                }
+            }
+            0
+        }
+        // The wheel, unused by a child: its parent's.
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let parent = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).filter(|w| w.style & WS_CHILD != 0).map(|w| w.parent).unwrap_or(0)
+            };
+            if parent != 0 {
+                send(ctx, memory, parent, msg, wparam, lparam)
+            } else {
+                0
+            }
+        }
+        WM_RBUTTONUP => {
+            let (sx, sy) = {
+                let shared = ctx.shared.borrow();
+                rtl::client_to_screen(&shared.gui, hwnd, lo(lparam), hi(lparam))
+            };
+            send(ctx, memory, hwnd, WM_CONTEXTMENU, hwnd, make_long(sx, sy));
+            0
+        }
+        WM_QUERYENDSESSION | WM_QUERYOPEN => 1,
+        _ => 0,
+    }
+}

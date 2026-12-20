@@ -1,0 +1,648 @@
+//! Showing windows, the foreground and activation.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// The SetWindowPos flags of a minimize or a restore in place:
+/// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED.
+const MIN_MAX_SWP: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0020;
+
+/// `ShowWindow`. Returns whether the window was previously visible.
+/// A window shown or hidden gets WM_WINDOWPOSCHANGING (zeros and
+/// `show_flags`) and, once it is, WM_WINDOWPOSCHANGED with its
+/// rectangle, as on Windows (#844); so does a window made WS_VISIBLE.
+pub fn show_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32) -> bool {
+    show_window_as(ctx, memory, hwnd, cmd, true)
+}
+
+/// ShowWindow for SetWindowPos's SWP_SHOWWINDOW and SWP_HIDEWINDOW,
+/// whose own WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED say it.
+pub(super) fn show_window_quietly(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32) -> bool {
+    show_window_as(ctx, memory, hwnd, cmd, false)
+}
+
+/// SWP_STATECHANGED: a placement that maximizes, minimizes or restores
+/// the window (WM_WINDOWPOSCHANGING says it, #996).
+pub(super) const SWP_STATECHANGED: u32 = 0x8000;
+
+/// Where SW_RESTORE puts a maximized window back: where it was as it was
+/// maximized (its parent's client coordinates for a child).
+pub(super) fn restore_rect(window: &GuestWindow) -> Option<Rect> {
+    let prop = |name: &str| window.props.iter().find(|(n, _)| n == name).map(|(_, v)| *v);
+    let (pos, size) = (prop("OTW_RESTORE")?, prop("OTW_RESTORE_SIZE")?);
+    Some(Rect::sized(hi(pos), lo(pos), hi(size), lo(size)))
+}
+
+pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cmd: u32, tell: bool) -> bool {
+    let info = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                w.visible,
+                w.style,
+                w.parent,
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.maximized,
+                w.minimized,
+            )
+        })
+    };
+    let Some((was_visible, style, parent, rect, maximized, minimized)) = info else {
+        return false;
+    };
+    let child = style & WS_CHILD != 0;
+    let show = cmd != 0;
+    // HCBT_MINMAX (#793): minimizing, maximizing or restoring, as Wine's
+    // window_min_maximize; a WH_CBT hook may keep the window as it is
+    // (shown, if it was to be).
+    let min_max = match cmd {
+        2 | 6 | 7 | 11 | 3 => Some(cmd),
+        1 | 4 | 9 | 10 if minimized || maximized => Some(cmd),
+        _ => None,
+    };
+    if min_max.is_some_and(|how| cbt_refuses(ctx, memory, HCBT_MINMAX, hwnd, how)) {
+        if !was_visible {
+            show_window(ctx, memory, hwnd, 5);
+        }
+        return was_visible;
+    }
+    match cmd {
+        // SW_SHOWMAXIMIZED: fill the work area; a child its parent's
+        // client area (#996: Windows Server 2022 and 2025, user940.c
+        // `994`, run 50504955567: WM_GETMINMAXINFO given that area grown
+        // by the child's frame, placed there with SWP_FRAMECHANGED |
+        // SWP_STATECHANGED, WS_MAXIMIZE, show state 3; it stays so when
+        // the parent is resized, and SW_RESTORE puts it back).
+        3 if !maximized => {
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some(window) = shared.gui.window_mut(hwnd) {
+                    window.maximized = true;
+                    window.minimized = false;
+                    window.props.retain(|(name, _)| name != "OTW_RESTORE" && name != "OTW_RESTORE_SIZE");
+                    window.props.push((
+                        "OTW_RESTORE".into(),
+                        ((rect.left as u32 & 0xFFFF) << 16) | (rect.top as u32 & 0xFFFF),
+                    ));
+                    window.props.push((
+                        "OTW_RESTORE_SIZE".into(),
+                        ((rect.width() as u32 & 0xFFFF) << 16) | (rect.height() as u32 & 0xFFFF),
+                    ));
+                }
+            }
+            // (#954, run 50496517569: WM_GETMINMAXINFO, every window
+            // asked; it is placed at the ptMaxPosition and ptMaxSize it
+            // left, held at WM_WINDOWPOSCHANGING as any placement; a
+            // window that is not WS_POPUP and then is as large as the
+            // screen from its corner or above fills the work area, its
+            // frame outside it.)
+            let frame = frame_width(style, 0);
+            let info = min_max_info(ctx, memory, hwnd).unwrap_or(MinMaxInfo {
+                max_size: (sw + 2 * frame, sh + 2 * frame),
+                max_position: (-frame, -frame),
+                min_track: (0, 0),
+                max_track: (0, 0),
+            });
+            if style & (WS_POPUP | WS_CHILD) == 0 {
+                ctx.shared.borrow_mut().gui.fit_maximized = hwnd;
+            }
+            set_window_pos(
+                ctx,
+                memory,
+                hwnd,
+                0,
+                info.max_position.0,
+                info.max_position.1,
+                info.max_size.0,
+                info.max_size.1,
+                if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
+            );
+            ctx.shared.borrow_mut().gui.fit_maximized = 0;
+        }
+        2 | 6 | 7 if !child => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.minimized = true;
+            }
+            ctx.shared.borrow_mut().gui.mark_dirty();
+            // Gone from under the pointer (#699).
+            window_left_pointer(&mut ctx.shared.borrow_mut().gui, hwnd);
+            // As Windows does (#683): the frame changes, and
+            // WM_WINDOWPOSCHANGED (SWP_FRAMECHANGED, so the window reads its
+            // new show state from GetWindowPlacement) brings WM_SIZE
+            // SIZE_MINIMIZED through DefWindowProc. SW_MINIMIZE does not
+            // activate it.
+            if !minimized {
+                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP | 0x0010);
+            }
+            // A minimized window gives up the activation: the next top-level
+            // window of the program gets it, or none does.
+            let was_active = ctx.shared.borrow().gui.active_hwnd == hwnd;
+            if cmd != 7 && was_active {
+                let next = {
+                    let shared = ctx.shared.borrow();
+                    shared
+                        .gui
+                        .windows
+                        .iter()
+                        .rev()
+                        .find(|w| {
+                            w.hwnd != hwnd
+                                && w.parent == 0
+                                && w.owner == 0
+                                && w.visible
+                                && !w.minimized
+                                && w.style & WS_CHILD == 0
+                                && w.style & WS_CAPTION == WS_CAPTION
+                        })
+                        .map(|w| w.hwnd)
+                };
+                // Nor is it the foreground window any more: a dialog of the
+                // shell's that comes and goes, or another program that ends,
+                // does not bring it back (#698).
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::foreground::window_gone(pid, hwnd);
+                match next {
+                    Some(next) => activate(ctx, memory, next, 1),
+                    None => deactivate_program(ctx, memory),
+                }
+            }
+            return was_visible;
+        }
+        // (A child maximized too, #996.)
+        1 | 9 if (!child && minimized) || maximized => {
+            // Restored from the taskbar or its button: the program may
+            // refuse (WM_QUERYOPEN). A window minimized from maximized is
+            // maximized again (WPF_RESTORETOMAXIMIZED).
+            if minimized && send(ctx, memory, hwnd, WM_QUERYOPEN, 0, 0) == 0 {
+                return was_visible;
+            }
+            let restore = {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(hwnd);
+                window.map(|w| {
+                    let to_max = w.minimized && w.maximized;
+                    w.minimized = false;
+                    let was_max = w.maximized && !to_max;
+                    w.maximized = to_max;
+                    let pos = w
+                        .props
+                        .iter()
+                        .find(|(n, _)| n == "OTW_RESTORE")
+                        .map(|(_, v)| *v);
+                    let size = w
+                        .props
+                        .iter()
+                        .find(|(n, _)| n == "OTW_RESTORE_SIZE")
+                        .map(|(_, v)| *v);
+                    (was_max, pos, size)
+                })
+            };
+            if let Some((true, Some(pos), Some(size))) = restore {
+                set_window_pos(
+                    ctx,
+                    memory,
+                    hwnd,
+                    0,
+                    hi(pos),
+                    lo(pos),
+                    hi(size),
+                    lo(size),
+                    if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
+                );
+            } else {
+                // Back from the taskbar in place: WM_WINDOWPOSCHANGED with
+                // SWP_FRAMECHANGED (Firefox learns from it that it is no
+                // longer minimized and presents again, #683), WM_SIZE
+                // SIZE_RESTORED (or SIZE_MAXIMIZED) through DefWindowProc,
+                // and the whole window repainted.
+                set_window_pos(ctx, memory, hwnd, 0, 0, 0, 0, 0, MIN_MAX_SWP);
+                invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
+            }
+        }
+        _ => {}
+    }
+    // Shown and activated (not by SW_SHOWNA and its like).
+    let already_active = !child && ctx.shared.borrow().gui.active_hwnd == hwnd;
+    let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible);
+    let mut activated = false;
+    if show != was_visible {
+        // (ShowWindow's alone: SetWindowPos's SWP_SHOWWINDOW and
+        // SWP_HIDEWINDOW send no WM_SHOWWINDOW. #860: run 50366315121.)
+        if tell {
+            send(ctx, memory, hwnd, WM_SHOWWINDOW, show as u32, 0);
+        }
+        // (A child inside a hidden window gets WM_SHOWWINDOW alone, shown
+        // or hidden, made WS_VISIBLE or by ShowWindow: #882, run
+        // 50393678413.)
+        let tell = tell && !(child && !is_visible_chain(&ctx.shared.borrow().gui, parent));
+        let wp = if tell { scratch(ctx, 48) } else { 0 };
+        // (A hidden window that is the active one already, as a dialog
+        // made hidden is, is shown as a child is: 0x0057 and 0x1857.)
+        let flags = show_flags(child || (show && already_active), show, if show { activating } else { already_active });
+        if tell {
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+            for (index, value) in [hwnd, 0, 0, 0, 0, 0, flags].iter().enumerate() {
+                view.set(memory, index, *value);
+            }
+            send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.visible = show;
+            }
+            if show {
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if child {
+                invalidate_parent_area(&mut shared.gui, parent, rect);
+            }
+            shared.gui.mark_dirty();
+        }
+        if tell {
+            // A top-level window is activated before its
+            // WM_WINDOWPOSCHANGED: the window that was active is told,
+            // then this one gets a second WM_WINDOWPOSCHANGING (0x0003)
+            // and its WM_NCACTIVATE, WM_ACTIVATE and the focus. Its
+            // WM_WINDOWPOSCHANGED says SWP_NOZORDER (0x1847) unless that
+            // brought it above another window (0x1843: shown again
+            // after the window activated in its place). #860: run
+            // 50366315121.
+            let mut raised = false;
+            if activating && is_window(ctx, hwnd) {
+                raised = {
+                    let shared = ctx.shared.borrow();
+                    let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+                    window_behind_another(&shared.gui, top)
+                };
+                activate_told(ctx, memory, hwnd, 1, PosTold::Changing);
+                activated = true;
+            } else if show && already_active && is_window(ctx, hwnd) {
+                // (Activated while hidden, a window took neither the
+                // foreground nor its place above the others: it does
+                // now, with no message. IrfanView's Print Preview, which
+                // sets the focus in its WM_INITDIALOG.)
+                activate_told(ctx, memory, hwnd, 1, PosTold::Nothing);
+            }
+            let device = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| (rtl::device_left(&shared.gui, w), w.y, w.width, w.height))
+            };
+            if let Some((x, y, w, h)) = device {
+                let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+                let changed = changed_flags(if raised { flags } else { flags | 0x4 }, false, false);
+                for (index, value) in [hwnd, 0, x as u32, y as u32, w as u32, h as u32, changed].iter().enumerate() {
+                    view.set(memory, index, *value);
+                }
+                send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
+            }
+            free_scratch(ctx, wp);
+        }
+        // The first time ShowWindow shows an overlapped window it gets
+        // its size and position (after WM_WINDOWPOSCHANGED): its first,
+        // unless it was moved or sized since it was made. A child and a
+        // WS_POPUP window got theirs as they were made, and SetWindowPos's
+        // SWP_SHOWWINDOW sends none. (#860: run 50366315121.)
+        let first_show = show && tell && !sized_when_made(style) && {
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.gui.window_mut(hwnd) {
+                Some(window) if !window.props.iter().any(|(k, _)| k == "otw_shown") => {
+                    window.props.push(("otw_shown".into(), 1));
+                    true
+                }
+                _ => false,
+            }
+        };
+        if first_show {
+            let geometry = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| {
+                    let (cw, ch) = client_size(w);
+                    let (l, t, _, _) = nc_insets(w);
+                    (cw, ch, rtl::device_left(&shared.gui, w) + l, w.y + t, w.maximized)
+                })
+            };
+            if let Some((cw, ch, x, y, maximized)) = geometry {
+                send(
+                    ctx,
+                    memory,
+                    hwnd,
+                    WM_SIZE,
+                    if maximized { 2 } else { 0 },
+                    make_long(cw, ch),
+                );
+                send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
+            }
+        }
+        if !show {
+            if !child {
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::foreground::window_gone(pid, hwnd);
+            }
+            window_left_pointer(&mut ctx.shared.borrow_mut().gui, hwnd);
+            let (focus_inside, active) = {
+                let shared = ctx.shared.borrow();
+                (
+                    shared.gui.focus_hwnd == hwnd
+                        || is_descendant(&shared.gui, shared.gui.focus_hwnd, hwnd),
+                    shared.gui.active_hwnd == hwnd,
+                )
+            };
+            if focus_inside && child {
+                set_focus(ctx, memory, parent);
+            }
+            if active && !child {
+                let next = {
+                    let shared = ctx.shared.borrow();
+                    let owner = shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
+                    other_window(&shared.gui, hwnd, owner)
+                };
+                // (The hidden window is told it is no longer active, and
+                // the next gets WM_WINDOWPOSCHANGING and
+                // WM_WINDOWPOSCHANGED before its WM_NCACTIVATE: #860.)
+                match next {
+                    Some(next) => activate_told(ctx, memory, next, 1, PosTold::Both),
+                    None => ctx.shared.borrow_mut().gui.active_hwnd = 0,
+                }
+            }
+        }
+    }
+    if activating && !activated {
+        // (Shown by SetWindowPos: its second WM_WINDOWPOSCHANGING too.
+        // A window already on show is activated as before.)
+        activate_told(ctx, memory, hwnd, 1, if was_visible { PosTold::Nothing } else { PosTold::Changing });
+    }
+    was_visible
+}
+
+/// Whether a top-level window is one the user can see: on show and with
+/// an area (a WS_VISIBLE window of size 0 x 0, such as WiX Burn's message
+/// window, is not; a minimized one is, on the taskbar).
+pub fn shown_to_the_user(window: &GuestWindow) -> bool {
+    window.visible && window.width > 0 && window.height > 0
+}
+
+/// `SetForegroundWindow(hwnd)`: whether the window is the foreground one
+/// now. As far as Windows' rules let the calling process (`foreground`),
+/// its own window is activated, another process's is activated by that
+/// process's thread; when they do not, nothing is activated and the
+/// window's taskbar button flashes instead (#138).
+pub fn set_foreground_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
+    let me = ctx.shared.borrow().pid;
+    if let Some(owner) = crate::win32::xmsg::other_process(ctx, hwnd) {
+        if !crate::win32::kobj::with(|k| k.running(owner)) {
+            ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            return false;
+        }
+        let taken = crate::win32::kobj::with(|k| k.give_foreground(me, owner, hwnd));
+        crate::win32::xmsg::activate_in(ctx, memory, owner, hwnd, taken);
+        return taken;
+    }
+    let top = ctx.shared.borrow().gui.top_level_for(hwnd);
+    let Some(top) = top else {
+        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+        return false;
+    };
+    if !crate::win32::kobj::with(|k| k.may_take_foreground(me)) {
+        if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+            let fg = crate::win32::foreground::current();
+            eprintln!("[input] SetForegroundWindow {top:#x} of process {me:#x} refused: the foreground is {:#x} of process {:#x}", fg.hwnd, fg.pid);
+        }
+        flash_window(ctx, top, true);
+        return false;
+    }
+    activate(ctx, memory, top, 1);
+    true
+}
+
+/// Start (`on`) or stop a top-level window's taskbar button flashing;
+/// whether the window was active (FlashWindow's result).
+pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(top) = shared.gui.top_level_for(hwnd) else { return 0 };
+    let was_active = shared.gui.active_hwnd == top;
+    let flashing = &mut shared.gui.flashing;
+    flashing.retain(|&w| w != top);
+    // The window in use does not flash.
+    if on && !was_active {
+        flashing.push(top);
+    }
+    shared.gui.mark_dirty();
+    was_active as u32
+}
+
+/// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
+/// As SetActiveWindow, SetForegroundWindow, SetFocus (of a window in
+/// another top-level window) and a click do (#882: Windows Server 2022
+/// and 2025, windows-oracle run 50393678413, testdata/
+/// frame883-windows.txt): after the window that was active is told, the
+/// window gets WM_WINDOWPOSCHANGING with SWP_NOSIZE | SWP_NOMOVE
+/// (0x0003), and WM_WINDOWPOSCHANGED (0x1803) if that brought it above
+/// another window: not when it is hidden (a dialog made hidden, whose
+/// first control takes the focus) or in front already.
+pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32) {
+    let told = {
+        let shared = ctx.shared.borrow();
+        let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+        if shared.gui.window(top).is_some_and(|w| w.visible) && window_behind_another(&shared.gui, top) {
+            PosTold::Both
+        } else {
+            PosTold::Changing
+        }
+    };
+    activate_told(ctx, memory, hwnd, how, told);
+}
+
+/// Whether another window on show is in front of the top-level window
+/// `top`: not one it owns.
+fn window_behind_another(gui: &GuiState, top: u32) -> bool {
+    let owned = |w: &GuestWindow| w.hwnd == top || w.owner == top;
+    gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
+}
+
+/// Which of the window position messages an activation sends the window
+/// before its WM_NCACTIVATE (#860: Windows Server 2022 and 2025, run
+/// 50366315121): a window being shown, or placed by SetWindowPos, gets
+/// WM_WINDOWPOSCHANGING with SWP_NOSIZE | SWP_NOMOVE (0x0003), its
+/// WM_WINDOWPOSCHANGED being the show's; a window activated because the
+/// active one was hidden or destroyed gets that and WM_WINDOWPOSCHANGED
+/// with its rectangle and 0x1803.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PosTold {
+    Nothing,
+    Changing,
+    Both,
+}
+
+/// [`activate`], with the window position messages of `told`.
+pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32, told: PosTold) {
+    let top = {
+        let shared = ctx.shared.borrow();
+        shared.gui.top_level_for(hwnd)
+    };
+    let Some(top) = top else {
+        return;
+    };
+    let previous = ctx.shared.borrow().gui.active_hwnd;
+    // A WH_CBT hook may keep it from being activated (HCBT_ACTIVATE, #793):
+    // CBTACTIVATESTRUCT (whether by a click, the window active now).
+    if previous != top && hooked(ctx, memory, WH_CBT) {
+        let cbt = scratch(ctx, 16);
+        crate::win32::x64::write_struct(memory, &crate::win32::x64::CBTACTIVATESTRUCT, cbt, &[u32::from(how == 2), previous]);
+        let refused = cbt_refuses(ctx, memory, HCBT_ACTIVATE, top, cbt);
+        free_scratch(ctx, cbt);
+        if refused {
+            return;
+        }
+    }
+    // A window on show takes the foreground too, as far as Windows' rules
+    // let its process. One nobody can see never does (#135: WiX Burn's
+    // "WixBurnMessageWindow" is a WS_VISIBLE popup of size 0 x 0, made by
+    // its elevated engine as soon as it starts).
+    let (visible, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.window(top).is_some_and(shown_to_the_user), shared.pid)
+    };
+    // One the rules keep from the foreground flashes on the taskbar
+    // instead, as a background program's new window does on Windows.
+    let refused = visible && !crate::win32::foreground::take(pid, top);
+    {
+        let flashing = &mut ctx.shared.borrow_mut().gui.flashing;
+        flashing.retain(|&w| w != top);
+        if refused {
+            flashing.push(top);
+        }
+    }
+    // Bring the window and its owned popups to the top of the z-order.
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == top) {
+            let window = shared.gui.windows.remove(index);
+            shared.gui.windows.push(window);
+        }
+        let owned: Vec<u32> = shared
+            .gui
+            .windows
+            .iter()
+            .filter(|w| w.owner == top && w.style & WS_CHILD == 0)
+            .map(|w| w.hwnd)
+            .collect();
+        for popup in owned {
+            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == popup) {
+                let window = shared.gui.windows.remove(index);
+                shared.gui.windows.push(window);
+            }
+        }
+        // Topmost windows stay above.
+        let topmost: Vec<u32> = shared
+            .gui
+            .windows
+            .iter()
+            .filter(|w| w.ex_style & WS_EX_TOPMOST != 0 && w.parent == 0)
+            .map(|w| w.hwnd)
+            .collect();
+        for hwnd in topmost {
+            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
+                let window = shared.gui.windows.remove(index);
+                shared.gui.windows.push(window);
+            }
+        }
+        shared.gui.mark_dirty();
+    }
+    if previous == top {
+        return;
+    }
+    if previous != 0 && is_window(ctx, previous) {
+        send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+        send(ctx, memory, previous, WM_ACTIVATE, 0, top);
+    }
+    if told != PosTold::Nothing {
+        let wp = scratch(ctx, 48);
+        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+        for (index, value) in [top, 0, 0, 0, 0, 0, 0x3].iter().enumerate() {
+            view.set(memory, index, *value);
+        }
+        send(ctx, memory, top, WM_WINDOWPOSCHANGING, 0, wp);
+        let rect = ctx.shared.borrow().gui.window(top).map(|w| (w.x, w.y, w.width, w.height));
+        if let (PosTold::Both, Some((x, y, w, h))) = (told, rect) {
+            for (index, value) in [top, 0, x as u32, y as u32, w as u32, h as u32, changed_flags(0, false, false)].iter().enumerate() {
+                view.set(memory, index, *value);
+            }
+            send(ctx, memory, top, WM_WINDOWPOSCHANGED, 0, wp);
+        }
+        free_scratch(ctx, wp);
+        if !is_window(ctx, top) {
+            return;
+        }
+    }
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    if previous == 0 {
+        send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
+    }
+    send(ctx, memory, top, WM_NCACTIVATE, 1, 0);
+    let minimized = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(top)
+        .map(|w| w.minimized)
+        .unwrap_or(false);
+    send(
+        ctx,
+        memory,
+        top,
+        WM_ACTIVATE,
+        make_long(how as i32, minimized as i32),
+        previous,
+    );
+    // DefWindowProc sets focus on activation; make sure focus is inside.
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    let inside = {
+        let shared = ctx.shared.borrow();
+        focus == top || is_descendant(&shared.gui, focus, top)
+    };
+    // A disabled window too: an owner that a modal dialog (or the
+    // program, as Qt does with WS_DISABLED) still disables when the
+    // dialog goes takes the activation and the focus (#136).
+    if !inside && is_window(ctx, top) && ctx.shared.borrow().gui.active_hwnd == top {
+        focus_window(ctx, memory, top);
+    }
+}
+
+/// This program lost the foreground to another one: its active window
+/// becomes inactive and loses the focus, as with WM_ACTIVATEAPP(FALSE).
+pub fn deactivate_program(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let previous = ctx.shared.borrow().gui.active_hwnd;
+    if previous == 0 || !is_window(ctx, previous) {
+        return;
+    }
+    send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+    send(ctx, memory, previous, WM_ACTIVATE, 0, 0);
+    send(ctx, memory, previous, WM_ACTIVATEAPP, 0, 0);
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    if focus != 0 {
+        send(ctx, memory, focus, WM_KILLFOCUS, 0, 0);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.focus_hwnd = 0;
+    shared.gui.active_hwnd = 0;
+    // Its frame is drawn again as inactive.
+    if let Some(window) = shared.gui.window_mut(previous) {
+        window.nc_dirty = true;
+    }
+    shared.gui.mark_dirty();
+}
+
+/// Whether SetWindowPlacement shows a window before it places it: a
+/// hidden window shown at its normal size (SW_SHOWNORMAL, SW_SHOW,
+/// SW_RESTORE, SW_SHOWDEFAULT) is visible by the time it gets the
+/// WM_SIZE of its new size. Programs lay their bars out there by what is
+/// visible (Notepad++ counts its rebar only when IsWindowVisible says so,
+/// and lays out nothing again after it is shown).
+pub(super) fn placement_shows_first(hidden: bool, show: u32) -> bool {
+    hidden && matches!(show, 1 | 5 | 9 | 10)
+}

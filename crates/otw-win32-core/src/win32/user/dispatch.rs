@@ -1,0 +1,2076 @@
+//! The USER32 calls.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+pub(super) fn dispatch_call(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
+    let name = name_of(name)?;
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    if crate::win32::menu::arg_count(name).is_some() {
+        return crate::win32::menu::dispatch(ctx, memory, name, args, count);
+    }
+    if crate::win32::controls::arg_count(name).is_some() {
+        return crate::win32::controls::dispatch(ctx, memory, name, args, count, caller);
+    }
+    if crate::win32::clipboard::arg_count(name).is_some() {
+        return crate::win32::clipboard::dispatch(ctx, memory, name, args, count);
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let a = |i: usize| args[i] as i32;
+    // The display's modes: one implementation for 32- and 64-bit programs.
+    if crate::win32::nt6::display::modes_arg_count(name).is_some() {
+        let wide: Vec<u64> = args.iter().map(|&v| v as u64).collect();
+        return crate::win32::nt6::display::modes_api(ctx, memory, name, &wide).and_then(|v| ok(v as u32));
+    }
+    ensure_builtin_classes(ctx);
+
+    match name {
+        "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" | "OTW_ButtonProc"
+        | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc"
+        | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc" | "OTW_ColorPanelProc"
+        | "OTW_RichEditProc" | "OTW_ConsoleProc" | "OTW_OleClipboardProc" => {
+            ok(builtin_proc(ctx, memory, name, args))
+        }
+        "DefFrameProcA" => ok(def_window_proc(
+            ctx, memory, args[0], args[2], args[3], args[4],
+        )),
+        "CallWindowProcA" => ok(call_wndproc(
+            ctx, memory, args[0], args[1], args[2], args[3], args[4],
+        )),
+
+        // ── Classes ──
+        "RegisterClassA" | "RegisterClassExA" => {
+            // WNDCLASS, or WNDCLASSEX (cbSize first), in the process's layout.
+            let (layout, first) = crate::win32::x64::window_class(name == "RegisterClassExA");
+            let view = crate::win32::x64::View::new(memory, &layout, args[0]);
+            let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, first + index);
+            let style = field(memory, 0);
+            // A 64-bit program's procedure above 4 GiB is kept as a thunk
+            // (#280).
+            let wndproc = view.get_code(ctx, memory, first + 1);
+            let cls_extra = field(memory, 2);
+            let wnd_extra = field(memory, 3);
+            let instance = field(memory, 4);
+            let icon = field(memory, 5);
+            let cursor = field(memory, 6);
+            let background = field(memory, 7);
+            let menu_name = field(memory, 8);
+            let class_va = field(memory, 9);
+            // WNDCLASSEX's hIconSm (#875).
+            let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
+            let class_name = class_name_from(ctx, memory, class_va);
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(existing) = shared
+                .gui
+                .classes
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
+            {
+                // Re-registering a built-in class name is allowed for apps
+                // that supersede it; others fail with ERROR_CLASS_ALREADY_EXISTS.
+                if existing.instance != 0 || existing.wndproc == wndproc {
+                    shared.last_error = 1410;
+                    return ok(0);
+                }
+            }
+            shared
+                .gui
+                .classes
+                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
+            let atom = 0xC100 + shared.gui.classes.len() as u32 + shared.gui.atoms.len() as u32;
+            shared.gui.classes.push(GuestClass {
+                name: class_name,
+                wndproc,
+                style,
+                cls_extra,
+                wnd_extra,
+                instance,
+                icon,
+                icon_small,
+                cursor,
+                background,
+                menu_name,
+                atom,
+                // (Windows refuses more than a few hundred; a bogus count
+                // does not make a huge class.)
+                extra: vec![0; cls_extra.min(MAX_CLASS_EXTRA) as usize],
+            });
+            ok(atom)
+        }
+        "UnregisterClassA" => {
+            let class_name = class_name_from(ctx, memory, args[0]);
+            ctx.shared
+                .borrow_mut()
+                .gui
+                .classes
+                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
+            ok(1)
+        }
+        "GetClassInfoA" | "GetClassInfoExA" => {
+            let class_name = class_name_from(ctx, memory, args[1]);
+            let class = ctx
+                .shared
+                .borrow()
+                .gui
+                .classes
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
+                .cloned();
+            match class {
+                Some(class) => {
+                    let (layout, first) = crate::win32::x64::window_class(name == "GetClassInfoExA");
+                    let view = crate::win32::x64::View::new(memory, &layout, args[2]);
+                    let values = [
+                        class.style,
+                        class.wndproc,
+                        class.cls_extra,
+                        class.wnd_extra,
+                        if class.instance == 0 {
+                            args[0]
+                        } else {
+                            class.instance
+                        },
+                        class.icon,
+                        class.cursor,
+                        class.background,
+                        class.menu_name,
+                        args[1],
+                    ];
+                    for (index, value) in values.iter().enumerate() {
+                        view.set(memory, first + index, *value);
+                    }
+                    if name == "GetClassInfoExA" {
+                        view.set(memory, first + 10, class.small_icon());
+                    }
+                    // The procedure as the program gave it (#280).
+                    view.set_code(ctx, memory, first + 1, class.wndproc);
+                    ok(1)
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = 1411;
+                    ok(0)
+                }
+            }
+        }
+        "GetClassNameA" => {
+            let class = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| w.class.as_bytes().to_vec())
+                .unwrap_or_default();
+            let mut class = class;
+            class.truncate(args[2].saturating_sub(1) as usize);
+            let _ = write_cstr(memory, args[1], &class);
+            ok(class.len() as u32)
+        }
+
+        // ── Window lifecycle ──
+        "CreateWindowExA" => {
+            // (Called by CreateWindowExW: a Unicode window, #675.)
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.creating_wide);
+            let class = class_name_from(ctx, memory, args[1]);
+            let title = if args[2] >= 0x10000 {
+                read_cstr(memory, args[2])
+            } else {
+                Vec::new()
+            };
+            let params = CreateParams {
+                ex_style: args[0],
+                class,
+                class_va: args[1],
+                title,
+                title_va: args[2],
+                style: args[3],
+                x: a(4),
+                y: a(5),
+                width: a(6),
+                height: a(7),
+                parent: args[8],
+                menu: args[9],
+                instance: args[10],
+                param: args[11],
+                wide,
+                title_wide: None,
+            };
+            ok(create_window(ctx, memory, params))
+        }
+        "DestroyWindow" => {
+            // A WH_CBT hook may keep it (HCBT_DESTROYWND, #793).
+            if is_window(ctx, args[0]) && cbt_refuses(ctx, memory, HCBT_DESTROYWND, args[0], 0) {
+                return ok(0);
+            }
+            // No such window (its thread ended, #856; destroyed before).
+            if names_no_window(ctx, args[0]) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            }
+            ok(destroy_window(ctx, memory, args[0]) as u32)
+        }
+        "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
+        "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
+        "IsWindowVisible" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                return ok(geometry.visible as u32);
+            }
+            ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32)
+        }
+        "IsWindowEnabled" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| !w.disabled)
+            .unwrap_or(false) as u32),
+        "IsIconic" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.minimized)
+            .unwrap_or(false) as u32),
+        "IsZoomed" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.maximized)
+            .unwrap_or(false) as u32),
+        "EnableWindow" => ok(enable_window(ctx, memory, args[0], args[1] != 0) as u32),
+        "SetWindowTextA" => {
+            let result = send(ctx, memory, args[0], WM_SETTEXT, 0, args[1]);
+            ok(result.max(1))
+        }
+        "GetWindowTextA" => {
+            if args[2] == 0 {
+                return ok(0);
+            }
+            ok(send(ctx, memory, args[0], WM_GETTEXT, args[2], args[1]))
+        }
+        "GetWindowTextLengthA" => ok(send(ctx, memory, args[0], WM_GETTEXTLENGTH, 0, 0)),
+        "GetParent" => {
+            let shared = ctx.shared.borrow();
+            ok(shared
+                .gui
+                .window(args[0])
+                .map(|w| {
+                    if desktop_child(w) {
+                        DESKTOP_HWND
+                    } else if w.style & WS_CHILD != 0 {
+                        w.parent
+                    } else {
+                        w.owner
+                    }
+                })
+                .unwrap_or(0))
+        }
+        "SetParent" => {
+            // Another process's window made a child of one of ours (the
+            // compositor window of Firefox's GPU process, #206): what it
+            // draws shows in ours from now on.
+            if crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                let parent = args[1];
+                let ours = parent != 0 && parent != DESKTOP_HWND && is_window(ctx, parent);
+                crate::win32::embed::set_host(args[0], if ours { parent } else { 0 });
+                crate::win32::embed::publish(ctx);
+                return ok(DESKTOP_HWND);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let previous = window.parent;
+            window.parent = args[1];
+            invalidate_all(&mut shared.gui, args[0]);
+            ok(previous)
+        }
+        "IsChild" => ok(is_descendant(&ctx.shared.borrow().gui, args[1], args[0]) as u32),
+        "GetDesktopWindow" => ok(DESKTOP_HWND),
+        "GetTopWindow" => {
+            let shared = ctx.shared.borrow();
+            if args[0] == 0 || args[0] == DESKTOP_HWND {
+                ok(shared
+                    .gui
+                    .windows
+                    .iter()
+                    .rev()
+                    .find(|w| w.style & WS_CHILD == 0 && w.visible)
+                    .map(|w| w.hwnd)
+                    .unwrap_or(0))
+            } else {
+                ok(children(&shared.gui, args[0]).last().copied().unwrap_or(0))
+            }
+        }
+        "GetWindow" => {
+            let shared = ctx.shared.borrow();
+            let gui = &shared.gui;
+            let Some(window) = gui.window(args[0]) else {
+                return ok(0);
+            };
+            let siblings: Vec<u32> = if window.style & WS_CHILD != 0 {
+                children(gui, window.parent)
+            } else {
+                gui.windows
+                    .iter()
+                    .filter(|w| w.style & WS_CHILD == 0)
+                    .map(|w| w.hwnd)
+                    .collect()
+            };
+            let position = siblings.iter().position(|h| *h == args[0]);
+            ok(match args[1] {
+                0 => siblings.last().copied().unwrap_or(0),
+                1 => siblings.first().copied().unwrap_or(0),
+                2 => position
+                    .and_then(|p| p.checked_sub(1))
+                    .map(|p| siblings[p])
+                    .unwrap_or(0),
+                3 => position
+                    .and_then(|p| siblings.get(p + 1))
+                    .copied()
+                    .unwrap_or(0),
+                4 if desktop_child(window) => 0,
+                4 => window.owner,
+                5 => children(gui, args[0]).last().copied().unwrap_or(0),
+                _ => 0,
+            })
+        }
+        "GetLastActivePopup" => {
+            let shared = ctx.shared.borrow();
+            ok(shared
+                .gui
+                .windows
+                .iter()
+                .rev()
+                .find(|w| {
+                    w.owner == args[0]
+                        && w.visible
+                        && w.style & WS_CHILD == 0
+                        && !desktop_child(w)
+                        && w.class != "#32768"
+                })
+                .map(|w| w.hwnd)
+                .unwrap_or(args[0]))
+        }
+        // GetWindowThreadProcessId(window, &process): the thread that made
+        // it; another process's window names that process.
+        "GetWindowThreadProcessId" => {
+            let (pid, thread) = window_owner(ctx, args[0]);
+            if args[1] != 0 && pid != 0 {
+                let _ = memory.write_u32(args[1], pid);
+            }
+            if pid == 0 {
+                ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            }
+            ok(thread)
+        }
+        "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
+            // A thread that ended or never was (#873): TRUE, no window,
+            // ERROR_INVALID_PARAMETER.
+            if name == "EnumThreadWindows" && no_such_thread(ctx, args[0], memory.current_thread()) {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(1);
+            }
+            let asked = if args[0] == 0 { memory.current_thread() } else { args[0] };
+            let (proc_va, lparam, list) = {
+                let shared = ctx.shared.borrow();
+                match name {
+                    "EnumChildWindows" => {
+                        let mut all = Vec::new();
+                        fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
+                            for child in children(gui, hwnd).into_iter().rev() {
+                                out.push(child);
+                                walk(gui, child, out);
+                            }
+                        }
+                        walk(&shared.gui, args[0], &mut all);
+                        (args[1], args[2], all)
+                    }
+                    // (The thread's own top-level windows, #873; another
+                    // process's thread has none here.)
+                    "EnumThreadWindows" => (
+                        args[1],
+                        args[2],
+                        shared
+                            .gui
+                            .windows
+                            .iter()
+                            .rev()
+                            .filter(|w| w.style & WS_CHILD == 0 && (w.thread == 0 || w.thread == asked) && crate::win32::tid::process_of(asked).is_none_or(|pid| pid == shared.pid))
+                            .map(|w| w.hwnd)
+                            .collect(),
+                    ),
+                    _ => (
+                        args[0],
+                        args[1],
+                        shared
+                            .gui
+                            .windows
+                            .iter()
+                            .rev()
+                            .filter(|w| w.style & WS_CHILD == 0)
+                            .map(|w| w.hwnd)
+                            .collect(),
+                    ),
+                }
+            };
+            // A 64-bit program's lParam whole (#283).
+            let lparam = crate::win32::x64::whole(ctx, lparam);
+            for hwnd in list {
+                if memory.call_guest_wide(proc_va, &[u64::from(hwnd), lparam]).unwrap_or(0) as u32 == 0 {
+                    break;
+                }
+            }
+            ok(1)
+        }
+        "FindWindowA" => {
+            let class = if args[0] != 0 {
+                Some(class_name_from(ctx, memory, args[0]))
+            } else {
+                None
+            };
+            let title = if args[1] != 0 {
+                Some(crate::win32::unicode::ansi_to_string(&read_cstr(memory, args[1])))
+            } else {
+                None
+            };
+            ok(find_any_window(ctx, 0, 0, class.as_deref(), title.as_deref()))
+        }
+
+        // ── Window data ──
+        "GetWindowLongA" => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(args[0]) else {
+                return ok(0);
+            };
+            let index = a(1);
+            ok(match index {
+                -4 => window.wndproc,
+                -6 => window.instance,
+                -8 => {
+                    if desktop_child(window) {
+                        0
+                    } else if window.style & WS_CHILD != 0 {
+                        window.parent
+                    } else {
+                        window.owner
+                    }
+                }
+                -12 => window.id,
+                -16 => reported_style(window),
+                -20 => reported_ex_style(window),
+                -21 => window.user_data as u32,
+                i if i >= 0 => {
+                    let i = i as usize;
+                    if i + 4 <= window.extra.len() {
+                        u32::from_le_bytes([
+                            window.extra[i],
+                            window.extra[i + 1],
+                            window.extra[i + 2],
+                            window.extra[i + 3],
+                        ])
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            })
+        }
+        "SetWindowLongA" => {
+            let index = a(1);
+            let value = args[2];
+            // GWL_STYLE and GWL_EXSTYLE: WM_STYLECHANGING and
+            // WM_STYLECHANGED around the change (#634).
+            if index == -16 || index == -20 {
+                return ok(set_style(ctx, memory, args[0], index, value).unwrap_or(0));
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let x64 = shared.x64;
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let previous = match index {
+                -4 => std::mem::replace(&mut window.wndproc, value),
+                -6 => std::mem::replace(&mut window.instance, value),
+                -8 => std::mem::replace(&mut window.owner, value),
+                -12 => std::mem::replace(&mut window.id, value),
+                -21 => std::mem::replace(&mut window.user_data, u64::from(value)) as u32,
+                i if i >= 0 => {
+                    let i = i as usize;
+                    if i + 4 <= window.extra.len() {
+                        let previous = u32::from_le_bytes([
+                            window.extra[i],
+                            window.extra[i + 1],
+                            window.extra[i + 2],
+                            window.extra[i + 3],
+                        ]);
+                        window.extra[i..i + 4].copy_from_slice(&value.to_le_bytes());
+                        // DWL_DLGPROC: 4 in a 32-bit process (a 64-bit
+                        // one's DWLP_DLGPROC is 8, `x64::set_window_long_ptr`).
+                        if i == 4 && window.class == "#32770" && !x64 {
+                            window.dlg_proc = value;
+                        }
+                        previous
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            };
+            ok(previous)
+        }
+        "GetPropA" | "RemovePropA" => {
+            let key = prop_key(ctx, memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let value = window
+                .props
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| *v)
+                .unwrap_or(0);
+            // A 64-bit program's value that does not fit 32 bits, whole.
+            let whole = window.wide_props.iter().find(|(k, v)| *k == key && *v as u32 == value).map(|(_, v)| *v);
+            if name == "RemovePropA" {
+                window.props.retain(|(k, _)| *k != key);
+                window.wide_props.retain(|(k, _)| *k != key);
+            }
+            drop(shared);
+            ok(match whole {
+                Some(whole) => crate::win32::x64::give_back(ctx, whole),
+                None => value,
+            })
+        }
+        "SetPropA" => {
+            let key = prop_key(ctx, memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            window.props.retain(|(k, _)| *k != key);
+            window.wide_props.retain(|(k, _)| *k != key);
+            drop(shared);
+            let whole = crate::win32::x64::whole(ctx, args[2]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            if whole != u64::from(args[2]) {
+                window.wide_props.push((key.clone(), whole));
+            }
+            window.props.push((key, args[2]));
+            ok(1)
+        }
+        "GetDlgCtrlID" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.id)
+            .unwrap_or(0)),
+
+        // ── Geometry ──
+        "GetClientRect" => {
+            // Another process's window (Firefox's GPU process sizes its
+            // drawing by the browser window, #206).
+            let foreign = foreign_geometry(ctx, args[0]);
+            if std::env::var_os("OTW_TRACE_EMBED").is_some() && crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                eprintln!("[embed] process {:#x}: GetClientRect of another process's window {:#x}: {foreign:?}", ctx.shared.borrow().pid, args[0]);
+            }
+            if let Some(geometry) = foreign {
+                let _ = write_rect(memory, args[1], Rect::new(0, 0, geometry.client.0, geometry.client.1));
+                return ok(1);
+            }
+            let size = if args[0] == DESKTOP_HWND || args[0] == 0 {
+                Some(ctx.shared.borrow().gui.screen)
+            } else {
+                ctx.shared.borrow().gui.window(args[0]).map(client_size)
+            };
+            let Some((w, h)) = size else {
+                return ok(0);
+            };
+            let _ = write_rect(memory, args[1], Rect::new(0, 0, w, h));
+            ok(1)
+        }
+        // SetWindowRgn(window, region, redraw): the window takes the
+        // region's shape (window coordinates); the system owns the region
+        // from then on and deletes it (as Wine does at once: the window
+        // keeps a copy). A null region gives the window its rectangle back.
+        "SetWindowRgn" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            if shared.gui.window(args[0]).is_none() {
+                return ok(0);
+            }
+            let region = if args[1] == 0 {
+                None
+            } else {
+                match shared.gdi.objects.get(&args[1]) {
+                    Some(crate::win32::gdi::GdiObject::Region(region)) => Some(region.normalized()),
+                    _ => return ok(0),
+                }
+            };
+            if args[1] != 0 {
+                shared.gdi.objects.remove(&args[1]);
+            }
+            if let Some(window) = shared.gui.window_mut(args[0]) {
+                window.region = region;
+            }
+            if args[2] != 0 {
+                invalidate_all(&mut shared.gui, args[0]);
+            }
+            shared.gui.mark_dirty();
+            ok(1)
+        }
+        // GetWindowRgn(window, region): a copy of the window region into
+        // `region`, and its kind; ERROR (0) when the window has none.
+        // GetWindowRgnBox(window, RECT*): its bounding box.
+        "GetWindowRgn" | "GetWindowRgnBox" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(region) = shared.gui.window(args[0]).and_then(|w| w.region.clone()) else {
+                return ok(0);
+            };
+            let kind = crate::win32::gdi::region_kind(&region);
+            if name == "GetWindowRgnBox" {
+                drop(shared);
+                return ok(if write_rect(memory, args[1], region.bounds()).is_some() { kind } else { 0 });
+            }
+            match shared.gdi.objects.get_mut(&args[1]) {
+                Some(crate::win32::gdi::GdiObject::Region(target)) => {
+                    *target = region;
+                    ok(kind)
+                }
+                _ => ok(0),
+            }
+        }
+        "GetWindowRect" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                let (l, t, r, b) = geometry.rect;
+                let _ = write_rect(memory, args[1], Rect::new(l, t, r, b));
+                return ok(1);
+            }
+            if !is_window(ctx, args[0]) {
+                return ok(0);
+            }
+            let rect = window_screen_rect(&ctx.shared.borrow().gui, args[0]);
+            let _ = write_rect(memory, args[1], rect);
+            ok(1)
+        }
+        // (A mirrored window's client x grows to the left from its client
+        // area's right edge, #811.)
+        "ClientToScreen" | "ScreenToClient" => {
+            let x = memory.read_u32(args[1]).unwrap_or(0) as i32;
+            let y = memory.read_u32(args[1] + 4).unwrap_or(0) as i32;
+            let gui = &ctx.shared.borrow().gui;
+            let (nx, ny) = if name == "ClientToScreen" {
+                rtl::client_to_screen(gui, args[0], x, y)
+            } else {
+                rtl::screen_to_client(gui, args[0], x, y)
+            };
+            let _ = memory.write_u32(args[1], nx as u32);
+            let _ = memory.write_u32(args[1] + 4, ny as u32);
+            ok(1)
+        }
+        // (Mirrored windows' x times -1, a RECT's left and right swapped,
+        // #811.)
+        "MapWindowPoints" => {
+            let count = args[3].min(4096);
+            let mut points: Vec<(i32, i32)> = (0..count)
+                .map(|index| {
+                    let va = args[2] + index * 8;
+                    (memory.read_u32(va).unwrap_or(0) as i32, memory.read_u32(va + 4).unwrap_or(0) as i32)
+                })
+                .collect();
+            let result = rtl::map_points(&ctx.shared.borrow().gui, args[0], args[1], &mut points);
+            for (index, (x, y)) in points.into_iter().enumerate() {
+                let va = args[2] + index as u32 * 8;
+                let _ = memory.write_u32(va, x as u32);
+                let _ = memory.write_u32(va + 4, y as u32);
+            }
+            ok(result)
+        }
+        "WindowFromPoint" => {
+            let shared = ctx.shared.borrow();
+            let (x, y) = (a(0), a(1));
+            ok(match top_level_at(&shared.gui, x, y) {
+                Some(top) => child_at(&shared.gui, top, x, y),
+                None => DESKTOP_HWND,
+            })
+        }
+        // RealChildWindowFromPoint skips hidden children and
+        // WS_EX_TRANSPARENT ones, as ChildWindowFromPointEx(CWP_SKIPINVISIBLE
+        // | CWP_SKIPTRANSPARENT) (Wine's; #729: Notepad++ asks it whether
+        // the pointer is on its rebar for a toolbar tip's text).
+        "ChildWindowFromPoint" | "RealChildWindowFromPoint" => {
+            let flags = if name == "RealChildWindowFromPoint" { CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT } else { 0 };
+            ok(child_window_from_point(&ctx.shared.borrow().gui, args[0], a(1), a(2), flags))
+        }
+        "MoveWindow" => {
+            let flags = 0x4 | 0x10 | if args[5] == 0 { 0x8 } else { 0 };
+            ok(set_window_pos(ctx, memory, args[0], 0, a(1), a(2), a(3), a(4), flags) as u32)
+        }
+        "SetWindowPos" => ok(set_window_pos(
+            ctx,
+            memory,
+            args[0],
+            args[1],
+            a(2),
+            a(3),
+            a(4),
+            a(5),
+            args[6],
+        ) as u32),
+        "BringWindowToTop" => {
+            ok(set_window_pos(ctx, memory, args[0], 0, 0, 0, 0, 0, 0x1 | 0x2) as u32)
+        }
+        "BeginDeferWindowPos" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            shared.gui.deferred.insert(handle, Vec::new());
+            ok(handle)
+        }
+        "DeferWindowPos" => {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(list) = shared.gui.deferred.get_mut(&args[0]) {
+                list.push([
+                    args[1], args[2], args[3], args[4], args[5], args[6], args[7],
+                ]);
+                ok(args[0])
+            } else {
+                ok(0)
+            }
+        }
+        "EndDeferWindowPos" => {
+            let list = ctx
+                .shared
+                .borrow_mut()
+                .gui
+                .deferred
+                .remove(&args[0])
+                .unwrap_or_default();
+            for entry in list {
+                set_window_pos(
+                    ctx,
+                    memory,
+                    entry[0],
+                    entry[1],
+                    entry[2] as i32,
+                    entry[3] as i32,
+                    entry[4] as i32,
+                    entry[5] as i32,
+                    entry[6],
+                );
+            }
+            ok(1)
+        }
+        "GetWindowPlacement" => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(args[0]) else {
+                return ok(0);
+            };
+            let show = if window.minimized {
+                2
+            } else if window.maximized {
+                3
+            } else {
+                1
+            };
+            // (A maximized window's normal place is where SW_RESTORE puts
+            // it, #996, #954: run 50504955567's "normal 20 20 220 170".)
+            let normal = restore_rect(window).filter(|_| window.maximized).unwrap_or(Rect::sized(window.x, window.y, window.width, window.height));
+            let values = [
+                44u32,
+                0,
+                show,
+                u32::MAX,
+                u32::MAX,
+                u32::MAX,
+                u32::MAX,
+                normal.left as u32,
+                normal.top as u32,
+                normal.right as u32,
+                normal.bottom as u32,
+            ];
+            drop(shared);
+            for (index, value) in values.iter().enumerate() {
+                let _ = memory.write_u32(args[1] + index as u32 * 4, *value);
+            }
+            ok(1)
+        }
+        "SetWindowPlacement" => {
+            let show = memory.read_u32(args[1] + 8).unwrap_or(1);
+            let hidden = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| !w.visible);
+            if placement_shows_first(hidden, show) {
+                show_window(ctx, memory, args[0], show);
+            }
+            let rect = read_rect(memory, args[1] + 28).unwrap_or_default();
+            // USER keeps restored placements on the work area: a rectangle
+            // that would be off screen keeps the current position.
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            let work = Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT);
+            let current = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| Rect::sized(w.x, w.y, w.width, w.height));
+            if let Some(current) = current {
+                let sane_size = rect.width() > 0
+                    && rect.height() > 0
+                    && rect.width() <= 4 * sw
+                    && rect.height() <= 4 * sh;
+                let (width, height) = if sane_size {
+                    (rect.width().min(sw), rect.height().min(sh - TASKBAR_HEIGHT))
+                } else {
+                    (current.width(), current.height())
+                };
+                let visible =
+                    rect.intersect(&work).width() >= 32 && rect.intersect(&work).height() >= 16;
+                let (x, y) = if visible && sane_size {
+                    (rect.left, rect.top)
+                } else {
+                    (current.left, current.top)
+                };
+                let x = x.clamp(work.left, (work.right - width).max(work.left));
+                let y = y.clamp(work.top, (work.bottom - height).max(work.top));
+                set_window_pos(ctx, memory, args[0], 0, x, y, width, height, 0x4 | 0x10);
+            }
+            let visible = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| w.visible)
+                .unwrap_or(false);
+            if visible || show != 0 {
+                show_window(ctx, memory, args[0], show);
+            }
+            ok(1)
+        }
+        "AdjustWindowRect" | "AdjustWindowRectEx" => {
+            let Some(rect) = read_rect(memory, args[0]) else {
+                return ok(0);
+            };
+            let ex = if name == "AdjustWindowRectEx" {
+                args[3]
+            } else {
+                0
+            };
+            let (mut l, mut t, mut r, mut b) =
+                nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
+            if args[1] & WS_CAPTION == WS_CAPTION && ex & (WS_EX_STATICEDGE | WS_EX_CLIENTEDGE) == WS_EX_STATICEDGE {
+                // Windows' answer for a caption with a static edge is a
+                // pixel short of the window it makes (7, 30, 7, 7 against
+                // a client area at 8,31; #896, run 50521084241).
+                (l, t, r, b) = (l - 1, t - 1, r - 1, b - 1);
+            }
+            let _ = write_rect(
+                memory,
+                args[0],
+                Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b),
+            );
+            ok(1)
+        }
+        "ShowOwnedPopups" => ok(1),
+        "LockWindowUpdate" => ok(1),
+
+        // ── Painting ──
+        "BeginPaint" => ok(begin_paint(ctx, memory, args[0], args[1])),
+        "EndPaint" => {
+            let hdc = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, args[1]).get32(memory, 0);
+            end_paint(ctx, args[0], hdc);
+            ok(1)
+        }
+        "GetDC" | "GetWindowDC" | "GetDCEx" => {
+            let window_dc = name == "GetWindowDC" || (name == "GetDCEx" && args[2] & 1 != 0);
+            let target = if args[0] == 0 || args[0] == DESKTOP_HWND {
+                DcTarget::Screen
+            } else if is_window(ctx, args[0]) {
+                DcTarget::Window {
+                    hwnd: args[0],
+                    client: !window_dc,
+                    paint: None,
+                }
+            } else {
+                return ok(0);
+            };
+            // (Mirrored for a WS_EX_LAYOUTRTL window, #805.)
+            ok(crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), target))
+        }
+        "ReleaseDC" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gdi.dcs.remove(&args[1]);
+            crate::win32::see_through::update_holes(&mut shared, args[0]);
+            ok(1)
+        }
+        "InvalidateRect" => {
+            let rect = read_rect(memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            if args[0] == 0 {
+                let tops: Vec<u32> = shared
+                    .gui
+                    .windows
+                    .iter()
+                    .filter(|w| w.style & WS_CHILD == 0)
+                    .map(|w| w.hwnd)
+                    .collect();
+                for top in tops {
+                    invalidate_all(&mut shared.gui, top);
+                }
+            } else {
+                let rect = device_rect(&shared.gui, args[0], rect);
+                invalidate(&mut shared.gui, args[0], rect, args[2] != 0, false);
+            }
+            ok(1)
+        }
+        "ValidateRect" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let rect = device_rect(&shared.gui, args[0], read_rect(memory, args[1]));
+            validate(&mut shared.gui, args[0], rect);
+            ok(1)
+        }
+        "RedrawWindow" => {
+            const RDW_INVALIDATE: u32 = 0x1;
+            const RDW_ERASE: u32 = 0x4;
+            const RDW_VALIDATE: u32 = 0x8;
+            const RDW_FRAME: u32 = 0x400;
+            const RDW_ALLCHILDREN: u32 = 0x80;
+            const RDW_UPDATENOW: u32 = 0x100;
+            let flags = args[3];
+            let rect = read_rect(memory, args[1]);
+            let rect = if args[2] != 0 {
+                match ctx.shared.borrow().gdi.objects.get(&args[2]) {
+                    Some(gdi::GdiObject::Region(region)) => Some(region.bounds()),
+                    _ => rect,
+                }
+            } else {
+                rect
+            };
+            let hwnd = if args[0] == 0 {
+                ctx.shared.borrow().gui.main_hwnd
+            } else {
+                args[0]
+            };
+            let rect = device_rect(&ctx.shared.borrow().gui, hwnd, rect);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if flags & RDW_INVALIDATE != 0 {
+                    invalidate(
+                        &mut shared.gui,
+                        hwnd,
+                        rect,
+                        flags & RDW_ERASE != 0,
+                        flags & RDW_ALLCHILDREN != 0,
+                    );
+                }
+                if flags & RDW_FRAME != 0 {
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.nc_dirty = true;
+                    }
+                }
+                if flags & RDW_VALIDATE != 0 {
+                    validate(&mut shared.gui, hwnd, rect);
+                }
+            }
+            if flags & RDW_UPDATENOW != 0 {
+                update_window(ctx, memory, hwnd);
+            }
+            ok(1)
+        }
+        "UpdateWindow" => {
+            update_window(ctx, memory, args[0]);
+            ok(1)
+        }
+        "GetUpdateRect" => {
+            let bounds = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| rtl::client_rect_flip(w, w.update.bounds()))
+                .unwrap_or_default();
+            if args[1] != 0 {
+                let _ = write_rect(memory, args[1], bounds);
+            }
+            if args[2] != 0 && !bounds.is_empty() {
+                let erase = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(args[0])
+                    .map(|w| w.erase)
+                    .unwrap_or(false);
+                if erase {
+                    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window {
+                        hwnd: args[0],
+                        client: true,
+                        paint: None,
+                    });
+                    send(ctx, memory, args[0], WM_ERASEBKGND, hdc, 0);
+                    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+                    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(args[0]) {
+                        w.erase = false;
+                    }
+                }
+            }
+            ok((!bounds.is_empty()) as u32)
+        }
+        "ScrollWindow" | "ScrollWindowEx" => {
+            let (hwnd, dx, dy) = (args[0], a(1), a(2));
+            let rect = read_rect(memory, args[3]);
+            scroll_window(ctx, hwnd, dx, dy, rect);
+            ok(1)
+        }
+
+        // ── Messages ──
+        "GetMessageA" => {
+            // (Through GetMessageW: characters as UTF-16, #691.)
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
+            // On a shared desktop, wait by yielding to the other programs:
+            // the call is made again when this program next runs.
+            if memory.can_yield() {
+                if let Some(message) =
+                    fetch_message(ctx, memory, args[1], args[2], args[3], true, false)
+                {
+                    write_fetched(ctx, memory, args[0], message, wide);
+                    get_message_hooks(ctx, memory, args[0], true);
+                    return ok((message.message != WM_QUIT) as u32);
+                }
+                crate::win32::procs::waits(ctx, memory.current_thread());
+                if memory.yield_now() {
+                    return ok(0);
+                }
+            }
+            // A thread with another under it comes off the CPU while it has
+            // nothing (the one under it runs: WiX's Burn has its engine's
+            // loop on the first thread, its user interface's on another).
+            if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
+                write_fetched(ctx, memory, args[0], message, wide);
+                get_message_hooks(ctx, memory, args[0], true);
+                return ok((message.message != WM_QUIT) as u32);
+            }
+            if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                return ok(1);
+            }
+            let message = fetch_message(ctx, memory, args[1], args[2], args[3], true, true);
+            let message = message.unwrap_or(GuestMessage {
+                hwnd: 0,
+                message: WM_QUIT,
+                wparam: 0,
+                lparam: 0,
+            });
+            write_fetched(ctx, memory, args[0], message, wide);
+            get_message_hooks(ctx, memory, args[0], true);
+            ok((message.message != WM_QUIT) as u32)
+        }
+        "PeekMessageA" => {
+            let wide = std::mem::take(&mut ctx.shared.borrow_mut().gui.fetching_wide);
+            let remove = args[4] & 1 != 0;
+            match fetch_message(ctx, memory, args[1], args[2], args[3], remove, false) {
+                Some(message) => {
+                    write_fetched(ctx, memory, args[0], message, wide);
+                    get_message_hooks(ctx, memory, args[0], remove);
+                    ok(1)
+                }
+                None => {
+                    // For a window that is not there (destroyed, #445).
+                    if args[1] != 0 && args[1] != u32::MAX && !is_window(ctx, args[1]) {
+                        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+                    }
+                    ok(0)
+                }
+            }
+        }
+        "WaitMessage" => {
+            loop {
+                advance_timed_script(ctx, memory);
+                crate::win32::xmsg::take(ctx);
+                let thread = memory.current_thread();
+                let ready = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    let now = shared.ticks();
+                    messages_for(&shared.gui, now, thread)
+                        || activation_waits_for(&shared.gui, thread)
+                        || deactivation_waits_for(&shared.gui, thread)
+                        // Only windows that are shown get painted.
+                        || paint_order(&shared.gui).iter().any(|h| {
+                            owned_by(&shared.gui, *h, thread)
+                                && is_visible_chain(&shared.gui, *h)
+                                && shared
+                                    .gui
+                                    .window(*h)
+                                    .map(|w| !w.update.is_empty() || w.nc_dirty)
+                                    .unwrap_or(false)
+                        })
+                        || {
+                            let _ = &mut shared;
+                            false
+                        }
+                };
+                if ready || memory.stopping() {
+                    break;
+                }
+                // Other threads of the program run while this one waits.
+                if crate::win32::sync::run_ready_threads(ctx, memory) {
+                    continue;
+                }
+                // A thread with another under it comes off the CPU until a
+                // message comes, as in GetMessage: NSIS's Banner plug-in
+                // waits so on a thread of its own while the installer's
+                // goes on (Firefox's uninstaller hung with its banner).
+                if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                    return ok(1);
+                }
+                if !memory.has_host() {
+                    // Headless: wait as GetMessage does (scripted input, idle
+                    // exit), then leave the message for the PeekMessage that
+                    // follows.
+                    if let Some(message) = fetch_message(ctx, memory, 0, 0, 0, true, true) {
+                        // A program whose loop ignores the idle WM_QUIT ends
+                        // once it has been idle a few times over.
+                        if message.message == WM_QUIT && ctx.shared.borrow().gui.idle_exits >= 3 {
+                            return Some(ApiOutcome {
+                                wide: None,
+                                value: 0,
+                                arg_count: count,
+                                exit_code: Some(0),
+                            });
+                        }
+                        ctx.shared.borrow_mut().gui.posted.push_front(message);
+                    }
+                    break;
+                }
+                crate::win32::procs::waits(ctx, thread);
+                if memory.yield_now() {
+                    return ok(0);
+                }
+                memory.pump(true);
+            }
+            let current = memory.current_thread();
+            crate::win32::procs::pumped(ctx, memory, current);
+            ok(1)
+        }
+        "MsgWaitForMultipleObjects" => {
+            crate::win32::xmsg::take(ctx);
+            let messages = {
+                let shared = ctx.shared.borrow();
+                !shared.gui.queue.is_empty()
+                    || !shared.gui.posted.is_empty()
+                    || !shared.gui.input.is_empty()
+            };
+            let current = memory.current_thread();
+            crate::win32::procs::pumped(ctx, memory, current);
+            if !messages {
+                crate::win32::procs::waits(ctx, memory.current_thread());
+                if memory.yield_now() {
+                    return ok(0);
+                }
+                memory.pump(true);
+            }
+            ok(if messages { args[0] } else { 0x0102 })
+        }
+        "TranslateMessage" => {
+            let message = read_message(memory, args[0]);
+            if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
+                let mut shared = ctx.shared.borrow_mut();
+                if post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam)) {
+                    return ok(1);
+                }
+            }
+            ok(0)
+        }
+        "DispatchMessageA" => {
+            let message = read_message(memory, args[0]);
+            ok(dispatch_message(ctx, memory, message))
+        }
+        "SendMessageA" => {
+            let debug = std::env::var_os("OTW_DEBUG_REBAR").is_some() && matches!(args[1], 0x401 | 0x406 | 0x40A | 0x40B);
+            if debug {
+                let words: Vec<u32> = (0..20).map(|i| memory.read_u32(args[3] + i * 4).unwrap_or(0)).collect();
+                eprintln!("[rebar] msg={:#x} band={} info={:x?}", args[1], args[2], words);
+            }
+            let result = send(ctx, memory, args[0], args[1], args[2], args[3]);
+            if let Ok(target) = std::env::var("OTW_DEBUG_SEND") {
+                if u32::from_str_radix(target.trim_start_matches("0x"), 16).ok() == Some(args[0]) {
+                    let after: Vec<u32> = (0..4).map(|i| memory.read_u32(args[3].wrapping_add(i * 4)).unwrap_or(0)).collect();
+                    eprintln!("[send] {:#x} msg={:#x} w={:#x} l={:#x} -> {:#x} l*={:x?}", args[0], args[1], args[2], args[3], result, after);
+                }
+            }
+            ok(result)
+        }
+        "PostMessageA" => {
+            if is_broadcast(args[0]) {
+                // (The last error is left as it was: #871.)
+                let tops = broadcast_windows(&ctx.shared.borrow().gui, true);
+                for top in tops {
+                    post(ctx, top, args[1], args[2], args[3]);
+                }
+            } else if args[0] != 0 && !is_window(ctx, args[0]) {
+                // No such window (destroyed, #445): Windows refuses it.
+                ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            } else {
+                post(ctx, args[0], args[1], args[2], args[3]);
+            }
+            ok(1)
+        }
+        // To a thread of this process, for its loop alone; to any other,
+        // the process's queue.
+        "PostThreadMessageA" => {
+            // A thread of another process (thread ids are system-wide):
+            // into that thread's queue there (`xmsg::take`).
+            let me = ctx.shared.borrow().pid;
+            // (One that has made no USER call has no queue yet, #879.)
+            let other = crate::win32::tid::process_of(args[0]).filter(|&pid| pid != me);
+            if other.is_some() && crate::win32::tid::made_no_user_call(args[0]) {
+                ctx.shared.borrow_mut().last_error = 1444; // ERROR_INVALID_THREAD_ID
+                return ok(0);
+            }
+            if let Some(pid) = other {
+                let message = crate::win32::xmsg::Message { id: 0, high: (0, 0), from: me, thread: args[0], hwnd: 0, message: args[1], wparam: args[2], lparam: args[3], wide: false, kind: crate::win32::xmsg::Kind::Posted, data: None };
+                crate::win32::xmsg::deliver_to(pid, message);
+                return ok(1);
+            }
+            // A thread of this process that ended (#856), or an id no
+            // thread has (#873): ERROR_INVALID_THREAD_ID.
+            if crate::win32::sync::thread_ended(ctx, args[0]) || no_such_thread(ctx, args[0], memory.current_thread()) {
+                ctx.shared.borrow_mut().last_error = 1444;
+                return ok(0);
+            }
+            if crate::win32::sync::thread_exists(ctx, args[0]) {
+                let message = GuestMessage { hwnd: 0, message: args[1], wparam: args[2], lparam: args[3] };
+                ctx.shared.borrow_mut().gui.thread_posted.push_back((args[0], message));
+                crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            } else {
+                post(ctx, 0, args[1], args[2], args[3]);
+            }
+            ok(1)
+        }
+        "PostQuitMessage" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.quit = true;
+            shared.gui.quit_thread = memory.current_thread();
+            shared.gui.quit_code = args[0];
+            ok(0)
+        }
+        // (TRUE after ReplyMessage too, as measured on Windows: #847.)
+        "InSendMessage" => ok(u32::from(in_send_message_ex(ctx, memory.current_thread()) != 0)),
+        // ReplyMessage(result): an LRESULT, a 64-bit program's whole.
+        "ReplyMessage" => {
+            let result = crate::win32::x64::whole(ctx, args[0]);
+            ok(reply_message(ctx, memory, result))
+        }
+        "SetMessageQueue" => ok(1),
+        "GetMessagePos" => {
+            let (x, y) = ctx.shared.borrow().gui.message_pos;
+            ok(make_long(x, y))
+        }
+        "GetMessageTime" => ok(ctx.shared.borrow().gui.message_time),
+        "SetWindowsHookExA" => {
+            if std::env::var_os("OTW_TRACE_HOOKS").is_some() {
+                eprintln!("[hook] set {} proc={:#x} thread={}", a(0), args[1], args[3]);
+            }
+            // (kind, procedure, module, thread id: 0 for all threads)
+            if let Some(error) = hook_refused(ctx, a(0), args[1], args[2], args[3], memory.current_thread()) {
+                ctx.shared.borrow_mut().last_error = error;
+                return ok(0);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            shared.gui.hooks.push(GuestHook {
+                handle,
+                kind: a(0),
+                proc_va: args[1],
+                thread: args[3],
+                owner: memory.current_thread(),
+            });
+            // A low-level hook sees the whole desktop's input (#803).
+            if matches!(a(0), crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL) && args[1] != 0 {
+                let pid = shared.pid;
+                drop(shared);
+                crate::win32::llhook::register(pid, memory.current_thread(), handle, a(0), crate::win32::llhook::user_timeout());
+            }
+            ok(handle)
+        }
+        "UnhookWindowsHookEx" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            // A hook for a thread that ended since: refused, the last
+            // error left as it was (#856, threadend.c).
+            if let Some(index) = gui.dead_hooks.iter().position(|&h| h == args[0]) {
+                gui.dead_hooks.swap_remove(index);
+                return ok(0);
+            }
+            if !gui.hooks.iter().any(|h| h.handle == args[0] && h.proc_va != 0) {
+                // ERROR_INVALID_HOOK_HANDLE
+                drop(shared);
+                ctx.shared.borrow_mut().last_error = 1404;
+                return ok(0);
+            }
+            crate::win32::llhook::unregister(shared.pid, args[0]);
+            let gui = &mut shared.gui;
+            if gui.running_hooks.iter().any(|r| r.handle == args[0]) {
+                // Running: kept, passed over, until it returns (#793).
+                for hook in gui.hooks.iter_mut().filter(|h| h.handle == args[0]) {
+                    hook.proc_va = 0;
+                }
+            } else {
+                gui.hooks.retain(|h| h.handle != args[0]);
+            }
+            ok(1)
+        }
+        "CallNextHookEx" => ok(call_next_hook(ctx, memory, args).unwrap_or(0)),
+        // WH_SYSMSGFILTER, then WH_MSGFILTER (#802).
+        "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, args[0], args[1]))),
+        "SetTimer" => {
+            // A UINT_PTR: a 64-bit program's id whole (#307).
+            let id = crate::win32::x64::whole(ctx, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let id = if args[0] == 0 {
+                0x7000 + shared.gui.timers.len() as u64
+            } else {
+                id
+            };
+            shared
+                .gui
+                .timers
+                .retain(|t| !(t.hwnd == args[0] && t.id == id));
+            shared.gui.timers.push(GuestTimer {
+                hwnd: args[0],
+                thread: memory.current_thread(),
+                id,
+                interval: args[2],
+                proc_va: args[3],
+                due: now + args[2].max(10) as u64,
+            });
+            drop(shared);
+            ok(crate::win32::x64::give_back(ctx, id))
+        }
+        "KillTimer" => {
+            // The timer of a window that is no more (#856).
+            if args[0] != 0 && names_no_window(ctx, args[0]) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                return ok(0);
+            }
+            let id = crate::win32::x64::whole(ctx, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let before = shared.gui.timers.len();
+            shared
+                .gui
+                .timers
+                .retain(|t| !(t.hwnd == args[0] && t.id == id));
+            ok((before != shared.gui.timers.len()) as u32)
+        }
+
+        // ── Input state ──
+        "GetFocus" => ok(ctx.shared.borrow().gui.focus_hwnd),
+        "SetFocus" => ok(set_focus(ctx, memory, args[0])),
+        "GetActiveWindow" => ok(ctx.shared.borrow().gui.active_hwnd),
+        // The system's, whichever process's window it is (#138).
+        "GetForegroundWindow" => ok(crate::win32::kobj::with(|k| k.foreground_window())),
+        "SetActiveWindow" => {
+            let previous = ctx.shared.borrow().gui.active_hwnd;
+            activate(ctx, memory, args[0], 1);
+            ok(previous)
+        }
+        "SetForegroundWindow" => ok(set_foreground_window(ctx, memory, args[0]) as u32),
+        // FlashWindow(hwnd, invert): the previous state, whether active.
+        "FlashWindow" => ok(flash_window(ctx, args[0], args[1] != 0)),
+        // FlashWindowEx(FLASHWINFO*): cbSize, hwnd, dwFlags, uCount,
+        // dwTimeout (the handle pointer-sized).
+        "FlashWindowEx" => {
+            let x64 = memory.ptr_size() == 8;
+            let (hwnd_at, flags_at) = if x64 { (8, 16) } else { (4, 8) };
+            let hwnd = memory.read_u32(args[0] + hwnd_at).unwrap_or(0);
+            let flags = memory.read_u32(args[0] + flags_at).unwrap_or(0);
+            // FLASHW_CAPTION (1), FLASHW_TRAY (2); FLASHW_STOP is 0.
+            ok(flash_window(ctx, hwnd, flags & 2 != 0))
+        }
+        "AllowSetForegroundWindow" => {
+            let pid = ctx.shared.borrow().pid;
+            ok(crate::win32::kobj::with(|k| k.allow_foreground(pid, args[0])) as u32)
+        }
+        // (The lock only keeps background processes from taking the
+        // foreground, which they may not here anyway.)
+        "LockSetForegroundWindow" => ok(1),
+        "GetCapture" => ok(ctx.shared.borrow().gui.capture),
+        // DragDetect(hwnd, POINT pt in screen coordinates): the window has
+        // the mouse while its loop runs; TRUE when the pointer left the
+        // drag rectangle with the left button held (#742).
+        "DragDetect" => {
+            ctx.shared.borrow_mut().gui.capture = args[0];
+            let dragged = drag_detect(ctx, memory, (a(1), a(2)), 0);
+            // ReleaseCapture's: the window hears it lost the mouse.
+            if args[0] != 0 && ctx.shared.borrow().gui.capture == args[0] {
+                ctx.shared.borrow_mut().gui.capture = 0;
+                send(ctx, memory, args[0], WM_CAPTURECHANGED, 0, 0);
+            }
+            ok(u32::from(dragged))
+        }
+        "SetCapture" => {
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                eprintln!("[input] SetCapture {:#x} (was {:#x})", args[0], ctx.shared.borrow().gui.capture);
+            }
+            ok(set_capture(ctx, memory, args[0]))
+        }
+        "ReleaseCapture" => {
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                eprintln!("[input] ReleaseCapture (was {:#x})", ctx.shared.borrow().gui.capture);
+            }
+            set_capture(ctx, memory, 0);
+            ok(1)
+        }
+        "GetKeyState" | "GetAsyncKeyState" => {
+            let shared = ctx.shared.borrow();
+            let vk = (args[0] & 0xFF) as usize;
+            // GetKeyState: as of the key messages taken; GetAsyncKeyState:
+            // the keyboard now (`keystate`).
+            let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
+            let state = side_state(keys, vk).unwrap_or_else(|| key_state(keys, vk));
+            ok(if name == "GetKeyState" {
+                key_state_value(state)
+            } else if state & 0x80 != 0 {
+                0xFFFF_8000
+            } else {
+                0
+            })
+        }
+        "GetKeyboardState" => {
+            let mut keys = ctx.shared.borrow().gui.keys.clone();
+            for vk in [0x14, 0x90, 0x91] {
+                if vk < keys.len() {
+                    keys[vk] = key_state(&keys, vk);
+                }
+            }
+            for vk in 0xA0..=0xA5 {
+                if let Some(state) = side_state(&keys, vk) {
+                    keys[vk] = state;
+                }
+            }
+            let _ = memory.write_bytes(args[0], &keys);
+            ok(1)
+        }
+        "GetCursorPos" => {
+            let (x, y) = ctx.shared.borrow().gui.cursor;
+            let _ = memory.write_u32(args[0], x as u32);
+            let _ = memory.write_u32(args[0] + 4, y as u32);
+            ok(1)
+        }
+        "GetCursorInfo" => {
+            // CURSORINFO { cbSize, flags, hCursor, ptScreenPos }: what
+            // Qt's drag reads for the cursor to draw its drag image with.
+            let shared = ctx.shared.borrow();
+            let (x, y) = shared.gui.cursor;
+            let handle = shared.gui.shown.cursor_handle();
+            drop(shared);
+            let wide = memory.ptr_size() == 8;
+            let point = if wide { args[0] + 16 } else { args[0] + 12 };
+            let _ = memory.write_u32(args[0] + 4, u32::from(handle != 0));
+            let _ = memory.write_ptr(args[0] + 8, u64::from(handle));
+            let _ = memory.write_u32(point, x as u32);
+            let _ = memory.write_u32(point + 4, y as u32);
+            ok(1)
+        }
+        "SetCursorPos" => {
+            ctx.shared.borrow_mut().gui.cursor = (a(0), a(1));
+            ok(1)
+        }
+        "ClipCursor" => ok(1),
+        "SetCursor" => {
+            // A cursor the program made shows its own image (#666: Qt's
+            // drag cursors carry the dragged picture).
+            let image = cursor_image(ctx, args[0]);
+            let shared = ctx.shared.borrow();
+            shared.gui.shown.set_cursor_image(args[0], image);
+            ok(shared.gui.shown.set_cursor_handle(args[0]))
+        }
+        "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
+        "GetDoubleClickTime" => ok(500),
+        "GetKBCodePage" => ok(437),
+        // SetProcessDefaultLayout(layout): LAYOUT_RTL mirrors the
+        // windows made afterwards with no parent or owner;
+        // GetProcessDefaultLayout(&layout) (#811).
+        "SetProcessDefaultLayout" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let set = rtl::set_process_layout(shared.ext.get_mut::<rtl::ProcessLayout>(), args[0]);
+            match set {
+                Ok(()) => ok(1),
+                Err(error) => {
+                    shared.last_error = error;
+                    ok(0)
+                }
+            }
+        }
+        "GetProcessDefaultLayout" => {
+            if args[0] == 0 {
+                ctx.shared.borrow_mut().last_error = 998; // ERROR_NOACCESS
+                return ok(0);
+            }
+            let layout = ctx.shared.borrow().ext.find::<rtl::ProcessLayout>().copied().unwrap_or_default();
+            ok(u32::from(memory.write_u32(args[0], layout.0).is_some()))
+        }
+
+        // ── Caret ──
+        "CreateCaret" => {
+            create_caret(ctx, args[0], args[1], a(2), a(3));
+            ok(1)
+        }
+        "SetCaretPos" => ok(u32::from(set_caret_pos(ctx, a(0), a(1)))),
+        "GetCaretPos" => {
+            let (x, y) = {
+                let shared = ctx.shared.borrow();
+                (shared.gui.caret.1, shared.gui.caret.2)
+            };
+            let _ = memory.write_u32(args[0], x as u32);
+            let _ = memory.write_u32(args[0] + 4, y as u32);
+            ok(1)
+        }
+        "ShowCaret" => ok(u32::from(show_caret(ctx, args[0], true))),
+        "HideCaret" => ok(u32::from(show_caret(ctx, args[0], false))),
+        "DestroyCaret" => ok(u32::from(destroy_caret(ctx, 0))),
+
+        // ── Rectangles ──
+        "SetRect" => {
+            let _ = write_rect(memory, args[0], Rect::new(a(1), a(2), a(3), a(4)));
+            ok(1)
+        }
+        "SetRectEmpty" => {
+            let _ = write_rect(memory, args[0], Rect::default());
+            ok(1)
+        }
+        "CopyRect" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let _ = write_rect(memory, args[0], rect);
+            ok(1)
+        }
+        "EqualRect" => ok((read_rect(memory, args[0]) == read_rect(memory, args[1])) as u32),
+        "IsRectEmpty" => ok(read_rect(memory, args[0])
+            .map(|r| r.is_empty())
+            .unwrap_or(true) as u32),
+        "InflateRect" => {
+            let rect = read_rect(memory, args[0]).unwrap_or_default();
+            let _ = write_rect(
+                memory,
+                args[0],
+                Rect::new(
+                    rect.left - a(1),
+                    rect.top - a(2),
+                    rect.right + a(1),
+                    rect.bottom + a(2),
+                ),
+            );
+            ok(1)
+        }
+        "OffsetRect" => {
+            let rect = read_rect(memory, args[0]).unwrap_or_default();
+            let _ = write_rect(memory, args[0], rect.offset(a(1), a(2)));
+            ok(1)
+        }
+        "PtInRect" => ok(read_rect(memory, args[0])
+            .map(|r| r.contains(a(1), a(2)))
+            .unwrap_or(false) as u32),
+        "IntersectRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let result = r1.intersect(&r2);
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "UnionRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let result = r1.union(&r2);
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "SubtractRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let region = Region::from_rect(r1).subtract_rect(&r2);
+            let result = if region.rects.len() == 1 {
+                region.rects[0]
+            } else {
+                r1
+            };
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "FillRect" | "FrameRect" | "InvertRect" | "DrawFocusRect" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let brush = if count > 2 { args[2] } else { 0 };
+            let brush = if brush != 0 && brush <= 31 {
+                SYSBRUSH_BASE + (brush - 1) * 4
+            } else {
+                brush
+            };
+            let fill = {
+                let shared = ctx.shared.borrow();
+                let attrs = shared
+                    .gdi
+                    .dcs
+                    .get(&args[0])
+                    .map(|dc| dc.attrs.clone())
+                    .unwrap_or_default();
+                shared.gdi.fill_of(&attrs, brush)
+            };
+            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+                let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
+                match name {
+                    "FillRect" => target.fill_rect(
+                        dctx.rect_rounded(rect.left, rect.top, rect.right, rect.bottom),
+                        &fill,
+                        gfx::R2_COPYPEN,
+                        dctx.brush_origin(),
+                        dctx.mono,
+                    ),
+                    "FrameRect" => {
+                        let band = Region::from_rect(device).subtract_rect(&device.inflate(-1, -1));
+                        for piece in band.rects {
+                            target.fill_rect(
+                                piece,
+                                &fill,
+                                gfx::R2_COPYPEN,
+                                dctx.brush_origin(),
+                                dctx.mono,
+                            );
+                        }
+                    }
+                    "InvertRect" => {
+                        target.pat_blt(device, &gfx::Fill::Solid(0), 0x55, (0, 0), dctx.mono)
+                    }
+                    _ => {
+                        // Dotted XOR rectangle.
+                        let mut points = Vec::new();
+                        for x in device.left..device.right {
+                            points.push((x, device.top));
+                            points.push((x, device.bottom - 1));
+                        }
+                        for y in device.top + 1..device.bottom - 1 {
+                            points.push((device.left, y));
+                            points.push((device.right - 1, y));
+                        }
+                        for (x, y) in points {
+                            if (x + y) % 2 == 0 {
+                                target.plot(x, y, 0xFFFFFF, 7);
+                            }
+                        }
+                    }
+                }
+            });
+            ok(1)
+        }
+        "DrawEdge" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let edge = args[2];
+            let colors = |outer_raised: bool| {
+                if outer_raised {
+                    (sys_color(22), sys_color(21))
+                } else {
+                    (sys_color(16), sys_color(20))
+                }
+            };
+            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+                let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
+                let mut painter = Painter {
+                    surface: target.surface,
+                    clip: target.clip.clone(),
+                    ox: 0,
+                    oy: 0,
+                    mirror: None,
+                };
+                let (otl, obr) = colors(edge & 0x1 != 0);
+                let (itl, ibr) = if edge & 0x4 != 0 {
+                    (sys_color(20), sys_color(16))
+                } else {
+                    (sys_color(21), sys_color(22))
+                };
+                painter.edge(device, otl, itl, obr, ibr);
+            });
+            ok(1)
+        }
+        "DrawIcon" => ok(1),
+
+        // ── Text ──
+        "DrawTextA" | "DrawTextExA" => {
+            let length = a(2);
+            let text = if length < 0 {
+                read_cstr(memory, args[1])
+            } else {
+                memory
+                    .read_bytes(args[1], length as usize)
+                    .unwrap_or_default()
+            };
+            ok(gdi::draw_text_api(ctx, memory, args[0], &text, args[3], args[4]) as u32)
+        }
+        "GrayStringA" => {
+            // GrayString(hdc, hbr, proc, data, count, x, y, cx, cy)
+            let (hdc, brush, output_proc, data, length) = (args[0], args[1], args[2], args[3], a(4));
+            let at = (a(5), a(6), a(7), a(8));
+            ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
+        }
+        "TabbedTextOutA" | "GetTabbedTextExtentA" => {
+            let (hdc, text_va, length) = if name == "TabbedTextOutA" {
+                (args[0], args[3], a(4))
+            } else {
+                (args[0], args[1], a(2))
+            };
+            let (tab_count, tabs_va) = if name == "TabbedTextOutA" {
+                (args[5], args[6])
+            } else {
+                (args[3], args[4])
+            };
+            let text = memory
+                .read_bytes(text_va, length.max(0) as usize)
+                .unwrap_or_default();
+            let tabs = tab_stops(memory, tab_count, tabs_va);
+            // In a TrueType font the A functions are the W ones: each
+            // piece DrawText's line, kerned (Windows, #890, run
+            // 50469340782: TabbedTextOutA of "AVATAR To office" in DejaVu
+            // Sans 16 inks 127 pixels and returns 128, as TabbedTextOutW
+            // and DT_CALCRECT do, where TextOutA inks 135).
+            if crate::win32::ttfont::is_truetype(ctx, hdc) && !crate::win32::emfdc::is_recording(ctx, hdc) {
+                let at = (name == "TabbedTextOutA").then(|| (a(1), a(2)));
+                return ok(crate::win32::ttfont::tabbed_text(ctx, memory, hdc, &crate::win32::unicode::ansi_to_wide(&text), &tabs, at));
+            }
+            let (_, height) = gdi::text_extent(ctx, hdc, b"X");
+            let pieces: Vec<&[u8]> = text.split(|b| *b == b'\t').collect();
+            let widths: Vec<i32> = pieces.iter().map(|part| gdi::text_extent(ctx, hdc, part).0).collect();
+            let (offsets, x) = tab_offsets(&widths, &tabs, tab_default(ctx, hdc));
+            let segments: Vec<(i32, Vec<u8>)> = offsets.into_iter().zip(pieces).map(|(at, part)| (at, part.to_vec())).collect();
+            if name == "TabbedTextOutA" && crate::win32::emfdc::is_recording(ctx, hdc) {
+                // On a metafile DC each run is an ExtTextOut, as Windows
+                // draws it (#359).
+                let (ox, oy) = (a(1), a(2));
+                for (offset, part) in segments.iter().filter(|(_, part)| !part.is_empty()) {
+                    crate::win32::emfdc::record_text_line(ctx, memory, hdc, ox + offset, oy, None, part);
+                }
+            } else if name == "TabbedTextOutA" {
+                let (ox, oy) = (a(1), a(2));
+                for (offset, part) in &segments {
+                    gdi::text_line(ctx, memory, hdc, ox + offset, oy, &crate::win32::unicode::ansi_to_wide(part), None);
+                }
+            }
+            ok(make_long(x, height))
+        }
+
+        // ── Resources ──
+        "LoadStringA" => {
+            let text = load_string_entry(ctx, memory, args[0], args[1], caller)
+                .map(|(_, units)| crate::win32::unicode::wide_to_cp(crate::win32::unicode::ACP, &units))
+                .unwrap_or_default();
+            if args[2] == 0 || args[3] == 0 {
+                return ok(0);
+            }
+            let copied = text.len().min(args[3] as usize - 1);
+            let _ = write_cstr(memory, args[2], &text[..copied]);
+            ok(copied as u32)
+        }
+        "LoadStringW" => ok(load_string_w(ctx, memory, args, caller)),
+        "LoadCursorA" => {
+            // A cursor of the program's own resources shows its image
+            // (#709).
+            if args[0] != 0 {
+                let name = res_name(memory, args[1]);
+                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
+                    return ok(new_cursor(ctx, Some(image)));
+                }
+            }
+            // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
+            // shared handle each.
+            if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                return ok(shape.handle());
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            ok(handle | 0x0050_0000)
+        }
+        "LoadIconA" => ok(load_icon(ctx, memory, args[0], args[1])),
+        "LoadImageA" => {
+            // LR_LOADFROMFILE: the name is a path to a .bmp file.
+            if args[2] == 0 && args[5] & 0x10 != 0 {
+                return ok(load_bitmap_file(ctx, memory, args[1], args[3] as i32, args[4] as i32));
+            }
+            if args[2] == 0 {
+                let handle = load_bitmap(ctx, memory, args[0], args[1]);
+                return ok(handle);
+            }
+            if args[2] == 1 {
+                // IMAGE_ICON
+                return ok(load_icon(ctx, memory, args[0], args[1]));
+            }
+            // IMAGE_CURSOR from a .cur or .ani file, or the program's
+            // resources (#709).
+            if args[2] == 2 && args[5] & 0x10 != 0 {
+                return ok(load_cursor_file(ctx, memory, args[1]));
+            }
+            if args[2] == 2 && args[0] != 0 {
+                let name = res_name(memory, args[1]);
+                if let Some(image) = cursor_resource_image(memory, args[0], &name) {
+                    return ok(new_cursor(ctx, Some(image)));
+                }
+            }
+            // IMAGE_CURSOR: the system's OCR_* cursors.
+            if args[2] == 2 && args[5] & 0x10 == 0 {
+                if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                    return ok(shape.handle());
+                }
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            ok(handle | 0x0050_0000)
+        }
+        "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
+        "DestroyCursor" | "DestroyIcon" => {
+            ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
+            ok(1)
+        }
+        "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, args[0])),
+        "CreateCursor" => {
+            // (instance, x hot spot, y, width, height, AND plane, XOR
+            // plane): monochrome, rows padded to a WORD (#709).
+            let (width, height) = (a(3), a(4));
+            let plane = (width.clamp(0, 256) as usize).div_ceil(16) * 2 * height.clamp(0, 256) as usize;
+            let and = memory.read_bytes(args[5], plane).unwrap_or_default();
+            let xor = memory.read_bytes(args[6], plane).unwrap_or_default();
+            let image = crate::win32::cursor::PointerImage::from_planes(width, height, &and, &xor, (a(1), a(2)));
+            if image.is_none() {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
+            ok(new_cursor(ctx, image))
+        }
+        "CreateIcon" | "CreateIconIndirect" => {
+            let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+            if name == "CreateIconIndirect" {
+                if let Some(image) = icon_indirect_image(ctx, memory, args[0]) {
+                    // An icon to draw, too (#875): Qt makes a window's
+                    // icons so and gives them with WM_SETICON.
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.gui.icons.insert(handle, crate::win32::icon::Icon::of_pointer(&image));
+                    shared.ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+                }
+            }
+            ok(handle)
+        }
+
+        // ── System ──
+        "GetSystemMetrics" => {
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            ok(system_metric(args[0], sw, sh) as u32)
+        }
+        "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
+        "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),
+        "SystemParametersInfoA" => {
+            if let Some(answer) = hover_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+                return ok(answer);
+            }
+            // High contrast, sticky keys, animations, notices' time (#553).
+            if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], false) {
+                return ok(answer);
+            }
+            match args[0] {
+                0x30 => {
+                    let (sw, sh) = ctx.shared.borrow().gui.screen;
+                    let _ = write_rect(memory, args[2], Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT));
+                }
+                // SPI_GETICONTITLELOGFONT
+                0x1F => {
+                    let _ = memory.write_bytes(args[2], &system_logfont());
+                }
+                // SPI_GETNONCLIENTMETRICS: the frame's sizes as the system
+                // metrics say them, with Windows 10's fonts: Segoe UI 9
+                // (#883, #896: border 1, scroll 17 x 17, caption buttons
+                // 36 x 22, a tool window's 22 x 22, the menu bar's 19 x
+                // 19, padded border 4 in Vista's longer structure).
+                0x29 => {
+                    let mut metrics = Vec::with_capacity(344);
+                    metrics.extend_from_slice(&340u32.to_le_bytes());
+                    for value in [1, SCROLL_SIZE, SCROLL_SIZE, CAPTION_BUTTON.0, CAPTION_BUTTON.1] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    metrics.extend(system_logfont());
+                    for value in [SMALL_CAPTION_BUTTON.0, SMALL_CAPTION_BUTTON.1] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    metrics.extend(system_logfont());
+                    for value in [MENU_BUTTON, MENU_BUTTON] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    for _ in 0..3 {
+                        metrics.extend(system_logfont());
+                    }
+                    if args[2] != 0 {
+                        let size = memory.read_u32(args[2]).unwrap_or(340);
+                        if size >= 344 {
+                            metrics[..4].copy_from_slice(&size.to_le_bytes());
+                            metrics.extend_from_slice(&PADDED_BORDER.to_le_bytes());
+                        }
+                        let _ = memory.write_bytes(args[2], &metrics);
+                    }
+                }
+                0x05 => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 1);
+                    }
+                }
+                // SPI_GETDRAGFULLWINDOWS: whether the move/size loop
+                // moves the window with the pointer (#994);
+                // SPI_SETDRAGFULLWINDOWS (uiParam) says.
+                0x26 => {
+                    if args[2] != 0 {
+                        let full = !ctx.shared.borrow().gui.drag_outline;
+                        let _ = memory.write_u32(args[2], u32::from(full));
+                    }
+                }
+                0x25 => ctx.shared.borrow_mut().gui.drag_outline = args[1] == 0,
+                0x2A => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 0);
+                    }
+                }
+                // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS: three a
+                // notch, as Windows has them (0 would mean no scrolling).
+                SPI_GETWHEELSCROLLLINES | SPI_GETWHEELSCROLLCHARS => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 3);
+                    }
+                }
+                SPI_SETDESKWALLPAPER => return ok(set_desk_wallpaper(ctx, memory, args[2], args[3])),
+                SPI_GETDESKWALLPAPER => {
+                    if args[2] == 0 || args[1] == 0 {
+                        return ok(0);
+                    }
+                    // In the code page for the program (best fits), in
+                    // UTF-8 for OTW's own call: a W caller's path whole
+                    // (#782).
+                    let image = crate::win32::crt::path_out(ctx, memory, desk_wallpaper(ctx).image.as_bytes());
+                    let copied = image.len().min(args[1] as usize - 1);
+                    let _ = write_cstr(memory, args[2], &image[..copied]);
+                    return ok(1);
+                }
+                _ => {
+                    if args[2] != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
+                        let _ = memory.write_u32(args[2], 0);
+                    }
+                }
+            }
+            ok(1)
+        }
+        "MessageBeep" => {
+            crate::win32::dlls::registry::message_beep(ctx);
+            ok(1)
+        }
+        "MessageBoxA" => {
+            let text = read_cstr(memory, args[1]);
+            let caption = read_cstr(memory, args[2]);
+            ok(crate::win32::controls::message_box(
+                ctx, memory, args[0], &text, &caption, args[3],
+            ))
+        }
+        // No help engine: HELP_QUIT (closing a help window that is not
+        // open) succeeds; requests to show help fail.
+        "WinHelpA" => ok(u32::from(args[2] == 2)),
+        "GetShellWindow" => ok(0),
+        "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
+            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
+            ok(register_message(ctx, &text))
+        }
+
+        // ── Strings ──
+        "CharNextA" => {
+            let byte = memory.read_bytes(args[0], 1).map(|b| b[0]).unwrap_or(0);
+            ok(if byte == 0 { args[0] } else { args[0] + 1 })
+        }
+        "CharPrevA" => ok(if args[1] > args[0] {
+            args[1] - 1
+        } else {
+            args[0]
+        }),
+        "CharUpperA" | "CharLowerA" => {
+            if args[0] < 0x10000 {
+                let ch = args[0] as u8;
+                return ok(if name == "CharUpperA" {
+                    ch.to_ascii_uppercase()
+                } else {
+                    ch.to_ascii_lowercase()
+                } as u32);
+            }
+            let text = read_cstr(memory, args[0]);
+            let converted = if name == "CharUpperA" {
+                text.to_ascii_uppercase()
+            } else {
+                text.to_ascii_lowercase()
+            };
+            let _ = memory.write_bytes(args[0], &converted);
+            ok(args[0])
+        }
+        "CharLowerBuffA" | "CharUpperBuffA" => {
+            let bytes = memory
+                .read_bytes(args[0], args[1] as usize)
+                .unwrap_or_default();
+            let converted = if name == "CharLowerBuffA" {
+                bytes.to_ascii_lowercase()
+            } else {
+                bytes.to_ascii_uppercase()
+            };
+            let _ = memory.write_bytes(args[0], &converted);
+            ok(args[1])
+        }
+        "OemToCharA" | "CharToOemA" => {
+            // Between the code pages, as Windows converts (#787).
+            let text = read_cstr(memory, args[0]);
+            let converted = if name == "CharToOemA" { crate::win32::unicode::ansi_to_oem(&text) } else { crate::win32::unicode::oem_to_ansi(&text) };
+            let _ = write_cstr(memory, args[1], &converted);
+            ok(1)
+        }
+        "wsprintfA" => {
+            let format = read_cstr(memory, args[1]);
+            let text = crate::win32::controls::format_printf(memory, &format, &args[2..], None);
+            let _ = write_cstr(memory, args[0], &text);
+            Some(ApiOutcome::new(text.len() as u32, 0))
+        }
+        "wvsprintfA" => {
+            let format = read_cstr(memory, args[1]);
+            let text = crate::win32::controls::format_printf(memory, &format, &[], Some(args[2]));
+            let _ = write_cstr(memory, args[0], &text);
+            ok(text.len() as u32)
+        }
+
+        // ── Scroll bars ──
+        "SetScrollRange" | "SetScrollPos" | "GetScrollPos" | "GetScrollRange" | "ShowScrollBar"
+        | "EnableScrollBar" | "SetScrollInfo" | "GetScrollInfo" => {
+            scroll_api(ctx, memory, name, args, count)
+        }
+
+        // ── DDE / MDI ──
+        "UnpackDDElParam" => {
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], args[1] & 0xFFFF);
+            }
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], args[1] >> 16);
+            }
+            ok(1)
+        }
+        "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
+        "TranslateMDISysAccel" => ok(0),
+        "CopyAcceleratorTableA" => crate::win32::menu::dispatch(ctx, memory, name, args, count),
+        _ => None,
+    }
+}

@@ -1,0 +1,334 @@
+//! Invalidation and painting: update regions, BeginPaint and EndPaint.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Invalidation ─────────────────────────────────────────────────────────
+
+/// A rectangle a program gives in `hwnd`'s client coordinates
+/// (InvalidateRect's, ValidateRect's) in the device units the update
+/// region is kept in: mirrored for a mirrored window (#811).
+pub(super) fn device_rect(gui: &GuiState, hwnd: u32, rect: Option<Rect>) -> Option<Rect> {
+    match (rect, gui.window(hwnd)) {
+        (Some(rect), Some(window)) => Some(rtl::client_rect_flip(window, rect.normalized())),
+        (rect, _) => rect,
+    }
+}
+
+/// Add `rect` (client coordinates, `None` = whole client) to the update
+/// region. Children overlapping the area are invalidated too unless the
+/// window clips its children.
+pub fn invalidate(
+    gui: &mut GuiState,
+    hwnd: u32,
+    rect: Option<Rect>,
+    erase: bool,
+    all_children: bool,
+) {
+    let Some(window) = gui.window(hwnd) else {
+        return;
+    };
+    let (cw, ch) = client_size(window);
+    let client = Rect::new(0, 0, cw, ch);
+    let area = rect
+        .map(|r| r.normalized().intersect(&client))
+        .unwrap_or(client);
+    let clip_children = window.style & WS_CLIPCHILDREN != 0;
+    if let Some(window) = gui.window_mut(hwnd) {
+        if !area.is_empty() {
+            window.update = window.update.union_rect(&area);
+            window.erase |= erase;
+        }
+        if rect.is_none() {
+            window.nc_dirty = true;
+        }
+    }
+    gui.mark_dirty();
+    if area.is_empty() {
+        return;
+    }
+    if all_children || !clip_children {
+        let Some(parent) = gui.window(hwnd).cloned() else {
+            return;
+        };
+        for child in children(gui, hwnd) {
+            let Some(child_window) = gui.window(child) else {
+                continue;
+            };
+            if !child_window.visible {
+                continue;
+            }
+            // (Where it is in a mirrored parent, #811; the update regions
+            // are in device units.)
+            let child_x = rtl::child_left(&parent, child_window);
+            let child_rect = Rect::sized(
+                child_x,
+                child_window.y,
+                child_window.width,
+                child_window.height,
+            );
+            let overlap = area.intersect(&child_rect);
+            if overlap.is_empty() {
+                continue;
+            }
+            let (l, t, _, _) = nc_insets(child_window);
+            let local = overlap.offset(-child_x - l, -child_window.y - t);
+            if let Some(child_window) = gui.window_mut(child) {
+                child_window.nc_dirty = true;
+            }
+            // A parent that paints over its children invalidates the
+            // whole overlapping subtree, whatever the children clip.
+            invalidate(gui, child, Some(local), erase, true);
+        }
+    }
+}
+
+/// Invalidate a window completely, including its frame and descendants.
+pub fn invalidate_all(gui: &mut GuiState, hwnd: u32) {
+    if let Some(window) = gui.window_mut(hwnd) {
+        window.nc_dirty = true;
+    }
+    invalidate(gui, hwnd, None, true, true);
+}
+
+/// Invalidate the part of `parent`'s client area covered by `rect`
+/// (parent client coordinates), e.g. after a child moved away.
+pub(super) fn invalidate_parent_area(gui: &mut GuiState, parent: u32, rect: Rect) {
+    if parent == 0 {
+        return;
+    }
+    invalidate(gui, parent, Some(rect), true, false);
+}
+
+pub(super) fn validate(gui: &mut GuiState, hwnd: u32, rect: Option<Rect>) {
+    if let Some(window) = gui.window_mut(hwnd) {
+        match rect {
+            Some(rect) => window.update = window.update.subtract_rect(&rect.normalized()),
+            None => {
+                window.update = Region::empty();
+                window.erase = false;
+            }
+        }
+    }
+}
+
+/// Windows in painting order: top-level windows bottom to top, each followed
+/// by its descendants (parents before children).
+/// The order windows get WM_PAINT in, as Windows picks them: a window
+/// before its children, and siblings from the top of the z-order down (so
+/// where siblings that do not clip each other overlap, the lower one paints
+/// last and shows: a dialog a program puts over controls of its parent).
+pub(super) fn paint_order(gui: &GuiState) -> Vec<u32> {
+    fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
+        out.push(hwnd);
+        for child in children(gui, hwnd).into_iter().rev() {
+            walk(gui, child, out);
+        }
+    }
+    let mut out = Vec::new();
+    for window in &gui.windows {
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            walk(gui, window.hwnd, &mut out);
+        }
+    }
+    out
+}
+
+/// Paint pending non-client areas and pick the next window that needs
+/// WM_PAINT (optionally restricted to `filter` and its descendants).
+pub(super) fn next_paint(shared: &mut SharedState, filter: u32, thread: u32) -> Option<u32> {
+    let order = paint_order(&shared.gui);
+    for hwnd in order {
+        if !is_visible_chain(&shared.gui, hwnd) || !owned_by(&shared.gui, hwnd, thread) {
+            continue;
+        }
+        if filter != 0 && hwnd != filter && !is_descendant(&shared.gui, hwnd, filter) {
+            continue;
+        }
+        let (nc_dirty, needs_paint) = match shared.gui.window(hwnd) {
+            Some(w) => (w.nc_dirty, !w.update.is_empty()),
+            None => continue,
+        };
+        if nc_dirty {
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.nc_dirty = false;
+            }
+            paint_nc(shared, hwnd);
+        }
+        if needs_paint {
+            return Some(hwnd);
+        }
+    }
+    None
+}
+
+pub fn is_descendant(gui: &GuiState, hwnd: u32, ancestor: u32) -> bool {
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(window) = gui.window(current) else {
+            return false;
+        };
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            return false;
+        }
+        if window.parent == ancestor {
+            return true;
+        }
+        current = window.parent;
+    }
+    false
+}
+
+pub(super) const WM_QUERYENDSESSION: u32 = 0x0011;
+pub(super) const WM_QUERYOPEN: u32 = 0x0013;
+
+pub(super) fn fill_client(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    hwnd: u32,
+    brush: u32,
+) {
+    let (cw, ch) = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .map(client_size)
+        .unwrap_or((0, 0));
+    let fill = {
+        let shared = ctx.shared.borrow();
+        let attrs = shared
+            .gdi
+            .dcs
+            .get(&hdc)
+            .map(|dc| dc.attrs.clone())
+            .unwrap_or_default();
+        shared.gdi.fill_of(&attrs, brush)
+    };
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let rect = dctx.rect(0, 0, cw, ch);
+        target.fill_rect(rect, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+    });
+}
+
+pub fn begin_paint(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    ps: u32,
+) -> u32 {
+    let (update, erase, top_offset) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        let Some(window) = shared.gui.window(hwnd) else {
+            return 0;
+        };
+        let update = window.update.clone();
+        let erase = window.erase;
+        let offset = dc_geometry(&shared.gui, hwnd, true)
+            .map(|(_, ox, oy, _)| (ox, oy))
+            .unwrap_or((0, 0));
+        if let Some(window) = shared.gui.window_mut(hwnd) {
+            window.update = Region::empty();
+            window.erase = false;
+        }
+        // Its caret is hidden while it paints, as Windows hides it from
+        // BeginPaint to EndPaint (#630).
+        let gui = &mut shared.gui;
+        if gui.caret.0 == hwnd && gui.caret_paint != hwnd {
+            gui.caret_paint = hwnd;
+            gui.caret_hides += 1;
+            gui.caret.5 = false;
+        }
+        (update, erase, offset)
+    };
+    let mut paint_region = update.clone();
+    paint_region.offset(top_offset.0, top_offset.1);
+    // (Mirrored for a WS_EX_LAYOUTRTL window, #805.)
+    let hdc = crate::win32::gdi::mirror::window_dc(&mut ctx.shared.borrow_mut(), DcTarget::Window {
+        hwnd,
+        client: true,
+        paint: Some(paint_region),
+    });
+    // What the program drew on the screen DC goes where the window
+    // repaints, as on Windows (#955).
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if !shared.gdi.ink.is_empty() {
+            if let Some(region) = crate::win32::gdi::system_region(&shared, hdc) {
+                if shared.gdi.ink.forget(&region) {
+                    shared.gui.mark_layer_dirty();
+                }
+            }
+        }
+    }
+    let erased = if erase {
+        send(ctx, memory, hwnd, WM_ERASEBKGND, hdc, 0) != 0
+    } else {
+        true
+    };
+    if ps != 0 {
+        // PAINTSTRUCT in the process's layout: hdc, fErase, rcPaint, and
+        // the reserved rest zeroed. (rcPaint in a mirrored window's own
+        // coordinates, #811.)
+        let bounds = ctx.shared.borrow().gui.window(hwnd).map_or(update.bounds(), |w| rtl::client_rect_flip(w, update.bounds()));
+        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps);
+        view.set(memory, 0, hdc);
+        view.set(memory, 1, (!erased) as u32);
+        let _ = write_rect(memory, view.at(2), bounds);
+        let _ = memory.write_bytes(view.at(3), &[0u8; 40]);
+    }
+    hdc
+}
+
+pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gdi.dcs.remove(&hdc);
+    // The caret BeginPaint hid shows again (if nothing else hides it).
+    let gui = &mut shared.gui;
+    if gui.caret_paint == hwnd && hwnd != 0 {
+        gui.caret_paint = 0;
+        if gui.caret.0 == hwnd && gui.caret_hides > 0 {
+            gui.caret_hides -= 1;
+            gui.caret.5 = gui.caret_hides == 0;
+        }
+    }
+    crate::win32::see_through::update_holes(&mut shared, hwnd);
+}
+
+/// Send WM_PAINT now if the window has a pending update.
+pub fn update_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let needs = {
+        let mut shared = ctx.shared.borrow_mut();
+        let nc = shared.gui.window(hwnd).map(|w| w.nc_dirty).unwrap_or(false);
+        if nc && is_visible_chain(&shared.gui, hwnd) {
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.nc_dirty = false;
+            }
+            paint_nc(&mut shared, hwnd);
+        }
+        shared
+            .gui
+            .window(hwnd)
+            .map(|w| !w.update.is_empty())
+            .unwrap_or(false)
+            && is_visible_chain(&shared.gui, hwnd)
+    };
+    if needs {
+        dispatch_message(
+            ctx,
+            memory,
+            GuestMessage {
+                hwnd,
+                message: WM_PAINT,
+                wparam: 0,
+                lparam: 0,
+            },
+        );
+    }
+}

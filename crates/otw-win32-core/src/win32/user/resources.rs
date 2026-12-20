@@ -1,0 +1,491 @@
+//! Resources: strings, icons, bitmaps and cursors from modules.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Resources ────────────────────────────────────────────────────────────
+
+fn mem_u16(memory: &mut dyn GuestMemory, va: u32) -> Option<u16> {
+    let bytes = memory.read_bytes(va, 2)?;
+    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+/// Locate a PE32 module's resource directory in guest memory.
+pub fn resource_directory(memory: &mut dyn GuestMemory, module: u32) -> Option<u32> {
+    let pe_offset = memory.read_u32(module.wrapping_add(0x3c))?;
+    let pe = module.wrapping_add(pe_offset);
+    if memory.read_bytes(pe, 4)? != *b"PE\0\0" {
+        return None;
+    }
+    let optional = pe.wrapping_add(24);
+    // PE32 or PE32+ (whose data directories start 16 bytes later).
+    let table = match mem_u16(memory, optional)? {
+        0x10b => optional.wrapping_add(96),
+        0x20b => optional.wrapping_add(112),
+        _ => return None,
+    };
+    let directories = memory.read_u32(table.wrapping_sub(4))?;
+    if directories <= 2 {
+        return None;
+    }
+    let rva = memory.read_u32(table.wrapping_add(2 * 8))?;
+    if rva == 0 {
+        return None;
+    }
+    Some(module.wrapping_add(rva))
+}
+
+/// A resource name or type: integer id or (upper-cased) string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResName {
+    Id(u32),
+    Name(String),
+}
+
+pub fn res_name(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    if va < 0x10000 {
+        return ResName::Id(va);
+    }
+    let text = read_cstr(memory, va);
+    if text.first() == Some(&b'#') {
+        if let Ok(id) = String::from_utf8_lossy(&text[1..]).parse::<u32>() {
+            return ResName::Id(id);
+        }
+    }
+    ResName::Name(String::from_utf8_lossy(&text).to_ascii_uppercase())
+}
+
+/// `res_name` of a W function's name (UTF-16): an ID (`MAKEINTRESOURCE`
+/// or "#123") or a name.
+pub fn res_name_wide(memory: &mut dyn GuestMemory, va: u32) -> ResName {
+    if va < 0x10000 {
+        return ResName::Id(va);
+    }
+    let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va));
+    if let Some(id) = text.strip_prefix('#').and_then(|digits| digits.parse::<u32>().ok()) {
+        return ResName::Id(id);
+    }
+    ResName::Name(text.to_uppercase())
+}
+
+/// Find a resource: returns (data VA, size).
+pub fn find_resource(
+    memory: &mut dyn GuestMemory,
+    module: u32,
+    kind: &ResName,
+    name: &ResName,
+) -> Option<(u32, u32)> {
+    let root = resource_directory(memory, module)?;
+    let mut directory = root;
+    for (level, wanted) in [Some(kind), Some(name), None].into_iter().enumerate() {
+        let named = mem_u16(memory, directory + 12)? as u32;
+        let ids = mem_u16(memory, directory + 14)? as u32;
+        let mut found = None;
+        let mut first = None;
+        for index in 0..named + ids {
+            let entry = directory + 16 + index * 8;
+            let id = memory.read_u32(entry)?;
+            let value = memory.read_u32(entry + 4)?;
+            if first.is_none() {
+                first = Some(value);
+            }
+            let matches = match wanted {
+                None => true,
+                Some(ResName::Id(wanted)) => id & 0x8000_0000 == 0 && id == *wanted,
+                Some(ResName::Name(wanted)) => {
+                    if id & 0x8000_0000 == 0 {
+                        false
+                    } else {
+                        let string = root + (id & 0x7FFF_FFFF);
+                        let length = mem_u16(memory, string)? as usize;
+                        let bytes = memory.read_bytes(string + 2, length * 2)?;
+                        let text: String = bytes
+                            .chunks_exact(2)
+                            .map(|c| {
+                                char::from_u32(u16::from_le_bytes([c[0], c[1]]) as u32)
+                                    .unwrap_or('?')
+                            })
+                            .collect();
+                        text.to_ascii_uppercase() == *wanted
+                    }
+                }
+            };
+            if matches {
+                found = Some(value);
+                break;
+            }
+        }
+        let value = if level == 2 { found.or(first)? } else { found? };
+        if value & 0x8000_0000 != 0 {
+            directory = root + (value & 0x7FFF_FFFF);
+        } else {
+            let data = root + value;
+            let rva = memory.read_u32(data)?;
+            let size = memory.read_u32(data + 4)?;
+            return Some((module + rva, size));
+        }
+    }
+    None
+}
+
+/// Find a resource in `module`, or in any loaded module when `module` is 0.
+pub fn find_resource_any(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    module: u32,
+    kind: &ResName,
+    name: &ResName,
+) -> Option<(u32, u32)> {
+    if module != 0 {
+        if let Some(found) = find_resource(memory, module, kind, name) {
+            return Some(found);
+        }
+    }
+    let candidates: Vec<u32> = std::iter::once(ctx.image_base)
+        .chain(ctx.modules.borrow().iter().map(|m| m.image_base))
+        .collect();
+    for candidate in candidates {
+        if candidate == module {
+            continue;
+        }
+        if let Some(found) = find_resource(memory, candidate, kind, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Read one ANSI string from a module's RT_STRING table.
+pub fn resource_string(
+    memory: &mut dyn GuestMemory,
+    module: u32,
+    id: u32,
+) -> Option<Vec<u8>> {
+    resource_string_units(memory, module, id).map(|units| crate::win32::unicode::wide_to_ansi(&units))
+}
+
+/// A string table entry as the resource holds it, UTF-16 (a property
+/// sheet page's PSP_USETITLE id, #732); None when absent or empty.
+pub fn resource_string_units(memory: &mut dyn GuestMemory, module: u32, id: u32) -> Option<Vec<u16>> {
+    resource_string_entry(memory, module, id).map(|(_, units)| units).filter(|units| !units.is_empty())
+}
+
+/// A string table entry: the address of its text in the resource (what
+/// LoadStringW with no buffer length gives, #767) and the text, UTF-16;
+/// an empty entry of a block that is there is its address and no text.
+/// None when the block is absent or cut short.
+pub fn resource_string_entry(memory: &mut dyn GuestMemory, module: u32, id: u32) -> Option<(u32, Vec<u16>)> {
+    let (va, size) = find_resource(memory, module, &ResName::Id(6), &ResName::Id(id / 16 + 1))?;
+    let bytes = memory.read_bytes(va, size.min(0x1_0000) as usize)?;
+    let (offset, units) = string_table_entry(&bytes, (id % 16) as usize)?;
+    Some((va + offset as u32, units))
+}
+
+/// Entry `index` (0-15) of an RT_STRING block: the byte offset of its text
+/// and the text. Each entry is its length in UTF-16 units, then that many
+/// units, no terminating NUL.
+pub(super) fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>)> {
+    let mut offset = 0usize;
+    for current in 0..=index {
+        let units = u16::from_le_bytes([*bytes.get(offset)?, *bytes.get(offset + 1)?]) as usize;
+        offset += 2;
+        let end = offset.checked_add(units * 2)?;
+        if end > bytes.len() {
+            return None;
+        }
+        if current == index {
+            return Some((offset, bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()));
+        }
+        offset = end;
+    }
+    None
+}
+
+/// The string table entry LoadString reads: in `instance` (the calling
+/// module's for NULL), else the first module with it.
+pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32, caller: u32) -> Option<(u32, Vec<u16>)> {
+    let module = if instance != 0 {
+        instance
+    } else {
+        ctx.modules
+            .borrow()
+            .iter()
+            .find(|m| caller >= m.image_base && caller < m.image_base.wrapping_add(m.size))
+            .map(|m| m.image_base)
+            .unwrap_or(ctx.image_base)
+    };
+    let own = resource_string_entry(memory, module, id);
+    if own.as_ref().is_some_and(|(_, units)| !units.is_empty()) {
+        return own;
+    }
+    for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
+        if let Some(found) = resource_string_entry(memory, candidate, id).filter(|(_, units)| !units.is_empty()) {
+            return Some(found);
+        }
+    }
+    own
+}
+
+/// LoadStringW (#767): the entry's UTF-16 whole, cut to the buffer and
+/// NUL-terminated, its length in units returned; with a buffer length of
+/// 0, a pointer to the read-only text in the resource (not terminated)
+/// stored in the buffer and the entry's full length returned.
+pub fn load_string_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], caller: u32) -> u32 {
+    let (instance, id, buffer, capacity) = (args[0], args[1], args[2], args[3]);
+    if buffer == 0 {
+        return 0;
+    }
+    let entry = load_string_entry(ctx, memory, instance, id, caller);
+    if capacity == 0 {
+        let Some((va, units)) = entry else { return 0 };
+        let _ = memory.write_ptr(buffer, u64::from(va));
+        return units.len() as u32;
+    }
+    let units = entry.map(|(_, units)| units).unwrap_or_default();
+    let copied = units.len().min(capacity as usize - 1);
+    crate::win32::unicode::write_wide(memory, buffer, &units[..copied], true);
+    copied as u32
+}
+
+/// Load a bitmap resource as a GDI bitmap handle.
+/// `LoadIconA`: a handle whose images come from the module's icon
+/// resources, or the system icons for a null instance. A handle is returned
+/// even when no image is found, as programs rarely check.
+pub fn load_icon(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    name_va: u32,
+) -> u32 {
+    let images = if instance == 0 {
+        crate::win32::icon::system_icon(name_va)
+    } else {
+        let name = res_name(memory, name_va);
+        icon_resource(ctx, memory, instance, &name)
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    if let Some(images) = images {
+        shared.gui.icons.insert(handle, images);
+    }
+    handle
+}
+
+/// An icon handle with the resource's image closest to `size` pixels
+/// (both of its images that size), as LoadIconWithScaleDown and
+/// LoadImage with a size give: 0 when there is no such icon.
+pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u32, size: i32) -> u32 {
+    if instance == 0 || size <= 0 {
+        return load_icon(ctx, memory, instance, name_va);
+    }
+    let name = res_name(memory, name_va);
+    let Some(image) = crate::win32::icon::load(ctx, memory, instance, &name, size) else {
+        return 0;
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+    handle
+}
+
+/// The large and small images of the icon resource `name` of a module.
+fn icon_resource(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    name: &ResName,
+) -> Option<crate::win32::icon::Icon> {
+    let large = crate::win32::icon::load(ctx, memory, instance, name, 32);
+    let small = crate::win32::icon::load(ctx, memory, instance, name, 16);
+    large
+        .zip(small)
+        .map(|(large, small)| crate::win32::icon::Icon { large, small })
+}
+
+/// A handle to the icon resource `name` of a module, if it has one.
+pub fn load_icon_named(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    name: &ResName,
+) -> Option<u32> {
+    let images = icon_resource(ctx, memory, instance, name)?;
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, images);
+    Some(handle)
+}
+
+pub fn load_bitmap(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    name_va: u32,
+) -> u32 {
+    let name = res_name(memory, name_va);
+    load_bitmap_named(ctx, memory, instance, &name)
+}
+
+/// A handle to the bitmap resource `name` of a module (0 when it has none).
+pub fn load_bitmap_named(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    instance: u32,
+    name: &ResName,
+) -> u32 {
+    if instance == 0 {
+        return 0;
+    }
+    let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), name) else {
+        return 0;
+    };
+    let Some(surface) = gdi::surface_from_dib(memory, va, None) else {
+        return 0;
+    };
+    ctx.shared
+        .borrow_mut()
+        .gdi
+        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
+}
+
+/// `LoadImage(IMAGE_BITMAP, LR_LOADFROMFILE)`: the bitmap in the `.bmp`
+/// file at `path_va`, scaled to `width` x `height` when they are not 0.
+pub fn load_bitmap_file(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    path_va: u32,
+    width: i32,
+    height: i32,
+) -> u32 {
+    let path = crate::win32::crt::read_path(ctx, memory, path_va);
+    let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
+    else {
+        return 0;
+    };
+    let Some(mut surface) = gdi::surface_from_bmp_file(&bytes) else {
+        return 0;
+    };
+    if width > 0 || height > 0 {
+        let w = if width > 0 { width } else { surface.width };
+        let h = if height > 0 { height } else { surface.height };
+        // (The program's cx and cy: a picture larger than a surface may
+        // be is NULL, as Windows fails it, #350.)
+        if !crate::win32::gfx::surface_fits(w, h) {
+            ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+            return 0;
+        }
+        surface = gdi::scaled_surface(&surface, w, h);
+    }
+    ctx.shared
+        .borrow_mut()
+        .gdi
+        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
+}
+
+/// The images of the cursors and icons the program made, by handle.
+#[derive(Default)]
+pub(super) struct CursorImages(pub(super) std::collections::HashMap<u32, std::sync::Arc<crate::win32::cursor::PointerImage>>);
+
+/// The image of cursor `handle` the program made, if it has one.
+pub fn cursor_image(ctx: &ApiContext, handle: u32) -> Option<std::sync::Arc<crate::win32::cursor::PointerImage>> {
+    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.get(&handle).cloned()
+}
+
+/// Keep `image` as the program's cursor `handle`'s: SetCursor (and a
+/// class cursor over its window) shows it (#709).
+pub fn remember_cursor_image(ctx: &ApiContext, handle: u32, image: crate::win32::cursor::PointerImage) {
+    ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.insert(handle, std::sync::Arc::new(image));
+}
+
+/// A new cursor handle with `image` (None: an image OTW could not read,
+/// shown as the arrow).
+pub(super) fn new_cursor(ctx: &ApiContext, image: Option<crate::win32::cursor::PointerImage>) -> u32 {
+    let handle = ctx.shared.borrow_mut().alloc_handle() | 0x0050_0000;
+    if let Some(image) = image {
+        remember_cursor_image(ctx, handle, image);
+    }
+    handle
+}
+
+/// The image of cursor resource `name` of module `instance` (#709):
+/// its `RT_GROUP_CURSOR`'s image for a 32-pixel cursor, an `RT_CURSOR`
+/// of its hot spot (two WORDs) and a DIB.
+pub(super) fn cursor_resource_image(memory: &mut dyn GuestMemory, instance: u32, name: &ResName) -> Option<crate::win32::cursor::PointerImage> {
+    let (group_va, group_size) = find_resource(memory, instance, &ResName::Id(12), name)?;
+    let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
+    let id = crate::win32::cursor::pick_cursor(&group, 32)?;
+    let (va, size) = find_resource(memory, instance, &ResName::Id(1), &ResName::Id(id))?;
+    let data = memory.read_bytes(va, size.min(0x40_0000) as usize)?;
+    let hot = (u16::from_le_bytes([*data.first()?, *data.get(1)?]) as i32, u16::from_le_bytes([*data.get(2)?, *data.get(3)?]) as i32);
+    crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)
+}
+
+/// LoadCursorFromFile, LoadImage(IMAGE_CURSOR, LR_LOADFROMFILE): a
+/// `.cur` or `.ani` file's cursor (an animated one's first frame); 0 when
+/// there is no such file or it is not a cursor (#709).
+pub(super) fn load_cursor_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32) -> u32 {
+    let path = read_cstr(memory, path_va);
+    let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok());
+    let Some(bytes) = bytes else {
+        ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+        return 0;
+    };
+    match crate::win32::cursor::PointerImage::from_cursor_file(&bytes) {
+        Some(image) => new_cursor(ctx, Some(image)),
+        None => {
+            ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
+            0
+        }
+    }
+}
+
+/// The image an ICONINFO at `info` makes (CreateIconIndirect): its
+/// colour bitmap (with alpha, or the mask's see-through pixels) or, for a
+/// monochrome one, its mask; a cursor's hot spot, an icon's centre.
+pub(super) fn icon_indirect_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u32) -> Option<crate::win32::cursor::PointerImage> {
+    // ICONINFO { BOOL fIcon; DWORD xHotspot, yHotspot; HBITMAP hbmMask, hbmColor }.
+    let x64 = memory.ptr_size() == 8;
+    let icon = memory.read_u32(info)? != 0;
+    let hot = (memory.read_u32(info + 4)? as i32, memory.read_u32(info + 8)? as i32);
+    let (mask_at, colour_at) = if x64 { (16, 24) } else { (12, 16) };
+    let mask = memory.read_ptr(info + mask_at).unwrap_or(0) as u32;
+    let colour = memory.read_ptr(info + colour_at).unwrap_or(0) as u32;
+    let mask = crate::win32::gdi::bitmap_argb(ctx, memory, mask)?;
+    let colour = if colour != 0 { crate::win32::gdi::bitmap_argb(ctx, memory, colour) } else { None };
+    let mut image = crate::win32::cursor::PointerImage::from_icon(
+        (mask.width, mask.height, &mask.pixels),
+        colour.as_ref().map(|c| (c.width, c.height, c.pixels.as_slice(), c.alpha && c.bits_per_pixel == 32)),
+        hot,
+    )?;
+    if icon {
+        image.hot = (image.width / 2, image.height / 2);
+    }
+    Some(image)
+}
+
+/// For tests: a module at `base` (a PE image's headers) whose resources
+/// hold one resource, of type `kind` and id `name`, with `data` at RVA
+/// 0x2000 (`find_resource` gives `base + 0x2000`).
+#[cfg(test)]
+pub(crate) fn resource_module(memory: &mut dyn GuestMemory, base: u32, kind: u32, name: u32, data: &[u8]) {
+    let _ = memory.write_u32(base + 0x3c, 0x80);
+    let _ = memory.write_bytes(base + 0x80, b"PE\0\0");
+    let optional = base + 0x98;
+    let _ = memory.write_bytes(optional, &0x10bu16.to_le_bytes());
+    let _ = memory.write_u32(optional + 92, 16);
+    let _ = memory.write_u32(optional + 96 + 16, 0x1000);
+    let root = base + 0x1000;
+    // Three levels (type, name, language), one entry each.
+    for (at, id, value) in [(0, kind, 0x8000_0018), (0x18, name, 0x8000_0030), (0x30, 0x409, 0x48)] {
+        let _ = memory.write_bytes(root + at + 12, &[0, 0, 1, 0]);
+        let _ = memory.write_u32(root + at + 16, id);
+        let _ = memory.write_u32(root + at + 20, value);
+    }
+    let _ = memory.write_u32(root + 0x48, 0x2000);
+    let _ = memory.write_u32(root + 0x4c, data.len() as u32);
+    let _ = memory.write_bytes(base + 0x2000, data);
+}

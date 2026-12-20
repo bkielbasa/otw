@@ -1,0 +1,388 @@
+//! Raw input taken by modal loops, drag detection and idle waits.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Modal tracking loops ─────────────────────────────────────────────────
+
+/// The next raw input event, noting when it came (GetLastInputInfo).
+/// The thread whose message loop turns raw input `event` into a message,
+/// None when any may. A mouse event goes to the thread of the window under
+/// the pointer (or of the one with the mouse captured): making its message
+/// calls that window's procedure (WM_NCHITTEST, WM_SETCURSOR,
+/// WM_MOUSEACTIVATE), and a window procedure runs on its window's thread,
+/// as Windows sends these. Taken by whichever thread looked for messages
+/// first, they ran Qt's window procedure on a thread of VLC's that was not
+/// Qt's (#137). Keys and the wheel are only queued: any thread may.
+pub fn input_thread(gui: &GuiState, event: &RawInput) -> Option<u32> {
+    let (x, y) = match *event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => (x, y),
+        _ => return None,
+    };
+    let capture = gui.capture;
+    let target = if capture != 0 && gui.window(capture).is_some() {
+        capture
+    } else {
+        child_at(gui, top_level_at(gui, x, y)?, x, y)
+    };
+    gui.window(target).map(|w| w.thread).filter(|&thread| thread != 0 && crate::win32::tid::alive(thread))
+}
+
+/// Whether the next raw input event is `thread`'s to route.
+pub(super) fn input_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.input.front().is_some_and(|event| input_thread(gui, event).is_none_or(|owner| owner == thread))
+}
+
+/// The next raw input event, if it is `thread`'s to route (`input_thread`).
+pub fn take_input_for(ctx: &ApiContext, thread: u32) -> Option<RawInput> {
+    if !input_waits_for(&ctx.shared.borrow().gui, thread) {
+        return None;
+    }
+    take_input(ctx)
+}
+
+pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
+    let mut shared = ctx.shared.borrow_mut();
+    let event = shared.gui.pop_input();
+    if event.is_some() {
+        shared.gui.last_input = shared.ticks();
+        // Input: the program is not idle (#412).
+        shared.gui.wait_idle_rounds = 0;
+    }
+    event
+}
+
+/// Wait for the next raw input event while a modal loop owns the mouse.
+/// Returns `None` if the process is stopping.
+pub fn next_raw_input(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, |_| false)
+}
+
+/// The next raw input event while the left button is held (a press on a
+/// caption, a frame or a scroll bar being followed). `None` once it is
+/// up: another of the program's threads may have taken the release from
+/// the input and made it a message (any thread looking for messages takes
+/// input), and waiting for it here would drag the window until the next
+/// click.
+pub fn next_raw_input_held(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, left_button_up)
+}
+
+pub(super) fn left_button_up(gui: &GuiState) -> bool {
+    gui.keys[0x01] & 0x80 == 0
+}
+
+/// What a modal loop's wait for input with a timer ended with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Waited {
+    Input(RawInput),
+    /// The time went by without input (a host is attached): the loop's
+    /// timer (ole32's drag loop moves on every 50 ms, #665).
+    Tick,
+    /// The process is stopping, or (no host) the script ran out.
+    Stopped,
+}
+
+/// The next raw input event while a modal loop owns the mouse, or Tick
+/// once `timeout_us` went by without one (with a host attached).
+pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Waited {
+    let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
+    match next_raw_input_by(ctx, memory, |_| false, Some(until)) {
+        Some(event) => Waited::Input(event),
+        None if !memory.stopping() && memory.has_host() && crate::win32::clock::uptime_us() >= until => Waited::Tick,
+        None => Waited::Stopped,
+    }
+}
+
+fn right_button_up(gui: &GuiState) -> bool {
+    gui.keys[0x02] & 0x80 == 0
+}
+
+/// How far (each way, SM_CXDRAG and SM_CYDRAG) the pointer goes with a
+/// button held before a press is a drag.
+pub const DRAG_WIDTH: i32 = 4;
+pub const DRAG_HEIGHT: i32 = 4;
+
+/// DragDetect's loop (#742), for `button` (0 left, 1 right) pressed at
+/// screen point `at`: true once the pointer leaves the SM_CXDRAG x
+/// SM_CYDRAG rectangle around it with the button held; false when the
+/// button is let go (or another pressed), Esc is pressed, or the button is
+/// already up. As user32's (and comctl32's list view's own, for the right
+/// button), it takes the mouse input meanwhile: the release and the moves
+/// are never messages. Mouse messages already queued for the thread come
+/// first, as PeekMessage would give them.
+pub fn drag_detect(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: (i32, i32), button: u8) -> bool {
+    let near = |(x, y): (i32, i32)| (at.0 - DRAG_WIDTH..at.0 + DRAG_WIDTH).contains(&x) && (at.1 - DRAG_HEIGHT..at.1 + DRAG_HEIGHT).contains(&y);
+    let (up, downs) = if button == 1 { (WM_RBUTTONUP, [WM_LBUTTONDOWN, WM_MBUTTONDOWN]) } else { (WM_LBUTTONUP, [WM_RBUTTONDOWN, WM_MBUTTONDOWN]) };
+    let thread = memory.current_thread();
+    loop {
+        let queued = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
+            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
+        };
+        let Some((message, point)) = queued else { break };
+        match message {
+            WM_MOUSEMOVE if !near(point) => return true,
+            m if m == up || downs.contains(&m) => return false,
+            _ => {}
+        }
+    }
+    let stop: fn(&GuiState) -> bool = if button == 1 { right_button_up } else { left_button_up };
+    while let Some(event) = next_raw_input_by(ctx, memory, stop, None) {
+        match event {
+            RawInput::Move { x, y } if !near((x, y)) => return true,
+            RawInput::Button { button: b, down, .. } if b == button && !down => return false,
+            RawInput::Button { down: true, .. } => return false,
+            RawInput::Key { vk: 0x1B, down: true, .. } => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// What a loop following the left button held gets next (a list view's
+/// marquee, #764).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// The pointer moved to this screen point.
+    Move(i32, i32),
+    /// The time went by without input (a host is attached): the loop's
+    /// timer (the marquee scrolls held past the list's edge).
+    Tick,
+    /// The button was let go or another pressed, or the process is
+    /// stopping, or (no host) the input ran out.
+    Released,
+}
+
+/// The next event while the left button is held, waiting at most
+/// `timeout_us`, taken as DragDetect's loop takes them: the thread's
+/// mouse messages already queued first, then the raw input; the moves
+/// and the release are never messages.
+pub fn next_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Held {
+    let thread = memory.current_thread();
+    loop {
+        let queued = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let position = gui.queue.iter().position(|m| (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&m.message) && owned_by(gui, m.hwnd, thread));
+            position.and_then(|p| gui.queue.remove(p)).map(|m| (m.message, rtl::client_to_screen(gui, m.hwnd, lo(m.lparam), hi(m.lparam))))
+        };
+        match queued {
+            Some((WM_MOUSEMOVE, (x, y))) => return Held::Move(x, y),
+            Some(_) => return Held::Released,
+            None => break,
+        }
+    }
+    let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
+    loop {
+        match next_raw_input_by(ctx, memory, left_button_up, Some(until)) {
+            Some(RawInput::Move { x, y }) => return Held::Move(x, y),
+            Some(RawInput::Button { .. }) => return Held::Released,
+            Some(_) => {}
+            None if !memory.stopping() && memory.has_host() && !left_button_up(&ctx.shared.borrow().gui) && crate::win32::clock::uptime_us() >= until => return Held::Tick,
+            None => return Held::Released,
+        }
+    }
+}
+
+fn next_raw_input_until(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    stop: fn(&GuiState) -> bool,
+) -> Option<RawInput> {
+    next_raw_input_by(ctx, memory, stop, None)
+}
+
+fn next_raw_input_by(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    stop: fn(&GuiState) -> bool,
+    until_us: Option<u64>,
+) -> Option<RawInput> {
+    loop {
+        if memory.stopping() || stop(&ctx.shared.borrow().gui) {
+            return None;
+        }
+        // (Once the low-level hooks let it go, #801, #803.)
+        crate::win32::llhook::release(ctx, memory);
+        let event = take_input(ctx);
+        if let Some(event) = event {
+            let mut shared = ctx.shared.borrow_mut();
+            match event {
+                RawInput::Move { x, y } => shared.gui.cursor = (x, y),
+                RawInput::Button { x, y, button, down } => {
+                    shared.gui.cursor = (x, y);
+                    let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                    crate::win32::keystate::at_once(&mut shared.gui, vk, down);
+                }
+                // Taken by the modal loop, never a message: both states
+                // follow at once.
+                RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
+                RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
+                // A switch during the loop: the program has it at once.
+                RawInput::Layout { hkl, .. } => {
+                    shared.gui.keyboard_layout = hkl;
+                    shared.gui.shown.set_layout(hkl);
+                }
+            }
+            return Some(event);
+        }
+        // Keep painting while the modal loop runs.
+        flush_paints(ctx, memory);
+        if !memory.has_host() {
+            if feed_script(ctx) {
+                continue;
+            }
+            // Input held for a low-level hook of another thread (#803).
+            if !ctx.shared.borrow().gui.held.is_empty() {
+                crate::win32::user::deliver_sent(ctx, memory);
+                crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
+                continue;
+            }
+            return None;
+        }
+        // A modal loop (a menu, a window being moved) waits for input as
+        // GetMessage does: the thread answers, it is not "Not
+        // responding" (an icon's menu left open, #556).
+        crate::win32::procs::waits(ctx, memory.current_thread());
+        if until_us.is_some_and(|until| crate::win32::clock::uptime_us() >= until) {
+            return None;
+        }
+        memory.pump(true);
+    }
+}
+
+/// The scripted input (`OTW_INPUT`), read on first use.
+pub fn script(gui: &mut GuiState) -> &mut std::collections::VecDeque<String> {
+    gui.script.get_or_insert_with(|| {
+        let text = std::env::var("OTW_INPUT").unwrap_or_default();
+        text.split(';').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+    })
+}
+
+/// A host display is attached, or scripted input is still pending.
+pub fn interactive(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    if memory.has_host() {
+        return true;
+    }
+    // A program its parent lent the script to takes it up when it first
+    // looks for input; a box or a dialog is that (#142: Firefox's stub
+    // installer, whose message loop only peeks and waits alertably, put
+    // up its failure box with the script still lent, waiting in the
+    // kernel objects with nothing in it, and waited for it forever).
+    crate::win32::spawn::reclaim_script(ctx);
+    let shared = ctx.shared.borrow();
+    let pending = match &shared.gui.script {
+        Some(script) => !script.is_empty() || shared.gui.script_wait > 0 || shared.gui.script_until.is_some(),
+        None => std::env::var_os("OTW_INPUT").is_some(),
+    };
+    // Lent to a program this one started, it comes back when that ends.
+    pending || shared.gui.script_lent || !shared.gui.input.is_empty()
+}
+
+/// What a thread that waits for its messages does after a round of the
+/// wait with nothing to do (`idle_round`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleRound {
+    /// Waits on.
+    Wait,
+    /// Idle long enough: WM_QUIT is posted to it, and the wait ends.
+    Quit,
+    /// Idle long enough once more, after it took WM_QUIT twice without
+    /// ending (a Qt window with unsaved changes refuses to close): the
+    /// process ends, as GetMessage's and WaitMessage's idle exit do.
+    End,
+}
+
+/// `OTW_IDLE_EXIT=n`: the headless runner ends a program whose message
+/// loop sat idle `n` rounds (read once per process).
+pub fn idle_limit(gui: &mut GuiState) -> Option<u32> {
+    *gui.idle_limit.get_or_insert_with(|| std::env::var("OTW_IDLE_EXIT").ok().and_then(|v| v.parse::<u32>().ok()))
+}
+
+/// Whether a round of `thread`'s wait counts towards the headless idle
+/// exit (`idle_round`) when nothing came during it: an endless wait for
+/// messages only (no handles: a wait for an object waits for something),
+/// by a thread of a 64-bit program with a window shown, nothing left of
+/// the script, and nothing else of the program running meanwhile (the
+/// caller looks at that). A 64-bit Qt program waits so in
+/// MsgWaitForMultipleObjectsEx once idle, never in GetMessage, and ran on
+/// after the script for good (#412). Programs without a window (Firefox's
+/// background agent, helpers) and 32-bit ones, whose script is not fed
+/// in that wait either, are not ended there.
+pub fn idle_wait_counts(ctx: &ApiContext, memory: &dyn GuestMemory, thread: u32, endless: bool, handles: usize) -> bool {
+    if !endless || handles != 0 || memory.has_host() || memory.is_worker() {
+        return false;
+    }
+    {
+        let shared = ctx.shared.borrow();
+        if !shared.x64 || shared.helper || shared.gui.script_lent {
+            return false;
+        }
+    }
+    if interactive(ctx, memory) {
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 0;
+        return false;
+    }
+    let shared = ctx.shared.borrow();
+    shows_window(&shared.gui, thread)
+}
+
+/// Whether `thread` has a top-level window shown.
+fn shows_window(gui: &GuiState, thread: u32) -> bool {
+    gui.windows.iter().any(|w| w.thread == thread && w.parent == 0 && w.visible)
+}
+
+/// One more idle round of `thread`'s wait for its messages (`limit`:
+/// `idle_limit`). The rounds add up across waits until input comes
+/// (`take_input`): the program's own timers end each wait now and then
+/// (NotepadNext's caret, every 500 ms) without it doing anything for
+/// anyone (#412).
+pub fn idle_round(gui: &mut GuiState, thread: u32, limit: Option<u32>) -> IdleRound {
+    let Some(limit) = limit else {
+        return IdleRound::Wait;
+    };
+    gui.wait_idle_rounds += 1;
+    if gui.wait_idle_rounds < limit {
+        return IdleRound::Wait;
+    }
+    gui.wait_idle_rounds = 0;
+    gui.idle_exits += 1;
+    if gui.idle_exits >= 3 {
+        return IdleRound::End;
+    }
+    // As PostQuitMessage(0) from the thread itself.
+    gui.quit = true;
+    gui.quit_thread = thread;
+    gui.quit_code = 0;
+    IdleRound::Quit
+}
+
+/// Deliver all pending WM_PAINT messages synchronously.
+pub fn flush_paints(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    for _ in 0..64 {
+        let target = next_paint(&mut ctx.shared.borrow_mut(), 0, memory.current_thread());
+        let Some(target) = target else {
+            break;
+        };
+        dispatch_message(
+            ctx,
+            memory,
+            GuestMessage {
+                hwnd: target,
+                message: WM_PAINT,
+                wparam: 0,
+                lparam: 0,
+            },
+        );
+    }
+}

@@ -1,0 +1,493 @@
+//! Input routing: raw input made into messages for the windows it is for.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Input routing ────────────────────────────────────────────────────────
+
+/// The MK_ flags of a mouse message made now (the keyboard's state as
+/// the button or move happened).
+pub fn key_flags(gui: &GuiState) -> u32 {
+    let keys = &gui.async_keys;
+    let mut flags = 0;
+    if keys[0x01] & 0x80 != 0 {
+        flags |= 0x1;
+    }
+    if keys[0x02] & 0x80 != 0 {
+        flags |= 0x2;
+    }
+    if keys[0x10] & 0x80 != 0 {
+        flags |= 0x4;
+    }
+    if keys[0x11] & 0x80 != 0 {
+        flags |= 0x8;
+    }
+    if keys[0x04] & 0x80 != 0 {
+        flags |= 0x10;
+    }
+    flags
+}
+
+/// The enabled top-level window that should receive input instead of a
+/// window disabled by a modal dialog.
+fn modal_popup_for(gui: &GuiState, top: u32) -> Option<u32> {
+    gui.windows
+        .iter()
+        .rev()
+        .find(|w| w.owner == top && w.visible && w.style & WS_CHILD == 0 && !w.disabled)
+        .map(|w| w.hwnd)
+}
+
+/// GetKeyState's answer for a key whose state byte is `state`: the SHORT
+/// 0xFF80 when it is down (the byte's 0x80 sign-extended, as Windows
+/// gives it), with bit 0 when it is toggled on. Programs test either bit:
+/// Qt's key mapper asks `GetKeyState(VK_LCONTROL) & 0x80`, and with only
+/// 0x8000 set it saw no Ctrl, Alt or Shift held at all (#34): Ctrl+S
+/// typed an S and Alt+F4 never reached DefWindowProc.
+pub(super) fn key_state_value(state: u8) -> u32 {
+    (if state & 0x80 != 0 { 0xFFFF_FF80 } else { 0 }) | (state & 1) as u32
+}
+
+/// A key message's lParam for `vk` pressed once: repeat count 1, the
+/// key's scan code in bits 16-23 (programs such as Qt's look their key
+/// map up by it) and bit 24 for the keys of the extended set (the
+/// separate arrow and editing keys, keypad /, the logo keys). Alt, release
+/// and previous-state bits are the caller's.
+pub fn key_lparam(vk: u32) -> u32 {
+    // (The left and right Shift, Ctrl and Alt: each side's key, #830.)
+    let scan = match vk {
+        0xA0 => 0x2A,
+        0xA1 => 0x36,
+        0xA2 | 0xA3 => 0x1D,
+        0xA4 | 0xA5 => 0x38,
+        // (The logo and menu keys: E0 5B, E0 5C, E0 5D.)
+        0x5B..=0x5D => vk,
+        _ => crate::win32::xp_user::scan_of(vk) & 0xFF,
+    };
+    let extended = matches!(vk, 0x21..=0x28 | 0x2C | 0x2D | 0x2E | 0x5B..=0x5D | 0x6F | 0x90 | 0xA3 | 0xA5);
+    1 | scan << 16 | u32::from(extended) << 24
+}
+
+/// Convert one raw input event into a queued message. Returns `true` when a
+/// message was produced.
+pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
+    match event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => {
+            ctx.shared.borrow_mut().gui.cursor = (x, y);
+            let (button, down) = match event {
+                RawInput::Button { button, down, .. } => (Some(button), down),
+                _ => (None, false),
+            };
+            if let Some(button) = button {
+                let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                crate::win32::keystate::at_once(&mut ctx.shared.borrow_mut().gui, vk, down);
+            }
+            let capture = ctx.shared.borrow().gui.capture;
+            let captured = capture != 0 && is_window(ctx, capture);
+            let (target, hit) = if captured {
+                (capture, HTCLIENT)
+            } else {
+                let top = top_level_at(&ctx.shared.borrow().gui, x, y);
+                let Some(top) = top else {
+                    // Over none of its windows (#699).
+                    pointer_gone(&mut ctx.shared.borrow_mut().gui);
+                    return false;
+                };
+                let disabled = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(top)
+                    .map(|w| w.disabled)
+                    .unwrap_or(false);
+                if disabled {
+                    // Over a window a modal dialog disabled: the arrow (as
+                    // DefWindowProc gives for HTERROR).
+                    ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
+                    if button.is_some() && down {
+                        let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
+                        if let Some(popup) = popup {
+                            activate(ctx, memory, popup, 2);
+                        }
+                    }
+                    return false;
+                }
+                let mut target = child_at(&ctx.shared.borrow().gui, top, x, y);
+                let mut hit;
+                loop {
+                    let disabled = ctx
+                        .shared
+                        .borrow()
+                        .gui
+                        .window(target)
+                        .map(|w| w.disabled)
+                        .unwrap_or(false);
+                    if disabled {
+                        return false;
+                    }
+                    hit = send(ctx, memory, target, WM_NCHITTEST, 0, make_long(x, y)) as i32;
+                    if hit == HTTRANSPARENT {
+                        let parent = ctx
+                            .shared
+                            .borrow()
+                            .gui
+                            .window(target)
+                            .filter(|w| w.style & WS_CHILD != 0)
+                            .map(|w| w.parent)
+                            .unwrap_or(0);
+                        if parent == 0 {
+                            return false;
+                        }
+                        target = parent;
+                        continue;
+                    }
+                    break;
+                }
+                (target, hit)
+            };
+            let msg_base = match (button, down) {
+                (None, _) => 0,
+                (Some(0), true) => 1,
+                (Some(0), false) => 2,
+                (Some(1), true) => 4,
+                (Some(1), false) => 5,
+                (Some(_), true) => 7,
+                (Some(_), false) => 8,
+            };
+            if down && button.is_some() {
+                // Mouse activation.
+                let top = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .top_level_for(target)
+                    .unwrap_or(target);
+                let active = ctx.shared.borrow().gui.active_hwnd;
+                let is_menu = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(top)
+                    .map(|w| w.class == "#32768")
+                    .unwrap_or(false);
+                // A press on a child tells its parent first, and the
+                // parent's parent, up to the top-level window
+                // (WM_PARENTNOTIFY with the button's message and the
+                // pointer's place in that window): before
+                // WM_MOUSEACTIVATE. #882, run 50393678413.
+                let mut at = target;
+                loop {
+                    let up = {
+                        let shared = ctx.shared.borrow();
+                        shared.gui.window(at).filter(|w| w.style & WS_CHILD != 0 && w.ex_style & WS_EX_NOPARENTNOTIFY == 0 && w.parent != 0).map(|w| (w.parent, rtl::screen_to_client(&shared.gui, w.parent, x, y)))
+                    };
+                    let Some((parent, (px, py))) = up else { break };
+                    send(ctx, memory, parent, WM_PARENTNOTIFY, WM_MOUSEMOVE + msg_base, make_long(px, py));
+                    at = parent;
+                }
+                // (WM_MOUSEACTIVATE for a press on a child window, in the
+                // active window too: #882, run 50393678413. A press on
+                // the active top-level window itself asks nothing: #895,
+                // run 50468784227.)
+                if !is_menu && (top != active || target != top) {
+                    let result = send(
+                        ctx,
+                        memory,
+                        target,
+                        WM_MOUSEACTIVATE,
+                        top,
+                        make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
+                    );
+                    if top != active && result != 3 && result != 4 {
+                        activate(ctx, memory, top, 2);
+                    }
+                    if result == 4 || result == 2 {
+                        return false;
+                    }
+                }
+            }
+            // While a window has the mouse captured, the cursor is left as
+            // it is (Windows sends no WM_SETCURSOR then).
+            if !captured {
+                let _ = send(
+                    ctx,
+                    memory,
+                    target,
+                    WM_SETCURSOR,
+                    target,
+                    make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
+                );
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            pointer_moved(&mut shared.gui, target, hit, x, y, now);
+            let flags = key_flags(&shared.gui);
+            if button.is_some() && std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] button {:?} {} at {x},{y} -> {target:#x} {class:?} hit {hit} (captured {captured}, flags {flags:#x}, thread {})", button, if down { "down" } else { "up" }, memory.current_thread());
+            }
+            let mut message = if hit == HTCLIENT {
+                // (A mirrored window's x from its right edge, #811.)
+                let (cx, cy) = rtl::screen_to_client(&shared.gui, target, x, y);
+                GuestMessage {
+                    hwnd: target,
+                    message: WM_MOUSEMOVE + msg_base,
+                    wparam: flags,
+                    lparam: make_long(cx, cy),
+                }
+            } else {
+                GuestMessage {
+                    hwnd: target,
+                    message: WM_NCMOUSEMOVE + msg_base,
+                    wparam: hit as u32,
+                    lparam: make_long(x, y),
+                }
+            };
+            if down && button.is_some() {
+                let now = shared.ticks();
+                let (last_hwnd, last_msg, lx, ly, time) = shared.gui.last_click;
+                let class_dbl = {
+                    let class = shared
+                        .gui
+                        .window(target)
+                        .map(|w| w.class.clone())
+                        .unwrap_or_default();
+                    shared
+                        .gui
+                        .classes
+                        .iter()
+                        .find(|c| c.name.eq_ignore_ascii_case(&class))
+                        .map(|c| c.style & 0x8 != 0)
+                        .unwrap_or(false)
+                };
+                let double = last_hwnd == target
+                    && last_msg == message.message
+                    && (x - lx).abs() <= 4
+                    && (y - ly).abs() <= 4
+                    && now.saturating_sub(time) <= 500;
+                if double && (class_dbl || hit != HTCLIENT) {
+                    message.message += 2;
+                    shared.gui.last_click = (0, 0, 0, 0, 0);
+                } else {
+                    shared.gui.last_click = (target, message.message, x, y, now);
+                }
+            }
+            if message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE {
+                // Coalesce consecutive moves to the same window.
+                if let Some(last) = shared.gui.queue.back_mut() {
+                    if last.hwnd == message.hwnd && last.message == message.message {
+                        *last = message;
+                        return true;
+                    }
+                }
+            }
+            shared.gui.message_pos = (x, y);
+            shared.gui.queue.push_back(message);
+            true
+        }
+        RawInput::Wheel { x, y, delta, horizontal } => {
+            // To the window under the pointer (Windows' "scroll inactive
+            // windows when I hover over them"), whichever window has the
+            // mouse captured (#998: Windows Server 2022 and 2025,
+            // user940.c `994`, run 50504955567: SetCapture(A), the wheel
+            // over B is B's; a dropped combo list's capture, over the
+            // field the combo's, over the dialog the dialog's); over no
+            // window of the program, none. DefWindowProc passes it up to
+            // the parents.
+            let mut shared = ctx.shared.borrow_mut();
+            let capture = shared.gui.capture;
+            let Some(top) = top_level_at(&shared.gui, x, y) else {
+                return false;
+            };
+            let target = child_at(&shared.gui, top, x, y);
+            if shared.gui.window(target).is_none_or(|w| w.disabled) {
+                return false;
+            }
+            let flags = key_flags(&shared.gui);
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] wheel {delta} at {x},{y} -> {target:#x} {class:?} (capture {capture:#x}, focus {:#x}, thread {})", shared.gui.focus_hwnd, memory.current_thread());
+            }
+            shared.gui.message_pos = (x, y);
+            shared.gui.queue.push_back(GuestMessage {
+                hwnd: target,
+                message: if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL },
+                wparam: (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16 | flags,
+                lparam: make_long(x, y),
+            });
+            true
+        }
+        // The user switched the layout: a request for the window with the
+        // keyboard, in order with the keys (DefWindowProc takes it,
+        // `kbdapi`). Without a window, the program just has it.
+        RawInput::Layout { hkl, flags, from } => {
+            let mut shared = ctx.shared.borrow_mut();
+            let target = if shared.gui.focus_hwnd != 0 { shared.gui.focus_hwnd } else { shared.gui.active_hwnd };
+            if target == 0 || shared.gui.window(target).is_none() {
+                shared.gui.keyboard_layout = hkl;
+                shared.gui.shown.set_layout(hkl);
+                return false;
+            }
+            // Until it answers, it types in the one it had (#692): one
+            // that refuses keeps it, though the system's moved on.
+            if shared.gui.keyboard_layout == 0 {
+                shared.gui.keyboard_layout = if from != 0 { from } else { crate::win32::kbdlayout::current() };
+            }
+            shared.gui.queue.push_back(GuestMessage { hwnd: target, message: crate::win32::kbdapi::WM_INPUTLANGCHANGEREQUEST, wparam: flags, lparam: hkl });
+            true
+        }
+        RawInput::Key { vk, down, ch, origin, given } => {
+            let mut shared = ctx.shared.borrow_mut();
+            // The program's layout: the key's scan code is where it has
+            // the key (#694), and a key the desktop typed ahead in another
+            // one (a switch the program refused, #702) is its again.
+            let hkl = match shared.gui.keyboard_layout {
+                0 => crate::win32::kbdlayout::current(),
+                hkl => hkl,
+            };
+            // A dead key there leaves its accent for the next key, which
+            // takes it even when the desktop types in the program's layout
+            // again by then (#715).
+            let (vk, chars, dead) = match origin {
+                Some(origin) if origin.hkl != hkl || shared.gui.retyped_dead != 0 => {
+                    let mut pending = shared.gui.retyped_dead;
+                    let typed = crate::win32::kbdapi::retype(hkl, origin, vk, down, ch, &mut pending);
+                    shared.gui.retyped_dead = pending;
+                    // The desktop's accent of a dead key typed again here.
+                    let Some(typed) = typed else { return false };
+                    (typed.vk, typed.chars, typed.dead)
+                }
+                _ => (vk, ch.into_iter().collect(), None),
+            };
+            // The keyboard's state now; GetKeyState's follows when the
+            // program takes the message (`keystate`). A left or right
+            // Shift, Ctrl or Alt is VK_SHIFT, VK_CONTROL or VK_MENU in its
+            // message, its side in the lParam (#830).
+            let key = vk & 0xFF;
+            crate::win32::keystate::routed(&mut shared.gui, key, down);
+            let vk = crate::win32::keystate::generic(key);
+            let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
+            let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;
+            let target = if shared.gui.focus_hwnd != 0 {
+                shared.gui.focus_hwnd
+            } else {
+                shared.gui.active_hwnd
+            };
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] key {vk:#x} {} -> {target:#x} {class:?} (thread {})", if down { "down" } else { "up" }, memory.current_thread());
+            }
+            if target == 0 {
+                return false;
+            }
+            let sys = (alt && !ctrl) || vk == 0x79 || (vk == 0x12);
+            if down && vk != 0x12 && vk != 0x79 {
+                shared.gui.alt_alone = false;
+            }
+            if down && vk == 0x12 && shared.gui.keys[0x12] & 0x80 != 0 && !shared.gui.alt_alone {
+                // First Alt press: armed by DefWindowProc on WM_SYSKEYDOWN.
+            }
+            let message = match (down, sys) {
+                (true, false) => WM_KEYDOWN,
+                (false, false) => WM_KEYUP,
+                (true, true) => WM_SYSKEYDOWN,
+                (false, true) => WM_SYSKEYUP,
+            };
+            // (A key a program typed: the scan code and extended flag it
+            // gave, #848.)
+            let mut lparam = crate::win32::kbdapi::key_lparam_given(hkl, key, given);
+            if alt {
+                lparam |= 1 << 29;
+            }
+            if !down {
+                // (Virtual key 0 has no state: its release tells of no
+                // key that was down, as Windows has it.)
+                lparam |= if vk == 0 { 0x8000_0000 } else { 0xC000_0000 };
+            }
+            let message = GuestMessage { hwnd: target, message, wparam: vk, lparam };
+            shared.gui.queue.push_back(message);
+            // What the message does not say waits with it. A key a
+            // program typed: GetKeyState's left or right Shift, Ctrl or
+            // Alt goes by the flag, which the lParam need not tell. A
+            // key-down: which key press it is; its characters wait under
+            // it, told from the next key's by it whatever scan code both
+            // have (none, as programs often type them).
+            let side = given.and_then(|(_, extended)| crate::win32::keystate::given_side(key, extended));
+            if down {
+                shared.gui.key_presses = shared.gui.key_presses.wrapping_add(1).max(1);
+            }
+            let key = if down { shared.gui.key_presses } else { 0 };
+            crate::win32::keystate::queued(&mut shared.gui, &message, side, key);
+            if down {
+                let char_message = if sys { WM_SYSCHAR } else { WM_CHAR };
+                for ch in chars {
+                    let msg = GuestMessage { hwnd: target, message: char_message, wparam: ch, lparam };
+                    shared.gui.pending_chars.push_back(crate::win32::PendingChar { msg, key });
+                }
+                // A dead key: WM_DEADCHAR (WM_SYSDEADCHAR) with its accent.
+                if let Some(accent) = dead {
+                    let msg = GuestMessage { hwnd: target, message: if sys { WM_SYSDEADCHAR } else { WM_DEADCHAR }, wparam: accent, lparam };
+                    shared.gui.pending_chars.push_back(crate::win32::PendingChar { msg, key });
+                }
+            }
+            true
+        }
+    }
+}
+
+/// Drop the characters a key typed into `hwnd` left for TranslateMessage
+/// (its scan code in `lparam`): the key's message was refused by a
+/// WH_KEYBOARD hook (#801).
+pub fn drop_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: u32) {
+    // (The key-down taken from the input: that key press's.)
+    if let Some(press) = crate::win32::keystate::translated(gui, hwnd, Some(lparam)) {
+        gui.pending_chars.retain(|m| m.key != press);
+        return;
+    }
+    let same = |m: &crate::win32::PendingChar| m.hwnd == hwnd && m.lparam & 0x00FF_0000 == lparam & 0x00FF_0000;
+    if let Some(position) = gui.pending_chars.iter().position(same) {
+        // (That key press's: not the next key's with the same scan code.)
+        let key = gui.pending_chars[position].key;
+        while gui.pending_chars.get(position).is_some_and(|m| m.key == key && same(m)) {
+            gui.pending_chars.remove(position);
+        }
+    }
+}
+
+/// TranslateMessage's work for a key message of `hwnd` (with `lparam`, its
+/// scan code; None: any key of the window's): the characters the key
+/// typed, next in the queue: one, or a dead key's accent and the
+/// character that did not go with it (#715). Whether there were any.
+pub fn post_key_chars(gui: &mut crate::win32::GuiState, hwnd: u32, lparam: Option<u32>) -> bool {
+    // The key-down the program took from the input: the characters of
+    // that key press, whichever others wait (an earlier key's that were
+    // never asked for; the next key's, with the same scan code or none).
+    if let Some(press) = crate::win32::keystate::translated(gui, hwnd, lparam) {
+        let chars: Vec<GuestMessage> = gui.pending_chars.iter().filter(|m| m.key == press).map(|m| m.msg).collect();
+        gui.pending_chars.retain(|m| m.key != press);
+        for &message in chars.iter().rev() {
+            gui.posted.push_front(message);
+        }
+        return !chars.is_empty();
+    }
+    let same = |m: &crate::win32::PendingChar, lparam: Option<u32>| m.hwnd == hwnd && lparam.is_none_or(|l| m.lparam & 0x00FF_0000 == l & 0x00FF_0000);
+    let Some(position) = gui.pending_chars.iter().position(|m| same(m, lparam)) else {
+        return false;
+    };
+    let first = gui.pending_chars.remove(position).expect("found");
+    let mut chars = vec![first];
+    // The key's others: right behind it, from the same key press (the
+    // next key's are its own, though a program's SendInput gave both the
+    // same scan code, or none, #848).
+    while gui.pending_chars.get(position).is_some_and(|m| m.key == first.key && same(m, Some(first.lparam))) {
+        chars.push(gui.pending_chars.remove(position).expect("found"));
+    }
+    for message in chars.into_iter().rev() {
+        gui.posted.push_front(message.msg);
+    }
+    true
+}
