@@ -13,7 +13,9 @@ command line:
   with 7.
 - `r` starts `C:\\OTW\\SPAWN.EXE w` and exits at once (0; 1 when it could not
   start it): the program it started runs on.
-- `w` sleeps 3 seconds and exits with 0.
+- `w` sleeps a second, writes "the waiter ends" to its standard output
+  and exits with 0 (a test sees by that line whether a run waited for
+  it: it slept 3 seconds and tests timed the runs, #937).
 - `s` spins for good, calling GetTickCount again and again (with the
   bare-metal kernel's OTW_TEST_SPIN=GetTickCount, the first call itself
   loops for good inside OTW's code: #572).
@@ -107,6 +109,7 @@ EVENT_LINE = 0x1280     # `u`'s child
 SLEEPER_LINE = 0x12A0   # `v`'s
 CHILD_PTR = 0x12C0      # the command line `u` or `v` starts
 EVENT_NAME = 0x12D0     # `f`'s event
+WAITER_TEXT = 0x12F0    # what `w` writes as it ends
 IMPORTS = 0x1400
 
 FUNCTIONS = [
@@ -117,6 +120,7 @@ FUNCTIONS = [
 ]
 TEXT = b"hello from the child\r\n"
 LAST = b"the last thread\r\n"
+WAITER = b"the waiter ends\r\n"
 
 
 def va(offset: int) -> int:
@@ -281,14 +285,21 @@ def build_code() -> bytes:
     c.emit(b"\x50")                                 # push eax
     c.emit(b"\xff\x15" + u32(iat("ExitProcess")))
 
-    # A program that takes its time: 60 sleeps of 50 ms (a program alone
-    # sleeps no longer than that at once).
+    # A program that takes its time: 20 sleeps of 50 ms (a program alone
+    # sleeps no longer than that at once), then a line as it ends.
     c.label("waiter")
-    c.emit(b"\xbb" + u32(60))                       # mov ebx, 60
+    c.emit(b"\xbb" + u32(20))                       # mov ebx, 20
     c.label("sleep")
     c.call("Sleep", 50)
     c.emit(b"\x4b")                                 # dec ebx
     c.jump(b"\x0f\x85", "sleep")                    # jne sleep
+    c.call("GetStdHandle", 0xFFFFFFF5)
+    c.emit(b"\x6a\x00")                             # push 0
+    c.push(va(READ))
+    c.push(len(WAITER))
+    c.push(va(WAITER_TEXT))
+    c.emit(b"\x50")                                 # push eax (the handle)
+    c.emit(b"\xff\x15" + u32(iat("WriteFile")))
     c.call("ExitProcess", 0)
 
     # A program that never ends of itself (#572).
@@ -503,7 +514,7 @@ def build_section() -> bytes:
     code = build_code()
     assert len(code) <= CHILD_LINE, len(code)
     s[CODE:CODE + len(code)] = code
-    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0"), (QUITTER_LINE, b"C:\\OTW\\SPAWN.EXE q\0"), (LAST_TEXT, LAST), (EVENT_LINE, b"C:\\OTW\\SPAWN.EXE f\0"), (SLEEPER_LINE, b"C:\\OTW\\SPAWN.EXE g\0"), (EVENT_NAME, b"otw-770-nobody-sets\0")]:
+    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0"), (QUITTER_LINE, b"C:\\OTW\\SPAWN.EXE q\0"), (LAST_TEXT, LAST), (EVENT_LINE, b"C:\\OTW\\SPAWN.EXE f\0"), (SLEEPER_LINE, b"C:\\OTW\\SPAWN.EXE g\0"), (EVENT_NAME, b"otw-770-nobody-sets\0"), (WAITER_TEXT, WAITER)]:
         s[offset:offset + len(text)] = text
     s[SECURITY:SECURITY + 12] = struct.pack("<III", 12, 0, 1)
     s[STARTUP:STARTUP + 4] = u32(68)

@@ -68,9 +68,11 @@ fn run(exe: &str, bytes: &[u8], args: &str) {
     assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
 }
 
-/// The six runs side by side, each on its own drive: a "flip" run listens
-/// for 6 s after its switch at 1.5 s, and one after another the two of
-/// them were 15 of the test's 15.4 s (#937).
+/// The six runs side by side, each on its own drive: one after another
+/// the two "flip" runs were 15 of the test's 15.4 s (#937). A "flip" run
+/// switches as soon as it listens and listens until it has been told of
+/// the change both ways and 1.5 s more have passed (6 s at most), not for
+/// a fixed 7.5 s.
 #[test]
 fn programs_read_connectivity_and_cost_and_hear_of_a_change() {
     let failed: Vec<String> = std::thread::scope(|scope| {

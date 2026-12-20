@@ -15,12 +15,17 @@
  *   hint: level=3 cost=1 over=0 roaming=0           (GetNetworkConnectivityHint)
  *   alive: 1 flags=1                                (IsNetworkAlive)
  *   wininet: 1 flags=2                              (InternetGetConnectedState)
- * and with SECONDS, listens that long and prints each change:
+ * and with SECONDS, listens that long (at most) and prints each change:
  *   event: connectivity=0x...                       (INetworkListManagerEvents)
  *   event: cost=...                                 (INetworkCostManagerEvents)
  *   event: hint level=... cost=...                  (NotifyNetworkConnectivityHintChange)
  *   event: addresses                                (NotifyAddrChange)
- * then "done". Exits with 0 when every call worked.
+ * then "done". With "flip" it stops listening early, once it has been
+ * told of the new cost both ways (online; offline nothing changes) and
+ * 1.5 s more have passed with nothing new: the network thread looks once
+ * a second, so a second telling would have come by then (#937: the
+ * test's runs listened their whole 6 s).
+ * Exits with 0 when every call worked.
  *
  * Built by scripts/build-netstat-guest.sh with llvm-mingw's clang,
  * without a C library; the few NLM declarations it needs are its own. */
@@ -133,7 +138,11 @@ static HRESULT WINAPI connectivity_changed(Sink *self, DWORD connectivity) {
     print("\n");
     return S_OK;
 }
+/* How many times each sink was told (the network thread counts up). */
+static volatile LONG costs_told, hints_told;
+
 static HRESULT WINAPI cost_changed(Sink *self, DWORD cost, void *destination) {
+    InterlockedIncrement(&costs_told);
     print("event: cost=");
     print_number(cost);
     print(destination ? " (a destination)\n" : "\n");
@@ -159,6 +168,7 @@ static void print_hint(HINT h) {
 }
 
 static void WINAPI hint_changed(void *context, HINT hint) {
+    InterlockedIncrement(&hints_told);
     print(context == (void *)0x1234 ? "event: hint " : "event: hint (wrong context) ");
     print_hint(hint);
 }
@@ -173,16 +183,19 @@ static const WCHAR *has_word(const WCHAR *line, const WCHAR *word) {
 }
 
 /* In the registry's 64-bit view, which a 32-bit program asks for:
- * NetworkList is not shared between the views. */
+ * NetworkList is not shared between the views. The line is printed in
+ * one write and before the value is set: once it is, the network thread
+ * may print, and a line written in parts while it does comes out mixed
+ * with its ("set: media cost event: cost=22", #937). */
 static void media_cost(DWORD cost) {
     HKEY key;
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\DefaultMediaCost", 0, NULL, 0,
                         KEY_SET_VALUE | KEY_WOW64_64KEY, NULL, &key, NULL) == ERROR_SUCCESS) {
+        char line[] = "set: media cost 0\n";
+        line[16] = (char)('0' + cost % 10);
+        say(line, sizeof line - 1);
         RegSetValueExW(key, L"Ethernet", 0, REG_DWORD, (const BYTE *)&cost, sizeof cost);
         RegCloseKey(key);
-        print("set: media cost ");
-        print_number(cost);
-        print("\n");
     } else {
         print("set: error\n");
     }
@@ -314,13 +327,20 @@ void start(void) {
         overlapped.hEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
         failed |= NotifyAddrChange(&handle, &overlapped) != ERROR_IO_PENDING;
         print("listening\n");
-        if (flip) {
-            Sleep(1500);
-            media_cost(2);
-        }
+        if (flip) media_cost(2);
         DWORD until = GetTickCount() + seconds * 1000;
+        /* With "flip": since when all it waits for has come (offline,
+         * nothing will: at once). */
+        DWORD quiet_since = 0;
+        int quiet = flip && !internet;
+        if (quiet) quiet_since = GetTickCount();
         while ((LONG)(until - GetTickCount()) > 0) {
-            if (WaitForSingleObject(overlapped.hEvent, 500) == WAIT_OBJECT_0) {
+            if (flip && !quiet && costs_told && hints_told) {
+                quiet = 1;
+                quiet_since = GetTickCount();
+            }
+            if (quiet && GetTickCount() - quiet_since >= 1500) break;
+            if (WaitForSingleObject(overlapped.hEvent, 100) == WAIT_OBJECT_0) {
                 print("event: addresses\n");
                 NotifyAddrChange(&handle, &overlapped);
             }

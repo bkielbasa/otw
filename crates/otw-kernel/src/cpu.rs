@@ -5681,11 +5681,11 @@ mod tests {
         }
         let mut uc = two_blocks(None);
         let handle = uc.get_handle() as usize;
-        let done = Arc::new(AtomicBool::new(false));
-        let finished = done.clone();
+        // (The rescuer waits for the test's end, not 2 s more after it:
+        // its sleep was 2 s of the test's time, #937.)
+        let (done, finished) = std::sync::mpsc::channel::<()>();
         let rescuer = std::thread::spawn(move || {
-            while !finished.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_secs(2));
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = finished.recv_timeout(Duration::from_secs(2)) {
                 // SAFETY: the engine lives until the thread is joined.
                 unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
             }
@@ -5707,7 +5707,7 @@ mod tests {
             pc = assert_stopped_at_a_block_start(&uc);
             assert_ne!(pc, LOOP_END);
         }
-        done.store(true, Ordering::Relaxed);
+        drop(done);
         rescuer.join().unwrap();
         assert!(uc.reg_read(Reg::EAX).unwrap() > 1000, "the loop did not go on");
     }

@@ -66,29 +66,25 @@ fn programs_started_run_alongside_the_one_that_started_them() {
     // it; the child exits with 7.
     assert_eq!(run("C:\\OTW\\SPAWN.EXE", Leftovers::Stop), 7 * 1000 + 22);
 
-    // #762: a program that starts one (which takes 3 seconds) and exits
+    // #762: a program that starts one (which takes a second) and exits
     // ends at once (an installer's "Run <program>" on its Finish page).
     // By default the run ends with it and stops what it left, as a job
     // object would: the next run starts with nothing of this one running.
+    // (What became of the child says whether the run waited for it, not
+    // how long the run took, #937.)
     let before = last_pid();
-    let started = Instant::now();
     assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Stop), 0, "CreateProcess succeeded");
-    assert!(started.elapsed().as_secs_f32() < 2.5, "the run waited for the child ({:?})", started.elapsed());
-    assert_eq!(started_after(before), [(Some(1), true)], "the child was stopped, with exit code 1");
+    assert_eq!(started_after(before), [(Some(1), true)], "the child was stopped, with exit code 1: the run did not wait for it");
 
     // Asked to, the run waits for it to end on its own instead.
     let before = last_pid();
-    let started = Instant::now();
     assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Wait), 0);
-    assert!(started.elapsed().as_secs_f32() >= 3.0, "the run did not wait for its child ({:?})", started.elapsed());
-    assert_eq!(started_after(before), [(Some(0), false)], "the child ended on its own");
+    assert_eq!(started_after(before), [(Some(0), false)], "the child ended on its own before the run did");
 
     // Or leaves it running, as on Windows: the caller decides.
     let before = last_pid();
-    let started = Instant::now();
     assert_eq!(run("C:\\OTW\\SPAWN.EXE r", Leftovers::Leave), 0);
-    assert!(started.elapsed().as_secs_f32() < 2.5, "the parent did not wait for its child");
-    assert_eq!(started_after(before), [(None, false)], "the child still runs");
+    assert_eq!(started_after(before), [(None, false)], "the child still runs: the parent did not wait for it");
 }
 
 /// This test process's threads and resident memory (KiB), from /proc.
@@ -137,9 +133,12 @@ fn a_program_ended_while_it_waits_lets_its_thread_and_vm_go() {
     }
 }
 
+/// What `SPAWN.EXE w` writes as it ends.
+const WAITER_ENDS: &str = "the waiter ends";
+
 /// `otw-vm --run C:\OTW\SPAWN.EXE r` with `input` as OTW_INPUT and the
-/// runner's `options`: how long the run took and what it printed.
-fn headless(tag: &str, input: Option<&str>, options: &[&str]) -> (std::time::Duration, String) {
+/// runner's `options`: what it printed.
+fn headless(tag: &str, input: Option<&str>, options: &[&str]) -> String {
     // A drive of its own, inside the process's (removed with it as the
     // process exits, whether or not this test passes).
     let drive = drive::own("spawn-vm").join(format!("headless-{tag}"));
@@ -158,36 +157,35 @@ fn headless(tag: &str, input: Option<&str>, options: &[&str]) -> (std::time::Dur
         Some(input) => command.env("OTW_INPUT", input),
         None => command.env_remove("OTW_INPUT"),
     };
-    let started = Instant::now();
     let output = command.output().expect("otw-vm runs");
-    let elapsed = started.elapsed();
     let _ = fs::remove_dir_all(&drive);
     assert!(output.status.success(), "otw-vm failed: {}", String::from_utf8_lossy(&output.stderr));
-    (elapsed, String::from_utf8_lossy(&output.stdout).into_owned())
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 #[test]
 fn the_headless_runner_waits_for_the_program_its_first_one_lent_the_input() {
-    // #87: SPAWN.EXE `r` starts `SPAWN.EXE w` (3 seconds) and exits at
-    // once. With scripted input left, the program it started holds it: the
-    // run ends only after that one does, with the first program's status.
-    // (`--first-only`: the runner as it was before #238.)
-    let (elapsed, stdout) = headless("input", Some("t 30"), &["--first-only"]);
-    assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program holding the input");
+    // #87: SPAWN.EXE `r` starts `SPAWN.EXE w` (a second, then a line) and
+    // exits at once. With scripted input left, the program it started
+    // holds it: the run ends only after that one does, with the first
+    // program's status. (`--first-only`: the runner as it was before #238.)
+    let stdout = headless("input", Some("t 30"), &["--first-only"]);
+    assert!(stdout.contains(WAITER_ENDS), "the run ended before the program holding the input:\n{stdout}");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
     // Without input to play, it ends with its first program.
-    let (elapsed, stdout) = headless("none", None, &["--first-only"]);
-    assert!(elapsed.as_secs_f32() < 2.5, "the run waited ({elapsed:?}) with no input lent");
+    let stdout = headless("none", None, &["--first-only"]);
+    assert!(!stdout.contains(WAITER_ENDS), "the run waited with no input lent:\n{stdout}");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
 }
 
 #[test]
 fn the_headless_runner_waits_for_every_program_its_first_one_started() {
-    // #238: SPAWN.EXE `r` starts `SPAWN.EXE w` (3 seconds) and exits at
-    // once, a launcher handing off to the real program: the run lasts
-    // until that one ends, input or not, with the first program's status.
-    let (elapsed, stdout) = headless("tree", None, &[]);
-    assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program the first one started");
+    // #238: SPAWN.EXE `r` starts `SPAWN.EXE w` (a second, then a line)
+    // and exits at once, a launcher handing off to the real program: the
+    // run lasts until that one ends, input or not, with the first
+    // program's status.
+    let stdout = headless("tree", None, &[]);
+    assert!(stdout.contains(WAITER_ENDS), "the run ended before the program the first one started:\n{stdout}");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
 }
 
