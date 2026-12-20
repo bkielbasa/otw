@@ -1,0 +1,1256 @@
+//! The menu loop: the bar and the popups open under it, the selection by mouse and keys, and TrackPopupMenu.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+pub(super) struct OpenPopup {
+    pub(super) menu: u32,
+    pub(super) hwnd: u32,
+    pub(super) origin: (i32, i32),
+    pub(super) layout: PopupLayout,
+    pub(super) hot: i32,
+}
+
+/// `Tracker::bar_hot` with the system menu selected.
+pub(super) const SYS_HOT: i32 = -2;
+
+pub(super) struct Tracker {
+    pub(super) owner: u32,
+    pub(super) bar_hwnd: u32,
+    pub(super) bar_menu: u32,
+    /// The bar's item selected; -1 none, `SYS_HOT` the system menu.
+    pub(super) bar_hot: i32,
+    /// The owner's system menu, part of its menu bar's ring of items
+    /// (0: a popup tracked alone, or a window with none).
+    pub(super) sys_menu: u32,
+    pub(super) stack: Vec<OpenPopup>,
+    pub(super) notify: bool,
+    /// The popups are mirrored (WS_EX_LAYOUTRTL): the owner is, or
+    /// TrackPopupMenu was given TPM_LAYOUTRTL (#821).
+    pub(super) rtl: bool,
+}
+
+/// The open popups as the rest of USER sees them (`GuiState::
+/// open_menus`): GetMenuItemRect, GetMenuBarInfo and MN_GETHMENU answer
+/// from it.
+fn publish(ctx: &ApiContext, tracker: &Tracker) {
+    ctx.shared.borrow_mut().gui.open_menus = tracker.stack.iter().map(|popup| (popup.menu, popup.hwnd, popup.hot)).collect();
+}
+
+/// Where a submenu (`width` wide) of a popup at `left`, `parent` wide,
+/// starts: over the parent's last 6 pixels; a mirrored popup's to its
+/// left, over its first 3 (#845: on Windows the submenu of a mirrored
+/// popup at 147..300 is at 2..150, of an unmirrored one at 300..453 at
+/// 447..595, and a menu bar popup's at 128..262 at 256..404; Server
+/// 2022 and 2025, runs 50324295889 and 50333635996).
+pub(super) fn submenu_left(mirrored: bool, left: i32, parent: i32, width: i32) -> i32 {
+    if mirrored {
+        left + 3 - width
+    } else {
+        left + parent - 6
+    }
+}
+
+/// The arrow key that opens a submenu (and, on the bar, goes to the
+/// next item): Right; Left in a mirrored menu, whose arrow keys are
+/// turned round (#845, run 50324295889: in a WS_EX_LAYOUTRTL window
+/// Left opens the submenu and Right closes it, and Right on the bar's
+/// File goes to the item at its right on the screen).
+pub(super) fn forward_key(mirrored: bool) -> u32 {
+    if mirrored {
+        0x25
+    } else {
+        0x27
+    }
+}
+
+/// MN_GETHMENU (0x01E1) to a popup menu's window: its menu.
+pub fn menu_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    const MN_GETHMENU: u32 = 0x01E1;
+    if msg == MN_GETHMENU {
+        return ctx.shared.borrow().gui.open_menus.iter().find(|m| m.1 == hwnd).map_or(0, |m| m.0);
+    }
+    user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+}
+
+/// GetMenuItemRect(hwnd, menu, item): a menu bar's item on the screen,
+/// or an open popup's (whatever `hwnd`: Windows answers with none and
+/// with the owner alike; #844, run 50324295889). None: it fails.
+pub fn item_rect(shared: &crate::win32::SharedState, hwnd: u32, menu: u32, item: u32) -> Option<Rect> {
+    if shared.gui.window(hwnd).is_some_and(|window| window.menu != 0 && window.menu == menu) {
+        return bar_rects(shared, hwnd).get(item as usize).copied();
+    }
+    let &(_, popup, _) = shared.gui.open_menus.iter().find(|m| m.0 == menu)?;
+    let row = popup_rows(shared, popup, menu).get(item as usize).copied()?;
+    Some(row)
+}
+
+/// MenuItemFromPoint(hwnd, menu, a point on the screen): the item whose
+/// rectangle (GetMenuItemRect's) holds the point, or -1. Windows Server
+/// 2022 and 2025:
+///
+/// * a window's menu bar, over every row of a wrapped one; -1 on the
+///   frame, right of a row's last item and on the line under the rows
+///   (#897's run 50468784227, testdata/wrap897-windows.txt), and -1 for
+///   a bar asked of no window or of another (run 50481463548,
+///   testdata/track925-windows.txt);
+/// * an open popup menu, whatever `hwnd` (its owner, none, the popup's
+///   own window, the desktop): its items, the separator and the grayed
+///   one too, -1 on its frame; -1 for a popup menu that is not open, for
+///   no menu and for what is no menu (the same run).
+pub fn item_from_point(shared: &crate::win32::SharedState, hwnd: u32, menu: u32, x: i32, y: i32) -> i32 {
+    let rects = if shared.gui.window(hwnd).is_some_and(|window| window.menu != 0 && window.menu == menu) {
+        bar_rects(shared, hwnd)
+    } else if let Some(&(_, popup, _)) = shared.gui.open_menus.iter().find(|m| m.0 == menu) {
+        popup_rows(shared, popup, menu)
+    } else {
+        return -1;
+    };
+    rect_at(&rects, x, y)
+}
+
+/// The first of `rects` that holds the point, or -1.
+pub(super) fn rect_at(rects: &[Rect], x: i32, y: i32) -> i32 {
+    rects.iter().position(|rect| rect.contains(x, y)).map_or(-1, |index| index as i32)
+}
+
+/// An open popup's items on the screen (a mirrored popup's from its
+/// right).
+fn popup_rows(shared: &crate::win32::SharedState, popup: u32, menu: u32) -> Vec<Rect> {
+    let Some(window) = shared.gui.window(popup) else { return Vec::new() };
+    let Some(record) = shared.gui.menus.get(&menu) else { return Vec::new() };
+    let layout = popup_layout(shared, record);
+    let mirrored = user::rtl::mirrored(window);
+    layout
+        .rows
+        .iter()
+        .map(|row| {
+            let (left, right) = if mirrored { (layout.width - row.right, layout.width - row.left) } else { (row.left, row.right) };
+            Rect::new(window.x + left, window.y + row.top, window.x + right, window.y + row.bottom)
+        })
+        .collect()
+}
+
+/// What GetMenuBarInfo says (MENUBARINFO).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct BarInfo {
+    /// On the screen.
+    pub rect: Rect,
+    pub menu: u32,
+    /// The popup window open from the item asked for.
+    pub popup: u32,
+    pub bar_focused: bool,
+    pub focused: bool,
+}
+
+/// GetMenuBarInfo(hwnd, object, item), `item` 0 the whole menu and 1
+/// onwards its items (#844: Windows Server 2022 and 2025, run
+/// 50324295889):
+///
+/// * OBJID_MENU: a window's menu bar, from its first item to the client
+///   area's other edge, or one item; fBarFocused and fFocused both set
+///   while the bar is tracked, hwndMenu the popup open from that item;
+/// * OBJID_CLIENT of a popup menu's window: its items' area or one
+///   item; fBarFocused set, fFocused for the whole menu and for the
+///   item selected;
+/// * an item past the last: it fails; OBJID_CLIENT of another window:
+///   it fails with ERROR_INVALID_MENU_HANDLE (Err).
+///
+/// * OBJID_SYSMENU: the caption's icon and the system menu, the same
+///   for item 0 and item 1 (#864, run 50333635996); a window with no
+///   system menu: it fails.
+pub fn bar_info(shared: &crate::win32::SharedState, hwnd: u32, object: u32, item: u32) -> Result<BarInfo, u32> {
+    const OBJID_CLIENT: u32 = 0xFFFF_FFFC;
+    const OBJID_MENU: u32 = 0xFFFF_FFFD;
+    const OBJID_SYSMENU: u32 = 0xFFFF_FFFF;
+    const ERROR_INVALID_MENU_HANDLE: u32 = 1401;
+    let gui = &shared.gui;
+    let whole = |rects: &[Rect]| rects.iter().skip(1).fold(rects[0], |a, r| Rect::new(a.left.min(r.left), a.top.min(r.top), a.right.max(r.right), a.bottom.max(r.bottom)));
+    match object {
+        OBJID_MENU => {
+            let window = gui.window(hwnd).filter(|w| w.menu != 0).ok_or(0u32)?;
+            let rects = bar_rects(shared, hwnd);
+            if rects.is_empty() || item as usize > rects.len() {
+                return Err(0);
+            }
+            let tracked = gui.menu_bar_hot.filter(|hot| hot.0 == hwnd);
+            let rect = if item == 0 {
+                // To the client area's other edge.
+                let (wx, _) = user::window_screen_origin(gui, hwnd);
+                let frame = frame_width(window.style, window.ex_style);
+                let all = whole(&rects);
+                Rect::new(wx + frame, all.top, wx + window.width - frame, all.bottom)
+            } else {
+                rects[item as usize - 1]
+            };
+            let popup = match tracked {
+                Some((_, hot)) if item != 0 && hot == item as i32 - 1 => gui.open_menus.first().map_or(0, |m| m.1),
+                _ => 0,
+            };
+            let tracked = tracked.is_some() || (gui.menu_tracking && gui.open_menus.is_empty());
+            Ok(BarInfo { rect, menu: window.menu, popup, bar_focused: tracked, focused: tracked })
+        }
+        OBJID_SYSMENU => {
+            let window = gui.window(hwnd).filter(|w| has_sys_menu(w)).ok_or(0u32)?;
+            let menu = window.props.iter().find(|(k, _)| k == "otw_sysmenu").map_or(0, |(_, v)| *v);
+            if item > 1 {
+                return Err(0);
+            }
+            let (wx, wy) = user::window_screen_origin(gui, hwnd);
+            let icon = sys_icon_rect(window);
+            let rect = Rect::new(wx + icon.left, wy + icon.top, wx + icon.right, wy + icon.bottom);
+            // (Measured with no menu up: nothing focused, no popup.)
+            Ok(BarInfo { rect, menu, popup: 0, bar_focused: false, focused: false })
+        }
+        OBJID_CLIENT => {
+            let &(menu, popup, hot) = gui.open_menus.iter().find(|m| m.1 == hwnd).ok_or(ERROR_INVALID_MENU_HANDLE)?;
+            let rows = popup_rows(shared, popup, menu);
+            if rows.is_empty() || item as usize > rows.len() {
+                return Err(0);
+            }
+            let rect = if item == 0 { whole(&rows) } else { rows[item as usize - 1] };
+            Ok(BarInfo { rect, menu, popup: 0, bar_focused: true, focused: item == 0 || hot == item as i32 - 1 })
+        }
+        _ => Err(0),
+    }
+}
+
+/// GetMenuBarInfo's MENUBARINFO written: cbSize, rcBar, hMenu,
+/// hwndMenu and the two flags' bits, the handles 8 bytes each (and
+/// aligned) in a 64-bit process.
+pub fn write_bar_info(memory: &mut dyn GuestMemory, va: u32, info: &BarInfo) {
+    let _ = crate::win32::gdi::write_rect(memory, va + 4, info.rect);
+    let flags = u32::from(info.bar_focused) | u32::from(info.focused) << 1;
+    if memory.ptr_size() == 8 {
+        for (at, value) in [(24, info.menu), (28, 0), (32, info.popup), (36, 0), (40, flags)] {
+            let _ = memory.write_u32(va + at, value);
+        }
+    } else {
+        for (at, value) in [(20, info.menu), (24, info.popup), (28, flags)] {
+            let _ = memory.write_u32(va + at, value);
+        }
+    }
+}
+
+fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
+    let menu = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&popup.menu)
+        .cloned()
+        .unwrap_or_default();
+    let mut shared = ctx.shared.borrow_mut();
+    let lines = popup_lines(&shared, &menu);
+    // (A mirrored popup's items from its right, #821.)
+    let rtl = shared.gui.window(popup.hwnd).is_some_and(user::rtl::mirrored);
+    with_painter(&mut shared, popup.hwnd, false, |p| {
+        p.mirror = rtl.then_some(popup.layout.width);
+        draw_popup(p, &menu, &lines, &popup.layout, popup.hot)
+    });
+}
+
+fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
+    tracker.bar_hot = index;
+    if tracker.bar_hwnd == 0 {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.menu_bar_hot = if index >= 0 {
+        Some((tracker.bar_hwnd, index))
+    } else {
+        None
+    };
+    user::paint_nc(&mut shared, tracker.bar_hwnd);
+}
+
+fn menu_select(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &Tracker,
+    menu: u32,
+    index: i32,
+) {
+    if !tracker.notify {
+        return;
+    }
+    let item = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&menu)
+        .and_then(|m| m.items.get(index.max(0) as usize).cloned());
+    match item {
+        Some(item) if index >= 0 => {
+            let id = if item.flags & MF_POPUP != 0 {
+                index as u32
+            } else {
+                item.id
+            };
+            let system = if tracker.sys_menu != 0 && menu == tracker.sys_menu { MF_SYSMENU } else { 0 };
+            let flags = (item.flags & 0xFFFF) | MF_HILITE | system;
+            send(
+                ctx,
+                memory,
+                tracker.owner,
+                WM_MENUSELECT,
+                make_long(id as i32, flags as i32),
+                menu,
+            );
+        }
+        _ => {
+            send(
+                ctx,
+                memory,
+                tracker.owner,
+                WM_MENUSELECT,
+                make_long(0, 0),
+                menu,
+            );
+        }
+    }
+}
+
+/// Where a menu bar item's popup (`width` wide) starts: at the item's
+/// left; in a mirrored window ending at the item's right (#822).
+pub(super) fn bar_popup_left(mirrored: bool, item: Rect, width: i32) -> i32 {
+    if mirrored {
+        item.right - width
+    } else {
+        item.left
+    }
+}
+
+fn open_popup(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    menu: u32,
+    x: i32,
+    y: i32,
+    index: i32,
+    avoid: Option<Rect>,
+) {
+    if tracker.notify {
+        send(
+            ctx,
+            memory,
+            tracker.owner,
+            WM_INITMENUPOPUP,
+            menu,
+            make_long(index, i32::from(tracker.sys_menu != 0 && menu == tracker.sys_menu)),
+        );
+    }
+    let menu_record = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&menu)
+        .cloned()
+        .unwrap_or_default();
+    let layout = popup_layout(&ctx.shared.borrow(), &menu_record);
+    let (sw, sh) = ctx.shared.borrow().gui.screen;
+    let mut px = x;
+    let mut py = y;
+    if px + layout.width > sw {
+        px = match avoid {
+            Some(rect) if rect.left - layout.width >= 0 && tracker.stack.len() >= 1 => {
+                rect.left - layout.width + 3
+            }
+            _ => (sw - layout.width).max(0),
+        };
+    }
+    if py + layout.height > sh {
+        py = match avoid {
+            Some(rect) if rect.top - layout.height >= 0 && tracker.stack.is_empty() => {
+                rect.top - layout.height
+            }
+            _ => (sh - layout.height).max(0),
+        };
+    }
+    let hwnd = {
+        let mut shared = ctx.shared.borrow_mut();
+        let hwnd = shared.new_hwnd();
+        shared.gui.windows.push(GuestWindow {
+            hwnd,
+            class: "#32768".into(),
+            x: px,
+            y: py,
+            width: layout.width,
+            height: layout.height,
+            style: WS_POPUP,
+            ex_style: 0x8 | if tracker.rtl { user::rtl::WS_EX_LAYOUTRTL } else { 0 },
+            owner: tracker.owner,
+            visible: true,
+            wndproc: ctx.builtin_proc("OTW_MenuProc"),
+            ..GuestWindow::default()
+        });
+        ensure_surface(&mut shared, hwnd);
+        hwnd
+    };
+    let popup = OpenPopup {
+        menu,
+        hwnd,
+        origin: (px, py),
+        layout,
+        hot: -1,
+    };
+    redraw_popup(ctx, &popup);
+    tracker.stack.push(popup);
+    publish(ctx, tracker);
+}
+
+fn close_to(ctx: &ApiContext, tracker: &mut Tracker, depth: usize) {
+    while tracker.stack.len() > depth {
+        let popup = tracker.stack.pop().unwrap();
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.retain(|w| w.hwnd != popup.hwnd);
+        crate::win32::kobj::remove_window(popup.hwnd);
+        shared.gdi.surfaces.remove(&popup.hwnd);
+        shared.gui.mark_dirty();
+    }
+    publish(ctx, tracker);
+}
+
+/// The item after (`delta` 1) or before (-1) `current` in a menu bar's
+/// ring: its `count` items and, with `sys`, the window's system menu
+/// between the last and the first (#864, Windows Server 2022 and 2025,
+/// run 50333635996: Right from View opens the system menu, Left from
+/// there View again, Left from File the system menu).
+pub(super) fn ring_step(count: i32, sys: bool, current: i32, delta: i32) -> i32 {
+    let offset = i32::from(sys);
+    let n = count + offset;
+    if n == 0 {
+        return current;
+    }
+    let at = match current {
+        SYS_HOT => 0,
+        c if c < 0 && delta > 0 => offset - 1,
+        c if c < 0 => n,
+        c => c + offset,
+    };
+    let next = (at + delta).rem_euclid(n);
+    if sys && next == 0 {
+        SYS_HOT
+    } else {
+        next - offset
+    }
+}
+
+/// The bar's item `index` (or `SYS_HOT`) selected with no popup open,
+/// as F10 or Alt alone and the arrow keys then leave it: the owner is
+/// told the item (flags 0090 for one with a popup; 0 with flags 2090,
+/// MF_SYSMENU | MF_POPUP | MF_HILITE, for the system menu; #864, run
+/// 50333635996).
+fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, index: i32) {
+    set_bar_hot(ctx, tracker, index);
+    if index == SYS_HOT {
+        if tracker.notify {
+            send(ctx, memory, tracker.owner, WM_MENUSELECT, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE) as i32), tracker.sys_menu);
+        }
+    } else {
+        menu_select(ctx, memory, tracker, tracker.bar_menu, index);
+    }
+}
+
+/// The system menu opened from the bar's ring: under the caption's
+/// icon, where Alt+Space opens it (a mirrored window's ending at the
+/// icon's right).
+fn open_sys_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
+    close_to(ctx, tracker, 0);
+    select_bar_item(ctx, memory, tracker, SYS_HOT);
+    let Some((menu, (x, y))) = prepare_sys_menu(ctx, tracker.bar_hwnd) else { return };
+    tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
+    let left = if tracker.rtl {
+        let shared = ctx.shared.borrow();
+        x - popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default()).width
+    } else {
+        x
+    };
+    open_popup(ctx, memory, tracker, menu, left, y, 0, None);
+}
+
+fn open_bar_item(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    index: i32,
+) {
+    if index == SYS_HOT {
+        return open_sys_item(ctx, memory, tracker);
+    }
+    close_to(ctx, tracker, 0);
+    set_bar_hot(ctx, tracker, index);
+    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
+    let item = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&tracker.bar_menu)
+        .and_then(|m| m.items.get(index as usize).cloned());
+    menu_select(ctx, memory, tracker, tracker.bar_menu, index);
+    if let (Some(item), Some(rect)) = (item, rects.get(index as usize)) {
+        if item.submenu != 0 && item.flags & (MF_GRAYED | MF_DISABLED) == 0 {
+            // (A mirrored window's: mirrored, its right edge at the
+            // item's. Windows: File at 380..412 opens a popup at
+            // 285..412; #822, run 50310332519.)
+            tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
+            let left = if tracker.rtl {
+                let shared = ctx.shared.borrow();
+                let width = popup_layout(&shared, &shared.gui.menus.get(&item.submenu).cloned().unwrap_or_default()).width;
+                bar_popup_left(true, *rect, width)
+            } else {
+                rect.left
+            };
+            open_popup(
+                ctx,
+                memory,
+                tracker,
+                item.submenu,
+                left,
+                // (At the item's bottom: Windows opens the popup of an
+                // item at 8 31 40 50 at 8,50, and of one in a third
+                // row at 8 69 74 88 at 8,88; #923, run 50468784227.)
+                rect.bottom,
+                index,
+                Some(*rect),
+            );
+        }
+    }
+}
+
+/// Item index of the popup at depth `level` under a screen point.
+fn popup_hit(tracker: &Tracker, level: usize, x: i32, y: i32) -> Option<i32> {
+    let popup = tracker.stack.get(level)?;
+    let (lx, ly) = (x - popup.origin.0, y - popup.origin.1);
+    if !Rect::new(0, 0, popup.layout.width, popup.layout.height).contains(lx, ly) {
+        return None;
+    }
+    Some(
+        popup
+            .layout
+            .rows
+            .iter()
+            .position(|r| r.contains(lx, ly))
+            .map(|p| p as i32)
+            .unwrap_or(-1),
+    )
+}
+
+fn set_popup_hot(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    level: usize,
+    index: i32,
+) {
+    set_popup_hot_as(ctx, memory, tracker, level, index, true);
+}
+
+/// The popup at `level` has item `index` selected (-1: none); with
+/// `open` (the pointer's, a mnemonic's) an item with a submenu opens it.
+/// The Up and Down keys select such an item without opening it, as on
+/// Windows: Right (Left in a mirrored menu) or Enter does (#845, run
+/// 50324295889).
+fn set_popup_hot_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, level: usize, index: i32, open: bool) {
+    if tracker.stack.get(level).map(|p| p.hot) == Some(index) {
+        return;
+    }
+    close_to(ctx, tracker, level + 1);
+    let menu = {
+        let popup = &mut tracker.stack[level];
+        popup.hot = index;
+        popup.menu
+    };
+    redraw_popup(ctx, &tracker.stack[level]);
+    publish(ctx, tracker);
+    menu_select(ctx, memory, tracker, menu, index);
+    if open {
+        open_submenu(ctx, memory, tracker, level);
+    }
+}
+
+/// The submenu of the item selected in the popup at `level` opened
+/// beside it (nothing for an item with none, or a disabled one, or with
+/// it open already); whether it is open now.
+fn open_submenu(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker, level: usize) -> bool {
+    if tracker.stack.len() > level + 1 {
+        return true;
+    }
+    let Some(popup) = tracker.stack.get(level) else { return false };
+    let (menu, index) = (popup.menu, popup.hot);
+    let row = popup.layout.rows.get(index.max(0) as usize).copied();
+    let item = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&menu)
+        .and_then(|m| m.items.get(index.max(0) as usize).cloned());
+    if let (Some(item), Some(row)) = (item, row) {
+        if index >= 0 && item.submenu != 0 && item.flags & (MF_GRAYED | MF_DISABLED) == 0 {
+            let origin = tracker.stack[level].origin;
+            let width = tracker.stack[level].layout.width;
+            let avoid = Rect::new(
+                origin.0,
+                origin.1 + row.top,
+                origin.0 + width,
+                origin.1 + row.bottom,
+            );
+            // (A mirrored popup's submenu opens to its left, #845.)
+            let left = if tracker.rtl {
+                let shared = ctx.shared.borrow();
+                let sub = popup_layout(&shared, &shared.gui.menus.get(&item.submenu).cloned().unwrap_or_default()).width;
+                submenu_left(true, origin.0, width, sub)
+            } else {
+                submenu_left(false, origin.0, width, 0)
+            };
+            open_popup(
+                ctx,
+                memory,
+                tracker,
+                item.submenu,
+                left,
+                origin.1 + row.top - 3,
+                index,
+                Some(avoid),
+            );
+            return true;
+        }
+    }
+    false
+}
+
+/// The submenu of the item selected in the last popup opened, its first
+/// item selected: Right (Left in a mirrored menu) or Enter on it.
+/// Whether there was one.
+fn enter_submenu(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) -> bool {
+    let Some(level) = tracker.stack.len().checked_sub(1) else { return false };
+    let popup = &tracker.stack[level];
+    let has = selectable(ctx, popup.menu, popup.hot).is_some_and(|item| item.flags & MF_POPUP != 0);
+    if !has || !open_submenu(ctx, memory, tracker, level) {
+        return false;
+    }
+    let sub = tracker.stack[level + 1].menu;
+    let hot = step_hot(ctx, sub, -1, 1);
+    set_popup_hot_as(ctx, memory, tracker, level + 1, hot, false);
+    true
+}
+
+fn selectable(ctx: &ApiContext, menu: u32, index: i32) -> Option<MenuItem> {
+    let item = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&menu)?
+        .items
+        .get(index.max(0) as usize)
+        .cloned()?;
+    (index >= 0 && item.flags & (MF_SEPARATOR | MF_GRAYED | MF_DISABLED) == 0).then_some(item)
+}
+
+fn step_hot(ctx: &ApiContext, menu: u32, current: i32, delta: i32) -> i32 {
+    let items = ctx
+        .shared
+        .borrow()
+        .gui
+        .menus
+        .get(&menu)
+        .map(|m| m.items.clone())
+        .unwrap_or_default();
+    if items.is_empty() {
+        return -1;
+    }
+    let n = items.len() as i32;
+    let mut index = current;
+    for _ in 0..n {
+        index = if index < 0 && delta < 0 {
+            n - 1
+        } else {
+            (index + delta).rem_euclid(n)
+        };
+        if items[index as usize].flags & MF_SEPARATOR == 0 {
+            return index;
+        }
+    }
+    current
+}
+
+/// The first item of `items` whose mnemonic is `key` (any case, any
+/// character: "&Żółw" is Alt+Ż's, #771).
+pub(super) fn mnemonic_position(items: &[MenuItem], key: u16) -> Option<i32> {
+    items
+        .iter()
+        .position(|item| mnemonic_of(&item.text).is_some_and(|m| same_key(m, key)))
+        .map(|p| p as i32)
+}
+
+fn mnemonic_index(ctx: &ApiContext, menu: u32, key: u16) -> Option<i32> {
+    let shared = ctx.shared.borrow();
+    mnemonic_position(shared.gui.menus.get(&menu).map_or(&[][..], |m| &m.items[..]), key)
+}
+
+/// What a character typed in a menu chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum KeyChoice {
+    /// The item at this index: carried out (`true`) or only selected.
+    Item(i32, bool),
+    /// The menu closes.
+    Close,
+    /// Nothing (Windows beeps).
+    Nothing,
+}
+
+use crate::win32::unicode::WM_MENUCHAR;
+
+/// The owner's answer to WM_MENUCHAR for a menu of `count` items:
+/// MNC_EXECUTE (2) and MNC_SELECT (3) name an item, MNC_CLOSE (1) closes
+/// the menu, MNC_IGNORE (0) does nothing.
+pub(super) fn menuchar_choice(answer: u32, count: usize) -> KeyChoice {
+    let index = answer & 0xFFFF;
+    match answer >> 16 {
+        2 | 3 if (index as usize) < count => KeyChoice::Item(index as i32, answer >> 16 == 2),
+        1 => KeyChoice::Close,
+        _ => KeyChoice::Nothing,
+    }
+}
+
+/// The item of `menu` a typed character chooses: the one whose mnemonic it
+/// is, else the one the owner names when asked by WM_MENUCHAR (the
+/// character in the low word, as UTF-16 to a Unicode window and in the
+/// code page to an ANSI one; the menu's flags, MF_POPUP or 0 for a menu
+/// bar, in the high word), as Windows asks (Wine's MENU_FindItemByKey).
+pub(super) fn item_by_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker, menu: u32, key: u16) -> KeyChoice {
+    if let Some(index) = mnemonic_index(ctx, menu, key) {
+        return KeyChoice::Item(index, true);
+    }
+    if !tracker.notify {
+        return KeyChoice::Nothing;
+    }
+    let popup = menu != tracker.bar_menu;
+    let count = ctx.shared.borrow().gui.menus.get(&menu).map_or(0, |m| m.items.len());
+    let flags = if popup { MF_POPUP } else { 0 };
+    let answer = send(ctx, memory, tracker.owner, WM_MENUCHAR, u32::from(key) | (flags << 16), menu);
+    menuchar_choice(answer, count)
+}
+
+/// The menu's owner has the mouse while its menu is up (#940, run
+/// 50496517569 of scripts/windows-oracle/user940.c): after
+/// WM_ENTERMENULOOP, before WM_INITMENUPOPUP, the window that had the
+/// capture hears WM_CAPTURECHANGED with the owner in lParam (the owner
+/// itself too, if it had it).
+fn take_capture(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
+    user::set_capture(ctx, memory, owner);
+}
+
+/// The menu closed: the owner is told it lost the mouse
+/// (WM_CAPTURECHANGED, lParam 0) before WM_EXITMENULOOP.
+fn let_capture_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
+    if ctx.shared.borrow().gui.capture == owner {
+        user::set_capture(ctx, memory, 0);
+    }
+}
+
+/// Run the modal menu loop. Returns the chosen command id, or 0.
+fn run_loop(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    button_down: bool,
+) -> u32 {
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.menu_tracking = true;
+        shared.gui.menu_end = false;
+    }
+    // WM_ENTERIDLE(MSGF_MENU, the popup): the menu is up and waits for
+    // input. A program finds the popup window by it (the MIRROR guest,
+    // #821).
+    enter_idle(ctx, memory, tracker);
+    let result = if ended(ctx) || !user::interactive(ctx, memory) {
+        close_to(ctx, tracker, 0);
+        let_capture_go(ctx, memory, tracker.owner);
+        0
+    } else {
+        // Meanwhile the desktop gives this program every click (`published`).
+        ctx.shared.borrow().gui.shown.set_in_menu(true);
+        let result = menu_loop(ctx, memory, tracker, button_down);
+        ctx.shared.borrow().gui.shown.set_in_menu(false);
+        result
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.menu_tracking = false;
+    shared.gui.menu_end = false;
+    shared.gui.open_menus.clear();
+    result
+}
+
+/// WM_ENTERIDLE(MSGF_MENU) to the menu's owner, with the last popup's
+/// window (the owner's own with none open): the menu loop has nothing
+/// to do. Windows sends it each time its loop goes idle, so after each
+/// input event it took with no more waiting (#844: 13 times for six
+/// keys pressed and let go, run 50324295889).
+fn enter_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &Tracker) {
+    let window = tracker.stack.last().map_or(tracker.owner, |popup| popup.hwnd);
+    send(ctx, memory, tracker.owner, user::WM_ENTERIDLE, crate::win32::inputhook::MSGF_MENU, window);
+}
+
+/// EndMenu was called (from WM_ENTERIDLE, a timer, a hook): the loop
+/// ends, choosing nothing.
+pub(super) fn ended(ctx: &ApiContext) -> bool {
+    core::mem::take(&mut ctx.shared.borrow_mut().gui.menu_end)
+}
+
+fn menu_loop(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    tracker: &mut Tracker,
+    mut button_down: bool,
+) -> u32 {
+    let mut result = 0u32;
+    let mut first = true;
+    loop {
+        // Idle again, with nothing more to take (the first time
+        // `run_loop` said so).
+        if !core::mem::take(&mut first) && ctx.shared.borrow().gui.input.is_empty() {
+            enter_idle(ctx, memory, tracker);
+        }
+        if ended(ctx) {
+            break;
+        }
+        let Some(event) = user::next_raw_input(ctx, memory) else {
+            break;
+        };
+        if std::env::var_os("OTW_TRACE_MSG").is_some() {
+            eprintln!("[menu] event {event:?}");
+        }
+        // The thread's message filter hooks first (MSGF_MENU, #802): the
+        // mouse's to the owner, which has it captured meanwhile.
+        if crate::win32::inputhook::filter_raw(ctx, memory, crate::win32::inputhook::MSGF_MENU, tracker.owner, &event) {
+            continue;
+        }
+        match event {
+            RawInput::Move { x, y } => {
+                let mut handled = false;
+                for level in (0..tracker.stack.len()).rev() {
+                    if let Some(index) = popup_hit(tracker, level, x, y) {
+                        if index >= 0 || level + 1 == tracker.stack.len() {
+                            set_popup_hot(ctx, memory, tracker, level, index);
+                        }
+                        handled = true;
+                        break;
+                    }
+                }
+                if !handled && tracker.bar_hwnd != 0 && (button_down || !tracker.stack.is_empty()) {
+                    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
+                    if let Some(index) = rects.iter().position(|r| r.contains(x, y)) {
+                        if index as i32 != tracker.bar_hot {
+                            open_bar_item(ctx, memory, tracker, index as i32);
+                        }
+                    }
+                }
+            }
+            RawInput::Button {
+                x, y, down: true, ..
+            } => {
+                button_down = true;
+                let in_popup =
+                    (0..tracker.stack.len()).any(|level| popup_hit(tracker, level, x, y).is_some());
+                if in_popup {
+                    continue;
+                }
+                if tracker.bar_hwnd != 0 {
+                    let rects = bar_rects(&ctx.shared.borrow(), tracker.bar_hwnd);
+                    if let Some(index) = rects.iter().position(|r| r.contains(x, y)) {
+                        if index as i32 == tracker.bar_hot && !tracker.stack.is_empty() {
+                            break;
+                        }
+                        open_bar_item(ctx, memory, tracker, index as i32);
+                        continue;
+                    }
+                }
+                break;
+            }
+            RawInput::Button {
+                x, y, down: false, ..
+            } => {
+                button_down = false;
+                let mut chosen = None;
+                for level in (0..tracker.stack.len()).rev() {
+                    if let Some(index) = popup_hit(tracker, level, x, y) {
+                        let menu = tracker.stack[level].menu;
+                        if let Some(item) = selectable(ctx, menu, index) {
+                            if item.flags & MF_POPUP == 0 {
+                                chosen = Some(item.id);
+                            }
+                        }
+                        break;
+                    }
+                }
+                if let Some(id) = chosen {
+                    result = id;
+                    break;
+                }
+            }
+            RawInput::Key { vk, down: true, ch, .. } => {
+                let depth = tracker.stack.len();
+                match vk {
+                    0x1B => {
+                        if depth > 1 || (depth == 1 && tracker.bar_hwnd == 0) {
+                            close_to(ctx, tracker, depth - 1);
+                            if tracker.stack.is_empty() {
+                                break;
+                            }
+                            // (The item it came from is the one selected
+                            // again, as on Windows.)
+                            let parent = &tracker.stack[depth - 2];
+                            let (menu, hot) = (parent.menu, parent.hot);
+                            menu_select(ctx, memory, tracker, menu, hot);
+                        } else if depth == 1 {
+                            close_to(ctx, tracker, 0);
+                        } else {
+                            break;
+                        }
+                    }
+                    0x12 | 0xA4 | 0xA5 | 0x79 => break,
+                    0x26 | 0x28 => {
+                        if depth == 0 {
+                            if tracker.bar_hot >= 0 || tracker.bar_hot == SYS_HOT {
+                                let index = tracker.bar_hot;
+                                open_bar_item(ctx, memory, tracker, index);
+                                if !tracker.stack.is_empty() {
+                                    let menu = tracker.stack[0].menu;
+                                    let hot = step_hot(ctx, menu, -1, 1);
+                                    set_popup_hot_as(ctx, memory, tracker, 0, hot, false);
+                                }
+                            }
+                        } else {
+                            let level = depth - 1;
+                            let menu = tracker.stack[level].menu;
+                            let hot = step_hot(
+                                ctx,
+                                menu,
+                                tracker.stack[level].hot,
+                                if vk == 0x26 { -1 } else { 1 },
+                            );
+                            set_popup_hot_as(ctx, memory, tracker, level, hot, false);
+                        }
+                    }
+                    0x25 | 0x27 => {
+                        // (A mirrored menu's arrow keys are turned
+                        // round, #845: from here on Right is the key
+                        // that opens a submenu and goes on along the
+                        // bar.)
+                        let mirrored = if depth > 0 { tracker.rtl } else { ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored) };
+                        let vk = if vk == forward_key(mirrored) { 0x27 } else { 0x25 };
+                        if vk == 0x27 && enter_submenu(ctx, memory, tracker) {
+                            // Into the submenu.
+                        } else if vk == 0x27 && depth > 1 && tracker.stack[depth - 1].hot < 0 {
+                            // One the pointer opened: its first item.
+                            let sub = tracker.stack[depth - 1].menu;
+                            let hot = step_hot(ctx, sub, -1, 1);
+                            set_popup_hot_as(ctx, memory, tracker, depth - 1, hot, false);
+                        } else if vk == 0x25 && depth > 1 {
+                            // Back to the popup it came from, whose item
+                            // is the one selected again.
+                            close_to(ctx, tracker, depth - 1);
+                            let parent = &tracker.stack[depth - 2];
+                            let (menu, hot) = (parent.menu, parent.hot);
+                            menu_select(ctx, memory, tracker, menu, hot);
+                        } else if tracker.bar_hwnd != 0 {
+                            let count = ctx
+                                .shared
+                                .borrow()
+                                .gui
+                                .menus
+                                .get(&tracker.bar_menu)
+                                .map(|m| m.items.len() as i32)
+                                .unwrap_or(0);
+                            let sys = tracker.sys_menu != 0;
+                            if count > 0 || sys {
+                                let next = ring_step(count, sys, tracker.bar_hot, if vk == 0x25 { -1 } else { 1 });
+                                let reopen = depth > 0;
+                                if reopen {
+                                    open_bar_item(ctx, memory, tracker, next);
+                                    if !tracker.stack.is_empty() {
+                                        let menu = tracker.stack[0].menu;
+                                        let hot = step_hot(ctx, menu, -1, 1);
+                                        set_popup_hot_as(ctx, memory, tracker, 0, hot, false);
+                                    }
+                                } else {
+                                    select_bar_item(ctx, memory, tracker, next);
+                                }
+                            }
+                        }
+                    }
+                    0x0D => {
+                        if depth == 0 {
+                            if tracker.bar_hot >= 0 || tracker.bar_hot == SYS_HOT {
+                                let index = tracker.bar_hot;
+                                open_bar_item(ctx, memory, tracker, index);
+                            }
+                        } else {
+                            let popup = &tracker.stack[depth - 1];
+                            if let Some(item) = selectable(ctx, popup.menu, popup.hot) {
+                                if item.flags & MF_POPUP == 0 {
+                                    result = item.id;
+                                    break;
+                                }
+                                enter_submenu(ctx, memory, tracker);
+                            }
+                        }
+                    }
+                    _ => {
+                        if let Some(ch) = ch.and_then(|c| u16::try_from(c).ok()).filter(|&c| c >= 0x20) {
+                            let menu = if depth == 0 { tracker.bar_menu } else { tracker.stack[depth - 1].menu };
+                            match item_by_key(ctx, memory, tracker, menu, ch) {
+                                KeyChoice::Item(index, _) if depth == 0 => {
+                                    open_bar_item(ctx, memory, tracker, index);
+                                    if !tracker.stack.is_empty() {
+                                        let menu = tracker.stack[0].menu;
+                                        let hot = step_hot(ctx, menu, -1, 1);
+                                        set_popup_hot_as(ctx, memory, tracker, 0, hot, false);
+                                    }
+                                }
+                                KeyChoice::Item(index, execute) => {
+                                    set_popup_hot(ctx, memory, tracker, depth - 1, index);
+                                    if let Some(item) = selectable(ctx, menu, index).filter(|_| execute) {
+                                        if item.flags & MF_POPUP == 0 {
+                                            result = item.id;
+                                            break;
+                                        }
+                                    }
+                                }
+                                KeyChoice::Close => break,
+                                KeyChoice::Nothing => {}
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    close_to(ctx, tracker, 0);
+    set_bar_hot(ctx, tracker, -1);
+    let_capture_go(ctx, memory, tracker.owner);
+    if tracker.notify {
+        send(ctx, memory, tracker.owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+        send(ctx, memory, tracker.owner, WM_EXITMENULOOP, 0, 0);
+    }
+    result
+}
+
+/// The system menu a window's menu bar leads to (0: it has none).
+fn bar_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(has_sys_menu);
+    if has {
+        sys_menu(ctx, hwnd)
+    } else {
+        0
+    }
+}
+
+/// DefWindowProc handling of a click on the menu bar.
+pub fn track_menu_bar(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    x: i32,
+    y: i32,
+) {
+    let menu = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .map(|w| w.menu)
+        .unwrap_or(0);
+    if menu == 0 {
+        return;
+    }
+    let rects = bar_rects(&ctx.shared.borrow(), hwnd);
+    let Some(index) = rects.iter().position(|r| r.contains(x, y)) else {
+        return;
+    };
+    send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
+    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    take_capture(ctx, memory, hwnd);
+    let mut tracker = Tracker {
+        owner: hwnd,
+        bar_hwnd: hwnd,
+        bar_menu: menu,
+        bar_hot: -1,
+        sys_menu: bar_sys_menu(ctx, hwnd),
+        stack: Vec::new(),
+        notify: true,
+        rtl: false,
+    };
+    open_bar_item(ctx, memory, &mut tracker, index as i32);
+    let command = run_loop(ctx, memory, &mut tracker, true);
+    if command != 0 {
+        let command_message = if command >= 0xF000 {
+            user::WM_SYSCOMMAND
+        } else {
+            WM_COMMAND
+        };
+        user::post(ctx, hwnd, command_message, command, 0);
+    }
+}
+
+/// Keyboard activation of the menu bar (Alt, F10 or Alt+letter).
+pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32) {
+    let menu = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .filter(|w| has_menu_bar(w))
+        .map(|w| w.menu)
+        .unwrap_or(0);
+    if menu == 0 {
+        return;
+    }
+    let mut tracker = Tracker {
+        owner: hwnd,
+        bar_hwnd: hwnd,
+        bar_menu: menu,
+        bar_hot: -1,
+        sys_menu: bar_sys_menu(ctx, hwnd),
+        stack: Vec::new(),
+        notify: true,
+        rtl: false,
+    };
+    // The character of Alt+letter: UTF-16 from a Unicode window's
+    // WM_SYSCHAR, the code page's from an ANSI one's.
+    let start = if ch != 0 {
+        let key = crate::win32::unicode::char_unit(ch);
+        match item_by_key(ctx, memory, &tracker, menu, key) {
+            KeyChoice::Item(index, _) => Some(index),
+            _ => return,
+        }
+    } else {
+        None
+    };
+    send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
+    send(ctx, memory, hwnd, WM_INITMENU, menu, 0);
+    take_capture(ctx, memory, hwnd);
+    match start {
+        Some(index) => {
+            open_bar_item(ctx, memory, &mut tracker, index);
+            if !tracker.stack.is_empty() {
+                let menu = tracker.stack[0].menu;
+                let hot = step_hot(ctx, menu, -1, 1);
+                set_popup_hot(ctx, memory, &mut tracker, 0, hot);
+            }
+        }
+        // (The bar alone: its first item selected and no popup; the
+        // owner is told, #864.)
+        None => select_bar_item(ctx, memory, &mut tracker, 0),
+    }
+    let command = run_loop(ctx, memory, &mut tracker, false);
+    if command != 0 {
+        let command_message = if command >= 0xF000 {
+            user::WM_SYSCOMMAND
+        } else {
+            WM_COMMAND
+        };
+        user::post(ctx, hwnd, command_message, command, 0);
+    }
+}
+
+/// Where `TrackPopupMenu` puts a menu of `size` asked for at (x, y):
+/// aligned to the point as `flags` say (TPM_CENTERALIGN, TPM_RIGHTALIGN;
+/// TPM_VCENTERALIGN, TPM_BOTTOMALIGN), and kept on the screen above the
+/// taskbar: one that would run past the bottom opens upward from the
+/// point, as Windows turns it (a notification-area icon's menu, asked for
+/// at the pointer on the taskbar, #556), and never under the taskbar,
+/// which is drawn over programs' windows.
+pub(super) fn place_tracked(x: i32, y: i32, (width, height): (i32, i32), (sw, sh): (i32, i32), flags: u32) -> (i32, i32) {
+    let px = match flags & 0xC {
+        4 => x - width / 2,
+        8 => x - width,
+        _ => x,
+    };
+    let py = match flags & 0x30 {
+        0x10 => y - height / 2,
+        0x20 => y - height,
+        _ => y,
+    };
+    let bottom = sh - user::TASKBAR_HEIGHT;
+    let py = if py + height > bottom && y - height >= 0 { y - height } else { py };
+    let px = px.min(sw - width).max(0);
+    let py = py.min(bottom - height).max(0);
+    (px, py)
+}
+
+/// TrackPopupMenu's TPM_LAYOUTRTL: the popup mirrored.
+pub(super) const TPM_LAYOUTRTL: u32 = 0x8000;
+
+/// TrackPopupMenu's flags as a mirrored (WS_EX_LAYOUTRTL) owner turns
+/// them: TPM_LEFTALIGN and TPM_RIGHTALIGN change places, so the default
+/// puts the popup's *right* edge at the point. As Windows Server 2022
+/// and 2025 (#821, run 50310332519 of the MIRROR guest): a 164 wide menu
+/// tracked at x 300 is at 136..300 for a mirrored owner, at 300..464
+/// with TPM_RIGHTALIGN, and at 300..464 for an unmirrored owner, with
+/// TPM_LAYOUTRTL too (which mirrors the popup, not its place).
+pub(super) fn tracked_align(flags: u32, owner_mirrored: bool) -> u32 {
+    match flags & 0xC {
+        0 if owner_mirrored => flags | 0x8,
+        8 if owner_mirrored => flags & !0xC,
+        _ => flags,
+    }
+}
+
+pub(super) fn track_popup(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    menu: u32,
+    flags: u32,
+    x: i32,
+    y: i32,
+    owner: u32,
+) -> u32 {
+    let notify = flags & 0x80 == 0;
+    let owner_mirrored = ctx.shared.borrow().gui.window(owner).is_some_and(user::rtl::mirrored);
+    let mut tracker = Tracker {
+        owner,
+        bar_hwnd: 0,
+        bar_menu: 0,
+        bar_hot: -1,
+        sys_menu: 0,
+        stack: Vec::new(),
+        notify,
+        rtl: owner_mirrored || flags & TPM_LAYOUTRTL != 0,
+    };
+    if notify {
+        send(ctx, memory, owner, WM_ENTERMENULOOP, 1, 0);
+        send(ctx, memory, owner, WM_INITMENU, menu, 0);
+    }
+    take_capture(ctx, memory, owner);
+    let layout = {
+        let shared = ctx.shared.borrow();
+        popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())
+    };
+    let screen = ctx.shared.borrow().gui.screen;
+    let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
+    open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
+    let right_drag = ctx.shared.borrow().gui.keys[0x02] & 0x80 != 0;
+    let command = run_loop(ctx, memory, &mut tracker, right_drag);
+    if flags & 0x100 != 0 {
+        return command;
+    }
+    if command != 0 {
+        user::post(ctx, owner, WM_COMMAND, command, 0);
+    }
+    (command != 0) as u32
+}
