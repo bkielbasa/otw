@@ -816,6 +816,13 @@ pub mod frames {
         /// from one swap to the next when a picture is shown again (VLC
         /// redraws its last one every 80 ms), not a new one.
         picture: u64,
+        /// Draws found already in the framebuffer, not shaded (#542).
+        found: u64,
+    }
+
+    /// A draw's pixels were found there already (`replay`).
+    pub fn found_there() {
+        STATS.with(|s| s.borrow_mut().found += 1);
     }
 
     /// Fold an upload's texels into the frame's picture hash: one texel
@@ -879,9 +886,19 @@ pub mod frames {
                 let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
                 s.frame += 1;
                 let line = format!(
-                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}",
-                    self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since, s.picture
+                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}{}",
+                    self.name,
+                    s.frame,
+                    s.us[0],
+                    s.us[1],
+                    s.us[2],
+                    s.us[3],
+                    s.us[4],
+                    since,
+                    s.picture,
+                    if s.found > 0 { format!("; {} draws found there", s.found) } else { String::new() }
                 );
+                s.found = 0;
                 s.us = [0; 5];
                 s.picture = 0;
                 s.last = Some(now);
@@ -985,6 +1002,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: &[u
         eprintln!("[gl] {name} {:?}", args.0);
     }
     let _timed = frames::trace().then(|| frames::Timed::start(name));
+    // A clear left pending is done before anything else sees the window's
+    // pixels (#542).
+    let class = super::replay::class(name);
+    if matches!(class, super::replay::Class::Reads | super::replay::Class::Other) {
+        with_current(ctx, memory.current_thread(), |c, _| c.replay_before(class));
+    }
     let value = match wgl(ctx, memory, name, &args) {
         Some(value) => value,
         None if name.starts_with("glu") => {
@@ -1296,6 +1319,8 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
         let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
         let Some(handle) = handle else { return false };
         let Some((context, _)) = state.contexts.get_mut(&handle) else { return false };
+        // The picture the program asked for: a clear left pending done.
+        context.replay_materialize();
         let Context { window_framebuffer, window_samples_kept, sample_buffers, width, height, color: own, .. } = context;
         let (width, height, color, samples) = match window_framebuffer {
             Some((w, h, color, _)) => (*w, *h, color, window_samples_kept),
@@ -1836,6 +1861,11 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
         if let Some(size) = current_dc(ctx, thread).and_then(|hdc| window_size(ctx, hdc)) {
             with_current(ctx, thread, |c, _| c.resize(size.0, size.1));
         }
+    }
+    // The whole colour buffer cleared to the colour the frame shown began
+    // with: left pending for the draw (#542).
+    if name == "glClear" && with_current(ctx, thread, |c, _| c.replay_clear(a.u(0))) == Some(true) {
+        return 0;
     }
     // A proxy target's glTexImage runs at once, never compiled.
     if let Some(value) = super::proxy::call(ctx, memory, thread, name, a) {

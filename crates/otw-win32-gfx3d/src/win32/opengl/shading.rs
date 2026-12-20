@@ -652,6 +652,60 @@ impl Context {
 }
 
 impl FragmentProgram {
+    /// Fold what shading with it reads into `h` (#542): its program by
+    /// identity (returned, to be held), its uniforms, the textures its
+    /// samplers read, by their texels. None when it reads something not
+    /// hashed here, or textures so much bigger than the `pixels` it may
+    /// shade that hashing them could cost about what shading does (a
+    /// texel is hashed in about a hundredth of the time a pixel of VLC's
+    /// I420 shader takes; VLC's 1080p planes are 5.5 times its 999x562
+    /// window).
+    pub(super) fn frame_key(&self, h: &mut super::replay::Fold, pixels: u64) -> Option<Rc<Linked>> {
+        let FragmentProgram {
+            linked,
+            // Made afresh for each draw from the program.
+            invocation: _,
+            inputs,
+            constants,
+            sampler_units,
+            units,
+            textures,
+            height,
+            early_depth,
+            affine,
+            scratch: _,
+            derivatives,
+            quad,
+            plain,
+        } = self;
+        h.u64(Rc::as_ptr(linked) as usize as u64);
+        h.debug(&(inputs, sampler_units, units, height, early_depth, affine.is_some(), derivatives, quad.is_some(), plain));
+        h.u64(constants.len() as u64);
+        for c in constants {
+            h.u64(u64::from(c[0]) | u64::from(c[1]) << 32);
+            h.u64(u64::from(c[2]) | u64::from(c[3]) << 32);
+        }
+        let mut texels = 0u64;
+        let mut seen: Vec<u32> = Vec::new();
+        for &unit in sampler_units {
+            let name = units.get(unit as usize).copied().unwrap_or(0);
+            h.u64(u64::from(name));
+            if seen.contains(&name) {
+                continue;
+            }
+            seen.push(name);
+            let Some(t) = textures.get(&name) else {
+                h.u64(0);
+                continue;
+            };
+            texels += t.texels.len() as u64 + t.levels.iter().map(|l| l.2.len() as u64).sum::<u64>();
+            if texels > 16 * pixels + (1 << 22) || !t.frame_key(h) {
+                return None;
+            }
+        }
+        Some(linked.clone())
+    }
+
     /// Take `context`'s textures for a draw, with the sampler objects
     /// bound to the units it reads.
     pub(super) fn take_textures(&mut self, context: &mut Context) {

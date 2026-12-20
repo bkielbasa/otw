@@ -40,6 +40,7 @@ pub mod objects;
 pub mod packing;
 pub mod pixels;
 pub mod proxy;
+pub mod replay;
 pub mod select;
 pub mod shading;
 pub mod textures;
@@ -93,3 +94,5 @@ mod tests_textures;
 mod tests_timing;
 #[cfg(test)]
 mod tests_video;
+#[cfg(test)]
+mod tests_replay;

@@ -768,6 +768,9 @@ pub struct Context {
     pub list_base: u32,
     /// glPushAttrib's stack (`attrib`).
     pub attrib_stack: Vec<super::attrib::Pushed>,
+    /// How the window's colour buffer was made, so a frame shown again
+    /// unchanged is not shaded again (`replay`, #542).
+    pub replay: super::replay::Replay,
 }
 
 impl Context {
@@ -890,6 +893,7 @@ impl Context {
             map_grid: super::eval::MapGrid::default(),
             list_base: 0,
             attrib_stack: Vec::new(),
+            replay: super::replay::Replay::default(),
         };
         context.resize(width, height);
         context
@@ -915,6 +919,10 @@ impl Context {
         if !crate::win32::gfx::surface_fits(width.min(i32::MAX as u32) as i32, height.min(i32::MAX as u32) as i32) {
             return;
         }
+        // What a pending clear leaves is what is kept; then what the
+        // buffer holds has no name (#542).
+        self.replay_materialize();
+        self.replay.forget();
         let mut color = vec![0u32; (width * height) as usize];
         let mut depth = vec![1.0f32; (width * height) as usize];
         let mut stencil = vec![0u8; (width * height) as usize];
@@ -948,6 +956,8 @@ impl Context {
     /// Give the window `samples` samples a pixel (a multisample pixel
     /// format's WGL_SAMPLES_ARB; 0 or 1: one).
     pub fn set_window_samples(&mut self, samples: u32) {
+        self.replay_materialize();
+        self.replay.forget();
         self.window_samples = samples.max(1);
         let planes = self.window_sample_planes(self.window_samples);
         if self.draw_framebuffer == 0 {
@@ -2092,7 +2102,7 @@ impl Context {
             setup.depth_bias = self.polygon_offset.1 / super::clip::DEPTH_RESOLUTION;
             setup.slope_bias = self.polygon_offset.0;
         }
-        Some(Pass {
+        let mut pass = Pass {
             target: Target::new(self, program, &setup),
             transformed,
             sizes,
@@ -2106,7 +2116,17 @@ impl Context {
             line_info,
             independent_lines,
             line_provoking: usize::from(!first),
-        })
+            skip: false,
+        };
+        // Its pixels may be there already: the same draw after the same
+        // clear as the frame shown (#542).
+        let window = self.draw_framebuffer == 0 && self.window_framebuffer.is_none();
+        let key = (window && self.replay.wants_key()).then(|| pass.frame_key()).flatten();
+        // (A framebuffer object's draw leaves the window's buffer alone.)
+        if window {
+            pass.skip = self.replay_draw(key, &mut pass.target.color);
+        }
+        Some(pass)
     }
 
     /// The colour at (x, y) from the bottom-left, for glReadPixels.
@@ -2184,18 +2204,23 @@ pub(super) struct Pass {
     /// The end of a line its flat values come from (0 first, 1 last:
     /// glProvokingVertex).
     line_provoking: usize,
+    /// Its pixels are in the framebuffer already (`replay`): not drawn.
+    skip: bool,
 }
 
 impl Pass {
     /// Draw it.
     pub(super) fn run(&mut self) {
+        if self.skip {
+            return;
+        }
         // The whole-rectangle path draws plain draws only (no stencil,
         // fog, stipple, logic op, more draw buffers, special textures).
         let plain = self.target.extra.is_none() && self.target.samples.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
         if plain && self.rect() {
             return;
         }
-        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking } = self;
+        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking, skip: _ } = self;
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = false;
         }
@@ -2425,13 +2450,60 @@ impl Pass {
     /// (unless it changed size meanwhile: then the drawing is lost, as on
     /// a resize).
     pub(super) fn finish(self, context: &mut Context) {
+        // The context changed size meanwhile: the drawing is lost, and
+        // what its buffer holds is not what was named.
+        if (context.width, context.height) != self.size || !context.color.is_empty() {
+            context.replay.forget();
+        }
         self.target.finish(context, self.size);
+    }
+
+    /// A hash of all the draw reads but the framebuffer (#542), and its
+    /// program, when it is a draw this can name: a program's, writing
+    /// colour only (no depth or stencil test, one sample, no fixed-
+    /// function texturing or the rest `Extra` takes), of a few vertices.
+    pub(super) fn frame_key(&self) -> Option<(u64, std::rc::Rc<super::glsl::Linked>)> {
+        let Pass { target, transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking, skip: _ } = self;
+        let Target {
+            width,
+            height,
+            // The framebuffer: what `replay` names.
+            color: _,
+            depth: _,
+            texture,
+            alpha_test,
+            depth_test,
+            depth_write,
+            blend,
+            blend_color,
+            program,
+            depth_offset,
+            extra,
+            flat,
+            scratch: _,
+            samples,
+            coverage,
+            alpha_to_coverage,
+            alpha_to_one,
+        } = target;
+        if texture.is_some() || depth_test.is_some() || *depth_write || extra.is_some() || samples.is_some() || transformed.len() > 64 {
+            return None;
+        }
+        let program = program.as_ref()?;
+        let mut h = super::replay::Fold::new();
+        h.debug(&(width, height, alpha_test, blend, blend_color, depth_offset, flat, coverage, alpha_to_coverage, alpha_to_one));
+        h.debug(&(transformed, sizes, setup, points, lines, triangles, size, line_width, point_info, line_info, independent_lines, line_provoking));
+        let linked = program.frame_key(&mut h, u64::from(*width) * u64::from(*height))?;
+        Some((h.finish(), linked))
     }
 
     /// About how many pixels its triangles cover at most: their box on the
     /// screen, or the whole framebuffer when a corner is clipped (0 for
     /// points and lines). For `slow::start_off_cpu` (#168).
     pub(super) fn pixels(&self) -> u64 {
+        if self.skip {
+            return 0;
+        }
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for &(a, b, c, _) in &self.triangles {

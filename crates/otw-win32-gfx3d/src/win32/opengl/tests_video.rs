@@ -167,7 +167,7 @@ fn nv12_context(w: u32, h: u32, interpret: bool) -> Context {
 }
 
 /// The same with an I420 frame (three planes).
-fn i420_context(w: u32, h: u32, interpret: bool) -> Context {
+pub(super) fn i420_context(w: u32, h: u32, interpret: bool) -> Context {
     yuv_context(w, h, interpret, true)
 }
 
@@ -218,7 +218,7 @@ fn yuv_context(w: u32, h: u32, interpret: bool, i420: bool) -> Context {
 }
 
 /// VLC's quad: a strip over the window, texture coordinates 0..1.
-fn vlc_quad(c: &Context) -> Vec<ShadedVertex> {
+pub(super) fn vlc_quad(c: &Context) -> Vec<ShadedVertex> {
     let p = c.objects.programs.get(&c.program).unwrap();
     let location = |name: &str| p.attrib_location(name) as usize;
     let (pos, t0, t1) = (location("VertexPosition"), location("MultiTexCoord0"), location("MultiTexCoord1"));
@@ -478,6 +478,68 @@ fn a_1080p_frame_of_vlcs_shaders() {
             );
         }
     }
+    // A frame shown again (#542): VLC's glClear and draw of the I420
+    // picture as before (nothing named), changed each frame (the clear's
+    // colour: named, so its inputs hashed, and shaded), and the same
+    // again (found there: not shaded). And what the hash of the draw's
+    // inputs costs against the upload of the three planes.
+    let mut c = i420_context(1920, 1080, false);
+    let quad = vlc_quad(&c);
+    let frames = 20u32;
+    let time = |c: &mut Context, f: &dyn Fn(&mut Context, u32)| {
+        f(c, 0);
+        let started = std::time::Instant::now();
+        for i in 1..=frames {
+            f(c, i);
+        }
+        started.elapsed() / frames
+    };
+    let colour = |i: u32| [0.0, 0.0, (i % 2) as f32, 1.0];
+    // In turns, the least of five of each (the host's noise).
+    let (mut before, mut changed) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..5 {
+        before = before.min(time(&mut c, &|c, i| {
+            c.command(Cmd::ClearColor(colour(i)));
+            c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT));
+            c.draw_program(GL_TRIANGLE_STRIP, &quad);
+        }));
+        changed = changed.min(time(&mut c, &|c, i| {
+            c.command(Cmd::ClearColor(colour(i)));
+            assert!(c.replay_clear(GL_COLOR_BUFFER_BIT));
+            c.draw_program(GL_TRIANGLE_STRIP, &quad);
+        }));
+    }
+    let skipped = c.replay.skipped;
+    let again = time(&mut c, &|c, _| {
+        assert!(c.replay_clear(GL_COLOR_BUFFER_BIT));
+        c.draw_program(GL_TRIANGLE_STRIP, &quad);
+    });
+    assert_eq!(c.replay.skipped, skipped + u64::from(frames) + 1, "the same frame is found there");
+    let pass = c.begin_program(GL_TRIANGLE_STRIP, &quad).unwrap();
+    let started = std::time::Instant::now();
+    for _ in 0..frames {
+        assert!(pass.frame_key().is_some());
+    }
+    let key = started.elapsed() / frames;
+    pass.finish(&mut c);
+    // The upload's conversion of the planes' bytes into texels.
+    let (_ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let at = 0x0100_0000u32;
+    use crate::win32::GuestMemory;
+    memory.write_bytes(at, &vec![0x80u8; 1920 * 1080]).unwrap();
+    let store = super::packing::PixelStore { alignment: 1, ..Default::default() };
+    let started = std::time::Instant::now();
+    for _ in 0..frames {
+        for (w, h) in [(1920, 1080), (960, 540), (960, 540)] {
+            let unpack = super::packing::Unpack { store: &store, size: [w, h, 1], format: 0x1909, kind: 0x1401, three_d: false };
+            std::hint::black_box(super::api::read_texels(&mut memory, at, &unpack, 0x1909));
+        }
+    }
+    let upload = started.elapsed() / frames;
+    eprintln!(
+        "1920x1080 I420 clear and draw: as before {before:?}, changed {changed:?}, the same again {again:?}; the hash of its inputs {key:?}, the planes' upload {upload:?} ({} threads)",
+        crate::platform::parallel::threads()
+    );
 }
 
 #[test]
