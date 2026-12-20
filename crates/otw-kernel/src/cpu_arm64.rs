@@ -29,7 +29,7 @@ use unicorn_engine::{
 
 use super::{
     context_arm64,
-    cpu::{RunError, RunResult, TEB64_SIZE},
+    cpu::{insn_slice, start_slice, EngineLevels, HostStack, RunError, RunResult, StrandLink, TEB64_SIZE},
     iat::THUNK_BASE,
     image::{Image, EXCEPTION_DISPATCHER, KERNEL_DLL, THREAD_RETURN},
     layout::{SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE},
@@ -155,6 +155,15 @@ struct ThreadSlot {
     levels: Vec<u32>,
     callback_depth: usize,
     retry_pc: Option<u32>,
+    /// Its host stack (#489), once it has run: its calls in progress are
+    /// on it.
+    host: Option<Box<HostStack>>,
+    /// It parked in the middle of a call (`park_thread`), or where its
+    /// time slice ran out: it goes on there.
+    in_place: bool,
+    /// Parked so in its own code (its time slice ran out, #1107), not in
+    /// a call.
+    own_code: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -198,7 +207,18 @@ struct RunState<'a> {
     running: Vec<u32>,
     /// The registers of the threads under the running one, each kept
     /// where it let the next one run: in one of its calls (#508).
-    beneath: Vec<(u32, unicorn_engine::Context)>,
+    /// (Third: whether it is in a call, not stopped in its own code.)
+    beneath: Vec<(u32, unicorn_engine::Context, bool)>,
+    /// The running thread was stopped in its own code (its time slice
+    /// ran out, #1107), not in a call.
+    own_code: bool,
+    /// The host stack the running thread's calls are on (#489), with its
+    /// link to the thread that gave it the CPU. None: the host thread's
+    /// own stack (the first thread; a thread on a CPU of its own).
+    strand: Option<(super::strand::Handle, Rc<StrandLink>)>,
+    /// Blocks for Unicorn's levels of a stack that gave the CPU to
+    /// another, to use again.
+    spare_levels: Vec<EngineLevels>,
     thread_signal: Option<ThreadSignal>,
     thread_return: u32,
     shared_buffers: std::collections::HashMap<u64, (u64, Option<u32>)>,
@@ -233,6 +253,9 @@ impl<'a> RunState<'a> {
             threads: Vec::new(),
             running: Vec::new(),
             beneath: Vec::new(),
+            own_code: false,
+            strand: None,
+            spare_levels: Vec::new(),
             thread_signal: None,
             thread_return: 0,
             shared_buffers: std::collections::HashMap::new(),
@@ -666,7 +689,9 @@ fn emulate(
             }
             last_grant = None;
             let (stopped, interrupted) = flags.take_stops(uc);
-            if (stopped || interrupted) && result.is_ok() {
+            // Or stopped because its time slice ran out (#1107).
+            let sliced = flags.take_slice(uc);
+            if (stopped || interrupted || sliced) && result.is_ok() {
                 let (worker, process) = {
                     let s = state.borrow();
                     (s.worker, s.process.clone())
@@ -737,6 +762,27 @@ fn emulate(
                     let stop_now = {
                         let s = state.borrow();
                         s.exit_code.is_some() || s.error.is_some() || (worker && process.ending.load(Ordering::SeqCst))
+                    };
+                    depth = lock.release_all();
+                    if stop_now {
+                        break result;
+                    }
+                }
+                if sliced {
+                    // The other threads have their turns (#1107): this
+                    // one goes on from here afterwards, unless the
+                    // process ended or the thread was ended meanwhile.
+                    lock.reacquire(depth);
+                    let syscalls = state.borrow().subsystem.clone();
+                    if let Some(calls) = syscalls {
+                        state.borrow_mut().own_code = true;
+                        let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+                        calls.slice_ended(&mut memory);
+                        state.borrow_mut().own_code = false;
+                    }
+                    let stop_now = {
+                        let s = state.borrow();
+                        s.exit_code.is_some() || s.error.is_some() || s.thread_signal.is_some() || s.resume.is_some()
                     };
                     depth = lock.release_all();
                     if stop_now {
@@ -1036,6 +1082,249 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
     }
 }
 
+impl Arm64GuestMemory<'_, '_, '_, '_> {
+    /// Give the thread of `slot`, which is off the CPU, the CPU until it
+    /// waits again or ends. It runs on its own host stack (#489): its
+    /// guest code and the calls it makes, callbacks included, are not on
+    /// this one, so when it waits (wherever: at its top level, or parked
+    /// in the middle of a call) this stack goes on.
+    fn run_slot(&mut self, mut slot: ThreadSlot) -> Option<ThreadRun> {
+        let run = self.run?;
+        let id = slot.id;
+        let Some((mut current, mut host, mine)) = self.before_run(&mut slot) else {
+            run.borrow_mut().threads.push(slot);
+            return None;
+        };
+        if self.uc.context_save(&mut current).is_err() {
+            slot.host = Some(host);
+            let mut state = run.borrow_mut();
+            state.spare_levels.push(mine);
+            state.threads.push(slot);
+            return None;
+        }
+        let (outer_levels, outer_depth, outer_tib, outer_strand, lock) = {
+            let mut state = run.borrow_mut();
+            let outer_id = *state.running.last().unwrap_or(&1);
+            let outer_tib = state.process.tib_of(outer_id).unwrap_or(TIB_BASE);
+            let levels = std::mem::replace(&mut state.levels, std::mem::take(&mut slot.levels));
+            let depth = std::mem::replace(&mut state.callback_depth, slot.callback_depth);
+            state.running.push(id);
+            // Kept where the thread's registers can be read meanwhile.
+            // (Third: whether it is in a call, which the registers of a
+            // thread read meanwhile are put back to the return of.)
+            let outer_own_code = std::mem::replace(&mut state.own_code, false);
+            state.beneath.push((outer_id, current, !outer_own_code));
+            state.own_code = slot.own_code;
+            let outer_strand = state.strand.replace((host.strand.handle(), host.link.clone()));
+            (levels, depth, outer_tib, outer_strand, state.process.lock.clone())
+        };
+        let tib = run.borrow().process.tib_of(id).unwrap_or(TIB_BASE);
+        let _ = self.uc.context_restore(&slot.context);
+        let _ = self.uc.reg_write(Reg::X18, tib as u64);
+        let begin = slot.retry_pc.map(u64::from).unwrap_or_else(|| self.uc.reg_read(Reg::PC).unwrap_or(0));
+        host.link.begin.set(begin);
+        // This thread's call goes on with its own state when the other
+        // parks in the middle of one of its own (which sets the
+        // process's to its own and has no call's end to put it back).
+        let call = lock.call_state();
+        host.run(self.uc, &mine, insn_slice());
+        lock.put_call_state(call);
+        let in_place = host.link.in_place.replace(false);
+        let result = host.link.result.take().unwrap_or(Ok(()));
+        {
+            let mut state = run.borrow_mut();
+            state.strand = outer_strand;
+            state.spare_levels.push(mine);
+        }
+        let signal = if in_place { None } else { run.borrow_mut().thread_signal.take() };
+        let outcome = match signal {
+            _ if in_place => {
+                // In the middle of a call: its registers, its callback
+                // levels and its host stack wait as they are.
+                let Ok(mut context) = self.uc.context_alloc() else {
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c, _)| c)?;
+                    let _ = self.uc.context_restore(&current);
+                    return None;
+                };
+                let _ = self.uc.context_save(&mut context);
+                let mut state = run.borrow_mut();
+                let levels = std::mem::take(&mut state.levels);
+                let depth = state.callback_depth;
+                let own_code = std::mem::replace(&mut state.own_code, false);
+                state.threads.push(ThreadSlot { id, context, levels, callback_depth: depth, retry_pc: None, host: Some(host), in_place: true, own_code });
+                ThreadRun::Waiting
+            }
+            Some(ThreadSignal::Suspend) => {
+                let retry = run.borrow().yield_pc;
+                let Ok(mut context) = self.uc.context_alloc() else {
+                    let current = run.borrow_mut().beneath.pop().map(|(_, c, _)| c)?;
+                    let _ = self.uc.context_restore(&current);
+                    return None;
+                };
+                let _ = self.uc.context_save(&mut context);
+                let mut state = run.borrow_mut();
+                let levels = std::mem::take(&mut state.levels);
+                let depth = state.callback_depth;
+                state.threads.push(ThreadSlot {
+                    id,
+                    context,
+                    levels,
+                    callback_depth: depth,
+                    retry_pc: Some(retry),
+                    // (Its stack ended if its process is ending.)
+                    host: (!host.strand.done()).then_some(host),
+                    in_place: false,
+                    own_code: false,
+                });
+                ThreadRun::Waiting
+            }
+            Some(ThreadSignal::Exit(code)) => ThreadRun::Exited(code),
+            None => {
+                let mut state = run.borrow_mut();
+                if let Err(error) = result {
+                    if state.error.is_none() && state.exit_code.is_none() {
+                        state.error = Some(format!("thread {id} failed: {error:?}"));
+                    }
+                }
+                ThreadRun::Exited(0)
+            }
+        };
+        let current = {
+            let mut state = run.borrow_mut();
+            state.levels = outer_levels;
+            state.callback_depth = outer_depth;
+            state.running.pop();
+            if matches!(outcome, ThreadRun::Exited(_)) {
+                state.process.tibs().retain(|(t, _)| *t != id);
+            }
+            let beneath = state.beneath.pop();
+            state.own_code = beneath.as_ref().is_some_and(|(_, _, in_call)| !in_call);
+            beneath.map(|(_, context, _)| context)
+        };
+        if let Some(current) = current {
+            let _ = self.uc.context_restore(&current);
+        }
+        let _ = self.uc.reg_write(Reg::X18, outer_tib as u64);
+        Some(outcome)
+    }
+
+    /// What giving a thread the CPU needs that the host may not give: a
+    /// place for this thread's registers, the other's host stack (made
+    /// when it first runs) and a block for this stack's engine levels.
+    fn before_run(&mut self, slot: &mut ThreadSlot) -> Option<(unicorn_engine::Context, Box<HostStack>, EngineLevels)> {
+        let run = self.run?;
+        let current = self.uc.context_alloc().ok()?;
+        let spare = run.borrow_mut().spare_levels.pop();
+        let mine = match spare {
+            Some(levels) => levels,
+            None => EngineLevels::new()?,
+        };
+        let host = match slot.host.take() {
+            Some(host) => host,
+            None => match thread_stack(self.uc, run) {
+                Some(host) => host,
+                None => {
+                    run.borrow_mut().spare_levels.push(mine);
+                    return None;
+                }
+            },
+        };
+        Some((current, host, mine))
+    }
+}
+
+/// A host stack for a thread of the process `run` (#489): on it the
+/// thread's code runs from where it is told to go on (`StrandLink::begin`)
+/// until it comes off the CPU at its top level (it parks, and is told
+/// where to go on when it is next run) or ends (the stack ends).
+fn thread_stack(uc: &Unicorn<'_, ()>, run: &Rc<RefCell<RunState<'_>>>) -> Option<Box<HostStack>> {
+    let link = Rc::new(StrandLink::default());
+    let engine = uc.get_handle() as usize;
+    let body = {
+        let link = link.clone();
+        // SAFETY: only the lifetime changes. The run state (and the
+        // engine) outlive every host stack: `drain_strands` ends them
+        // before the process goes, and one it cannot end is leaked with
+        // this reference, which then keeps the state for good.
+        let run: Rc<RefCell<RunState<'static>>> = unsafe { std::mem::transmute(run.clone()) };
+        move |me: super::strand::Handle| {
+            // SAFETY: the process's engine, open while its threads run; a
+            // wrapper made so does not close it.
+            let Ok(mut uc) = (unsafe { Unicorn::from_handle(engine as *mut _) }) else {
+                link.result.set(Some(Err(uc_error::HANDLE)));
+                return;
+            };
+            while !link.die.get() {
+                let result = emulate(&mut uc, &run, link.begin.get(), THREAD_STOP, 0, 0);
+                link.result.set(Some(result));
+                let again = {
+                    let state = run.borrow();
+                    matches!(state.thread_signal, Some(ThreadSignal::Suspend)) && state.exit_code.is_none() && state.error.is_none()
+                };
+                if !again {
+                    break;
+                }
+                me.park();
+            }
+        }
+    };
+    // SAFETY: see `run` above.
+    unsafe { HostStack::new(link, Box::new(body)) }
+}
+
+/// The process ends (or is dropped): end the host stacks of its threads
+/// that are off the CPU (#489). One at its top level, or never run, has
+/// nothing of the thread's on it and just ends. One parked in the middle
+/// of a call is given the CPU a last time: its process is ending, so its
+/// wait gives way, its callbacks return and its calls end (`stopping`),
+/// as those of a thread run nested used to at a process's end; every
+/// frame on it is left in the ordinary way, with what it holds. Called
+/// with the process's lock held, on the first thread's stack.
+fn drain_strands(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    {
+        let mut s = state.borrow_mut();
+        if s.strand.is_some() || !s.threads.iter().any(|t| t.host.is_some()) {
+            return;
+        }
+        // (A process dropped while it runs: it ends now.)
+        if s.exit_code.is_none() && s.error.is_none() {
+            s.exit_code = Some(0);
+        }
+        // An exception on its way out belongs to a thread that ends.
+        s.resume = None;
+        s.resume_full = None;
+    }
+    // (A thread parked again each time it is run would never end: leaked
+    // after a few rounds, with a word.)
+    for _ in 0..4 {
+        let slots: Vec<ThreadSlot> = {
+            let mut s = state.borrow_mut();
+            let (with, without): (Vec<_>, Vec<_>) = std::mem::take(&mut s.threads).into_iter().partition(|t| t.host.is_some());
+            s.threads = without;
+            with
+        };
+        if slots.is_empty() {
+            return;
+        }
+        for mut slot in slots {
+            if slot.in_place {
+                let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+                memory.run_slot(slot);
+                let mut s = state.borrow_mut();
+                s.thread_signal = None;
+                s.resume = None;
+                s.resume_full = None;
+            } else if let Some(mut host) = slot.host.take() {
+                host.end();
+            }
+        }
+    }
+    let left: Vec<u32> = state.borrow().threads.iter().filter(|t| t.host.is_some()).map(|t| t.id).collect();
+    if !left.is_empty() {
+        eprintln!("[thread] the host stacks of threads {left:?} did not end with their process: leaked");
+    }
+}
+
 impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
         self.keep_up();
@@ -1289,6 +1578,9 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             levels: Vec::new(),
             callback_depth: 0,
             retry_pc: None,
+            host: None,
+            in_place: false,
+            own_code: false,
         });
         Some(id)
     }
@@ -1329,75 +1621,34 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             let index = state.threads.iter().position(|t| t.id == id)?;
             state.threads.remove(index)
         };
-        let mut current = self.uc.context_alloc().ok()?;
-        self.uc.context_save(&mut current).ok()?;
-        let (outer_levels, outer_depth, outer_tib) = {
-            let mut state = run.borrow_mut();
-            let outer_id = *state.running.last().unwrap_or(&1);
-            let outer_tib = state.process.tib_of(outer_id).unwrap_or(TIB_BASE);
-            let levels = std::mem::replace(&mut state.levels, slot.levels);
-            let depth = std::mem::replace(&mut state.callback_depth, slot.callback_depth);
-            state.running.push(id);
-            // Kept where the thread's registers can be read meanwhile.
-            state.beneath.push((outer_id, current));
-            (levels, depth, outer_tib)
+        self.run_slot(slot)
+    }
+
+    fn park_thread(&mut self) -> bool {
+        let Some(run) = self.run else {
+            return false;
         };
-        let tib = run.borrow().process.tib_of(id).unwrap_or(TIB_BASE);
-        let _ = self.uc.context_restore(&slot.context);
-        let _ = self.uc.reg_write(Reg::X18, tib as u64);
-        let begin = slot
-            .retry_pc
-            .map(u64::from)
-            .unwrap_or_else(|| self.uc.reg_read(Reg::PC).unwrap_or(0));
-        let result = emulate(self.uc, run, begin, THREAD_STOP, 0, 0);
-        let signal = run.borrow_mut().thread_signal.take();
-        let outcome = match signal {
-            Some(ThreadSignal::Suspend) => {
-                let retry = run.borrow().yield_pc;
-                let Ok(mut context) = self.uc.context_alloc() else {
-                    let current = run.borrow_mut().beneath.pop().map(|(_, c)| c)?;
-                    let _ = self.uc.context_restore(&current);
-                    return None;
-                };
-                let _ = self.uc.context_save(&mut context);
-                let mut state = run.borrow_mut();
-                let levels = std::mem::take(&mut state.levels);
-                let depth = state.callback_depth;
-                state.threads.push(ThreadSlot {
-                    id,
-                    context,
-                    levels,
-                    callback_depth: depth,
-                    retry_pc: Some(retry),
-                });
-                ThreadRun::Waiting
+        let (handle, link, lock) = {
+            let state = run.borrow();
+            let Some((handle, link)) = state.strand.clone() else {
+                return false;
+            };
+            // A process that ends, or an exception on its way to a
+            // handler further out, parks nothing: its calls give way.
+            if state.worker || state.exit_code.is_some() || state.error.is_some() || state.resume.is_some() || state.thread_signal.is_some() {
+                return false;
             }
-            Some(ThreadSignal::Exit(code)) => ThreadRun::Exited(code),
-            None => {
-                let mut state = run.borrow_mut();
-                if let Err(error) = result {
-                    if state.error.is_none() && state.exit_code.is_none() {
-                        state.error = Some(format!("thread {id} failed: {error:?}"));
-                    }
-                }
-                ThreadRun::Exited(0)
-            }
+            (handle, link, state.process.lock.clone())
         };
-        let current = {
-            let mut state = run.borrow_mut();
-            state.levels = outer_levels;
-            state.callback_depth = outer_depth;
-            state.running.pop();
-            if matches!(outcome, ThreadRun::Exited(_)) {
-                state.process.tibs().retain(|(t, _)| *t != id);
-            }
-            state.beneath.pop().map(|(_, context)| context)
-        };
-        if let Some(current) = current {
-            let _ = self.uc.context_restore(&current);
-        }
-        let _ = self.uc.reg_write(Reg::X18, outer_tib as u64);
-        Some(outcome)
+        // The call's own state (its thread, last error, service flag)
+        // comes back with the CPU: other threads' calls set the
+        // process's to theirs meanwhile, as while a thread on a CPU of
+        // its own waits without the lock.
+        let call = lock.call_state();
+        link.in_place.set(true);
+        handle.park();
+        lock.put_call_state(call);
+        true
     }
 
     fn suspend_thread(&mut self) -> bool {
@@ -1589,7 +1840,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         // On a CPU of its own (#642): the registers it stopped with.
         let here = {
             let state = run.borrow();
-            state.threads.iter().any(|t| t.id == id) || state.beneath.iter().any(|(t, _)| *t == id)
+            state.threads.iter().any(|t| t.id == id) || state.beneath.iter().any(|(t, ..)| *t == id)
         };
         if !here {
             return super::suspend::parked(id).map(|parked| parked.registers);
@@ -1599,8 +1850,11 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         let (mut full, in_call) = {
             let state = run.borrow();
             let (context, in_call) = match state.threads.iter().find(|t| t.id == id) {
-                Some(slot) => (&slot.context, slot.retry_pc.is_some()),
-                None => (&state.beneath.iter().rev().find(|(t, _)| *t == id)?.1, true),
+                Some(slot) => (&slot.context, slot.retry_pc.is_some() || (slot.in_place && !slot.own_code)),
+                None => {
+                    let (_, context, in_call) = state.beneath.iter().rev().find(|(t, ..)| *t == id)?;
+                    (context, *in_call)
+                }
             };
             self.uc.context_restore(context).ok()?;
             let full = read_full(self.uc);
@@ -1645,9 +1899,20 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         };
         let mut state = run.borrow_mut();
         if let Some(index) = state.threads.iter().position(|t| t.id == id) {
-            // Off the CPU: its registers and thread block go now.
-            state.threads.remove(index);
+            if state.threads[index].in_place {
+                // Off the CPU in the middle of a call, with the call's
+                // frames on its host stack (#489): it is run once more,
+                // and ends as its call returns (`stopping`).
+                return false;
+            }
+            // Off the CPU: its registers and thread block go now, and
+            // its host stack, which has nothing of it on it.
+            let mut slot = state.threads.remove(index);
             state.process.tibs().retain(|(t, _)| *t != id);
+            drop(state);
+            if let Some(mut host) = slot.host.take() {
+                host.end();
+            }
             return true;
         }
         let process = state.process.clone();
@@ -2277,8 +2542,14 @@ pub struct Process<'a> {
 
 impl Drop for Process<'_> {
     fn drop(&mut self) {
-        let subsystem = self.state.borrow().subsystem.clone();
         let process = self.state.borrow().process.clone();
+        // Threads still parked on host stacks of their own (a process
+        // dropped while it runs) leave them first (#489).
+        {
+            let _hold = super::lock::Hold::new(&process.lock);
+            drain_strands(&mut self.uc, &self.state);
+        }
+        let subsystem = self.state.borrow().subsystem.clone();
         if let Some(subsystem) = subsystem {
             // With the lock: the other threads still run (#936).
             super::syscall::tell_ended(&process.lock, &*subsystem);
@@ -2356,6 +2627,15 @@ impl<'a> Process<'a> {
             );
         }
 
+        // The process ends unless it only yielded: its threads' host
+        // stacks end with it, here, while everything they use is whole.
+        let ended = {
+            let state = state.borrow();
+            state.error.is_some() || state.exit_code.is_some() || !state.yielded
+        };
+        if ended {
+            drain_strands(uc, &state);
+        }
         let state = state.borrow();
         if let Some(error) = &state.error {
             return Err(RunError::Guest(error.clone()));
@@ -2413,6 +2693,9 @@ fn build<'a>(
         .map_err(|error| RunError::Unicorn("creating the ARM64 CPU", error))?;
     uc.reg_write(Reg::CPACR_EL1, CPACR_FPEN_ALL)
         .map_err(|error| RunError::Unicorn("enabling ARM64 FP/NEON", error))?;
+    // Threads that take turns on this CPU do so after a time slice too,
+    // not only where they make calls (#1107).
+    start_slice(&uc, if parallel { 0 } else { insn_slice() });
 
     let process_shared = ProcessShared::new(parallel);
     let _hold = super::lock::Hold::new(&process_shared.lock);
@@ -2876,6 +3159,56 @@ mod tests {
             _ => panic!("stopped at {pc:#x}, not at a block's start"),
         }
         pc
+    }
+
+    /// #1107, as `cpu::tests` for x86: AArch64 code that never makes a
+    /// call is stopped when its time slice runs out, at the start of a
+    /// block, at the same instruction every run, and stopped and gone on
+    /// with it does the same work.
+    #[test]
+    fn a_time_slice_stops_code_that_makes_no_calls_at_the_same_place_every_run() {
+        unsafe extern "C" {
+            fn otw_slice_take(uc: *mut std::ffi::c_void) -> bool;
+        }
+        // SAFETY: an open engine, out of its run.
+        let taken = |uc: &Unicorn<'_, ()>| unsafe { otw_slice_take(uc.get_handle() as *mut std::ffi::c_void) };
+        const SLICE: u64 = 150_001;
+        let run = || {
+            let mut uc = two_blocks(None);
+            start_slice(&uc, SLICE as u32);
+            let mut stops = Vec::new();
+            let mut pc = BLOCK_A;
+            for _ in 0..3 {
+                uc.emu_start(pc, 0, 60 * SECOND_SCALE, 0).unwrap();
+                assert!(taken(&uc), "stopped by its slice");
+                assert!(!taken(&uc), "taken once");
+                pc = assert_stopped_at_a_block_start(&uc);
+                stops.push((pc, uc.reg_read(Reg::X0).unwrap(), uc.reg_read(Reg::X1).unwrap()));
+            }
+            stops
+        };
+        let stops = run();
+        // Two instructions a block: the block that does not fit in what
+        // is left of a slice (one instruction) is not begun.
+        let instructions: Vec<u64> = stops.iter().map(|(_, x0, x1)| (x0 + x1) * 2).collect();
+        assert_eq!(instructions, [SLICE - 1, 2 * (SLICE - 1), 3 * (SLICE - 1)]);
+        assert_eq!(run(), stops, "the same places every run");
+
+        let mut uc = two_blocks(Some(400_000));
+        start_slice(&uc, 0xFFFF);
+        let (mut pc, mut slices) = (BLOCK_A, 0);
+        loop {
+            uc.emu_start(pc, LOOP_END, 60 * SECOND_SCALE, 0).unwrap();
+            pc = assert_stopped_at_a_block_start(&uc);
+            if !taken(&uc) {
+                break;
+            }
+            slices += 1;
+        }
+        assert_eq!(pc, LOOP_END);
+        assert_eq!((uc.reg_read(Reg::X0).unwrap(), uc.reg_read(Reg::X1).unwrap()), (400_000, 400_000));
+        // Five instructions a round: 2 million, 65535 a slice.
+        assert_eq!(slices, 30);
     }
 
     /// #163: another host thread's `uc_emu_stop` ends chained blocks at the

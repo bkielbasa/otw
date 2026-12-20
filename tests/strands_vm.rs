@@ -1,6 +1,6 @@
 //! Threads that wait inside a callback for work only another thread can
 //! do (#489), and threads that spin in their own code (#1107), on the
-//! headless runner: STRANDS.EXE, STRANDS32.EXE and STRANDSA.EXE
+//! headless runner: STRANDS.EXE, STRANDS32.EXE and STRANDSA.EXE (ARM64)
 //! (scripts/guests/strands.c, built by scripts/build-strands-guest.sh)
 //! run one scenario each and exit with the number of the first check
 //! that failed.
@@ -19,9 +19,10 @@ use std::{fs, time::Instant};
 #[path = "common/drive.rs"]
 mod drive;
 
-const GUESTS: [(&str, &[u8], &str, &[u8]); 2] = [
+const GUESTS: [(&str, &[u8], &str, &[u8]); 3] = [
     ("STRANDS.EXE", include_bytes!("../binaries/guests/STRANDS.EXE"), "STRANDSD.DLL", include_bytes!("../binaries/guests/STRANDSD.DLL")),
     ("STRANDS32.EXE", include_bytes!("../binaries/guests/STRANDS32.EXE"), "STRANDSD32.DLL", include_bytes!("../binaries/guests/STRANDSD32.DLL")),
+    ("STRANDSA.EXE", include_bytes!("../binaries/guests/STRANDSA.EXE"), "STRANDSDA.DLL", include_bytes!("../binaries/guests/STRANDSDA.DLL")),
 ];
 
 /// `otw-vm --run` of guest `program` with `scenario` on a drive of its

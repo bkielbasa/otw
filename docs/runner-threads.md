@@ -20,6 +20,10 @@ kernel's.
 
 ## A host stack per guest thread ("strands", #489)
 
+Both runners do this the same way: x86/x64 guests (`cpu.rs`) and ARM64
+guests (`cpu_arm64.rs`, which uses `cpu.rs`'s `HostStack`), on x86-64
+and AArch64 hosts.
+
 Running a thread's guest code means `uc_emu_start` on some host stack,
 and every callback the subsystem makes into the program in the middle of
 an API call (a window procedure, an APC, a DllMain, an exception handler)
