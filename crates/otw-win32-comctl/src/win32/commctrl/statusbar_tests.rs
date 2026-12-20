@@ -1,0 +1,269 @@
+//! Tests of the status bar.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use super::test_support::{NAME, font, has_selawik};
+
+/// #845, the MIRROR guest's "leftovers" (run 50497192720, comctl32
+/// 5): a status bar 404 wide with SBARS_SIZEGRIP answers
+/// WM_NCHITTEST with HTBOTTOMRIGHT along its last 17 columns, top to
+/// bottom; a mirrored one with HTBOTTOMLEFT along the screen's first
+/// 18; one without the style nothing of its own.
+#[test]
+fn a_status_bars_size_grip_is_at_its_screen_corner() {
+    let mut gui = crate::win32::GuiState::default();
+    let at = |x: i32, y: i32| (x as u32 & 0xFFFF) | ((y as u32) << 16);
+    for (hwnd, style, ex_style) in [(0x1010u32, SBARS_SIZEGRIP, 0u32), (0x1020, SBARS_SIZEGRIP, 0x0040_0000), (0x1030, 0, 0)] {
+        gui.windows.push(crate::win32::GuestWindow { hwnd, style, ex_style, x: 108, y: 400, width: 404, height: 22, visible: true, ..Default::default() });
+    }
+    let sweep = |gui: &crate::win32::GuiState, hwnd: u32, y: i32| -> Vec<(i32, Option<u32>)> {
+        let mut changes = Vec::new();
+        for x in 0..404 {
+            let hit = status_grip_hit(gui, hwnd, at(108 + x, y));
+            if changes.last().map(|&(_, h)| h) != Some(hit) {
+                changes.push((x, hit));
+            }
+        }
+        changes
+    };
+    for y in [421, 410, 400] {
+        assert_eq!(sweep(&gui, 0x1010, y), [(0, None), (387, Some(17))], "row {y}");
+        assert_eq!(sweep(&gui, 0x1020, y), [(0, Some(16)), (18, None)], "row {y}");
+        assert_eq!(sweep(&gui, 0x1030, y), [(0, None)]);
+    }
+    assert_eq!(status_grip_hit(&gui, 0x1010, at(500, 422)), None, "below it");
+}
+
+/// #717: a status bar keeps a W program's text whole (Notepad++'s
+/// SB_SETTEXTW, WM_SETTEXT from SetWindowTextW): SB_GETTEXTW gives it
+/// back with its length in UTF-16 units, SB_GETTEXTA and
+/// SB_GETTEXTLENGTHA the code page's form and its bytes; an A
+/// program's text goes through the code page. Both layouts.
+#[test]
+fn a_status_bar_keeps_w_text_whole() {
+    for ptr in [4u32, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+        let hwnd = 0x400;
+        let units: Vec<u16> = NAME.encode_utf16().collect();
+        let ansi = unicode::wide_to_ansi(&units);
+        unicode::write_wide(&mut memory, 0x2_1000, &units, true);
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40B, 1 | 0x100, 0x2_1000), 1, "SB_SETTEXTW");
+        let got = status_proc(&ctx, &mut memory, hwnd, 0x40D, 1, 0x2_2000);
+        assert_eq!(got, units.len() as u32 | 0x100 << 16, "{ptr}: the length in units, SBT_NOBORDERS");
+        assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units);
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40C, 1, 0) & 0xFFFF, units.len() as u32, "SB_GETTEXTLENGTHW");
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x402, 1, 0x2_3000) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTA");
+        assert_eq!(read_cstr(&mut memory, 0x2_3000), ansi);
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x403, 1, 0) & 0xFFFF, ansi.len() as u32, "SB_GETTEXTLENGTHA");
+        // An A program's text through the code page.
+        let _ = memory.write_bytes(0x2_1100, b"Caf\xe9\0");
+        status_proc(&ctx, &mut memory, hwnd, 0x401, 0, 0x2_1100);
+        status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000);
+        assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), unicode::ansi_to_wide(b"Caf\xe9"));
+        // WM_SETTEXT from a W caller: part 0 whole.
+        let _ = memory.write_bytes(0x2_1200, &[&ansi[..], b"\0"].concat());
+        ctx.shared.borrow_mut().gui.wide_arg = Some((ansi.clone(), units.clone()));
+        status_proc(&ctx, &mut memory, hwnd, 0x000C, 0, 0x2_1200);
+        ctx.shared.borrow_mut().gui.wide_arg = None;
+        status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000);
+        assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), units, "{ptr}: WM_SETTEXTW's text whole");
+    }
+}
+
+/// A status bar made with a name shows it in its first part (found
+/// with the MIRROR guest, #845: Windows shows "Ready" for
+/// CreateWindowEx(STATUSCLASSNAME, "Ready", ...), run 50470740686).
+#[test]
+fn a_status_bars_name_is_its_first_parts_text() {
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    let hwnd = 0x400;
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_statusbar32".into(), title: "Ready".into(), ..Default::default() });
+    status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+    status_proc(&ctx, &mut memory, hwnd, 0x40D, 0, 0x2_2000); // SB_GETTEXTW
+    assert_eq!(unicode::read_wstr(&mut memory, 0x2_2000), "Ready".encode_utf16().collect::<Vec<_>>());
+}
+
+/// #717: a status bar's part is drawn whole: its text laid out in the
+/// face with what the face lacks linked (`ttfont::FaceLine`), not
+/// through the code page, and centred by that width after a tab.
+#[test]
+fn a_status_bars_parts_are_laid_out_past_the_code_page() {
+    let ctx = ApiContext::default();
+    let face = crate::win32::gfx::pick_face(13, false);
+    let units: Vec<u16> = NAME.encode_utf16().collect();
+    let line = crate::win32::ttfont::FaceLine::new(&ctx, face, &units);
+    assert!(matches!(line, crate::win32::ttfont::FaceLine::Mixed(_)), "laid out past the code page");
+    let plain = crate::win32::ttfont::FaceLine::new(&ctx, face, &unicode::ansi_to_wide(b"Ready"));
+    assert_eq!(plain.width(face), face.text_width(b"Ready"));
+}
+
+/// #885, as Windows (LABELS and LABELS6 guests, run 50394543470,
+/// DejaVu Sans 16): a status bar draws and measures its text in the
+/// font WM_SETFONT gave it, as TextOut in comctl32 version 5 ("AVATAR
+/// To office" 136 wide) and as DrawText, kerned, in version 6 (128);
+/// it is a line and 7 high in version 5 (26) and a line and 4 in
+/// version 6 (23), 20 in the GUI face. A centred or right-aligned
+/// part is placed by that width.
+#[test]
+fn a_status_bar_draws_in_the_font_wm_setfont_gives() {
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 400, height: 300, visible: true, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD, class: "msctls_statusbar32".into(), width: 400, height: 20, visible: true, ..Default::default() });
+    }
+    let units: Vec<u16> = "AVATAR To office".encode_utf16().collect();
+    assert!(matches!(status_font(&ctx, hwnd), LabelFont::Face(_)), "the GUI face without a font");
+    assert_eq!(status_height(&ctx, hwnd), STATUS_HEIGHT);
+    let dejavu = font(&ctx, "DejaVu Sans", -16);
+    if !crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).is_some_and(|f| f.face.win_family == "DejaVu Sans") {
+        eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+        return;
+    }
+    assert_eq!(status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, dejavu, 1), 0);
+    assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), dejavu, "WM_GETFONT");
+    let tabbed: Vec<u16> = "\t\t".encode_utf16().chain(units.iter().copied()).collect();
+    with_status(&ctx, hwnd, |s| {
+        s.parts = vec![200, -1];
+        s.texts.insert(0, (units.clone(), 0));
+        s.texts.insert(1, (tabbed.clone(), 0));
+    });
+    for (themed, width, height) in [(false, 136, 26), (true, 128, 23)] {
+        ctx.shared.borrow_mut().uxtheme.themed = themed;
+        let font = status_font(&ctx, hwnd);
+        assert!(matches!(font, LabelFont::TrueType { handle, lines, .. } if handle == dejavu && lines == themed), "version 6: {themed}");
+        assert_eq!(font.width(&ctx, &units), width, "version 6: {themed}");
+        assert_eq!(status_height(&ctx, hwnd), height, "version 6: {themed}");
+        status_proc(&ctx, &mut memory, hwnd, 0x0005, 0, 0);
+        let placed = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.height)).unwrap();
+        assert_eq!(placed.1, height, "WM_SIZE: along the parent's bottom, as high as its font needs");
+        let rects = status_rects(&ctx, hwnd);
+        let status = with_status(&ctx, hwnd, |s| s.clone());
+        let texts = status_texts(&ctx, &status, &font, &rects);
+        assert_eq!(texts[0].units, units);
+        assert!(texts[0].line.is_none(), "drawn on the DC");
+        assert_eq!(texts[0].at, (rects[0].left + 4, rects[0].top + 2));
+        assert_eq!(texts[1].units, units, "the tabs taken off");
+        assert_eq!(texts[1].at.0, rects[1].right - 4 - width, "right-aligned by its width as drawn");
+    }
+    // WM_SETFONT(0): the GUI face again.
+    status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, 0, 1);
+    assert!(matches!(status_font(&ctx, hwnd), LabelFont::Face(_)));
+    assert_eq!(status_height(&ctx, hwnd), STATUS_HEIGHT);
+}
+
+/// #985: a status bar's own font is Segoe UI 9 too, and in it the bar
+/// is a line of 15 and 7 high: 22, with or without SBARS_SIZEGRIP.
+/// Windows Server 2022 and 2025, comctl32 version 5 (the MIRROR
+/// guest's "leftovers", run 50497192720: "a status bar with
+/// SBARS_SIZEGRIP: ... 22 high"; bars985.c, run 50504366329: 22 in a
+/// WS_OVERLAPPEDWINDOW and in a WS_POPUP, 20 in DEFAULT_GUI_FONT).
+#[test]
+fn a_status_bar_is_in_segoe_ui_9_and_22_high() {
+    let ctx = ApiContext::default();
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    let (parent, hwnd) = (0x300, 0x400);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, width: 404, height: 301, visible: true, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD | SBARS_SIZEGRIP, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+    }
+    assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0), 0);
+    let segoe = crate::win32::controls::command_link_fonts(&ctx).1;
+    assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x0031, 0, 0), segoe, "WM_GETFONT");
+    if !has_selawik(&ctx, segoe) {
+        eprintln!("skipping: Segoe UI is not Selawik here");
+        return;
+    }
+    // A line and 7: Windows' Segoe UI's 15 make 22, OTW's Selawik's
+    // 16 (Windows' too) 23.
+    let line = LabelFont::of(&ctx, segoe).height();
+    assert_eq!(line, 16, "Selawik -12");
+    assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| (w.y, w.width, w.height)), Some((301 - (line + 7), 404, line + 7)));
+    status_proc(&ctx, &mut memory, hwnd, user::WM_SETFONT, font(&ctx, "MS Shell Dlg", -11), 1);
+    assert_eq!(ctx.shared.borrow().gui.window(hwnd).map(|w| w.height), Some(20), "DEFAULT_GUI_FONT");
+}
+
+/// #1008: where a status bar's last part ends, replayed from Windows
+/// Server 2025, comctl32 version 5 (`scripts/windows-oracle/bars1008.c`,
+/// run 50509578644, kept as `testdata/bars1008-windows.txt`; Server
+/// 2022 the same): 18 short of the bar's right with SBARS_SIZEGRIP or
+/// in a parent that was sizable when it was made, not under CCS_TOP;
+/// part 1 of two (100, -1) from 102.
+#[test]
+fn a_status_bar_leaves_room_for_a_grip_as_windows_does() {
+    const ORACLE: &str = include_str!("../testdata/bars1008-windows.txt");
+    const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+    let numbers = |text: &str| -> Vec<i32> { text.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap()).collect() };
+    let cases: [(&str, u32, u32, i32); 6] = [
+        ("no grip in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, 0, 404),
+        ("SBARS_SIZEGRIP in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, SBARS_SIZEGRIP, 404),
+        ("no grip, CCS_TOP, in a WS_OVERLAPPEDWINDOW", WS_OVERLAPPEDWINDOW, CCS_TOP, 404),
+        ("no grip in a WS_POPUP | WS_THICKFRAME", user::WS_POPUP | user::WS_THICKFRAME, 0, 286),
+        ("no grip in a WS_POPUP | WS_CAPTION", user::WS_POPUP | 0x00C0_0000, 0, 284),
+        ("no grip in a WS_CHILD of a WS_OVERLAPPEDWINDOW", user::WS_CHILD, 0, 300),
+    ];
+    for (name, parent_style, style, width) in cases {
+        let line = ORACLE.lines().find_map(|l| l.strip_prefix(&format!("  status bar, {name}: "))).unwrap();
+        let windows = numbers(line.split_once("SB_GETRECT 0").unwrap().1);
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (parent, hwnd) = (0x300, 0x400);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: parent, style: parent_style, width, height: 200, visible: true, nc_override: Some((0, 0, 0, 0)), ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd, parent, style: user::WS_CHILD | style, class: "msctls_statusbar32".into(), title: "Ready".into(), visible: true, ..Default::default() });
+        }
+        status_proc(&ctx, &mut memory, hwnd, 0x0001, 0, 0);
+        let height = ctx.shared.borrow().gui.window(hwnd).unwrap().height;
+        assert_eq!(status_proc(&ctx, &mut memory, hwnd, 0x40A, 0, 0x2_0000), 1, "{name}: SB_GETRECT");
+        let rect = gdi::read_rect(&mut memory, 0x2_0000).unwrap();
+        assert_eq!(rect, Rect::new(windows[0], windows[1], windows[2], height), "{name}");
+        for (at, value) in [(0x2_1000, 100u32), (0x2_1004, u32::MAX)] {
+            memory.write_u32(at, value).unwrap();
+        }
+        status_proc(&ctx, &mut memory, hwnd, 0x404, 2, 0x2_1000); // SB_SETPARTS
+        status_proc(&ctx, &mut memory, hwnd, 0x40A, 1, 0x2_0000);
+        assert_eq!(gdi::read_rect(&mut memory, 0x2_0000).unwrap(), Rect::new(windows[5], windows[6], windows[7], height), "{name}: part 1");
+    }
+    // Made before the parent was sizable: no room.
+    let line = ORACLE.lines().find(|l| l.contains("made without WS_THICKFRAME, the parent sizable afterwards")).unwrap();
+    assert!(line.ends_with("SB_GETRECT 0 0 2 404 22"), "{line}");
+    assert_eq!((grip_room(0, false), grip_room(SBARS_SIZEGRIP, false), grip_room(0, true)), (0, 18, 18));
+}
+
+/// #488: a themed program's status bar is the theme's: the STATUS
+/// class's face with its line along the top, the panes framed by
+/// nothing (SP_PANE), the size grip SP_GRIPPER's 16 x 16 in the
+/// bottom-right corner; unthemed the classic sunken panes.
+#[test]
+fn a_themed_status_bar_draws_the_themes_bar_and_grip() {
+    use crate::win32::uxtheme::look::{self, Class};
+    let paint_with = |themed: bool| {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().uxtheme.themed = themed;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let hwnd = 0x400;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "msctls_statusbar32".into(), style: SBARS_SIZEGRIP, width: 200, height: 22, visible: true, ..Default::default() });
+        paint_status(&ctx, &mut memory, hwnd);
+        let surface = ctx.shared.borrow().gdi.surfaces[&hwnd].clone();
+        surface
+    };
+    let at = |s: &crate::win32::gfx::Surface, x: i32, y: i32| s.get(x, y).unwrap() & 0xFF_FFFF;
+    let s = paint_with(true);
+    let bar = look::look(Class::Status, 0, 1).unwrap();
+    assert_eq!(at(&s, 50, 0), bar.border.unwrap(), "the line along the top");
+    assert_eq!(at(&s, 0, 10), bar.fill.unwrap(), "no pane frame");
+    let grip = look::look(Class::Status, 3, 1).unwrap();
+    assert_eq!(at(&s, 200 - 3, 22 - 3), grip.glyph_color, "the grip's corner dot");
+    let s = paint_with(false);
+    assert_eq!(at(&s, 0, 10), sys_color(16), "unthemed: the pane's sunken side");
+    assert_eq!(at(&s, 50, 0), sys_color(15));
+}

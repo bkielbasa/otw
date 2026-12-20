@@ -1,0 +1,416 @@
+//! The status bar (`msctls_statusbar32`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Status bar ──────────────────────────────────────────────────────────
+
+pub(super) const SBARS_SIZEGRIP: u32 = 0x100;
+pub(super) const SBT_NOBORDERS: u32 = 0x100;
+const SBT_OWNERDRAW: u32 = 0x1000;
+pub(super) const STATUS_HEIGHT: i32 = 20;
+
+#[derive(Clone, Debug, Default)]
+pub struct StatusBar {
+    /// Right edges of the parts (-1: to the end).
+    pub(super) parts: Vec<i32>,
+    /// Each part's text, as UTF-16 (a W program's whole, #717), and its
+    /// SBT_* flags.
+    pub(super) texts: HashMap<u32, (Vec<u16>, u32)>,
+    simple: bool,
+    simple_text: Vec<u16>,
+    /// Its parts leave room for a size grip without SBARS_SIZEGRIP:
+    /// made in a WS_THICKFRAME parent, not CCS_TOP (`grip_room`).
+    sizable_parent: bool,
+}
+
+pub(super) fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) -> R) -> R {
+    let mut shared = ctx.shared.borrow_mut();
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().status_bars.entry(hwnd).or_default())
+}
+
+/// How much a status bar's last part leaves at its right for the size
+/// grip: 18 with SBARS_SIZEGRIP, and without it when the bar was made in
+/// a parent with WS_THICKFRAME (not CCS_TOP). Windows Server 2022 and
+/// 2025, comctl32 version 5 (#1008; bars985.c, run 50504366329, and
+/// bars1008.c, run 50509578644): SB_GETRECT's right is 386 in a client
+/// 404 wide, SBARS_SIZEGRIP or not, in a WS_OVERLAPPEDWINDOW and a
+/// WS_POPUP | WS_THICKFRAME (268 of 286); 404 under CCS_TOP, in a
+/// WS_POPUP, a WS_POPUP | WS_CAPTION, a WS_CHILD of a sizable window, a
+/// window that had no WS_THICKFRAME when the bar was made (and has it
+/// now); the bar's style does not change.
+pub(super) fn grip_room(style: u32, sizable_parent: bool) -> i32 {
+    if style & SBARS_SIZEGRIP != 0 || sizable_parent { 18 } else { 0 }
+}
+
+pub(super) fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
+    let (width, height) = client(ctx, hwnd);
+    let style = style_of(ctx, hwnd);
+    let grip = grip_room(style, with_status(ctx, hwnd, |s| s.sizable_parent));
+    with_status(ctx, hwnd, |status| {
+        if status.simple || status.parts.is_empty() {
+            return vec![Rect::new(0, 2, width - grip, height)];
+        }
+        let mut left = 0;
+        status
+            .parts
+            .iter()
+            .map(|&right| {
+                let right = if right < 0 { width - grip } else { right.min(width) };
+                let rect = Rect::new(left, 2, right, height);
+                left = right + 2;
+                rect
+            })
+            .collect()
+    })
+}
+
+/// Keep the status bar along the bottom of its parent.
+fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
+    let (width, height) = client(ctx, parent);
+    if style_of(ctx, hwnd) & (CCS_NORESIZE | CCS_NOPARENTALIGN) == 0 {
+        let bar = status_height(ctx, hwnd);
+        user::set_window_pos(ctx, memory, hwnd, 0, 0, height - bar, width, bar, 0x4 | 0x10);
+    }
+    invalidate(ctx, hwnd);
+}
+
+/// How high a status bar is: the GUI face's 20, and as much as its font
+/// needs: a line and 7 in comctl32 version 5, a line and 4 in version 6
+/// (#885; Windows, LABELS guests, run 50394543470: in DejaVu Sans 16, a
+/// line of 19, the bar is 26 high and 23). Version 5 again (#985;
+/// bars985.c, run 50504366329): in its own font, Segoe UI 9 (lines of
+/// 15), 22; in DEFAULT_GUI_FONT (13) 20, in the System font (16) 23.
+pub(super) fn status_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let line = LabelFont::of_window(ctx, hwnd).height();
+    STATUS_HEIGHT.max(line + if ctx.shared.borrow().uxtheme.themed { 4 } else { 7 })
+}
+
+pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let ps = user::scratch(ctx, 80);
+    let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+    let rects = status_rects(ctx, hwnd);
+    let status = with_status(ctx, hwnd, |s| s.clone());
+    let (width, height) = client(ctx, hwnd);
+    let grip = style_of(ctx, hwnd) & SBARS_SIZEGRIP != 0;
+    // Each part's text in the bar's font (#885): the one WM_SETFONT gave
+    // it, else the GUI face. A bitmap face's line is laid out with the
+    // characters it lacks linked as TextOutW draws them (#717); a
+    // TrueType font's is drawn on the paint DC afterwards. A tab centres
+    // the text after it, two tabs right-align it.
+    let font = status_font(ctx, hwnd);
+    let parts = status_texts(ctx, &status, &font, &rects);
+    let mut on_dc: Vec<(i32, i32, Vec<u16>, Rect)> = Vec::new();
+    // In a themed program the bar, its panes and its grip are the
+    // theme's (the STATUS class's background, SP_PANE and SP_GRIPPER,
+    // the grip its true 16 x 16 in the bottom-right corner, #488), the
+    // text in the bar's colour.
+    let themed = crate::win32::uxtheme::draws_themed(ctx, hwnd);
+    let ink = if themed { crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Status, 0, 1).map_or(sys_color(18), |l| l.text) } else { sys_color(18) };
+    let mut shared = ctx.shared.borrow_mut();
+    user::with_painter(&mut shared, hwnd, true, |p| {
+        use crate::win32::uxtheme::{draw, look::Class};
+        p.fill(Rect::new(0, 0, width, height), sys_color(15));
+        if themed {
+            draw::part(p, Class::Status, 0, 1, Rect::new(0, 0, width, height));
+        }
+        for (rect, part) in rects.iter().zip(&parts) {
+            let flags = part.flags;
+            if themed {
+                if flags & SBT_NOBORDERS == 0 {
+                    draw::part(p, Class::Status, 1, 1, *rect);
+                }
+            } else if flags & SBT_NOBORDERS == 0 {
+                p.hline(rect.left, rect.right, rect.top, sys_color(16));
+                p.vline(rect.left, rect.top, rect.bottom, sys_color(16));
+                p.hline(rect.left, rect.right, rect.bottom - 1, sys_color(20));
+                p.vline(rect.right - 1, rect.top, rect.bottom, sys_color(20));
+            }
+            if flags & SBT_OWNERDRAW != 0 {
+                continue;
+            }
+            let (x, y) = part.at;
+            match (&font, &part.line) {
+                (LabelFont::Face(face), Some(line)) => {
+                    let saved = p.clip.clone();
+                    p.clip = p.clip.intersect_rect(&p.device(rect.inflate(-1, -1)));
+                    p.line_in(face, x, y, line, ink);
+                    p.clip = saved;
+                }
+                _ => on_dc.push((x, y, part.units.clone(), rect.inflate(-1, -1))),
+            }
+        }
+        if grip && themed {
+            draw::part(p, Class::Status, 3, 1, Rect::new(width - 16, height - 16, width, height));
+        } else if grip {
+            for i in 0..3 {
+                let offset = 3 + i * 4;
+                for d in 0..2 {
+                    let colour = if d == 0 { sys_color(20) } else { sys_color(16) };
+                    let o = offset + d;
+                    for k in 0..o {
+                        p.pixel(width - 2 - o + k, height - 2 - k, colour);
+                    }
+                }
+            }
+        }
+    });
+    drop(shared);
+    for (x, y, units, clip) in on_dc {
+        font.draw_on_dc(ctx, memory, hdc, x, y, &units, ink, clip);
+    }
+    user::end_paint(ctx, hwnd, hdc);
+    user::free_scratch(ctx, ps);
+}
+
+/// A status bar part's text laid out to draw.
+pub(super) struct StatusText {
+    /// SBT_* of the part.
+    flags: u32,
+    pub(super) units: Vec<u16>,
+    /// Its bitmap-face layout (None in a TrueType font, drawn on the DC).
+    pub(super) line: Option<crate::win32::ttfont::FaceLine>,
+    pub(super) at: (i32, i32),
+}
+
+/// Each part's text in the bar's font, where it is drawn in its part's
+/// rectangle: at the left, or centred after a tab, or at the right after
+/// two.
+pub(super) fn status_texts(ctx: &ApiContext, status: &StatusBar, font: &LabelFont, rects: &[Rect]) -> Vec<StatusText> {
+    rects
+        .iter()
+        .enumerate()
+        .map(|(index, rect)| {
+            let (text, flags) = if status.simple { (status.simple_text.clone(), 0) } else { status.texts.get(&(index as u32)).cloned().unwrap_or_default() };
+            let tabs = text.iter().take_while(|&&u| u == u16::from(b'\t')).count();
+            let units: Vec<u16> = text[tabs..].iter().map(|&u| if u == u16::from(b'\t') { u16::from(b' ') } else { u }).collect();
+            let (line, width) = (font.line(ctx, &units), font.width(ctx, &units));
+            let x = match tabs {
+                0 => rect.left + 4,
+                1 => rect.left + (rect.width() - width) / 2,
+                _ => rect.right - 4 - width,
+            };
+            StatusText { flags, units, line, at: (x, rect.top + 2) }
+        })
+        .collect()
+}
+
+/// The font a status bar's text is measured and drawn in (#885): the one
+/// WM_SETFONT gave it (DefWindowProc keeps it), else the GUI face. A
+/// TrueType font's line is TextOut's in comctl32 version 5 and
+/// DrawText's, kerned, in version 6 (LABELS guest on Windows, runs
+/// 50367668728 and 50375896949: "AVATAR To office" in DejaVu Sans 16
+/// inks 135 pixels in version 5 and 127 in version 6).
+pub(crate) fn status_font(ctx: &ApiContext, hwnd: u32) -> LabelFont {
+    let font = LabelFont::of_window(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed {
+        font.drawn()
+    } else {
+        font
+    }
+}
+
+/// A status bar's parts as its tooltip sees them (#729): each one's
+/// rectangle and text.
+pub fn status_parts(ctx: &ApiContext, hwnd: u32) -> Vec<(Rect, Vec<u16>)> {
+    let rects = status_rects(ctx, hwnd);
+    let status = with_status(ctx, hwnd, |s| s.clone());
+    rects
+        .into_iter()
+        .enumerate()
+        .map(|(index, rect)| {
+            let text = if status.simple { status.simple_text.clone() } else { status.texts.get(&(index as u32)).map(|t| t.0.clone()).unwrap_or_default() };
+            (rect, text)
+        })
+        .collect()
+}
+
+/// A status bar's WM_NCHITTEST at the screen point `lparam` (x and y,
+/// 16 bits each) on its size grip: HTBOTTOMRIGHT along its last 17
+/// columns, its whole height; in a mirrored bar HTBOTTOMLEFT along the
+/// 18 at the screen's left. The window it is in need not be sizable.
+/// None elsewhere and without SBARS_SIZEGRIP (Windows Server 2022 and
+/// 2025, comctl32 5, a bar 404 wide: 387..403 and, mirrored, 0..17 of
+/// the screen; the MIRROR guest's "leftovers", run 50497192720, #845).
+pub fn status_grip_hit(gui: &crate::win32::GuiState, hwnd: u32, lparam: u32) -> Option<u32> {
+    const HTBOTTOMLEFT: u32 = 16;
+    const HTBOTTOMRIGHT: u32 = 17;
+    const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+    let window = gui.window(hwnd)?;
+    if window.style & SBARS_SIZEGRIP == 0 {
+        return None;
+    }
+    let rect = user::window_screen_rect(gui, hwnd);
+    let (x, y) = (i32::from(lparam as u16 as i16), i32::from((lparam >> 16) as u16 as i16));
+    if y < rect.top || y >= rect.bottom || x < rect.left || x >= rect.right {
+        return None;
+    }
+    if window.ex_style & WS_EX_LAYOUTRTL != 0 {
+        (x - rect.left < 18).then_some(HTBOTTOMLEFT)
+    } else {
+        (rect.right - x <= 17).then_some(HTBOTTOMRIGHT)
+    }
+}
+
+pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // Its tooltip (SBT_TOOLTIPS, #729).
+    if let Some(answer) = crate::win32::tooltips::status_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
+    let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u16> {
+        if va < 0x10000 {
+            Vec::new()
+        } else if wide {
+            unicode::read_wstr(memory, va)
+        } else {
+            unicode::ansi_to_wide(&read_cstr(memory, va))
+        }
+    };
+    match msg {
+        0x0001 => {
+            // The name it is made with is its first part's text
+            // (CreateWindowEx(STATUSCLASSNAME, "Ready", ...) shows
+            // "Ready" on Windows: the MIRROR guest's run 50470740686).
+            give_bar_font(ctx, hwnd);
+            let sizable_parent = {
+                let shared = ctx.shared.borrow();
+                let (parent, style) = shared.gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.style));
+                shared.gui.window(parent).is_some_and(|p| p.style & user::WS_THICKFRAME != 0) && style & 3 != CCS_TOP
+            };
+            with_status(ctx, hwnd, |s| s.sizable_parent = sizable_parent);
+            let title = ctx.shared.borrow().gui.window(hwnd).map(|w| unicode::title_units(&w.title)).unwrap_or_default();
+            if !title.is_empty() {
+                with_status(ctx, hwnd, |s| {
+                    s.texts.entry(0).or_insert((title, 0));
+                });
+            }
+            place_status(ctx, memory, hwnd);
+            0
+        }
+        0x0002 => {
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().status_bars.remove(&hwnd);
+            0
+        }
+        // WM_SIZE (the parent forwards its own): follow the parent.
+        0x0005 => {
+            place_status(ctx, memory, hwnd);
+            0
+        }
+        0x000F => {
+            paint_status(ctx, memory, hwnd);
+            0
+        }
+        // WM_NCHITTEST: the size grip.
+        0x0084 => match status_grip_hit(&ctx.shared.borrow().gui, hwnd, lparam) {
+            Some(code) => code,
+            None => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        },
+        0x0014 => 1,
+        // WM_SETFONT (#885): the bar keeps the font (DefWindowProc), is
+        // as high as it needs and draws its text in it.
+        user::WM_SETFONT => {
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            place_status(ctx, memory, hwnd);
+            0
+        }
+        // WM_SETTEXT sets part 0 (a W caller's text whole).
+        0x000C => {
+            let text = unicode::text_units(ctx, &read_cstr(memory, lparam));
+            with_status(ctx, hwnd, |s| s.texts.insert(0, (text, 0)));
+            invalidate(ctx, hwnd);
+            1
+        }
+        // SB_SETTEXTA/W
+        0x401 | 0x40B => {
+            let text = read_text(memory, lparam, msg == 0x40B);
+            let part = wparam & 0xFF;
+            with_status(ctx, hwnd, |s| {
+                if part == 0xFF || s.simple {
+                    s.simple_text = text;
+                } else {
+                    s.texts.insert(part, (text, wparam & 0xFF00 | wparam & 0x1000));
+                }
+            });
+            invalidate(ctx, hwnd);
+            1
+        }
+        // SB_GETTEXTA/W: length in the low word (UTF-16 units for W,
+        // the code page's bytes for A), flags in the high word.
+        0x402 | 0x40D => {
+            let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
+            let length = if msg == 0x40D {
+                if lparam != 0 {
+                    unicode::write_wide(memory, lparam, &text, true);
+                }
+                text.len()
+            } else {
+                let bytes = unicode::wide_to_ansi(&text);
+                if lparam != 0 {
+                    let _ = memory.write_bytes(lparam, &[&bytes[..], b"\0"].concat());
+                }
+                bytes.len()
+            };
+            (length as u32 & 0xFFFF) | (flags << 16)
+        }
+        // SB_GETTEXTLENGTHA/W
+        0x403 | 0x40C => {
+            let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
+            let length = if msg == 0x40C { text.len() } else { unicode::wide_to_ansi(&text).len() };
+            (length as u32 & 0xFFFF) | (flags << 16)
+        }
+        // SB_SETPARTS(count, edges)
+        0x404 => {
+            let count = wparam.min(256);
+            let parts: Vec<i32> = (0..count).map(|i| memory.read_u32(lparam + i * 4).unwrap_or(0) as i32).collect();
+            with_status(ctx, hwnd, |s| s.parts = parts);
+            invalidate(ctx, hwnd);
+            1
+        }
+        // SB_GETPARTS(count, edges)
+        0x406 => {
+            let parts = with_status(ctx, hwnd, |s| s.parts.clone());
+            if lparam != 0 {
+                for (i, edge) in parts.iter().take(wparam as usize).enumerate() {
+                    let _ = memory.write_u32(lparam + i as u32 * 4, *edge as u32);
+                }
+            }
+            parts.len().max(1) as u32
+        }
+        // SB_GETBORDERS
+        0x407 => {
+            for (i, v) in [0u32, 2, 2].iter().enumerate() {
+                let _ = memory.write_u32(lparam + i as u32 * 4, *v);
+            }
+            1
+        }
+        // SB_SETMINHEIGHT
+        0x408 => 1,
+        // SB_SIMPLE
+        0x409 => {
+            with_status(ctx, hwnd, |s| s.simple = wparam != 0);
+            invalidate(ctx, hwnd);
+            1
+        }
+        // SB_GETRECT
+        0x40A => match status_rects(ctx, hwnd).get(wparam as usize) {
+            Some(rect) => {
+                let _ = gdi::write_rect(memory, lparam, *rect);
+                1
+            }
+            None => 0,
+        },
+        // SB_ISSIMPLE
+        0x40E => with_status(ctx, hwnd, |s| u32::from(s.simple)),
+        // SB_SETICON, SB_SETTIPTEXT, SB_GETICON...
+        0x400..=0x4FF => 0,
+        // CCM_SETBKCOLOR
+        0x2001 => 0xFF00_0000,
+        0x2007 | 0x2008 => 5,
+        _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
