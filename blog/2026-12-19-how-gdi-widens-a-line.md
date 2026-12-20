@@ -1,7 +1,7 @@
 ---
 title: "How Windows GDI widens a line: a polygon pen, half-pixel caps and a corner fill rule, read back in sixteenths of a pixel"
 date: 2026-12-19
-issue: [1032, 1045]
+issue: [1032, 1045, 1081]
 tags: [gdi, graphics, testing, debugging]
 description: "A 2-pixel round-capped line on Windows is not a rectangle with two half-discs. GDI sweeps a small polygon in 28.4 fixed point, snaps the cap to half pixels and fills by each pixel's top-left corner. A 16-to-1 mapping before GetPath shows the whole outline, and with it OTW draws all 240 measured lines as Windows does."
 ---
@@ -146,3 +146,46 @@ pixels (`crates/otw-win32-core/src/win32/gdipen/fixed.rs`). The unit
 tests replay the probe's output. What is still open (flat-cap rules
 without a table, `WidenPath` itself still on the old widener) is
 tracked in #1081.
+
+## Addendum: where the polygon comes from
+
+A later round (#1081) answered the question the tables left: how does
+Windows build the pen's polygon? It does not keep a table at all. The
+polygon is the pen's own `Ellipse`, put in a path and flattened.
+
+`Ellipse` puts four Bézier quarters in the path in 28.4: the ends at
+the nearest sixteenth, each control point a whole number of sixteenths
+from its end. `FlattenPath` then halves each Bézier, exactly, until
+every second difference of its control points is at most two thirds
+of a pixel, and rounds each piece's end to the nearest sixteenth. The
+probe measured that on 80 ellipses (the largest difference kept is
+10.5625 sixteenths, the smallest halved 10.671875). The pen keeps the
+half of that polygon from +x round through -y and mirrors it, so it
+stays centrally symmetric.
+
+```mermaid
+flowchart LR
+    R["pen radii in sixteenths<br/>(7.5 px wide: 60)"] --> E["Ellipse: four Béziers,<br/>ends to 1/16, controls whole 1/16 from them"]
+    E --> F["FlattenPath: halve until<br/>3 x max |second difference| <= 32"]
+    F --> H["keep the half from +x through -y,<br/>mirror it"]
+    H --> N["the nib"]
+```
+
+That one rule gives every nib measured from 7 pixels up (8 vertices to
+11, 12 for 12, 16 from 13, the odd split vertices included), the 2-by-3
+and 3-by-2 ellipses of anisotropic mappings, widths up to 300 and radii
+that are not whole pixels: 658 round caps out of 658, to the sixteenth.
+Below 7 pixels the width is rounded and Windows uses small polygons
+that are not that ellipse (a 2-pixel pen is a hexagon, not a diamond).
+
+Two more details fell out. The "pull" of a cap's vertices a sixteenth
+towards the end point happens only when the point sits on a pixel
+corner; at 139.875 pixels the vertices are where the polygon puts them.
+And a one-pixel pen between fractional points follows the diamond rule:
+a pixel is lit when the line leaves the diamond |dx| + |dy| <= 1/2 round
+its centre, which reproduced 959 of 960 measured lines (#1079).
+
+The lesson generalises: when a table of measured shapes grows
+irregularities (12 vertices at one width, 16 at the next), look for the
+adaptive algorithm that made them. A flattener's stopping rule explains
+uneven vertex counts better than any table can.
