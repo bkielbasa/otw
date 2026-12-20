@@ -2954,8 +2954,36 @@ fn drawtext_shapes_its_line_with_neutrals_merged() {
 /// selection put at each place along the text with EM_SETSEL, forwards,
 /// backwards and to the end and back, where the text starts
 /// (EM_POSFROMCHAR of its first character) and where the caret is.
+/// (13,832 places in five tests, which run side by side: in one they took
+/// 16 s, #937.)
 #[test]
-fn a_single_line_edit_scrolls_sideways_as_windows_does() {
+fn a_single_line_edit_scrolls_sideways_as_windows_does_bordered_1() {
+    edit_scrolls_as_windows_does(&["single"], Some(0), 3000);
+}
+
+#[test]
+fn a_single_line_edit_scrolls_sideways_as_windows_does_bordered_2() {
+    edit_scrolls_as_windows_does(&["single"], Some(1), 3000);
+}
+
+#[test]
+fn a_single_line_edit_scrolls_sideways_as_windows_does_plain_1() {
+    edit_scrolls_as_windows_does(&["plain"], Some(0), 3000);
+}
+
+#[test]
+fn a_single_line_edit_scrolls_sideways_as_windows_does_plain_2() {
+    edit_scrolls_as_windows_does(&["plain"], Some(1), 3000);
+}
+
+#[test]
+fn a_single_line_edit_scrolls_sideways_as_windows_does_aligned() {
+    edit_scrolls_as_windows_does(&["right", "center"], None, 400);
+}
+
+/// The `scroll` blocks of `kinds` (every other one of each kind, from
+/// the first or the second, with `half`): at least `at_least` places.
+fn edit_scrolls_as_windows_does(kinds: &[&str], half: Option<usize>, at_least: usize) {
     use crate::win32::user as core_user;
     if crate::win32::fonts::db().family_index("DejaVu Sans").is_none() {
         return;
@@ -2979,10 +3007,18 @@ fn a_single_line_edit_scrolls_sideways_as_windows_does() {
     let font = gdi(&ctx, &mut memory, "CreateFontIndirectA", &[0x200]);
     let lines: Vec<&str> = include_str!("testdata/text964-windows.txt").lines().skip_while(|line| !line.starts_with("scroll ")).take_while(|line| !line.starts_with("wrap ")).collect();
     let (mut checked, mut wrong) = (0, Vec::new());
+    let mut of_kind = 0;
     for block in lines.chunks(4) {
         let head = block[0];
         let mut words = head.splitn(4, ' ').skip(1);
         let (kind, width) = (words.next().unwrap(), words.next().unwrap().parse::<i32>().unwrap());
+        if !kinds.contains(&kind) {
+            continue;
+        }
+        of_kind += 1;
+        if half.is_some_and(|half| of_kind % 2 != half) {
+            continue;
+        }
         let rest = words.next().unwrap();
         let (text, rect) = rest[1..].split_once("\" rect ").unwrap();
         let style = match kind {
@@ -3019,7 +3055,7 @@ fn a_single_line_edit_scrolls_sideways_as_windows_does() {
         }
         core_user::destroy_window(&ctx, &mut memory, hwnd);
     }
-    assert!(checked > 10_000, "{checked}");
+    assert!(checked > at_least, "{checked}");
     let configs: std::collections::BTreeSet<&str> = wrong.iter().map(|line| line.split('"').next().unwrap()).collect();
     assert!(wrong.is_empty(), "{} of {checked} in {configs:?}:\n{}", wrong.len(), wrong.iter().take(40).map(|line| line.as_str()).collect::<Vec<_>>().join("\n"));
 }

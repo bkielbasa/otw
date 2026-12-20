@@ -270,9 +270,25 @@ fn a_mapped_point_is_rounded_and_an_extent_is_its_corners_difference() {
 /// caps1032b `plg` (#1045): PlgBlt, TransparentBlt and StretchBlt of
 /// sources 3 to 8 square onto 1 to 24 square in seven mappings of the
 /// destination (flips, fractional scales): where they land and which
-/// source pixels their top row and left column take.
+/// source pixels their top row and left column take. (672 cases a call,
+/// in three tests that run side by side: in one they took 5-9 s, #937.)
 #[test]
-fn plg_transparent_and_stretch_blits_take_windows_source_pixels() {
+fn plg_blits_take_windows_source_pixels() {
+    blits_take_windows_source_pixels("PlgBlt");
+}
+
+#[test]
+fn transparent_blits_take_windows_source_pixels() {
+    blits_take_windows_source_pixels("TransparentBlt");
+}
+
+#[test]
+fn stretch_blits_take_windows_source_pixels() {
+    blits_take_windows_source_pixels("StretchBlt");
+}
+
+/// The `plg` cases of `call`.
+fn blits_take_windows_source_pixels(call: &str) {
     let text = include_str!("../../testdata/caps1032b-plg-windows.txt");
     let mut cases: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -284,11 +300,13 @@ fn plg_transparent_and_stretch_blits_take_windows_source_pixels() {
             last.push_str(line);
         }
     }
+    cases.retain(|case| case.split(' ').nth(1) == Some(call));
+    assert_eq!(cases.len(), 672, "{call}");
     let mut bench = Bench::new();
     let mut wrong = Vec::new();
     for want in &cases {
         let f: Vec<&str> = want.split(' ').collect();
-        let (call, map, w, sw): (&str, &str, i32, i32) = (f[1], f[2], f[3].parse().unwrap(), f[5].parse().unwrap());
+        let (map, w, sw): (&str, i32, i32) = (f[2], f[3].parse().unwrap(), f[5].parse().unwrap());
         let (we, ve, vo) = match map {
             "text" => ((1, 1), (1, 1), (0, 0)),
             "x1.5" => ((2, 2), (3, 3), (0, 0)),
