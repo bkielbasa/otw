@@ -70,7 +70,15 @@ void finalize_target_page_bits(struct uc_struct *uc)
     }
 
     if (uc->init_target_page->bits == 0) {
+#ifdef TARGET_AARCH64
+        /* OTW (#1068): AArch64's (and Windows') 4 KiB pages, not the
+         * 1 KiB of ARMv5's tiny pages that 32-bit ARM keeps. The page
+         * size bounds the physical sections (phys_section_add), one per
+         * region mapped: with 1 KiB an engine stopped at 1020 regions. */
+        uc->init_target_page->bits = 12;
+#else
         uc->init_target_page->bits = TARGET_PAGE_BITS_MIN;
+#endif
     }
     uc->init_target_page->mask = ((target_ulong)-1) << uc->init_target_page->bits;
     uc->init_target_page->decided = true;

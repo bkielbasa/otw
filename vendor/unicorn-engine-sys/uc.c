@@ -712,6 +712,19 @@ void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps)
     }
 }
 
+/* OTW (#1068), for tests: the most physical sections a rendering of the
+ * flat view has held, and how many it may hold (phys_section_add). */
+UNICORN_EXPORT
+void otw_mem_sections(uc_engine *uc, uint32_t *peak, uint32_t *limit)
+{
+    if (peak) {
+        *peak = uc->mem_sections_peak;
+    }
+    if (limit) {
+        *limit = uc->mem_sections_limit;
+    }
+}
+
 /* OTW (#498), for tests: the RAM offset of the region mapped at
  * `address` (where its translations are filed), UINT64_MAX if none is. */
 UNICORN_EXPORT

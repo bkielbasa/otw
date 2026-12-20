@@ -131,6 +131,7 @@ unsafe extern "C" {
     fn otw_mem_commit(uc: *mut std::ffi::c_void) -> i32;
     fn otw_mem_counts(uc: *mut std::ffi::c_void, rebuilds: *mut u64, offset_steps: *mut u64);
     fn otw_ram_offset(uc: *mut std::ffi::c_void, address: u64) -> u64;
+    fn otw_mem_sections(uc: *mut std::ffi::c_void, peak: *mut u32, limit: *mut u32);
 }
 
 impl Batch {
@@ -163,6 +164,16 @@ pub fn map_work<D>(uc: &Unicorn<'_, D>) -> (u64, u64) {
     // SAFETY: the engine is open; the counts are plain fields.
     unsafe { otw_mem_counts(uc.get_handle() as *mut std::ffi::c_void, &mut rebuilds, &mut steps) };
     (rebuilds, steps)
+}
+
+/// The most physical sections a rendering of the CPU's map has held, and
+/// how many it may hold (tests, #1068): Unicorn's `phys_section_add`
+/// stops the process at the limit (its target page size).
+pub fn map_sections<D>(uc: &Unicorn<'_, D>) -> (u32, u32) {
+    let (mut peak, mut limit) = (0u32, 0u32);
+    // SAFETY: the engine is open; the counts are plain fields.
+    unsafe { otw_mem_sections(uc.get_handle() as *mut std::ffi::c_void, &mut peak, &mut limit) };
+    (peak, limit)
 }
 
 /// Where the CPU files the translations of the region mapped at
@@ -1660,6 +1671,50 @@ mod tests {
             }
         }
         assert_eq!(counted[0], counted[1], "the same renderings with 50 regions as with 950");
+    }
+
+    /// #1068: each region mapped is a physical section of the engine's
+    /// map (1000 regions: 1001 sections), and Unicorn's `phys_section_add`
+    /// asserts fewer sections than its target page has bytes. An ARM64
+    /// engine's pages were QEMU's 1 KiB: 1024 regions passed the limit
+    /// (an assert compiled out in OTW's builds, guarding section numbers
+    /// only non-RAM regions use; see vendor/unicorn-engine-sys/OTW.md).
+    /// They are AArch64's and Windows' 4 KiB now, as x86's: 2000 regions
+    /// stay well inside it.
+    #[test]
+    fn an_arm64_engine_holds_as_many_regions_as_an_x86_one() {
+        use unicorn_engine::{Arch, Mode};
+        const REGIONS: u64 = 2000;
+        for (arch, mode) in [(Arch::ARM64, Mode::LITTLE_ENDIAN), (Arch::X86, Mode::MODE_64)] {
+            let mut uc = Unicorn::new(arch, mode).unwrap();
+            for i in 0..REGIONS {
+                // (Apart, so that no two are one range of the view.)
+                uc.mem_map(0x100_0000 + i * 0x2000, 0x1000, Prot::ALL).unwrap();
+            }
+            let (peak, limit) = map_sections(&uc);
+            assert_eq!(limit, 4096, "{arch:?}");
+            // The regions, and QEMU's one fixed section (unassigned).
+            assert_eq!(peak as u64, REGIONS + 1, "{arch:?}");
+            // The last regions still work through the CPU's TLB: code in
+            // the last one loads from the one before.
+            let (code, data) = (0x100_0000 + (REGIONS - 1) * 0x2000, 0x100_0000 + (REGIONS - 2) * 0x2000);
+            uc.mem_write(data, &0x1122_3344_5566_7788u64.to_le_bytes()).unwrap();
+            if arch == Arch::ARM64 {
+                use unicorn_engine::RegisterARM64 as R;
+                // ldr x1, [x2]
+                uc.mem_write(code, &0xF940_0041u32.to_le_bytes()).unwrap();
+                uc.reg_write(R::X2, data).unwrap();
+                uc.emu_start(code, code + 4, 0, 1).unwrap();
+                assert_eq!(uc.reg_read(R::X1).unwrap(), 0x1122_3344_5566_7788);
+            } else {
+                use unicorn_engine::RegisterX86 as R;
+                // mov rax, [rdx]
+                uc.mem_write(code, &[0x48, 0x8B, 0x02]).unwrap();
+                uc.reg_write(R::RDX, data).unwrap();
+                uc.emu_start(code, code + 3, 0, 1).unwrap();
+                assert_eq!(uc.reg_read(R::RAX).unwrap(), 0x1122_3344_5566_7788);
+            }
+        }
     }
 
     /// #498: inside a batch the CPU's map is not rendered, and the changes

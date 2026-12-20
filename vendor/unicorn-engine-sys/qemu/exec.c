@@ -835,6 +835,11 @@ static uint16_t phys_section_add(struct uc_struct *uc, PhysPageMap *map,
      * never overflow into the page-aligned value.
      */
     assert(map->sections_nb < TARGET_PAGE_SIZE);
+    /* OTW (#1068): for tests (otw_mem_sections). */
+    uc->mem_sections_limit = TARGET_PAGE_SIZE;
+    if (map->sections_nb + 1 > uc->mem_sections_peak) {
+        uc->mem_sections_peak = map->sections_nb + 1;
+    }
 
     if (map->sections_nb == map->sections_nb_alloc) {
         map->sections_nb_alloc = MAX(map->sections_nb_alloc * 2, 16);

@@ -473,6 +473,11 @@ struct uc_struct {
     // (otw_mem_counts; for tests).
     uint64_t mem_rebuilds;
     uint64_t mem_offset_steps;
+    // OTW (#1068): the most physical sections one rendering of the flat
+    // view held, and the limit (phys_section_add: TARGET_PAGE_SIZE); for
+    // tests (otw_mem_sections).
+    uint32_t mem_sections_peak;
+    uint32_t mem_sections_limit;
     /* OTW (#498): the end of the highest RAM offsets given to a block. */
     uint64_t ram_top;
 };
@@ -627,6 +632,7 @@ UNICORN_EXPORT
 uc_err otw_mem_commit(uc_engine *uc);
 UNICORN_EXPORT
 void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps);
+void otw_mem_sections(uc_engine *uc, uint32_t *peak, uint32_t *limit);
 UNICORN_EXPORT
 uint64_t otw_ram_offset(uc_engine *uc, uint64_t address);
 

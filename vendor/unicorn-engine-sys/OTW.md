@@ -174,6 +174,23 @@ shared host memory, and so that hooks can run guest code:
   - `otw_mem_counts(uc, &rebuilds, &offset_steps)` counts the full
     rebuilds and the RAM blocks the offset searches looked at (for tests).
 
+- `qemu/exec-vary.c` (#1068): an AArch64 engine's target pages are 4 KiB
+  (AArch64's smallest granule, and Windows'), not the 1 KiB QEMU keeps for
+  ARMv5's tiny pages when no CPU asks for more (`finalize_target_page_bits`;
+  Unicorn compiled out the CPU's request; `UC_CTL_UC_PAGE_SIZE` still
+  overrides). `phys_section_add` asserts fewer physical sections than a
+  target page has bytes, and each region mapped is one section (1000
+  regions: 1001, with the unassigned one), so with 1 KiB pages an ARM64
+  program's 1024th region passed it, where x86 has 4096. The assert is
+  compiled out in OTW's builds (opt-level 1 and up: NDEBUG), and the limit
+  matters only for sections whose number goes into a TLB entry's low bits,
+  the non-RAM ones (`memory_region_section_get_iotlb`); every region OTW
+  maps is RAM, whose entries carry its RAM address instead, so past it
+  nothing broke, but a build with asserts stopped. OTW's ARM64 code maps
+  and protects in 4 KiB pages already. `otw_mem_sections(uc, &peak,
+  &limit)` tells the most sections a rendering of the map held and the
+  limit (for tests: `space::tests::an_arm64_engine_holds_as_many_regions_as_an_x86_one`).
+
 - `build.rs` watches the sources in this crate (upstream looks three levels
   up, where it lives in its own repository): watching missing paths made
   cargo rebuild Unicorn on every run. `msvc/` is watched too (#331): a
