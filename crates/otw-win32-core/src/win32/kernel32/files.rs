@@ -1,0 +1,211 @@
+//! File helpers: wildcard matching and find data, overlapped offsets, access rights, I/O traces and the brokered calls of a sandboxed process.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
+    // "*.*" matches names without a dot too, as on FAT.
+    if pattern == b"*.*" || pattern == b"*" {
+        return true;
+    }
+    // A character at a time (a UTF-8 path's are several bytes: '?' is one
+    // of them), in any case, of any letter (#706).
+    fn folded(text: &[u8]) -> Vec<char> {
+        String::from_utf8_lossy(text)
+            .chars()
+            .map(|c| {
+                let mut lower = c.to_lowercase();
+                match (lower.next(), lower.next()) {
+                    (Some(one), None) => one,
+                    _ => c,
+                }
+            })
+            .collect()
+    }
+    let (pattern, name) = (folded(pattern), folded(name));
+    fn go(p: &[char], n: &[char]) -> bool {
+        match (p.first(), n.first()) {
+            (None, None) => true,
+            (Some('*'), _) => go(&p[1..], n) || (!n.is_empty() && go(p, &n[1..])),
+            (Some('?'), Some(_)) => go(&p[1..], &n[1..]),
+            (Some(a), Some(b)) if a == b => go(&p[1..], &n[1..]),
+            _ => false,
+        }
+    }
+    go(&pattern, &name)
+}
+
+/// The entries Windows lists for "." and ".." in a search of the folder
+/// `dir` (a path of drive C:): both, except in a drive's root.
+pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
+    let trimmed = dir.strip_suffix(b"\\").or_else(|| dir.strip_suffix(b"/")).unwrap_or(dir);
+    let root = trimmed.is_empty() || (trimmed.len() == 2 && trimmed[1] == b':');
+    if root {
+        Vec::new()
+    } else {
+        vec![b".", b".."]
+    }
+}
+
+/// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes
+/// and 8.3 name (cAlternateFileName, empty for a name that is one) as
+/// `fileattr::details` found them.
+pub(super) fn write_find_data(
+    memory: &mut dyn GuestMemory,
+    va: u32,
+    name: &[u8],
+    metadata: &std::fs::Metadata,
+    (attributes, short): (u32, &str),
+) {
+    let mut bytes = vec![0u8; 320];
+    bytes[0..4].copy_from_slice(&attributes.to_le_bytes());
+    let (created, accessed, written) = metadata_times(metadata);
+    bytes[4..12].copy_from_slice(&created.to_le_bytes());
+    bytes[12..20].copy_from_slice(&accessed.to_le_bytes());
+    bytes[20..28].copy_from_slice(&written.to_le_bytes());
+    let size = if metadata.is_dir() { 0 } else { metadata.len() };
+    bytes[28..32].copy_from_slice(&((size >> 32) as u32).to_le_bytes());
+    bytes[32..36].copy_from_slice(&(size as u32).to_le_bytes());
+    let n = name.len().min(259);
+    bytes[44..44 + n].copy_from_slice(&name[..n]);
+    let short = short.as_bytes();
+    let n = short.len().min(13);
+    bytes[304..304 + n].copy_from_slice(&short[..n]);
+    let _ = memory.write_bytes(va, &bytes);
+}
+
+/// ReadFile and WriteFile with an OVERLAPPED: its offset says where in the
+/// file (the operation itself finishes at once).
+/// OTW_TRACE_IO=text: reads, writes and size changes of the open files
+/// whose path contains `text` (any case), with where and how much.
+pub(super) fn trace_io(ctx: &ApiContext, handle: u32, what: core::fmt::Arguments<'_>) {
+    if std::env::var_os("OTW_TRACE_IO").is_none() {
+        return;
+    }
+    let path = ctx.shared.borrow().file_paths.get(&handle).cloned().unwrap_or_default();
+    trace_io_path(&path, format_args!("{handle:#x} {what}"));
+}
+
+pub(super) fn trace_io_path(path: &[u8], what: core::fmt::Arguments<'_>) {
+    let Ok(filter) = std::env::var("OTW_TRACE_IO") else { return };
+    let path = String::from_utf8_lossy(path);
+    if path.to_ascii_lowercase().contains(&filter.to_ascii_lowercase()) {
+        eprintln!("[io] {path}: {what}");
+    }
+}
+
+pub(super) fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u32) {
+    if overlapped == 0 {
+        return;
+    }
+    let at = overlapped + 2 * memory.ptr_size();
+    let offset = memory.read_u32(at).unwrap_or(0) as u64 | (memory.read_u32(at + 4).unwrap_or(0) as u64) << 32;
+    use std::io::Seek;
+    if let Some(handle) = ctx.shared.borrow_mut().files.get_mut(&file) {
+        let _ = handle.seek(overlapped_seek(offset));
+    }
+}
+
+/// Where an OVERLAPPED's offset puts the file's position:
+/// 0xFFFFFFFF:FFFFFFFF (FILE_WRITE_TO_END_OF_FILE) is the end of the file
+/// (#580), any other offset is from its start.
+pub(crate) fn overlapped_seek(offset: u64) -> std::io::SeekFrom {
+    if offset == u64::MAX {
+        std::io::SeekFrom::End(0)
+    } else {
+        std::io::SeekFrom::Start(offset)
+    }
+}
+
+/// What a CreateFile access mask opens a file for: (read, write, append).
+/// Generic rights or the file's own (FILE_GENERIC_WRITE has no
+/// GENERIC_WRITE bit); a handle with FILE_APPEND_DATA but neither
+/// FILE_WRITE_DATA nor a generic right that has it writes every time at
+/// the end of the file, wherever its position is: Rust's
+/// `OpenOptions::append` opens so (FILE_GENERIC_WRITE less
+/// FILE_WRITE_DATA), and its log lines each overwrote the last (#580).
+pub(crate) fn file_access(access: u32) -> (bool, bool, bool) {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const FILE_READ_DATA: u32 = 1;
+    const FILE_WRITE_DATA: u32 = 2;
+    const FILE_APPEND_DATA: u32 = 4;
+    let overwrites = access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA) != 0;
+    let append = access & FILE_APPEND_DATA != 0 && !overwrites;
+    let write = overwrites || append;
+    let read = access & (GENERIC_READ | GENERIC_ALL | FILE_READ_DATA) != 0 || !write;
+    (read, write, append)
+}
+
+/// Mark an OVERLAPPED operation finished: its status, byte count and event.
+pub(super) fn finish_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, bytes: u32) {
+    if overlapped == 0 {
+        return;
+    }
+    let size = memory.ptr_size();
+    let _ = memory.write_ptr(overlapped, 0);
+    let _ = memory.write_ptr(overlapped + size, bytes as u64);
+    let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
+    if event & !1 != 0 {
+        crate::win32::sync::signal(ctx, event & !1);
+    }
+}
+
+/// DeleteFile of a file a sandboxed process's token may not delete: what
+/// Windows' DeleteFile does, open it to delete with NtOpenFile (the
+/// broker's interception, which asks the broker) and delete it through
+/// that handle. Whether it was deleted.
+pub fn brokered_delete(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8]) -> bool {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(path).into_owned();
+    let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
+        return false;
+    };
+    // The handle may delete it: deleted as its disposition would on its
+    // close (unless another open handle does not share deleting).
+    ntfile::close_handle(ctx, memory, handle);
+    let Some(host) = crt::host_path(&crt::absolute(ctx, path)) else {
+        return false;
+    };
+    crate::win32::slow::io(ctx, || {
+        let deleted = crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).is_ok() && std::fs::remove_file(&host).is_ok();
+        if deleted {
+            crt::note_deleted(&host);
+        }
+        deleted
+    })
+}
+
+/// MoveFile(Ex) of a file a sandboxed process's token may not move: what
+/// Windows' MoveFileEx does, open it to delete with NtOpenFile and rename
+/// it with NtSetInformationFile(FileRenameInformation), both through the
+/// broker's interceptions (which ask the broker). Whether it was moved.
+pub fn brokered_move(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: &[u8], to: &[u8], replace: bool) -> bool {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(from).into_owned();
+    let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
+        return false;
+    };
+    // A handle another process (the broker) gave is taken in first.
+    crate::win32::ipc::adopt_files(ctx, &[u64::from(handle)]);
+    let moved = ntfile::brokered_rename(ctx, memory, handle, &String::from_utf8_lossy(to), replace);
+    ntfile::close_handle(ctx, memory, handle);
+    moved
+}
+
+/// The host folder of `dir` (a guest path) when a sandboxed process's
+/// broker opened it for listing for the process (FindFirstFile opens the
+/// folder with NtOpenFile, which the broker intercepts).
+pub(super) fn brokered_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dir: &[u8]) -> Option<std::path::PathBuf> {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(dir).into_owned();
+    // FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE.
+    let handle = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_LIST, 7, ntfile::FOR_A_FOLDER)?;
+    ntfile::close_handle(ctx, memory, handle);
+    crt::host_path(&crt::absolute(ctx, dir)).filter(|host| host.is_dir())
+}

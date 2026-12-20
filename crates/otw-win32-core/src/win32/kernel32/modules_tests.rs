@@ -1,0 +1,102 @@
+//! Tests of the system DLLs' places, module names and paths, and GetProcessVersion.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use super::common_tests::Small;
+
+#[test]
+fn a_large_address_aware_process_has_its_system_dlls_below_2_gib_and_4_gib_to_use() {
+    // #250: KERNEL32's image and the other system DLLs' handles split
+    // its upper 2 GiB, where 32-bit Firefox reserves 1 GiB.
+    let ctx = ApiContext::default();
+    assert_eq!(process_module_handle(&ctx, "kernel32.dll"), Some(0xBFF7_0000));
+    assert_eq!(process_module_handle(&ctx, "user32.dll"), Some(0xBFF6_0000));
+    ctx.shared.borrow_mut().large_address_aware = true;
+    let kernel32 = process_module_handle(&ctx, "kernel32.dll").unwrap();
+    let user32 = process_module_handle(&ctx, "user32.dll").unwrap();
+    let kernelbase = process_module_handle(&ctx, "kernelbase.dll").unwrap();
+    for handle in [kernel32, user32, kernelbase] {
+        assert!(handle < 0x8000_0000, "{handle:#x}");
+    }
+    assert_eq!(kernel32, crate::kernel::memory::system_images32_for(true)[1].0, "where its image is");
+    assert_eq!(kernelbase, crate::kernel::memory::system_images32_for(true)[2].0);
+    assert_eq!(process_module_name(&ctx, kernel32), Some("KERNEL32.dll"));
+    assert_eq!(process_module_name(&ctx, user32), Some("USER32.dll"));
+    assert_eq!(process_module_name(&ctx, kernelbase), Some("KERNELBASE.dll"));
+    // GetSystemInfo's lpMaximumApplicationAddress: 4 GiB, as under WOW64.
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
+    assert_eq!(memory.read_u32(0x100 + 12), Some(0xFFFE_FFFF));
+    ctx.shared.borrow_mut().large_address_aware = false;
+    crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
+    assert_eq!(memory.read_u32(0x100 + 12), Some(0x7FFE_FFFF));
+}
+
+#[test]
+fn get_process_version_gives_the_subsystem_version_of_the_program_s_header() {
+    // #384: IE5's setup wizard (ie5wzd.exe) calls GetProcessVersion(0)
+    // when the install is done; it was not implemented, and the wizard
+    // ended there instead of showing its last pages.
+    let mut ctx = ApiContext::default();
+    ctx.image_base = 0x40_0000;
+    ctx.shared.borrow_mut().pid = 0x1008;
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    memory.write_u32(0x40_003C, 0x80).unwrap();
+    memory.write_u32(0x40_0080, 0x4550).unwrap();
+    // Subsystem version 4.10.
+    memory.write_bytes(0x40_0080 + 24 + 48, &[4, 0, 10, 0]).unwrap();
+    for pid in [0, 0x1008] {
+        let outcome = dispatch(&ctx, &mut memory, "GetProcessVersion", &[pid]).unwrap();
+        assert_eq!((outcome.value, outcome.arg_count), (0x0004_000A, 1));
+    }
+    // A process that is not there: 0 (ERROR_INVALID_PARAMETER).
+    let outcome = dispatch(&ctx, &mut memory, "GetProcessVersion", &[0x7FFF_0000]).unwrap();
+    assert_eq!(outcome.value, 0);
+    // An image without a PE header: Windows 4.0.
+    ctx.image_base = 0x90_0000;
+    assert_eq!(dispatch(&ctx, &mut memory, "GetProcessVersion", &[0]).unwrap().value, 0x0004_0000);
+}
+
+#[test]
+fn the_current_directory_is_the_same_folder_with_or_without_its_backslash() {
+    assert!(same_folder(b"C:\\Program Files\\Notepad Next\\", b"c:\\program files\\notepad next"));
+    assert!(same_folder(b"C:\\", b"C:\\"));
+    assert!(!same_folder(b"C:\\Program Files\\Notepad Next", b"C:\\Program Files"));
+    assert!(!same_folder(b"", b""));
+}
+
+#[test]
+fn a_module_name_too_long_for_the_buffer_is_cut_and_the_size_returned() {
+    // The NSIS UAC plug-in starts with a one-character buffer and grows
+    // it while the result is not less than the size; a 0 made it
+    // restart the installer with no program name.
+    assert_eq!(module_file_name(b"C:\\SETUP.EXE", 1), (vec![0], 1, true));
+    assert_eq!(module_file_name(b"C:\\SETUP.EXE", 4), (b"C:\\\0".to_vec(), 4, true));
+    assert_eq!(module_file_name(b"C:\\SETUP.EXE", 13), (b"C:\\SETUP.EXE\0".to_vec(), 12, false));
+    assert_eq!(module_file_name(b"C:\\SETUP.EXE", 0), (vec![], 0, true));
+}
+
+#[test]
+fn a_loaded_module_is_found_by_its_full_path() {
+    // dotnet.exe pins hostfxr.dll with GetModuleHandleExW(PIN, path).
+    let ctx = ApiContext::default();
+    let image = crate::kernel::pe::PeImage::parse(crate::kernel::pe::testing::pe(true, true, &[], &[])).unwrap();
+    ctx.modules.borrow_mut().push(crate::win32::LoadedModule::at("hostfxr.dll".into(), &image, 0x5001_0000));
+    let mut memory = Small(Default::default());
+    let path = b"C:\\Program Files\\dotnet\\host\\fxr\\8.0.34\\hostfxr.dll\0";
+    let _ = memory.write_bytes(0x100, path);
+    assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0x5001_0000);
+    let _ = memory.write_bytes(0x100, b"HOSTFXR\0");
+    assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0x5001_0000);
+    let _ = memory.write_bytes(0x100, b"C:\\x\\hostpolicy.dll\0");
+    assert_eq!(dispatch(&ctx, &mut memory, "GetModuleHandleA", &[0x100]).unwrap().value, 0);
+
+    // ANGLE finds its own module by an address in it, through the A
+    // form (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS).
+    let found = crate::win32::unicode::dispatch(&ctx, &mut memory, "kernel32.dll", "GetModuleHandleExA", &[4, 0x5001_0040, 0x200], 0);
+    assert_eq!(found.unwrap().value, 1);
+    assert_eq!(memory.read_u32(0x200), Some(0x5001_0000));
+}
