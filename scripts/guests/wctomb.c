@@ -58,8 +58,8 @@
  *
  * OTW's unit tests of the same lines, without the program: the
  * conversions in `wctomb_guest_lines_conversions`
- * (crates/otw-win32-core/src/win32/unicode.rs, which holds the lines up
- * to mb-1252-errinvalid), the rest in the tests of unicode.rs, crt.rs,
+ * (crates/otw-win32-core/src/win32/unicode/wctomb_guest.rs, which holds the lines up
+ * to mb-1252-errinvalid), the rest in the tests of unicode/, crt.rs,
  * modern.rs, clipboard.rs and procs/tests.rs that cite this program. */
 #include "win.h"
 

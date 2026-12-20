@@ -30,7 +30,7 @@ what it cannot compose, the flags code pages and UTF-8 refuse), #825
 chain in either order, the hooks' wParam for another thread's message)
 and #826 (OemToCharA/W and MB_USEGLYPHCHARS; MultiByteToWideChar's flags),
 and `oemfit.py`'s `console-wide.txt` (#827). `wctomb_guest_lines_conversions`
-(crates/otw-win32-core/src/win32/unicode.rs) holds what the second printed. In the first, SetWindowsHookExA for every thread
+(crates/otw-win32-core/src/win32/unicode/wctomb_guest.rs) holds what the second printed. In the first, SetWindowsHookExA for every thread
 with the program's own module (`GetModuleHandleA(0)`) failed with
 ERROR_HOOK_NEEDS_HMOD for every kind but the low-level ones; that check
 is no longer in the program (#835).

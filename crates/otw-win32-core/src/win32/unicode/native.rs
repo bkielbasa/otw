@@ -1,0 +1,1040 @@
+//! The W functions that are not an A function wrapped: implemented here in UTF-16.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Native W functions ──────────────────────────────────────────────────
+
+/// LOGFONTA is 60 bytes (32-byte face name); LOGFONTW is 92 (32 WCHARs).
+pub(super) fn logfont_w_to_a(wide: &[u8]) -> Vec<u8> {
+    let mut out = wide[..28].to_vec();
+    let face: Vec<u16> = wide[28..92].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let mut face = wide_to_ansi(&face);
+    face.resize(32, 0);
+    out.extend_from_slice(&face);
+    out
+}
+
+pub(super) fn logfont_a_to_w(ansi: &[u8]) -> Vec<u8> {
+    let mut out = ansi[..28].to_vec();
+    for &byte in &ansi[28..60] {
+        out.extend_from_slice(&(byte as u16).to_le_bytes());
+    }
+    out
+}
+
+fn string_type(unit: u16) -> u16 {
+    // CT_CTYPE1 flags for Latin-1.
+    let ch = char::from_u32(unit as u32).unwrap_or('\0');
+    let mut flags = 0u16;
+    if ch.is_uppercase() {
+        flags |= 0x1;
+    }
+    if ch.is_lowercase() {
+        flags |= 0x2;
+    }
+    if ch.is_ascii_digit() {
+        flags |= 0x4;
+    }
+    if ch.is_whitespace() {
+        flags |= 0x8;
+    }
+    if ch.is_ascii_punctuation() {
+        flags |= 0x10;
+    }
+    if ch.is_control() {
+        flags |= 0x20;
+    }
+    if ch == ' ' || ch == '\t' {
+        flags |= 0x40;
+    }
+    if ch.is_ascii_hexdigit() {
+        flags |= 0x80;
+    }
+    if ch.is_alphabetic() {
+        flags |= 0x100;
+    }
+    flags
+}
+
+pub fn case_map(unit: u16, upper: bool) -> u16 {
+    let Some(ch) = char::from_u32(unit as u32) else {
+        return unit;
+    };
+    let mapped = if upper { ch.to_uppercase().next() } else { ch.to_lowercase().next() };
+    mapped.map(|c| c as u32).filter(|&c| c < 0x10000).unwrap_or(unit as u32) as u16
+}
+
+pub(super) const ERROR_INVALID_FLAGS: u32 = 1004;
+pub(super) const ERROR_INVALID_PARAMETER: u32 = 87;
+pub(super) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+pub const LCMAP_SORTKEY: u32 = 0x400;
+
+/// CompareStringEx: CSTR_LESS_THAN (1), CSTR_EQUAL (2) or
+/// CSTR_GREATER_THAN (3) in Windows' linguistic order with `flags`; 0 with
+/// ERROR_INVALID_FLAGS or ERROR_INVALID_PARAMETER (a NULL string) (#700).
+pub fn compare_string(ctx: &ApiContext, flags: u32, a: Option<&[u16]>, b: Option<&[u16]>) -> u32 {
+    if flags & !collate::nls::COMPARE_FLAGS != 0 {
+        set_last_error(ctx, ERROR_INVALID_FLAGS);
+        return 0;
+    }
+    let (Some(a), Some(b)) = (a, b) else {
+        set_last_error(ctx, ERROR_INVALID_PARAMETER);
+        return 0;
+    };
+    (collate::nls::compare(a, b, flags) as i32 + 2) as u32
+}
+
+/// lstrcmp(i)W/A: -1, 0 or 1 as CompareString with `flags`; a NULL
+/// string is before every other one, and two are equal.
+pub fn lstrcmp(a: u32, b: u32, mut read: impl FnMut(u32) -> Vec<u16>, flags: u32) -> u32 {
+    match (a, b) {
+        (0, 0) => 0,
+        (0, _) => u32::MAX,
+        (_, 0) => 1,
+        _ => {
+            let (a, b) = (read(a), read(b));
+            collate::nls::compare(&a, &b, flags) as i32 as u32
+        }
+    }
+}
+
+/// LCMapString(LCMAP_SORTKEY) of `text` into `buffer` (`capacity` bytes):
+/// the key's length in bytes with its last 0, or that needed when
+/// `capacity` is 0; 0 and ERROR_INSUFFICIENT_BUFFER when it does not fit.
+pub fn give_sort_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16], flags: u32, buffer: u32, capacity: u32) -> u32 {
+    let flags = flags & collate::nls::COMPARE_FLAGS;
+    let key = collate::nls::sort_key(text, flags);
+    let bytes = key.bytes();
+    if capacity == 0 {
+        return bytes.len() as u32;
+    }
+    if (capacity as usize) < bytes.len() {
+        set_last_error(ctx, ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    let _ = memory.write_bytes(buffer, bytes);
+    bytes.len() as u32
+}
+
+/// A counted UTF-16 argument (`-1` = NUL-terminated).
+fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
+    if count as i32 >= 0 {
+        read_wide_n(memory, va, count as usize)
+    } else {
+        read_wstr(memory, va)
+    }
+}
+
+/// A string allocated once per process and kept (GetCommandLineW etc.).
+fn cached_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &str, units: impl FnOnce(&mut dyn GuestMemory) -> Vec<u16>) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().wide_strings.get(key) {
+        return va;
+    }
+    let units = units(memory);
+    let va = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 4).unwrap_or(0);
+    write_wide(memory, va, &units, true);
+    let _ = memory.write_bytes(va + units.len() as u32 * 2, &[0, 0, 0, 0]);
+    ctx.shared.borrow_mut().wide_strings.insert(key.to_string(), va);
+    va
+}
+
+pub(super) fn native(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &str,
+    args: &[u32],
+    count: usize,
+    caller: u32,
+) -> Option<ApiOutcome> {
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let mut temps = Temps::default();
+    let value = match name {
+        // ── KERNEL32 ──
+        // CompareStringW's order in the user's locale (lstrcmpiW without
+        // case): -1, 0, 1; NULL before any string (#700).
+        "lstrcmpW" | "lstrcmpiW" => {
+            let flags = if name == "lstrcmpiW" { collate::nls::NORM_IGNORECASE } else { 0 };
+            lstrcmp(args[0], args[1], |va| read_wstr(memory, va), flags)
+        }
+        "lstrcpyW" => {
+            let text = read_wstr(memory, args[1]);
+            write_wide(memory, args[0], &text, true);
+            args[0]
+        }
+        "lstrcpynW" => {
+            let text = read_wstr(memory, args[1]);
+            let max = (args[2] as usize).saturating_sub(1);
+            write_wide(memory, args[0], &text[..text.len().min(max)], true);
+            args[0]
+        }
+        "lstrcatW" => {
+            let mut text = read_wstr(memory, args[0]);
+            text.extend(read_wstr(memory, args[1]));
+            write_wide(memory, args[0], &text, true);
+            args[0]
+        }
+        // (path, &high): the size the file takes, which is its size here.
+        "GetCompressedFileSizeW" => {
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            match crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::metadata(host).ok()) {
+                Some(metadata) if metadata.is_file() => {
+                    let size = metadata.len();
+                    if args[1] != 0 {
+                        let _ = memory.write_u32(args[1], (size >> 32) as u32);
+                    }
+                    size as u32
+                }
+                _ => {
+                    set_last_error(ctx, 2); // ERROR_FILE_NOT_FOUND
+                    u32::MAX // INVALID_FILE_SIZE
+                }
+            }
+        }
+        "SetPriorityClass" => 1,
+        // Changes in a directory are not watched: the program looks
+        // again itself (7-Zip refreshes when asked).
+        "FindFirstChangeNotificationW" => {
+            set_last_error(ctx, 50); // ERROR_NOT_SUPPORTED
+            u32::MAX
+        }
+        "FindNextChangeNotification" => 0,
+        "FindCloseChangeNotification" => 1,
+        // (buffer length in characters, buffer): "C:\\", "D:\\" when
+        // there is one, then an empty string; the length without the last
+        // zero, or what is needed when the buffer is too small.
+        "GetLogicalDriveStringsW" => {
+            let units: Vec<u16> = crate::win32::crt::drive_strings().into_iter().map(u16::from).collect();
+            if args[0] as usize >= units.len() {
+                let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                let _ = memory.write_bytes(args[1], &bytes);
+                (units.len() - 1) as u32
+            } else {
+                units.len() as u32
+            }
+        }
+        // The line whole, not its code-page form (#726).
+        "GetCommandLineW" => cached_wide(ctx, memory, "command line", |memory| crate::win32::command_line_wide(ctx, memory)),
+        "GetEnvironmentStringsW" => {
+            let mut units: Vec<u16> = Vec::new();
+            for entry in crate::win32::env::block(ctx) {
+                units.extend(entry.encode_utf16());
+                units.push(0);
+            }
+            units.push(0);
+            let va = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2).unwrap_or(0);
+            write_wide(memory, va, &units, true);
+            va
+        }
+        "FreeEnvironmentStringsW" => {
+            ctx.shared.borrow_mut().heap.free(args[0]);
+            1
+        }
+        "GetEnvironmentVariableW" | "GetEnvironmentVariableA" => {
+            // (name, buffer, size in characters)
+            // An A caller's name in the code page and its value there, a
+            // character it lacks as its best fit (#783); OTW's own call in
+            // UTF-8 (`crt::text_in`, `crt::path_out`).
+            let wide = name.ends_with('W');
+            let key = if wide { String::from_utf16_lossy(&read_wstr(memory, args[0])) } else { {
+                let bytes = read_cstr(memory, args[0]);
+                crate::win32::crt::text_in(ctx, memory, &bytes)
+            } };
+            match crate::win32::env::get(ctx, &key) {
+                Some(value) => {
+                    let units: Vec<u16> = value.encode_utf16().collect();
+                    let bytes = if wide { Vec::new() } else { crate::win32::crt::path_out(ctx, memory, value.as_bytes()) };
+                    let length = if wide { units.len() } else { bytes.len() } as u32;
+                    if args[1] == 0 || args[2] <= length {
+                        length + 1
+                    } else {
+                        if wide {
+                            write_wide(memory, args[1], &units, true);
+                        } else {
+                            let mut bytes = bytes;
+                            bytes.push(0);
+                            let _ = memory.write_bytes(args[1], &bytes);
+                        }
+                        set_last_error(ctx, 0);
+                        length
+                    }
+                }
+                None => {
+                    set_last_error(ctx, 203); // ERROR_ENVVAR_NOT_FOUND
+                    0
+                }
+            }
+        }
+        "SetEnvironmentVariableW" | "SetEnvironmentVariableA" => {
+            // (An A caller's name and value in the code page, #783.)
+            let wide = name.ends_with('W');
+            let read = |memory: &mut dyn GuestMemory, va: u32| {
+                if wide {
+                    String::from_utf16_lossy(&read_wstr(memory, va))
+                } else {
+                    let bytes = read_cstr(memory, va);
+                    crate::win32::crt::text_in(ctx, memory, &bytes)
+                }
+            };
+            let key = read(memory, args[0]);
+            let value = (args[1] != 0).then(|| read(memory, args[1]));
+            crate::win32::env::set(ctx, &key, value.as_deref());
+            1
+        }
+        "GetStartupInfoW" => {
+            crate::win32::x64::write_struct(memory, &crate::win32::x64::STARTUPINFO, args[0], &[]);
+            0
+        }
+        "GetVersionExW" | "GetVersionExA" => {
+            // OSVERSIONINFO: Windows 95 (4.0.950), or for programs that
+            // need NT and 64-bit ones Windows 10 if their manifest says
+            // they support it, else 8.1 or 8 (`compat_version`).
+            write_version_info(memory, args[0], &compat_version(ctx), name == "GetVersionExW");
+            1
+        }
+        // (locale, flags, string, count, string, count): Windows'
+        // linguistic order (win32::collate::nls), CSTR_LESS_THAN (1),
+        // CSTR_EQUAL or CSTR_GREATER_THAN; 0 with the last error for flags
+        // it does not take or a NULL string (#700).
+        "CompareStringW" => {
+            let text = |memory: &mut dyn GuestMemory, va: u32, count: u32| (va != 0).then(|| counted(memory, va, count));
+            let (a, b) = (text(memory, args[2], args[3]), text(memory, args[4], args[5]));
+            compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+        }
+        // LCMAP_SORTKEY: the key's bytes (their count, the last one 0;
+        // the count needed for a capacity of 0) (#700).
+        "LCMapStringW" if args[1] & LCMAP_SORTKEY != 0 => {
+            let text = counted(memory, args[2], args[3]);
+            give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
+        }
+        "LCMapStringW" => {
+            let mut text = counted(memory, args[2], args[3]);
+            if args[3] as i32 == -1 {
+                text.push(0);
+            }
+            if args[1] & 0x200 != 0 || args[1] & 0x100 != 0 {
+                let upper = args[1] & 0x200 != 0;
+                text = text.into_iter().map(|u| case_map(u, upper)).collect();
+            }
+            if args[5] == 0 {
+                text.len() as u32
+            } else if (text.len() as u32) > args[5] {
+                set_last_error(ctx, 122);
+                0
+            } else {
+                write_wide(memory, args[4], &text, false);
+                text.len() as u32
+            }
+        }
+        "CompareStringA" | "LCMapStringA" | "GetStringTypeA" => {
+            // The ANSI forms over the wide implementations (Latin-1).
+            let narrow = |memory: &mut dyn GuestMemory, va: u32, count: u32| -> Vec<u16> {
+                let bytes = if count as i32 == -1 {
+                    read_cstr(memory, va)
+                } else {
+                    memory.read_bytes(va, count as usize).unwrap_or_default()
+                };
+                ansi_to_wide(&bytes)
+            };
+            match name {
+                // As CompareStringW, on the texts in the ANSI code page; a
+                // NUL in a counted one counts for nothing, as in the wide
+                // one. SORT_DIGITSASNUMBERS is the W function's only.
+                "CompareStringA" => {
+                    if args[1] & collate::nls::SORT_DIGITSASNUMBERS != 0 {
+                        set_last_error(ctx, ERROR_INVALID_FLAGS);
+                        return ok(0);
+                    }
+                    let a = (args[2] != 0).then(|| narrow(memory, args[2], args[3]));
+                    let b = (args[4] != 0).then(|| narrow(memory, args[4], args[5]));
+                    compare_string(ctx, args[1], a.as_deref(), b.as_deref())
+                }
+                "LCMapStringA" if args[1] & LCMAP_SORTKEY != 0 => {
+                    let text = narrow(memory, args[2], args[3]);
+                    give_sort_key(ctx, memory, &text, args[1], args[4], args[5])
+                }
+                "LCMapStringA" => {
+                    let mut text = narrow(memory, args[2], args[3]);
+                    if args[3] as i32 == -1 {
+                        text.push(0);
+                    }
+                    if args[1] & 0x300 != 0 {
+                        let upper = args[1] & 0x200 != 0;
+                        text = text.into_iter().map(|u| case_map(u, upper)).collect();
+                    }
+                    let bytes = wide_to_ansi(&text);
+                    if args[5] == 0 {
+                        bytes.len() as u32
+                    } else if bytes.len() as u32 > args[5] {
+                        set_last_error(ctx, 122);
+                        0
+                    } else {
+                        let _ = memory.write_bytes(args[4], &bytes);
+                        bytes.len() as u32
+                    }
+                }
+                _ => {
+                    // GetStringTypeA(locale, info type, text, count, types)
+                    let text = narrow(memory, args[2], args[3]);
+                    let flags: Vec<u8> = text.iter().flat_map(|&u| string_type(u).to_le_bytes()).collect();
+                    let _ = memory.write_bytes(args[4], &flags);
+                    1
+                }
+            }
+        }
+        "GetStringTypeW" => {
+            let text = counted(memory, args[1], args[2]);
+            let flags: Vec<u8> = text.iter().flat_map(|&u| string_type(u).to_le_bytes()).collect();
+            let _ = memory.write_bytes(args[3], &flags);
+            1
+        }
+        "FormatMessageW" => crate::win32::misc::format_message(ctx, memory, args, true),
+        "WinExec" => 33,
+        // Paths given back whole, their lengths in UTF-16 units (#706).
+        "GetFullPathNameW" => {
+            let path = path_arg(ctx, memory, &mut temps, args[0]);
+            let (value, full) = a_path_out(ctx, memory, dll, "GetFullPathNameA", &[path, 0, 0, 0], 2, Some(1), caller);
+            if value == 0 {
+                0
+            } else {
+                let result = give_path(memory, args[2], args[1], &full);
+                if args[3] != 0 && result < args[1] {
+                    // lpFilePart: the last path component.
+                    let start = full.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
+                    let _ = memory.write_u32(args[3], args[2] + start as u32 * 2);
+                }
+                result
+            }
+        }
+        "GetCurrentDirectoryW" | "GetTempPathW" => {
+            let a_name = if name == "GetCurrentDirectoryW" { "GetCurrentDirectoryA" } else { "GetTempPathA" };
+            let (value, path) = a_path_out(ctx, memory, dll, a_name, &[0, 0], 1, Some(0), caller);
+            if value == 0 { 0 } else { give_path(memory, args[1], args[0], &path) }
+        }
+        "GetModuleFileNameW" => {
+            let (value, path) = a_path_out(ctx, memory, dll, "GetModuleFileNameA", &[args[0], 0, 0], 1, Some(2), caller);
+            if value == 0 {
+                0
+            } else if args[2] == 0 {
+                set_last_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
+                0
+            } else if (path.len() as u32) < args[2] {
+                write_wide(memory, args[1], &path, true);
+                path.len() as u32
+            } else {
+                // Cut to the buffer, with its NUL, as Windows XP and later.
+                write_wide(memory, args[1], &path[..args[2] as usize - 1], true);
+                set_last_error(ctx, 122);
+                args[2]
+            }
+        }
+        // (directory, prefix, unique, buffer of MAX_PATH characters)
+        "GetTempFileNameW" => {
+            let (directory, prefix) = (path_arg(ctx, memory, &mut temps, args[0]), path_arg(ctx, memory, &mut temps, args[1]));
+            let (value, path) = a_path_out(ctx, memory, dll, "GetTempFileNameA", &[directory, prefix, args[2], 0], 3, None, caller);
+            if value != 0 && args[3] != 0 {
+                write_wide(memory, args[3], &path[..path.len().min(259)], true);
+            }
+            value
+        }
+        "FindResourceExW" => {
+            // FindResourceExW(module, type, name, language) -> FindResourceA(module, name, type)
+            let kind = ansi_arg(ctx, memory, &mut temps, args[1]);
+            let resource = ansi_arg(ctx, memory, &mut temps, args[2]);
+            call_a(ctx, memory, dll, "FindResourceA", &[args[0], resource, kind], caller)
+        }
+        "FindFirstFileW" | "FindNextFileW" => {
+            // WIN32_FIND_DATAA (320 bytes) to WIN32_FIND_DATAW (592 bytes),
+            // the name as the search found it (UTF-8), whole (#706).
+            let data = temps.zeroed(ctx, memory, 320);
+            let (a_name, first) = if name == "FindFirstFileW" {
+                ("FindFirstFileA", path_arg(ctx, memory, &mut temps, args[0]))
+            } else {
+                ("FindNextFileA", args[0])
+            };
+            let result = call_a(ctx, memory, dll, a_name, &[first, data], caller);
+            if result != 0 && result != u32::MAX {
+                let handle = if name == "FindFirstFileW" { result } else { args[0] };
+                let found = {
+                    let shared = ctx.shared.borrow();
+                    shared.finds.get(&handle).and_then(|search| search.entries.get(search.next.checked_sub(1)?)).map(|(entry, _)| entry.clone())
+                };
+                let ansi = memory.read_bytes(data, 320).unwrap_or_else(|| vec![0; 320]);
+                // A search of a share: the name as the server gave it.
+                let found = found.or_else(|| crate::win32::netfs::found_name(ctx, handle).map(String::into_bytes));
+                let units = match found {
+                    Some(entry) => crate::win32::crt::path_wide(&entry),
+                    None => ansi_to_wide(&ansi[44..44 + ansi[44..304].iter().position(|&b| b == 0).unwrap_or(260)]),
+                };
+                // cAlternateFileName: the 8.3 name (ASCII), if any.
+                let short: Vec<u16> = ansi[304..318].iter().take_while(|&&b| b != 0).map(|&b| u16::from(b)).collect();
+                let _ = memory.write_bytes(args[1], &find_data_wide(&ansi[..44], &units, &short));
+            }
+            result
+        }
+        "GetFileAttributesExW" => {
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            // A share's file (#479).
+            if let Some(done) = crate::win32::netfs::attributes_ex(ctx, memory, &path, args[2]) {
+                return ok(done);
+            }
+            let paths = crate::win32::crt::Paths::of(ctx);
+            let found = crate::win32::slow::io(ctx, || {
+                paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(&p).ok().map(|m| (crate::win32::fileattr::of(&p, &m), m)))
+            });
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] GetFileAttributesExW {:?}: {}", String::from_utf8_lossy(&path), if matches!(found, Ok(Some(_))) { "there" } else { "not there" });
+            }
+            match found {
+                Err(code) => {
+                    // A sandboxed process: its broker may ask for it
+                    // (through its interception of NtQueryFullAttributesFile).
+                    let text = String::from_utf8_lossy(&path).into_owned();
+                    if let Some(found) = (code == 5).then(|| crate::win32::ntfile::brokered_attributes(ctx, memory, &text)).flatten() {
+                        let _ = memory.write_bytes(args[2], &found.win32_data());
+                        set_last_error(ctx, 0);
+                        1
+                    } else {
+                        set_last_error(ctx, code);
+                        0
+                    }
+                }
+                Ok(None) => {
+                    set_last_error(ctx, 2);
+                    0
+                }
+                Ok(Some((attributes, meta))) => {
+                    let (created, accessed, written) = crate::win32::kernel32::metadata_times(&meta);
+                    let mut data = attributes.to_le_bytes().to_vec();
+                    for time in [created, accessed, written] {
+                        data.extend_from_slice(&time.to_le_bytes());
+                    }
+                    data.extend_from_slice(&((meta.len() >> 32) as u32).to_le_bytes());
+                    data.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+                    let _ = memory.write_bytes(args[2], &data);
+                    1
+                }
+            }
+        }
+        // ANGLE (libGLESv2.dll) finds its own module with the A form.
+        "GetModuleHandleExW" | "GetModuleHandleExA" => {
+            // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: the module holding an address.
+            let module = if args[0] & 4 != 0 {
+                let address = args[1];
+                std::iter::once((ctx.image_base, u32::MAX))
+                    .chain(ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)))
+                    .filter(|(base, _)| address >= *base)
+                    .max_by_key(|(base, _)| *base)
+                    .map(|(base, _)| base)
+                    .unwrap_or(ctx.image_base)
+            } else {
+                let module = if name == "GetModuleHandleExA" { args[1] } else { ansi_arg(ctx, memory, &mut temps, args[1]) };
+                call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
+            };
+            let _ = memory.write_ptr(args[2], u64::from(module));
+            u32::from(module != 0)
+        }
+        // ── USER32 ──
+        "CharUpperW" | "CharLowerW" => {
+            let upper = name == "CharUpperW";
+            if args[0] < 0x10000 {
+                case_map(args[0] as u16, upper) as u32
+            } else {
+                let text: Vec<u16> = read_wstr(memory, args[0]).into_iter().map(|u| case_map(u, upper)).collect();
+                write_wide(memory, args[0], &text, true);
+                args[0]
+            }
+        }
+        "CharNextW" => {
+            let unit = read_wide_n(memory, args[0], 1);
+            if unit.first().copied().unwrap_or(0) == 0 {
+                args[0]
+            } else {
+                args[0] + 2
+            }
+        }
+        "CharPrevW" => {
+            if args[1] > args[0] {
+                args[1] - 2
+            } else {
+                args[0]
+            }
+        }
+        "SetWindowLongW" => {
+            // GWL_WNDPROC (and DWL_DLGPROC on dialogs) set a Unicode procedure.
+            if args[1] as i32 == -4 || (args[1] == 4 && !ctx.shared.borrow().x64) {
+                mark_unicode(ctx, args[2]);
+            }
+            call_a(ctx, memory, dll, "SetWindowLongA", args, caller)
+        }
+        "CallWindowProcW" => {
+            let (proc_va, hwnd, msg) = (args[0], args[1], args[2]);
+            if proc_va != 0 && passes_wide(ctx, proc_va) {
+                return ok(call_proc_as_is(ctx, memory, proc_va, hwnd, msg, args[3], args[4]).unwrap_or(0));
+            }
+            convert_message(ctx, memory, false, hwnd, msg, args[3], args[4], |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "CallWindowProcA", &[proc_va, hwnd, msg, wparam, lparam], caller)
+            })
+        }
+        "DefWindowProcW" | "SendMessageW" | "DefDlgProcW" => {
+            let a_name = match name {
+                "DefWindowProcW" => "DefWindowProcA",
+                "SendMessageW" => "SendMessageA",
+                _ => "DefDlgProcA",
+            };
+            let (hwnd, msg) = (args[0], args[1]);
+            convert_message(ctx, memory, false, hwnd, msg, args[2], args[3], |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, a_name, &[hwnd, msg, wparam, lparam], caller)
+            })
+        }
+        "SendDlgItemMessageW" => {
+            let (dialog, id, msg) = (args[0], args[1], args[2]);
+            let control = call_a(ctx, memory, dll, "GetDlgItem", &[dialog, id], caller);
+            convert_message(ctx, memory, false, control, msg, args[3], args[4], |memory, wparam, lparam| {
+                call_a(ctx, memory, dll, "SendDlgItemMessageA", &[dialog, id, msg, wparam, lparam], caller)
+            })
+        }
+        "RegisterClassW" | "RegisterClassExW" => {
+            // A copy with ANSI menu and class names (WNDCLASS(EX) fields
+            // 8 and 9, after cbSize in the Ex form).
+            let ex = name == "RegisterClassExW";
+            let (layout, first) = crate::win32::x64::window_class(ex);
+            let size = layout.size(memory.ptr_size() == 8) as usize;
+            let class = memory.read_bytes(args[0], size).unwrap_or_else(|| vec![0; size]);
+            let copy = temps.bytes(ctx, memory, &class);
+            let view = crate::win32::x64::View::new(memory, &layout, copy);
+            let procedure = view.get_code(ctx, memory, first + 1);
+            mark_unicode(ctx, procedure);
+            for index in [first + 8, first + 9] {
+                let va = view.get32(memory, index);
+                let converted = ansi_arg(ctx, memory, &mut temps, va);
+                view.set(memory, index, converted);
+            }
+            call_a(ctx, memory, dll, if ex { "RegisterClassExA" } else { "RegisterClassA" }, &[copy], caller)
+        }
+        "GetClassInfoW" | "GetClassInfoExW" => {
+            let class_name = ansi_arg(ctx, memory, &mut temps, args[1]);
+            let ex = name == "GetClassInfoExW";
+            let a_name = if ex { "GetClassInfoExA" } else { "GetClassInfoA" };
+            let result = call_a(ctx, memory, dll, a_name, &[args[0], class_name, args[2]], caller);
+            if result != 0 {
+                // Point the names back at the caller's string; no menu name.
+                let (layout, first) = crate::win32::x64::window_class(ex);
+                let view = crate::win32::x64::View::new(memory, &layout, args[2]);
+                view.set(memory, first + 8, 0);
+                view.set(memory, first + 9, args[1]);
+            }
+            result
+        }
+        "CreateDialogIndirectParamW" | "DialogBoxIndirectParamW" => {
+            mark_unicode(ctx, args[3]);
+            let a_name = if name == "CreateDialogIndirectParamW" { "CreateDialogIndirectParamA" } else { "DialogBoxIndirectParamA" };
+            call_a(ctx, memory, dll, a_name, args, caller)
+        }
+        "SetWindowsHookExW" => {
+            mark_unicode(ctx, args[1]);
+            call_a(ctx, memory, dll, "SetWindowsHookExA", args, caller)
+        }
+        "SystemParametersInfoW" => match args[0] {
+            // SPI_GETNONCLIENTMETRICS: five LOGFONTs in NONCLIENTMETRICS.
+            0x29 => {
+                let size = memory.read_u32(args[2]).unwrap_or(500);
+                let temp = temps.zeroed(ctx, memory, 340);
+                let _ = memory.write_u32(temp, 340);
+                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x29, 340, temp, 0], caller);
+                let ansi = memory.read_bytes(temp, 340).unwrap_or_else(|| vec![0; 340]);
+                let mut wide = ansi[..24].to_vec();
+                wide[..4].copy_from_slice(&size.to_le_bytes());
+                wide.extend(logfont_a_to_w(&ansi[24..84]));
+                wide.extend_from_slice(&ansi[84..92]);
+                wide.extend(logfont_a_to_w(&ansi[92..152]));
+                wide.extend_from_slice(&ansi[152..160]);
+                for start in [160, 220, 280] {
+                    wide.extend(logfont_a_to_w(&ansi[start..start + 60]));
+                }
+                wide.resize(size.clamp(500, 504) as usize, 0);
+                if wide.len() >= 504 {
+                    // iPaddedBorderWidth (#896).
+                    wide[500..504].copy_from_slice(&crate::win32::user::PADDED_BORDER.to_le_bytes());
+                }
+                let _ = memory.write_bytes(args[2], &wide);
+                result
+            }
+            // SPI_GETICONTITLELOGFONT
+            0x1F => {
+                let temp = temps.zeroed(ctx, memory, 60);
+                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x1F, 60, temp, 0], caller);
+                let ansi = memory.read_bytes(temp, 60).unwrap_or_else(|| vec![0; 60]);
+                let _ = memory.write_bytes(args[2], &logfont_a_to_w(&ansi));
+                result
+            }
+            // SPI_SETDESKWALLPAPER: the picture's path (or NULL, or -1),
+            // whole (`path_arg`, #782).
+            0x14 => {
+                let mut a_args = args.to_vec();
+                if args[2] != u32::MAX {
+                    a_args[2] = path_arg(ctx, memory, &mut temps, args[2]);
+                }
+                call_a(ctx, memory, dll, "SystemParametersInfoA", &a_args, caller)
+            }
+            // SPI_GETDESKWALLPAPER: uiParam is the buffer's size in
+            // characters; the path whole, not its code-page form (#782).
+            0x73 => {
+                if args[2] == 0 || args[1] == 0 {
+                    0
+                } else {
+                    let size = args[1].min(32768);
+                    let (result, mut wide) = a_path_out(ctx, memory, dll, "SystemParametersInfoA", &[0x73, 0, 0, args[3]], 2, Some(1), caller);
+                    wide.truncate(size as usize - 1);
+                    write_wide(memory, args[2], &wide, true);
+                    result
+                }
+            }
+            // HIGHCONTRASTW: its scheme's name is Unicode (#553).
+            0x42 | 0x43 => crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], true).unwrap_or(0),
+            _ => call_a(ctx, memory, dll, "SystemParametersInfoA", args, caller),
+        },
+        "GrayStringW" => {
+            // lpData is a string only without an output procedure.
+            let mut a_args = args.to_vec();
+            if args[2] == 0 && args[3] >= 0x10000 {
+                let text = counted(memory, args[3], if args[4] == 0 { u32::MAX } else { args[4] });
+                a_args[3] = temps.bytes(ctx, memory, &wide_to_ansi(&text));
+            }
+            call_a(ctx, memory, dll, "GrayStringA", &a_args, caller)
+        }
+        "GetClassLongW" | "GetClassLongA" => {
+            let shared = ctx.shared.borrow();
+            let class = shared
+                .gui
+                .window(args[0])
+                .and_then(|w| shared.gui.classes.iter().find(|c| c.name.eq_ignore_ascii_case(&w.class)));
+            match class {
+                // A LONG of the class's extra bytes (#308).
+                Some(_) if args[1] as i32 >= 0 => {
+                    drop(shared);
+                    crate::win32::user::class_extra(ctx, args[0], args[1], 4, None).unwrap_or(0) as u32
+                }
+                Some(class) => match args[1] as i32 {
+                    -8 => class.menu_name,
+                    -10 => class.background,
+                    -12 => class.cursor,
+                    -14 => class.icon,
+                    // GCLP_HICONSM (#875).
+                    -34 => class.small_icon(),
+                    -16 => class.instance,
+                    -18 => class.wnd_extra,
+                    -20 => class.cls_extra,
+                    -24 => class.wndproc,
+                    -26 => class.style,
+                    -32 => class.atom,
+                    _ => 0,
+                },
+                None => 0,
+            }
+        }
+        "FindWindowExW" | "FindWindowExA" => {
+            // FindWindowEx(parent, after, class, title)
+            let wide = name == "FindWindowExW";
+            let mut text = |va: u32| -> Option<String> {
+                (va != 0).then(|| {
+                    if wide {
+                        String::from_utf16_lossy(&read_wstr(memory, va))
+                    } else {
+                        ansi_to_string(&read_cstr(memory, va))
+                    }
+                })
+            };
+            let class = if args[2] != 0 && args[2] < 0x10000 {
+                Some(crate::win32::user::class_name_of_atom(ctx, args[2]))
+            } else {
+                text(args[2])
+            };
+            let title = text(args[3]);
+            crate::win32::user::find_any_window(ctx, args[0], args[1], class.as_deref(), title.as_deref())
+        }
+        "MonitorFromWindow" => 0x0001_0001,
+        "GetMonitorInfoW" | "GetMonitorInfoA" => {
+            // MONITORINFO: rcMonitor, rcWork, dwFlags (MONITORINFOF_PRIMARY).
+            let (width, height) = ctx.shared.borrow().gui.screen;
+            let size = memory.read_u32(args[1]).unwrap_or(40);
+            let mut info = Vec::new();
+            for value in [0, 0, width, height, 0, 0, width, height - crate::win32::user::TASKBAR_HEIGHT, 1] {
+                info.extend_from_slice(&(value as u32).to_le_bytes());
+            }
+            let _ = memory.write_bytes(args[1] + 4, &info);
+            if size >= 72 {
+                if name == "GetMonitorInfoW" {
+                    write_wide(memory, args[1] + 40, &"\\\\.\\DISPLAY1".encode_utf16().collect::<Vec<_>>(), true);
+                } else {
+                    let _ = memory.write_bytes(args[1] + 40, b"\\\\.\\DISPLAY1\0");
+                }
+            }
+            1
+        }
+        "CopyIcon" => args[0],
+        // ── GDI32 ──
+        "CreateFontIndirectW" => {
+            let wide = memory.read_bytes(args[0], 92).unwrap_or_else(|| vec![0; 92]);
+            let font = temps.bytes(ctx, memory, &logfont_w_to_a(&wide));
+            call_a(ctx, memory, dll, "CreateFontIndirectA", &[font], caller)
+        }
+        "GetObjectW" => {
+            // Fonts return a LOGFONTW; other objects are the same in A and W.
+            let size = call_a(ctx, memory, dll, "GetObjectA", &[args[0], 0, 0], caller);
+            // (An extended pen with nine style entries is 60 bytes too.)
+            let font = matches!(ctx.shared.borrow().gdi.objects.get(&args[0]), Some(crate::win32::gdi::GdiObject::Font(_)));
+            if size == 60 && font {
+                if args[2] == 0 {
+                    92
+                } else {
+                    let temp = temps.zeroed(ctx, memory, 60);
+                    call_a(ctx, memory, dll, "GetObjectA", &[args[0], 60, temp], caller);
+                    let ansi = memory.read_bytes(temp, 60).unwrap_or_else(|| vec![0; 60]);
+                    let wide = logfont_a_to_w(&ansi);
+                    let _ = memory.write_bytes(args[2], &wide[..wide.len().min(args[1] as usize)]);
+                    (args[1]).min(92)
+                }
+            } else {
+                call_a(ctx, memory, dll, "GetObjectA", args, caller)
+            }
+        }
+        "EnumFontFamiliesExW" => {
+            let filter = (args[1] != 0).then(|| {
+                let face = memory.read_bytes(args[1] + 28, 64).unwrap_or_default();
+                let units: Vec<u16> = face.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+                wide_to_ansi(&units)
+            });
+            crate::win32::gdi::enum_font_families(ctx, memory, filter, args[2], args[3], true)
+        }
+        // ── SHLWAPI ──
+        "PathFindFileNameW" => {
+            let path = read_wstr(memory, args[0]);
+            let start = path.iter().rposition(|&u| u == b'\\' as u16 || u == b'/' as u16 || u == b':' as u16).map(|i| i + 1).unwrap_or(0);
+            args[0] + start as u32 * 2
+        }
+        "PathFindExtensionW" => {
+            let path = read_wstr(memory, args[0]);
+            let name_start = path.iter().rposition(|&u| u == b'\\' as u16).map(|i| i + 1).unwrap_or(0);
+            let dot = path[name_start..].iter().rposition(|&u| u == b'.' as u16).map(|i| i + name_start);
+            args[0] + dot.unwrap_or(path.len()) as u32 * 2
+        }
+        "PathIsUNCW" => {
+            let path = read_wstr(memory, args[0]);
+            u32::from(path.starts_with(&[b'\\' as u16, b'\\' as u16]))
+        }
+        "PathStripToRootW" => {
+            let path = read_wstr(memory, args[0]);
+            let root: Vec<u16> = if path.len() >= 2 && path[1] == b':' as u16 {
+                let mut root = path[..2].to_vec();
+                root.push(b'\\' as u16);
+                root
+            } else {
+                path.iter().take_while(|&&u| u != b'\\' as u16).copied().collect()
+            };
+            write_wide(memory, args[0], &root, true);
+            u32::from(!root.is_empty())
+        }
+        "PathFileExistsW" => {
+            let path = crate::win32::crt::wide_path(&read_wstr(memory, args[0]));
+            u32::from(crate::win32::crt::host_path_in(ctx, &path).is_some_and(|p| p.exists()))
+        }
+        "PathRemoveFileSpecW" => {
+            let path = read_wstr(memory, args[0]);
+            match path.iter().rposition(|&u| u == b'\\' as u16) {
+                Some(index) => {
+                    let keep = if index == 2 && path.get(1) == Some(&(b':' as u16)) { 3 } else { index };
+                    write_wide(memory, args[0], &path[..keep], true);
+                    u32::from(keep < path.len())
+                }
+                None => 0,
+            }
+        }
+        "PathAddBackslashW" => {
+            let mut path = read_wstr(memory, args[0]);
+            if path.last() != Some(&(b'\\' as u16)) {
+                path.push(b'\\' as u16);
+                write_wide(memory, args[0], &path, true);
+            }
+            args[0] + path.len() as u32 * 2
+        }
+        // A path with a space in quotes (it fits in MAX_PATH), as a
+        // command line or a service's ImagePath wants it; and back.
+        "PathQuoteSpacesW" => {
+            let path = read_wstr(memory, args[0]);
+            if path.contains(&(b' ' as u16)) && path.len() + 3 <= 260 {
+                let quoted: Vec<u16> = [b'"' as u16].into_iter().chain(path).chain([b'"' as u16]).collect();
+                write_wide(memory, args[0], &quoted, true);
+                1
+            } else {
+                0
+            }
+        }
+        "PathUnquoteSpacesW" => {
+            let path = read_wstr(memory, args[0]);
+            if path.len() >= 2 && path.first() == Some(&(b'"' as u16)) && path.last() == Some(&(b'"' as u16)) {
+                write_wide(memory, args[0], &path[1..path.len() - 1], true);
+                1
+            } else {
+                0
+            }
+        }
+        "PathAppendW" | "PathCombineW" => {
+            let (target, first, second) = if name == "PathAppendW" { (args[0], args[0], args[1]) } else { (args[0], args[1], args[2]) };
+            let mut path = read_wstr(memory, first);
+            let more = read_wstr(memory, second);
+            if !path.is_empty() && path.last() != Some(&(b'\\' as u16)) && more.first() != Some(&(b'\\' as u16)) {
+                path.push(b'\\' as u16);
+            }
+            path.extend(more);
+            write_wide(memory, target, &path, true);
+            if name == "PathAppendW" { 1 } else { target }
+        }
+        // ── SHELL32 ──
+        "SHGetSpecialFolderLocation" => {
+            // The desktop and virtual folders as class items; file-system
+            // folders by path.
+            match crate::win32::shellfolder::special_items(args[1]).or_else(|| {
+                special_folder(ctx, args[1]).and_then(|path| crate::win32::shellfolder::path_items("", &path))
+            }) {
+                Some(list) => {
+                    let pidl = crate::win32::shellfolder::alloc_list(ctx, memory, &list);
+                    let _ = memory.write_ptr(args[2], u64::from(pidl));
+                    0
+                }
+                None => {
+                    let _ = memory.write_ptr(args[2], 0);
+                    0x8000_4005 // E_FAIL
+                }
+            }
+        }
+        "SHGetPathFromIDListW" => match pidl_path(memory, args[0]) {
+            Some(path) => {
+                // (The whole name, #703: not through the code page.)
+                write_wide(memory, args[1], &path.encode_utf16().collect::<Vec<_>>(), true);
+                1
+            }
+            None => 0,
+        },
+        "SHGetSpecialFolderPathW" | "SHGetFolderPathW" => {
+            let (csidl, out) = if name == "SHGetFolderPathW" { (args[1] & 0xFF, args[4]) } else { (args[2] & 0xFF, args[1]) };
+            match special_folder(ctx, csidl) {
+                Some(path) => {
+                    let _ = crate::win32::crt::resolve(ctx, path.as_bytes(), crate::win32::security::FileOp::Write).map(std::fs::create_dir_all);
+                    write_wide(memory, out, &path.encode_utf16().collect::<Vec<_>>(), true);
+                    if name == "SHGetFolderPathW" { 0 } else { 1 }
+                }
+                None => {
+                    if name == "SHGetFolderPathW" { 0x8000_4005 } else { 0 }
+                }
+            }
+        }
+        "ILFree" => {
+            ctx.shared.borrow_mut().heap.free(args[0]);
+            0
+        }
+        "SHBrowseForFolderW" => 0, // cancelled
+        "SHChangeNotify" => 0,
+        "ShellExecuteW" => {
+            let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
+            // (The file and the folder are paths: UTF-8, whole, #706.)
+            let file = String::from_utf16_lossy(&read_wstr(memory, args[2]));
+            let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
+            // (The parameters too: the program's command line whole, #726.)
+            let parameters = if args[3] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[3])) };
+            let directory = if args[4] == 0 { Vec::new() } else { crate::win32::crt::wide_path(&read_wstr(memory, args[4])) };
+            // A folder: the shell's folder window (#122).
+            if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
+                return ok(42);
+            }
+            // A document: the program associated with it opens it.
+            let (opened, parameters) = crate::win32::assoc::for_shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &parameters);
+            // A picture no program that is there opens: the shell's
+            // picture viewer (#1031).
+            if crate::win32::explorer::open_picture(ctx, operation.as_bytes(), file.as_bytes(), &directory, &opened) {
+                return ok(42);
+            }
+            let file = String::from_utf8_lossy(&opened).into_owned();
+            if opens && crate::win32::sync::is_program(file.as_bytes()) {
+                let started = crate::win32::sync::shell_start(ctx, memory, operation.as_bytes(), file.as_bytes(), &parameters, &directory);
+                let (value, error) = crate::win32::security::elevation::shell_execute_result(started.map(|_| ()));
+                if error != 0 {
+                    ctx.shared.borrow_mut().last_error = error;
+                }
+                return ok(value);
+            }
+            // The shell asks which registered program opens it (#593).
+            if crate::win32::explorer::offer_url_choice(ctx, operation.as_bytes(), file.as_bytes()) {
+                return ok(42);
+            }
+            if crate::win32::assoc::unopened_url(file.as_bytes()) {
+                ctx.shared.borrow_mut().last_error = 1155; // ERROR_NO_ASSOCIATION
+                return ok(31); // SE_ERR_NOASSOC
+            }
+            eprintln!("[shell] ShellExecute {operation:?} {file:?} (only programs are started)");
+            42 // > 32: success
+        }
+        // ── OLE32, OLEACC, WINSPOOL ──
+        "CoCreateGuid" => {
+            let seed = ctx.shared.borrow().started.elapsed().as_nanos() as u64 ^ 0x9E37_79B9_7F4A_7C15;
+            let mut bytes = Vec::with_capacity(16);
+            let mut state = seed;
+            for _ in 0..16 {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                bytes.push(state as u8);
+            }
+            let _ = memory.write_bytes(args[0], &bytes);
+            0
+        }
+        "LresultFromObject" => 0,
+        "CreateStdAccessibleObject" => 0x8000_4001, // E_NOTIMPL
+        // The printer (#644).
+        "OpenPrinterW" | "DocumentPropertiesW" | "GetDefaultPrinterW" | "EnumPrintersW" => crate::win32::gdi::printer::winspool(ctx, memory, name, args).unwrap_or(0),
+        // ── COMCTL32 ──
+        "InitCommonControlsEx" => 1,
+        "InitCommonControls" => 0,
+        _ => {
+            temps.free(ctx);
+            return None;
+        }
+    };
+    temps.free(ctx);
+    ok(value)
+}
+
+/// Paths of the special folders (`CSIDL_*`).
+pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
+    // CSIDL_SYSTEM: the system folder the process is told (System32,
+    // which is SysWOW64 for it, for a 32-bit program under WOW64).
+    if csidl & 0xFF == 0x25 {
+        return Some(crate::win32::system_directory(ctx).to_string());
+    }
+    // CSIDL_PROGRAM_FILES, CSIDL_PROGRAM_FILES_COMMON: the (x86) folders
+    // for a 32-bit program under WOW64 (#483).
+    if crate::win32::wow64(ctx) {
+        match csidl & 0xFF {
+            0x26 => return Some(crate::win32::PROGRAM_FILES_X86.to_string()),
+            0x2B => return Some(format!("{}\\Common Files", crate::win32::PROGRAM_FILES_X86)),
+            _ => {}
+        }
+    }
+    let token = ctx.shared.borrow().token.clone();
+    crate::win32::security::profile::special_folder(&token, csidl)
+}
+
+/// An item ID list for a file-system path (see `shellfolder`).
+pub(crate) fn make_pidl(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -> u32 {
+    let list = crate::win32::shellfolder::path_items("", path).unwrap_or_default();
+    crate::win32::shellfolder::alloc_list(ctx, memory, &list)
+}
+
+pub(crate) fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<String> {
+    crate::win32::shellfolder::pidl_path(memory, pidl)
+}
