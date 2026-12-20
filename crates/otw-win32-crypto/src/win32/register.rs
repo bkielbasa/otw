@@ -5,13 +5,11 @@
 //! a usage (WintrustAddDefaultForUsage) and Authenticode's policy flags
 //! (WintrustGetRegPolicyFlags, WintrustSetRegPolicyFlags); CRYPT32's
 //! subject interface packages (CryptSIPAddProvider, ...) and default OID
-//! DLLs (CryptRegisterDefaultOIDFunction, ...). A DLL that installs its OID
-//! functions in its process (CryptInitOIDFunctionSet,
-//! CryptInstallOIDFunctionAddress) is told it did. OTW does not load the
-//! functions registered so; a DLL's DllRegisterServer writes them and
-//! succeeds. IE5's CRYPTDLG.DLL looks the CRYPT32 ones up with
-//! GetProcAddress and calls what it got without checking it: a NULL was a
-//! call of address 0 in its DllRegisterServer (#388).
+//! DLLs (CryptRegisterDefaultOIDFunction, ...). The functions registered
+//! so are found and loaded by `crypt32_oidfunc` (#431). IE5's CRYPTDLG.DLL
+//! looks the CRYPT32 ones up with GetProcAddress and calls what it got
+//! without checking it: a NULL was a call of address 0 in its
+//! DllRegisterServer (#388).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -24,7 +22,7 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 const E_INVALIDARG: u32 = 0x8007_0057;
 
 /// Where CryptRegisterOIDFunction keeps a function.
-const OID_KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Cryptography\\OID";
+pub(crate) const OID_KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Cryptography\\OID";
 /// Where WintrustAddActionID keeps an action's providers.
 const TRUST_KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Cryptography\\Providers\\Trust";
 
@@ -51,7 +49,7 @@ const ERROR_FILE_EXISTS: u32 = 80;
 const REG_MULTI_SZ: u32 = 7;
 
 /// The DLLs of a default OID function's list (REG_MULTI_SZ).
-fn dll_list(key: &str) -> Vec<String> {
+pub(crate) fn dll_list(key: &str) -> Vec<String> {
     registry::query(key, "Dll")
         .map(|(_, data)| data.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
         .unwrap_or_default()
@@ -75,9 +73,6 @@ pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
         ("crypt32.dll", "CryptUnregisterDefaultOIDFunction") => Some(3),
         ("crypt32.dll", "CryptSIPAddProvider") => Some(1),
         ("crypt32.dll", "CryptSIPRemoveProvider") => Some(1),
-        ("crypt32.dll", "CryptInitOIDFunctionSet") => Some(2),
-        ("crypt32.dll", "CryptInstallOIDFunctionAddress") => Some(6),
-        ("crypt32.dll", "CryptFreeOIDFunctionAddress") => Some(2),
         ("wintrust.dll", "WintrustAddActionID") => Some(3),
         ("wintrust.dll", "WintrustRemoveActionID") => Some(1),
         ("wintrust.dll", "WintrustAddDefaultForUsage") => Some(2),
@@ -206,10 +201,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
             }
             done
         }
-        // (name, flags): a set's handle.
-        "CryptInitOIDFunctionSet" => Some(ApiOutcome::new(crate::win32::nt6::alloc(ctx, 16), count)),
-        // (module, encoding, function name, count, functions, flags).
-        "CryptInstallOIDFunctionAddress" | "CryptFreeOIDFunctionAddress" => done,
         // (&action GUID, flags, CRYPT_REGISTER_ACTIONID*): eight
         // CRYPT_TRUST_REG_ENTRY { cbStruct, DLL, function } after cbStruct.
         "WintrustAddActionID" => {

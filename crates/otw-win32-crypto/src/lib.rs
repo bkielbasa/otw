@@ -39,6 +39,8 @@ pub mod win32 {
     pub use ::otw_win32_net::win32::{inet, winsock, ws2, firewall};
 
     pub mod cryptapi;
+    pub mod crypt32_oid;
+    pub mod crypt32_oidfunc;
     pub mod crypt32_private;
     pub mod cryptkey;
     pub mod register;

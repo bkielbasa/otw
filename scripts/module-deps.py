@@ -778,7 +778,7 @@ CRATES = [
     ("otw-win32-msi", ["win32::msi", "win32::cab", "win32::quantum", "win32::fdi", "win32::advpack", "win32::inf"]),
     ("otw-win32-net", ["win32::inet", "win32::pac", "win32::smb", "win32::winsock", "win32::ws2", "win32::firewall", "win32::nt6::winhttp", "win32::nt6::winhttp_requests",
                        "win32::nt6::inet", "win32::nt6::iphlp", "win32::nt6::dhcpcsvc", "win32::nt6::net", "win32::nt6::urlmon"]),
-    ("otw-win32-crypto", ["win32::cryptapi", "win32::crypt32_private", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt",
+    ("otw-win32-crypto", ["win32::cryptapi", "win32::crypt32_oid", "win32::crypt32_oidfunc", "win32::crypt32_private", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt",
                           "win32::nt6::dpapi", "win32::nt6::credman"]),
     ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",

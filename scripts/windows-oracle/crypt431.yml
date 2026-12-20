@@ -1,0 +1,39 @@
+name: crypt431
+on:
+  push:
+    branches: [ci-431]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: CRYPT32's OID information and private helpers (#431)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 crypt431.c crypt32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "crypt431.exe > out\crypt431.txt 2>&1"
+          Get-Content out\crypt431.txt | Select-Object -First 400
+          cl /nologo /W3 ini431.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "ini431.exe > out\ini431.txt 2>&1"
+          Get-Content out\ini431.txt
+          cl /nologo /W3 oid431.c crypt32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "oid431.exe > out\oid431.txt 2>&1"
+          Get-Content out\oid431.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crypt431-${{ matrix.os }}
+          path: scripts/windows-oracle/out
