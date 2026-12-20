@@ -1,0 +1,437 @@
+//! A tree's items: setting and reading them, what the parent is asked and told, selecting, expanding, deleting and sorting.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// Apply a TVITEM's fields (mask at 0, state 8, state mask 12, text 16,
+/// image 24, selected image 28, children 32, lParam 36) to an item.
+pub(super) fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u32, wide: bool) {
+    // TVITEM in the process's layout: mask, hItem, state, stateMask,
+    // pszText, cchTextMax, iImage, iSelectedImage, cChildren, lParam.
+    let v = View::new(memory, &TVITEM, va);
+    let mask = v.get32(memory, 0);
+    // A callback (LPSTR_TEXTCALLBACK, I_IMAGECALLBACK,
+    // I_CHILDRENCALLBACK) is asked of the parent when needed; anything
+    // else ends one (#733).
+    if mask & TVIF_TEXT != 0 {
+        let text = v.get32(memory, 4);
+        // A NULL pszText is a callback too (Wine's tests: on Windows).
+        item.set_callback(TVIF_TEXT, text == 0 || text == LPSTR_TEXTCALLBACK);
+        item.text = if text >= 0x10000 && text != LPSTR_TEXTCALLBACK { text_of(memory, text, wide) } else { Vec::new() };
+    }
+    if mask & TVIF_IMAGE != 0 {
+        item.image = v.get32(memory, 6) as i32;
+        item.set_callback(TVIF_IMAGE, item.image == I_CALLBACK);
+    }
+    if mask & TVIF_SELECTEDIMAGE != 0 {
+        item.selected_image = v.get32(memory, 7) as i32;
+        item.set_callback(TVIF_SELECTEDIMAGE, item.selected_image == I_CALLBACK);
+    }
+    if mask & TVIF_STATE != 0 {
+        let state_mask = v.get32(memory, 3);
+        item.state = (item.state & !state_mask) | (v.get32(memory, 2) & state_mask);
+    }
+    if mask & TVIF_CHILDREN != 0 {
+        let children = v.get32(memory, 8) as i32;
+        item.set_callback(TVIF_CHILDREN, children == I_CALLBACK);
+        item.has_children = children != 0 && children != I_CALLBACK;
+    }
+    if mask & TVIF_PARAM != 0 {
+        item.lparam = v.get(memory, 9);
+    }
+}
+
+/// Ask the parent for what an item leaves to it (TVN_GETDISPINFO, #733),
+/// as Wine's TREEVIEW_UpdateDispInfo: those of `mask` (TVIF_*) that are
+/// callbacks, in an NMTVDISPINFO with the item's handle, state and
+/// lParam and a buffer of 260 characters for the text. The answer is
+/// kept: the text (in the buffer or where pszText points, read as UTF-16
+/// if the parent changed the code to TVN_GETDISPINFOW), the images,
+/// cChildren, a state it gives (TVIF_STATE with its stateMask); with
+/// TVIF_DI_SETITEM they stop being callbacks.
+pub(super) fn dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, mask: u32) {
+    let Some(item) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned()) else { return };
+    let mask = mask & item.callback;
+    if mask == 0 {
+        return;
+    }
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) if window.parent != 0 => (window.parent, window.id),
+        _ => return,
+    };
+    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    const CAPACITY: u32 = 260;
+    let header = NMHDR.size(memory.ptr_size() == 8);
+    let size = header + TVITEM.size(memory.ptr_size() == 8);
+    let block = ctx.shared.borrow_mut().heap.alloc(size + 2 * CAPACITY).unwrap_or(0);
+    if block == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(block, &vec![0; (size + 2 * CAPACITY) as usize]);
+    let nmhdr = View::new(memory, &NMHDR, block);
+    for (index, value) in [hwnd, id, notify_code(TVN_GETDISPINFOA, wide)].into_iter().enumerate() {
+        nmhdr.set(memory, index, value);
+    }
+    let tv = View::new(memory, &TVITEM, block + header);
+    let children = if item.callback & TVIF_CHILDREN != 0 { I_CALLBACK as u32 } else { u32::from(item.has_children || !item.children.is_empty()) };
+    for (index, value) in [(0, mask), (1, handle), (2, item.state), (4, block + size), (5, CAPACITY), (6, item.image as u32), (7, item.selected_image as u32), (8, children)] {
+        tv.set(memory, index, value);
+    }
+    tv.set_wide(memory, 9, item.lparam);
+    user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    let answer = tv.get32(memory, 0);
+    let text_va = tv.get32(memory, 4);
+    let wide_answer = wide || nmhdr.get32(memory, 2) == TVN_GETDISPINFOW;
+    let text = if text_va >= 0x10000 && text_va != LPSTR_TEXTCALLBACK { text_of(memory, text_va, wide_answer) } else { Vec::new() };
+    let (state, state_mask) = (tv.get32(memory, 2), tv.get32(memory, 3));
+    let (image, selected_image, children) = (tv.get32(memory, 6) as i32, tv.get32(memory, 7) as i32, tv.get32(memory, 8) as i32);
+    ctx.shared.borrow_mut().heap.free(block);
+    with_tree(ctx, hwnd, |tree| {
+        let Some(item) = tree.items.get_mut(&handle) else { return };
+        // TVM_SETITEM from the parent meanwhile may have ended some.
+        let mask = mask & item.callback;
+        if mask & TVIF_TEXT != 0 {
+            item.text = text;
+        }
+        if mask & TVIF_IMAGE != 0 {
+            item.image = image;
+        }
+        if mask & TVIF_SELECTEDIMAGE != 0 {
+            item.selected_image = selected_image;
+        }
+        if mask & TVIF_CHILDREN != 0 {
+            item.has_children = children != 0 && children != I_CALLBACK;
+        }
+        if answer & TVIF_STATE != 0 {
+            item.state = (item.state & !state_mask) | (state & state_mask);
+        }
+        if answer & TVIF_DI_SETITEM != 0 {
+            item.callback &= !answer;
+        }
+    });
+}
+
+/// Fill a TVITEM from an item, as its mask asks.
+pub(super) fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u32, wide: bool) {
+    let v = View::new(memory, &TVITEM, va);
+    let mask = v.get32(memory, 0);
+    v.set(memory, 1, handle);
+    if mask & TVIF_STATE != 0 {
+        let state_mask = v.get32(memory, 3);
+        v.set(memory, 2, item.state & state_mask);
+    }
+    if mask & TVIF_TEXT != 0 {
+        let buffer = v.get32(memory, 4);
+        let capacity = v.get32(memory, 5) as usize;
+        if buffer != 0 && capacity > 0 {
+            // UTF-16 for W, the code page's for A, cut to the buffer.
+            if wide {
+                let count = item.text.len().min(capacity - 1);
+                unicode::write_wide(memory, buffer, &item.text[..count], true);
+            } else {
+                let mut bytes = unicode::wide_to_ansi(&item.text);
+                bytes.truncate(capacity - 1);
+                bytes.push(0);
+                let _ = memory.write_bytes(buffer, &bytes);
+            }
+        }
+    }
+    if mask & TVIF_IMAGE != 0 {
+        v.set(memory, 6, item.image as u32);
+    }
+    if mask & TVIF_SELECTEDIMAGE != 0 {
+        v.set(memory, 7, item.selected_image as u32);
+    }
+    if mask & TVIF_CHILDREN != 0 {
+        v.set(memory, 8, u32::from(item.has_children || !item.children.is_empty()));
+    }
+    if mask & TVIF_PARAM != 0 {
+        v.set_wide(memory, 9, item.lparam);
+    }
+}
+
+/// Offsets in an NMTREEVIEW: (action, itemOld, itemNew), after the NMHDR.
+pub(super) fn nmtreeview_offsets(memory: &dyn GuestMemory) -> (u32, u32, u32, u32) {
+    let x64 = memory.ptr_size() == 8;
+    let header = NMHDR.size(x64);
+    let align = if x64 { 8 } else { 4 };
+    let old = (header + 4 + align - 1) & !(align - 1);
+    let new = old + TVITEM.size(x64);
+    (header, old, new, new + TVITEM.size(x64) + 8)
+}
+
+/// Send WM_NOTIFY with an NMTREEVIEW (header, action, old item, new item,
+/// point) or a plain NMHDR.
+pub(super) fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, action: u32, old: u32, new: u32) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(window) => (window.parent, window.id),
+        None => return 0,
+    };
+    if parent == 0 {
+        return 0;
+    }
+    let code = notify_code(code, crate::win32::controls::notifies_wide(ctx, parent));
+    // NMTREEVIEW in the process's layout.
+    let (action_at, old_at, new_at, size) = nmtreeview_offsets(memory);
+    let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+    let _ = memory.write_bytes(block, &vec![0; size as usize]);
+    let header = View::new(memory, &NMHDR, block);
+    for (index, value) in [hwnd, id, code].into_iter().enumerate() {
+        header.set(memory, index, value);
+    }
+    let _ = memory.write_u32(block + action_at, action);
+    for (offset, handle) in [(old_at, old), (new_at, new)] {
+        if handle == 0 {
+            continue;
+        }
+        let item = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).cloned());
+        if let Some(item) = item {
+            let _ = memory.write_u32(block + offset, TVIF_HANDLE_ALL);
+            // The whole state, as Windows gives it (tree984: itemNew's
+            // 1000 at TVN_SELCHANGING, 1002 at TVN_SELCHANGED, #984).
+            View::new(memory, &TVITEM, block + offset).set(memory, 3, 0xFFFF);
+            write_item(memory, handle, &item, block + offset, false);
+        }
+    }
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// The code a TVN_* notification has for a parent that takes Unicode
+/// (`wide`, as WM_NOTIFYFORMAT answers): the W twin of an A code that
+/// has one (TVN_SELCHANGINGA -401 to TVN_ENDLABELEDITA -411: W is 49
+/// lower; a .NET 8 TreeView hears only those, #735); others are the
+/// same.
+pub(super) fn notify_code(code: u32, wide: bool) -> u32 {
+    let signed = code as i32;
+    if wide && (-411..=-401).contains(&signed) {
+        (signed - 49) as u32
+    } else {
+        code
+    }
+}
+
+/// The fields filled in NMTREEVIEW items.
+const TVIF_HANDLE_ALL: u32 = TVIF_STATE | TVIF_PARAM | TVIF_IMAGE | TVIF_SELECTEDIMAGE | 0x10;
+
+pub(super) fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, action: u32) {
+    let old = with_tree(ctx, hwnd, |tree| tree.selected);
+    if old == handle {
+        return;
+    }
+    if notify(ctx, memory, hwnd, TVN_SELCHANGINGA, action, old, handle) != 0 {
+        return;
+    }
+    // Each item's state through change_state: version 6 tells
+    // TVN_ITEMCHANGING and TVN_ITEMCHANGED for the old item, then the
+    // new (#984; the selection goes on whatever they answer).
+    for (item, on) in [(old, false), (handle, true)] {
+        if let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&item).map(|i| i.state)) {
+            change_state(ctx, memory, hwnd, item, if on { state | TVIS_SELECTED } else { state & !TVIS_SELECTED }, true);
+        }
+    }
+    with_tree(ctx, hwnd, |tree| tree.selected = handle);
+    notify(ctx, memory, hwnd, TVN_SELCHANGEDA, action, old, handle);
+    invalidate(ctx, hwnd);
+}
+
+/// What Left or Right does to the selected item.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Sideways {
+    Expand,
+    Collapse,
+    Select(u32),
+    Nothing,
+}
+
+/// The arrow key along the row. `inward` (Right; Left in a mirrored
+/// tree, whose items start at its right) expands a collapsed item and
+/// from an expanded one goes to its first child; the other key
+/// collapses an expanded item and from a collapsed one, or a leaf, goes
+/// to its parent. Windows Server 2022 and 2025 (the MIRROR guest's run
+/// 50469810356, #845), a root with one leaf, the root selected: Right,
+/// Right, Left, Left, Left, Right give expanded, the leaf, the root,
+/// collapsed, nothing, expanded; in a WS_EX_LAYOUTRTL window Left,
+/// Left, Right give the same and Right does nothing at first.
+pub(super) fn sideways(tree: &TreeView, selected: u32, inward: bool) -> Sideways {
+    let Some(item) = tree.items.get(&selected) else { return Sideways::Nothing };
+    let expanded = item.state & TVIS_EXPANDED != 0;
+    if inward {
+        if expanded {
+            item.children.first().map_or(Sideways::Nothing, |&child| Sideways::Select(child))
+        } else if item.has_children || !item.children.is_empty() {
+            Sideways::Expand
+        } else {
+            Sideways::Nothing
+        }
+    } else if expanded && !item.children.is_empty() {
+        Sideways::Collapse
+    } else if item.parent != 0 {
+        Sideways::Select(item.parent)
+    } else {
+        Sideways::Nothing
+    }
+}
+
+/// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3.
+pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32) -> u32 {
+    let Some(expanded) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state & TVIS_EXPANDED != 0)) else {
+        return 0;
+    };
+    let want = match how & 3 {
+        1 => false,
+        2 => true,
+        3 => !expanded,
+        _ => return 0,
+    };
+    if want == expanded {
+        return 1;
+    }
+    let action = if want { 2 } else { 1 };
+    if notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
+        return 0;
+    }
+    let style = style(ctx, hwnd);
+    with_tree(ctx, hwnd, |tree| {
+        if !want {
+            let going = rows_under(tree, handle, false);
+            rescan_if_widest(tree, style, &going);
+        }
+        if let Some(item) = tree.items.get_mut(&handle) {
+            item.state ^= TVIS_EXPANDED;
+            // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
+            // collapsed 1040).
+            if want {
+                item.state |= TVIS_EXPANDEDONCE;
+            }
+        }
+    });
+    notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
+    sync_scroll(ctx, memory, hwnd);
+    invalidate(ctx, hwnd);
+    1
+}
+
+pub(super) fn delete(tree: &mut TreeView, handle: u32) {
+    let Some(item) = tree.items.remove(&handle) else { return };
+    for child in item.children {
+        delete(tree, child);
+    }
+    if let Some(parent) = tree.items.get_mut(&item.parent) {
+        parent.children.retain(|&c| c != handle);
+    }
+    tree.roots.retain(|&c| c != handle);
+    if tree.selected == handle {
+        tree.selected = 0;
+    }
+    if tree.insert_mark == handle {
+        tree.insert_mark = 0;
+    }
+    if tree.drop == handle {
+        tree.drop = 0;
+    }
+}
+
+/// Whether an item is on a row: its ancestors all expanded.
+pub(super) fn shown(tree: &TreeView, handle: u32) -> bool {
+    let mut up = tree.items.get(&handle).map_or(0, |i| i.parent);
+    while let Some(item) = tree.items.get(&up) {
+        if item.state & TVIS_EXPANDED == 0 {
+            return false;
+        }
+        up = item.parent;
+    }
+    tree.items.contains_key(&handle)
+}
+
+/// Where TVI_SORT puts an item labelled `new` among siblings labelled
+/// `siblings` (in their order), as Wine's TREEVIEW_InsertItemT: before
+/// the first that lstrcmpW puts after it, after the first equal one, else
+/// last (#700, #724).
+pub(super) fn sorted_place(siblings: impl IntoIterator<Item = Vec<u16>>, new: &[u16]) -> usize {
+    for (i, sibling) in siblings.into_iter().enumerate() {
+        match crate::win32::collate::nls::compare(new, &sibling, 0) {
+            core::cmp::Ordering::Less => return i,
+            core::cmp::Ordering::Equal => return i + 1,
+            core::cmp::Ordering::Greater => {}
+        }
+    }
+    usize::MAX
+}
+
+/// TVM_SORTCHILDREN and TVM_SORTCHILDRENCB (#724): order `parent`'s
+/// children (0 or TVI_ROOT: the top items), stably, by their texts as
+/// lstrcmpiW compares them (Wine's TREEVIEW_SortOnName; its tests show
+/// Windows keeping "I1" before "i1") or, given `by` (lpfnCompare,
+/// lParam), by the program's `compare(lParam1, lParam2, lParamSort)` on
+/// their lParams, pointer-sized. Only the children: Windows ignores
+/// fRecurse (Wine's tests: the grandchildren keep their order). Items are
+/// handles, so the selection, the caret, the expanded state and the
+/// children go along with their items; the first visible row stays (as
+/// Wine keeps the visible order). FALSE for an item that is not there or
+/// has no children, during another sort, when a call fails and when the
+/// function changed the children meanwhile (the order is then kept);
+/// TRUE otherwise, one child included.
+pub(super) fn sort_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, by: Option<(u64, u64)>) -> u32 {
+    let parent = if parent == TVI_ROOT { 0 } else { parent };
+    let children = |tree: &TreeView| if parent == 0 { Some(tree.roots.clone()) } else { tree.items.get(&parent).map(|i| i.children.clone()) };
+    // By their texts: a callback's asked of the parent (#733).
+    if by.is_none() {
+        for child in with_tree(ctx, hwnd, |tree| children(tree).filter(|_| !tree.sorting)).unwrap_or_default() {
+            dispinfo(ctx, memory, hwnd, child, TVIF_TEXT);
+        }
+    }
+    let Some((before, keys, params)) = with_tree(ctx, hwnd, |tree| {
+        let list = children(tree).filter(|list| !list.is_empty() && !tree.sorting)?;
+        let item = |h: &u32| tree.items.get(h);
+        let keys: Vec<_> = if by.is_none() { list.iter().map(|h| crate::win32::collate::nls::sort_key(&item(h).map(TreeItem::wide_text).unwrap_or_default(), crate::win32::collate::nls::NORM_IGNORECASE)).collect() } else { Vec::new() };
+        let params: Vec<u64> = list.iter().map(|h| item(h).map_or(0, |i| i.lparam)).collect();
+        Some((list, keys, params))
+    }) else {
+        return 0;
+    };
+    if before.len() < 2 {
+        return 1;
+    }
+    let mut order: Vec<usize> = (0..before.len()).collect();
+    let sorted = match by {
+        None => crate::win32::listsort::merge_sort::<()>(&mut order, |a, b| Ok(keys[a].cmp(&keys[b]) as i32)),
+        Some((compare, lparam_sort)) => {
+            with_tree(ctx, hwnd, |tree| tree.sorting = true);
+            let x64 = memory.ptr_size() == 8;
+            let sorted = crate::win32::listsort::merge_sort(&mut order, |a, b| {
+                // The answer is an int, in EAX.
+                let answer = if x64 {
+                    memory.call_guest_at(compare, &[params[a], params[b], lparam_sort]).map(|r| r as u32)
+                } else {
+                    memory.call_guest(compare as u32, &[params[a] as u32, params[b] as u32, lparam_sort as u32])
+                };
+                answer.map(|r| r as i32).ok_or(())
+            });
+            // The program may have destroyed the tree meanwhile.
+            if ctx.shared.borrow().gui.window(hwnd).is_none() {
+                return 0;
+            }
+            with_tree(ctx, hwnd, |tree| tree.sorting = false);
+            sorted
+        }
+    };
+    let done = with_tree(ctx, hwnd, |tree| {
+        if sorted.is_err() || children(tree).as_ref() != Some(&before) {
+            return false;
+        }
+        let list: Vec<u32> = order.iter().map(|&i| before[i]).collect();
+        match tree.items.get_mut(&parent) {
+            Some(item) => item.children = list,
+            None => tree.roots = list,
+        }
+        true
+    });
+    invalidate(ctx, hwnd);
+    u32::from(done)
+}
