@@ -269,11 +269,12 @@ class Crate:
             return None
         return tuple(parts)
 
-    def add_file(self, rel, raw):
+    def add_file(self, rel, raw, text=None):
         mp = self.modpath_of(rel)
         if mp is None:
             return
-        text = clean(raw)
+        if text is None:
+            text = clean(raw)
         self.files[rel] = (mp, text, raw)
         self.file_modules.add(mp)
         for k in range(len(mp) + 1):
@@ -282,6 +283,9 @@ class Crate:
                 self.children[mp[:k - 1]].add(mp[k - 1])
 
     def load(self, skip=("bin",)):
+        # Read every file first, then clean them on several processes
+        # (#937), then add them in the order they were read.
+        self.pending = []
         self.load_dir(self.src, "", skip)
         # The workspace's crates (#402), read where otw-vm re-exports them,
         # so the graph stays that of the whole system. Their few
@@ -294,7 +298,11 @@ class Crate:
         for src, at in MOUNT_FILES:
             if os.path.isfile(os.path.join(root, src)):
                 with open(os.path.join(root, src), encoding="utf-8", errors="replace") as fh:
-                    self.add_file(at, fh.read())
+                    self.pending.append((at, fh.read()))
+        pending, self.pending = self.pending, None
+        cleaned = _on_processes(clean, [raw for _, raw in pending])
+        for (rel, raw), text in zip(pending, cleaned):
+            self.add_file(rel, raw, text)
         self.analyse_structure()
 
     def load_dir(self, top, at, skip, root_at=None):
@@ -312,7 +320,10 @@ class Crate:
                         raw = fh.read()
                     if root_at:
                         raw = re.sub(r"\bcrate::(?!platform\b)", "crate::" + root_at + "::", raw)
-                    self.add_file(rel, raw)
+                    if getattr(self, "pending", None) is not None:
+                        self.pending.append((rel, raw))
+                    else:
+                        self.add_file(rel, raw)
 
     def analyse_structure(self):
         # Inline modules and test-only file modules.
@@ -531,8 +542,9 @@ def resolve_head(crate, scope, segs, aliases, globs, depth=0):
     return None
 
 
-def scan(crate):
-    """All references, as Ref objects."""
+def scan(crate, normal_only=False):
+    """All references, as Ref objects; with normal_only, only those of
+    normal code (what --check looks at): test code is not resolved."""
     crate.root_items = set()
     lib = crate.files.get("lib.rs")
     if lib:
@@ -543,8 +555,9 @@ def scan(crate):
     globs = defaultdict(list)
     uses = []  # (rel, start, end)
     use_re = re.compile(r"\buse\s+")
+    files = {rel: f for rel, f in crate.files.items() if not (normal_only and rel in crate.test_files)}
     for _ in range(2):  # twice: a use can name an alias of another
-        for rel, (mp, text, _) in crate.files.items():
+        for rel, (mp, text, _) in files.items():
             for m in use_re.finditer(text):
                 scope, _t = crate.scope_at(rel, m.start())
                 items, end = parse_path(text, m.end())
@@ -569,9 +582,56 @@ def scan(crate):
     for rel, s, e in uses:
         use_spans[rel].append((s, e))
 
-    refs = []
+    # The names an import can have brought in anywhere: every other bare
+    # name is nothing, whatever its scope (most are; asking each one's
+    # scope was a third of the script's time, #937).
+    imported = set(crate.root_items)
+    for names in aliases.values():
+        imported.update(names)
+    # Pass 2, a file at a time: on several processes when there are many
+    # (#937: one process took 4-5 s for the whole tree).
+    global _SCAN
+    _SCAN = (crate, aliases, globs, use_spans, imported, normal_only)
+    try:
+        chunks = _on_processes(_refs_of_file, list(files))
+    finally:
+        _SCAN = None
+    return [r for chunk in chunks for r in chunk]
 
-    def add(rel, text, pos, scope, is_test, target, kind):
+
+_SCAN = None
+NEWLINE_RE = re.compile(r"\n")
+PATH_START = re.compile(r"(?<![A-Za-z0-9_$.:])(\$crate|" + IDENT + r")\s*::")
+IDENT_RE = re.compile(r"(?<![A-Za-z0-9_$.:])(" + IDENT + r")\b(?!\s*::)(?!\s*!)")
+
+
+def _on_processes(function, items):
+    """[function(item) for item in items], on forked processes when there
+    are enough items to be worth it (the results in the same order)."""
+    if len(items) >= 64 and (os.cpu_count() or 1) > 1:
+        try:
+            import multiprocessing
+            context = multiprocessing.get_context("fork")
+        except (ImportError, ValueError):
+            context = None
+        # (The processes are given the function by its module's name: a
+        # module loaded from its path and not registered has none, and
+        # it scans here.)
+        if context is not None and sys.modules.get(function.__module__) is not None:
+            with context.Pool(min(8, os.cpu_count())) as pool:
+                return pool.map(function, items, chunksize=4)
+    return [function(item) for item in items]
+
+
+def _refs_of_file(rel):
+    """The references of one file of the crate scan() is scanning."""
+    crate, aliases, globs, use_spans, imported, normal_only = _SCAN
+    refs = []
+    mp, text, _ = crate.files[rel]
+
+    def add(pos, scope, is_test, target, kind):
+        if normal_only and is_test:
+            return
         src = unit_of(crate, scope)
         dst = unit_of(crate, target)
         if dst is None or src is None or dst == src:
@@ -581,61 +641,56 @@ def scan(crate):
         # The unit's own module path when the target is a module.
         refs.append(Ref(src, dst, item, rel, bisect.bisect_right(lines, pos), is_test, kind))
 
-    newline_re = re.compile(r"\n")
-    path_start = re.compile(r"(?<![A-Za-z0-9_$.:])(\$crate|" + IDENT + r")\s*::")
-    ident_re = re.compile(r"(?<![A-Za-z0-9_$.:])(" + IDENT + r")\b(?!\s*::)(?!\s*!)")
-    # The names an import can have brought in anywhere: every other bare
-    # name is nothing, whatever its scope (most are; asking each one's
-    # scope was a third of the script's time, #937).
-    imported = set(crate.root_items)
-    for names in aliases.values():
-        imported.update(names)
-    for rel, (mp, text, _) in crate.files.items():
-        spans = use_spans[rel]
-        # Where each line starts, for a reference's line number.
-        lines = [0] + [m.end() for m in newline_re.finditer(text)]
-        # Paths (use declarations included: each imported item counts once there).
-        pos = 0
-        while True:
-            m = path_start.search(text, pos)
-            if not m:
-                break
-            if m.group(1) in KEYWORDS:
-                pos = m.end()
+    spans = use_spans[rel]
+    # Where each line starts, for a reference's line number.
+    lines = [0] + [m.end() for m in NEWLINE_RE.finditer(text)]
+    # Paths (use declarations included: each imported item counts once there).
+    pos = 0
+    while True:
+        m = PATH_START.search(text, pos)
+        if not m:
+            break
+        if m.group(1) in KEYWORDS:
+            pos = m.end()
+            continue
+        scope, is_test = crate.scope_at(rel, m.start())
+        if normal_only and is_test:
+            pos = m.end()
+            continue
+        in_use = any(s <= m.start() < e for s, e in spans)
+        items, end = parse_path(text, m.start())
+        for segs, _alias in items:
+            if not segs or segs[-1] == "*" and len(segs) == 1:
                 continue
-            scope, is_test = crate.scope_at(rel, m.start())
-            in_use = any(s <= m.start() < e for s, e in spans)
-            items, end = parse_path(text, m.start())
-            for segs, _alias in items:
-                if not segs or segs[-1] == "*" and len(segs) == 1:
-                    continue
-                segs = [s for s in segs if s != "*"]
-                target = resolve_head(crate, scope, segs, aliases if not in_use else {}, globs if not in_use else {})
-                if target is None and in_use:
-                    target = resolve_head(crate, scope, segs, aliases, globs)
+            segs = [s for s in segs if s != "*"]
+            target = resolve_head(crate, scope, segs, aliases if not in_use else {}, globs if not in_use else {})
+            if target is None and in_use:
+                target = resolve_head(crate, scope, segs, aliases, globs)
+            if target is not None:
+                add(m.start(), scope, is_test, target, "use" if in_use else "path")
+        pos = max(end, m.end())
+    # Bare names an import or a glob brought in (`DcState`, `foo(..)`).
+    for m in IDENT_RE.finditer(text):
+        name = m.group(1)
+        if name not in imported or name in KEYWORDS:
+            continue
+        scope, is_test = crate.scope_at(rel, m.start())
+        if normal_only and is_test:
+            continue
+        target = aliases.get(scope, {}).get(name)
+        if target is None:
+            for g in globs.get(scope, []):
+                target = aliases.get(g, {}).get(name)
                 if target is not None:
-                    add(rel, text, m.start(), scope, is_test, target, "use" if in_use else "path")
-            pos = max(end, m.end())
-        # Bare names an import or a glob brought in (`DcState`, `foo(..)`).
-        for m in ident_re.finditer(text):
-            name = m.group(1)
-            if name not in imported or name in KEYWORDS:
-                continue
-            scope, is_test = crate.scope_at(rel, m.start())
-            target = aliases.get(scope, {}).get(name)
-            if target is None:
-                for g in globs.get(scope, []):
-                    target = aliases.get(g, {}).get(name)
-                    if target is not None:
-                        break
-                    if g == () and name in crate.root_items:
-                        target = (name,)
-                        break
-            if target is None or target in crate.modules:
-                continue
-            if any(s <= m.start() < e for s, e in spans):
-                continue
-            add(rel, text, m.start(), scope, is_test, target, "name")
+                    break
+                if g == () and name in crate.root_items:
+                    target = (name,)
+                    break
+        if target is None or target in crate.modules:
+            continue
+        if any(s <= m.start() < e for s, e in spans):
+            continue
+        add(m.start(), scope, is_test, target, "name")
     return refs
 
 
@@ -970,7 +1025,7 @@ def main():
             leaves = ", ".join("%s %d/%d" % (c.replace("otw-win32-", ""), n, k) for c, (n, k) in sorted(crates.items()) if c != "otw-win32-core")
             print("%s\t%s\t%s\t%s" % (key, status, leaves or "-", " ".join(sorted(dlls))))
         return
-    refs = scan(crate)
+    refs = scan(crate, normal_only=args.check)
     if args.check:
         ok = check_layout(refs)
         print("layout: %s" % ("ok" if ok else "references point the wrong way (docs/crate-split.md, section 2)"))
@@ -1236,6 +1291,41 @@ class SelfTest(unittest.TestCase):
         self.assertFalse(check_layout(scan(self.crate(files)), out))
         self.assertIn("CORE-LEAF otw-win32-dwrite refs=1: win32::dwrite::outline", out.getvalue())
         self.assertIn("WRONG otw-win32-core -> otw-win32-dwrite", out.getvalue())
+        # --check reads only normal code: a test's reference up is no fault.
+        files["win32/user.rs"] = "#[cfg(test)]\nmod tests { fn v() { crate::win32::dwrite::outline(); } }"
+        out = io.StringIO()
+        self.assertTrue(check_layout(scan(self.crate(files), normal_only=True), out), out.getvalue())
+
+    def test_normal_only_gives_the_normal_references(self):
+        files = {
+            "lib.rs": "pub mod win32;",
+            "win32/mod.rs": "pub mod gdi; pub mod user;\n#[cfg(test)]\nmod tests_file;",
+            "win32/tests_file.rs": "use crate::win32::user::g;\nfn t() { g(); crate::win32::gdi::f(); }",
+            "win32/gdi.rs": "pub fn f() {}\n#[cfg(test)]\nmod tests { use crate::win32::user::g; fn t() { g(); } }\n"
+                            "use crate::win32::user::g;\nfn r() { g(); }",
+            "win32/user.rs": "pub fn g() {}",
+        }
+        key = lambda r: (r.src_unit, r.dst_unit, r.item, r.rel, r.line, r.kind)
+        everything = scan(self.crate(files))
+        self.assertTrue(any(r.test for r in everything))
+        normal = scan(self.crate(files), normal_only=True)
+        self.assertEqual(sorted(map(key, normal)), sorted(key(r) for r in everything if not r.test))
+
+    def test_many_files_scan_on_processes_the_same(self):
+        # 70 files: enough for scan() and clean() to use several processes.
+        files = {"lib.rs": "pub mod win32;", "win32/user.rs": "pub fn g() {}"}
+        files["win32/mod.rs"] = "pub mod user; " + " ".join("pub mod m%d;" % i for i in range(70))
+        for i in range(70):
+            files["win32/m%d.rs" % i] = "// crate::win32::m0::no\nuse crate::win32::user::g;\nfn f() { g(); crate::win32::user::g(); }"
+        refs = scan(self.crate(files))
+        self.assertEqual(len(refs), 70 * 3)
+        self.assertEqual([r.rel for r in refs[:3]], ["win32/m0.rs"] * 3)
+        self.assertEqual(_on_processes(clean, ['"a" // b', "c"] * 40), [clean('"a" // b'), "c"] * 40)
+        # A module loaded from its path and not registered scans here.
+        import types
+        loose = types.FunctionType(clean.__code__, clean.__globals__, "clean")
+        loose.__module__ = "module_deps_not_registered"
+        self.assertEqual(_on_processes(loose, ["c"] * 70), ["c"] * 70)
 
 
 if __name__ == "__main__":

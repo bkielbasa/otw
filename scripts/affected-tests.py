@@ -283,6 +283,9 @@ def load_corpus(root):
 def load_module_deps(root):
     spec = importlib.util.spec_from_file_location("module_deps", os.path.join(root, "scripts", "module-deps.py"))
     md = importlib.util.module_from_spec(spec)
+    # Registered, as `import` does: module-deps scans on forked processes,
+    # which find its functions by their module's name.
+    sys.modules[spec.name] = md
     spec.loader.exec_module(md)
     return md
 
@@ -795,6 +798,13 @@ class SelfTest(unittest.TestCase):
             self.assertLessEqual(leaves, t.leaves)
         md = load_module_deps(ROOT)
         self.assertEqual(t.leaves, set(md.LEAF_CRATES), "the table's leaves are module-deps.py's")
+
+    def test_module_deps_scans_on_processes_when_loaded(self):
+        # Its forked processes find its functions by its module's name
+        # (#937: unregistered, scan() failed to pickle them).
+        md = load_module_deps(ROOT)
+        self.assertIs(sys.modules["module_deps"], md)
+        self.assertEqual(md._on_processes(md.clean, ['"a" // b'] * 70), [md.clean('"a" // b')] * 70)
 
 
 if __name__ == "__main__":
