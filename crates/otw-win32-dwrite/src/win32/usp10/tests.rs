@@ -451,8 +451,9 @@ fn put_text(memory: &mut Sparse, at: u32, text: &str) -> u32 {
     units.len() as u32
 }
 
+/// GetPixel of each pixel, row by row (read at once, #937).
 fn pixels(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<u32> {
-    (0..40).flat_map(|y| (0..320).map(move |x| (x, y))).map(|(x, y)| gdi(ctx, memory, "GetPixel", &[hdc, x, y])).collect()
+    crate::win32::gdi::pixels(ctx, memory, hdc, 320, 40)
 }
 
 fn extent(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, len: u32) -> i32 {

@@ -47,7 +47,9 @@ fn memory_dc(ctx: &ApiContext, memory: &mut Sparse, width: i32) -> u32 {
 /// with the DC unmirrored for the moment.
 fn row(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, y: i32, width: i32) -> Vec<u32> {
     let layout = gdi(ctx, memory, "SetLayout", &[hdc, 0]);
-    let pixels = (0..width).map(|x| gdi(ctx, memory, "GetPixel", &[hdc, x as u32, y as u32])).collect();
+    // (GetPixel's pixels, read at once: a call a pixel was most of the
+    // oracle's replay, #937.)
+    let pixels = crate::win32::gdi::pixels(ctx, memory, hdc, width, y + 1).split_off((y * width) as usize);
     gdi(ctx, memory, "SetLayout", &[hdc, layout]);
     pixels
 }

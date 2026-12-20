@@ -2762,25 +2762,12 @@ pub fn with_dc<R>(
     hdc: u32,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
 ) -> Option<R> {
-    with_dc_as(ctx, memory, hdc, true, draw)
-}
-
-/// [`with_dc`] for a call that only reads the DC's pixels (`draws`
-/// false): on the screen DC, what it reads is the caller's to bring up to
-/// date ([`read_screen`]), and nothing it does is drawn there.
-fn with_dc_as<R>(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    hdc: u32,
-    draws: bool,
-    draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
-) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     // (A drawing call may read what is there too: a GL window's layer
     // goes into the surface first.)
     flatten_for_dc(shared, hdc, false);
-    let before = if draws { draw_on_screen(shared, hdc) } else { None };
+    let before = draw_on_screen(shared, hdc);
     let resolved = resolve(shared, hdc)?;
     if let Some(handle) = resolved.dib {
         sync_in(memory, shared, handle);
@@ -2801,6 +2788,65 @@ fn with_dc_as<R>(
     }
     let _ = resolved.origin;
     Some(result)
+}
+
+/// GetPixel's pixel at logical (`x`, `y`) of DC `hdc`, if it is inside
+/// the DC's clip: on the screen DC, what it reads is the caller's to
+/// bring up to date ([`read_screen`]). Of a DIB section only the pixel's
+/// row is read from the program's bits, and nothing is written back: a
+/// program (or a test) that reads a picture a pixel at a time read and
+/// decoded the whole section, and encoded and wrote it back, for each
+/// pixel (150 us a GetPixel of a 64 x 64 section, against 5 for a
+/// bitmap's; #937).
+fn get_pixel(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32) -> Option<Rgb> {
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    flatten_for_dc(shared, hdc, false);
+    let resolved = resolve(shared, hdc)?;
+    let (x, y) = resolved.ctx.pt(x, y);
+    if !resolved.clip.contains(x, y) {
+        return None;
+    }
+    if let Some(handle) = resolved.dib {
+        sync_in_rows(memory, shared, handle, y, y.saturating_add(1));
+    }
+    match resolved.key {
+        SurfaceKey::Window(hwnd) => shared.gdi.surfaces.get(&hwnd)?.get(x, y),
+        SurfaceKey::Bitmap(handle) => shared.gdi.bitmap_surface(handle)?.get(x, y),
+        SurfaceKey::Screen => shared.gdi.screen.get(x, y),
+    }
+}
+
+/// What GetPixel gives at each logical pixel of the `width` x `height`
+/// from (0, 0) of DC `hdc`, row by row, read with one look at the DC:
+/// for tests that compare pictures, where a GetPixel call a pixel (its
+/// dispatch, 3-5 us) was most of their time (#937).
+#[cfg(any(test, feature = "testing"))]
+pub fn pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, width: i32, height: i32) -> Vec<u32> {
+    read_screen(&mut ctx.shared.borrow_mut(), hdc, (0, 0, width, height), 0);
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    flatten_for_dc(shared, hdc, false);
+    let resolved = resolve(shared, hdc);
+    if let Some(handle) = resolved.as_ref().and_then(|r| r.dib) {
+        sync_in(memory, shared, handle);
+    }
+    let surface = resolved.as_ref().and_then(|r| match r.key {
+        SurfaceKey::Window(hwnd) => shared.gdi.surfaces.get(&hwnd),
+        SurfaceKey::Bitmap(handle) => shared.gdi.bitmap_surface(handle),
+        SurfaceKey::Screen => Some(&shared.gdi.screen),
+    });
+    let mut out = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = resolved.as_ref().zip(surface).and_then(|(resolved, surface)| {
+                let (x, y) = resolved.ctx.pt(x, y);
+                resolved.clip.contains(x, y).then(|| surface.get(x, y)).flatten()
+            });
+            out.push(pixel.map_or(u32::MAX, rgb_to_colorref));
+        }
+    }
+    out
 }
 
 /// Where TA_UPDATECP leaves the current position after text `width`
@@ -5734,17 +5780,8 @@ pub fn dispatch(
             ok(if name == "SetPixelV" { 1 } else { result })
         }
         "GetPixel" => {
-            let mut result = u32::MAX;
             read_screen(&mut ctx.shared.borrow_mut(), args[0], (a(1), a(2), 1, 1), 0);
-            with_dc_as(ctx, memory, args[0], false, |target, dctx| {
-                let (x, y) = dctx.pt(a(1), a(2));
-                if target.clip.contains(x, y) {
-                    if let Some(pixel) = target.surface.get(x, y) {
-                        result = rgb_to_colorref(pixel);
-                    }
-                }
-            });
-            ok(result)
+            ok(get_pixel(ctx, memory, args[0], a(1), a(2)).map_or(u32::MAX, rgb_to_colorref))
         }
         "ExtFloodFill" | "FloodFill" => {
             let surface_mode = name == "ExtFloodFill" && args[4] == 1;
@@ -7340,6 +7377,77 @@ mod tests {
         gdi(&ctx, &mut memory, "SelectObject", &[whole, copy]);
         gdi(&ctx, &mut memory, "BitBlt", &[whole, 0, 0, 16, 8, source, 0, 0, 0x00CC_0020]);
         assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[whole, 15, 7]), 0x000F_0700);
+    }
+
+    #[test]
+    fn get_pixel_of_a_dib_section_reads_its_row_and_writes_nothing() {
+        // #937: GetPixel read and decoded the whole section, then encoded
+        // it and wrote it back, for each pixel. It reads the pixel's row
+        // of the program's bits now (what the program wrote there last),
+        // and leaves the bits as they are. A 16x8 32-bit bottom-up
+        // section whose pixels say where they are, with an alpha byte.
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        let header: Vec<u8> = [40u32, 16, 8].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[dc, 0x1000, 0, 0x2000, 0, 0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, section]);
+        let bits = memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        for y in 0..8u32 {
+            let row: Vec<u8> = (0..16u32).flat_map(|x| (0xAA00_0000 | y << 8 | x).to_le_bytes()).collect();
+            memory.write_bytes(bits + (7 - y) * 64, &row);
+        }
+        let before = memory.read_bytes(bits, 16 * 8 * 4).unwrap();
+        memory.1 = 0;
+        // (GetPixel gives COLORREF: 0x00BBGGRR.)
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 3, 2]), 0x0003_0200);
+        assert!(memory.1 <= 64, "read {} bytes of the section for a pixel", memory.1);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 15, 7]), 0x000F_0700);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 16, 7]), u32::MAX, "outside");
+        assert_eq!(memory.read_bytes(bits, 16 * 8 * 4).unwrap(), before, "the bits as they were, alpha too");
+        // What the program writes into its bits is what the next one reads.
+        memory.write_bytes(bits + 5 * 64 + 4 * 4, &0x0012_3456u32.to_le_bytes());
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 4, 2]), 0x0056_3412);
+        // And a drawing call still finds the whole section as the program
+        // left it (only GetPixel's row was read into its surface).
+        let copy = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[dc, 16, 8]);
+        gdi(&ctx, &mut memory, "SelectObject", &[copy, bitmap]);
+        memory.write_bytes(bits, &0x0065_4321u32.to_le_bytes());
+        gdi(&ctx, &mut memory, "BitBlt", &[copy, 0, 0, 16, 8, dc, 0, 0, 0x00CC_0020]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[copy, 0, 7]), 0x0021_4365, "bottom row, written last");
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[copy, 4, 2]), 0x0056_3412);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[copy, 9, 6]), 0x0009_0600);
+    }
+
+    #[test]
+    fn the_tests_pixels_are_what_get_pixel_gives() {
+        // `pixels` (#937) reads a DC's picture at once: what GetPixel gives
+        // at each pixel, a mirrored DC's and one with a clip region too.
+        let ctx = ApiContext::default();
+        let mut memory = Reads(crate::win32::nt6::testing::Sparse::new(4), 0);
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let header: Vec<u8> = [40u32, 12, 6].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        let section = gdi(&ctx, &mut memory, "CreateDIBSection", &[dc, 0x1000, 0, 0x2000, 0, 0]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, section]);
+        let bits = memory.read_bytes(0x2000, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap();
+        let picture: Vec<u8> = (0..72u32).flat_map(|i| (i * 0x0003_0507).to_le_bytes()).collect();
+        memory.write_bytes(bits, &picture);
+        let each = |memory: &mut Reads| (0..8).flat_map(|y| (0..14).map(move |x| (x, y))).map(|(x, y)| gdi(&ctx, memory, "GetPixel", &[dc, x, y])).collect::<Vec<u32>>();
+        let plain = each(&mut memory);
+        assert_eq!(pixels(&ctx, &mut memory, dc, 14, 8), plain);
+        assert!(plain.contains(&u32::MAX) && plain.iter().any(|&p| p != u32::MAX));
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, 1]);
+        let mirrored = each(&mut memory);
+        assert_ne!(mirrored, plain);
+        assert_eq!(pixels(&ctx, &mut memory, dc, 14, 8), mirrored);
+        gdi(&ctx, &mut memory, "SetLayout", &[dc, 0]);
+        gdi(&ctx, &mut memory, "IntersectClipRect", &[dc, 2, 1, 7, 4]);
+        let clipped = each(&mut memory);
+        assert_ne!(clipped, plain);
+        assert_eq!(pixels(&ctx, &mut memory, dc, 14, 8), clipped);
     }
 
     /// Memory that can be read without the process's lock (as the

@@ -65,8 +65,9 @@ fn put(memory: &mut Sparse, at: u32, text: &str) -> u32 {
     units.len() as u32
 }
 
+/// GetPixel of each pixel, row by row (read at once, #937).
 fn pixels(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<u32> {
-    (0..H).flat_map(|y| (0..W).map(move |x| (x, y))).map(|(x, y)| gdi(ctx, memory, "GetPixel", &[hdc, x, y])).collect()
+    crate::win32::gdi::pixels(ctx, memory, hdc, W as i32, H as i32)
 }
 
 fn inked(pixels: &[u32]) -> bool {

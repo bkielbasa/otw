@@ -92,13 +92,16 @@ fn untransform(ctx: &ApiContext, m: &mut Sparse, dc: u32) {
     gdi(ctx, m, "SetMapMode", &[dc, 1]);
 }
 
-fn drawn(ctx: &ApiContext, m: &mut Sparse, dc: u32) -> BTreeSet<(i32, i32)> {
+/// The pixels that are not white, from the canvas's bits (a 32-bit
+/// top-down section, what GetPixel reads once the DC is back to
+/// MM_TEXT: 4096 GetPixel calls a case were most of the tests' time, #937).
+fn drawn(_ctx: &ApiContext, m: &mut Sparse, _dc: u32) -> BTreeSet<(i32, i32)> {
+    let bits = m.read_u32(BITS).unwrap();
+    let pixels = m.read_bytes(bits, (SIZE * SIZE * 4) as usize).unwrap();
     let mut out = BTreeSet::new();
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            if gdi(ctx, m, "GetPixel", &[dc, x as u32, y as u32]) & 0xFF_FFFF != 0xFF_FFFF {
-                out.insert((x, y));
-            }
+    for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+        if pixel[..3] != [0xFF; 3] {
+            out.insert((i as i32 % SIZE, i as i32 / SIZE));
         }
     }
     out
