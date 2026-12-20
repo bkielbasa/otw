@@ -330,6 +330,82 @@ def fourth_round():
     for i in range(12):
         # A line and the same line: no crossing.
         crossed(f"Xn{i}", (0, 0), (100 + i, 50), (10, 5 + i % 2), (110 + i, 55 + i % 2))
+    round_1034b()
+
+
+def round_1034b():
+    """#1034's fifth round: ISECT along one number at a time (`I`), and
+    twilight points along other freedom vectors with control values far
+    from the points' own distances (`T`)."""
+    def crossed(name, a0, a1, b0, b1):
+        probe(name, 32, [a0, a1, b0, b1, (700, 700)], asm([4, 0, 1, 2, 3], "ISECT"))
+
+    # The slope of B: A along x, B from (0, -37) to (k, 111), crossing at
+    # x = k / 4; with A long and short.
+    for k in range(1, 101):
+        crossed(f"Ia{k}", (-300, 0), (300, 0), (0, -37), (k, 111))
+    for k in range(1, 41):
+        crossed(f"Ib{k}", (-30, 0), (30, 0), (0, -37), (k, 111))
+    # A's length, B as Xs9.
+    for i, length in enumerate((1, 2, 3, 5, 8, 13, 20, 40, 80, 150, 300, 600, 1200, 2400, 5000)):
+        crossed(f"Ic{i}", (-length, 0), (length, 0), (0, -37), (333, 111))
+    # B's ends on one line, (0, -37) + k (9, 4), crossing at x = 83.25.
+    for i, (k0, k1) in enumerate(((0, 1), (0, 2), (0, 4), (0, 9), (0, 10), (0, 37), (1, 2), (5, 6), (9, 10), (-5, 20), (20, -5), (10, 0), (37, 0), (-40, -39))):
+        crossed(f"Id{i}", (-300, 0), (300, 0), (9 * k0, -37 + 4 * k0), (9 * k1, -37 + 4 * k1))
+    # The same lines moved.
+    for i, (tx, ty) in enumerate(((1, 0), (0, 1), (64, 0), (0, 64), (100, 37), (-300, -200), (1000, 0), (0, 1000), (5000, 0), (-5000, 3000))):
+        crossed(f"Ie{i}", (-300 + tx, ty), (300 + tx, ty), (tx, -37 + ty), (333 + tx, 111 + ty))
+    # Each line's ends the other way round, and the lines swapped.
+    for i, k in enumerate((111, 259, 333)):
+        a0, a1, b0, b1 = (-300, 0), (300, 0), (0, -37), (k, 111)
+        crossed(f"If{i}a", a1, a0, b0, b1)
+        crossed(f"If{i}b", a0, a1, b1, b0)
+        crossed(f"If{i}c", b0, b1, a0, a1)
+    # Far crossings: A 64 long, B across it at x = X, upright and slanted.
+    for i, x in enumerate((32, 64, 65, 96, 128, 129, 192, 256, 500, 640, 1000, 2000, 4000, 8000, -64, -500)):
+        crossed(f"Ig{i}", (0, 0), (64, 0), (x, -64), (x, 64))
+        crossed(f"Ih{i}", (0, 0), (64, 0), (x - 8, -64), (x + 8, 64))
+    # Nearly parallel with a short B (as x4): crossing at x = 10 w.
+    for i, w in enumerate((5, 10, 20, 41, 60, 100, 200, 400)):
+        crossed(f"Ij{i}", (0, 0), (600, 0), (0, 10), (w, 9))
+    # x4 itself, then moved, scaled and its ends turned.
+    x4 = [(340, -564), (482, 29), (88, 198), (78, 157)]
+    for i, (m, tx, ty) in enumerate(((1, 0, 0), (1, 64, 0), (1, 0, 64), (2, 0, 0), (1, -340, 564), (1, 1, 1))):
+        crossed(f"Ik{i}", *[(m * x + tx, m * y + ty) for x, y in x4])
+    crossed("Ik6", x4[1], x4[0], x4[2], x4[3])
+    crossed("Ik7", x4[0], x4[1], x4[3], x4[2])
+    crossed("Ik8", x4[2], x4[3], x4[0], x4[1])
+    # A diagonal A and an upright B at x = X: y = X / 2.
+    for i, x in enumerate(range(1, 70, 7)):
+        crossed(f"Il{i}", (0, 0), (512, 256), (x, -200), (x, 400))
+    # Random lines crossing near the middle.
+    rng = random.Random(10342)
+    for i in range(60):
+        c = (rng.randint(-200, 200), rng.randint(-200, 200))
+        pts = []
+        for _ in range(2):
+            dx, dy = rng.randint(-400, 400), rng.randint(-400, 400) or 7
+            u, v = rng.randint(-100, 0), rng.randint(1, 100)
+            pts += [(c[0] + dx * u // 100, c[1] + dy * u // 100), (c[0] + dx * v // 100, c[1] + dy * v // 100)]
+        crossed(f"Im{i}", *pts)
+
+    # Twilight points: MIAP, MIRP and MSIRP with the projection vector
+    # along a line and the freedom vector along x, y, another line or
+    # the projection vector, then glyph points placed from them with
+    # MDRP and MIRP whose control values are far from their distances
+    # (the cut-in) or near.
+    frees = [asm("SFVTCA_X"), asm("SFVTCA_Y"), asm([2, 3], "SFVTL0"), asm("SFVTPV")]
+    for i in range(48):
+        dx, dy = rng.randint(-600, 600), rng.randint(-600, 600) or 5
+        pts = [(0, 0), (dx, dy), (rng.randint(-500, 500), rng.randint(-500, 500)), (rng.randint(-500, 500), rng.randint(-500, 500)),
+               (rng.randint(-500, 500), rng.randint(-500, 500))]
+        code = asm([1, 0], "SPVTL1" if i % 2 else "SPVTL0") + frees[(i // 2) % 4]
+        code += asm([0], "SZP0", [0, rng.randrange(len(CVT))], "MIAP1" if i % 3 else "MIAP0")
+        code += asm([0], "SZP1", [1, rng.randrange(len(CVT))], "MIRP_" + rng.choice(["10", "14", "1C", "15"]))
+        code += asm([2, rng.randint(-300, 300)], "MSIRP1")
+        code += asm([1], "SZP1", [2], "MDRP_" + rng.choice(["00", "04", "0C"]), [3, rng.randrange(len(CVT))], "MIRP_" + rng.choice(["00", "04", "0D", "05"]))
+        code += asm([4, rng.randrange(len(CVT))], "MIRP_" + rng.choice(["04", "05", "0C"]))
+        probe(f"T{i}", 32, pts, code)
 
 
 def font_path(path):

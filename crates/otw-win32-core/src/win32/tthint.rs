@@ -50,9 +50,14 @@
 //! 2.14 pixels (not 0x2D41, the nearest to half the square root of two)
 //! kept to 256ths of a 64th, and the reserved period is 999 (64ths for
 //! SROUND, 256ths of one for S45ROUND) (#1034).
-//! Still not Windows': ISECT's arithmetic (lines that are not parallel
-//! are crossed, however nearly; the lost 64ths are not found), and
-//! twilight points made along a slanted projection vector (#966's and
+//! A twilight point that MIAP, MIRP or MSIRP makes is put along the
+//! projection vector, whatever the freedom vector, and MIRP's cut-in
+//! holds between zones too (#1034). ISECT takes two lines for parallel
+//! where A's direction crossed with B's 2.14 unit vector, each product
+//! to the nearest 64th, is nothing, and then puts the point in the
+//! middle of the lines' middles.
+//! Still not Windows': ISECT's crossing (the lost 64ths depend on A's
+//! length and direction and on the angle, not on where B's ends are;
 //! #1034's remaining probes, pinned in `windows_tests`).
 
 #[allow(unused_imports)]
@@ -403,13 +408,13 @@ impl<'a> Exec<'a> {
         Ok(())
     }
 
-    /// The same for the point's original position (twilight points).
-    fn move_orig(&mut self, zone: usize, point: usize, distance: i32) -> Result<(), Halt> {
-        let (dx, dy) = self.shift(distance);
-        let p = self.zones[zone].org.get_mut(point).ok_or(Skip)?;
-        p.0 = p.0.wrapping_add(dx);
-        p.1 = p.1.wrapping_add(dy);
-        Ok(())
+    /// Where a twilight point is made `distance` from `from`: along the
+    /// projection vector, each part rounded on its own, not along the
+    /// freedom vector (Windows, #1034: MIAP, MIRP and MSIRP with the
+    /// freedom vector along x and a slanted projection vector).
+    fn along_projection(&self, from: Point, distance: i32) -> Point {
+        let proj = self.gs.proj;
+        (from.0.wrapping_add(mul_fix14(distance, proj.0)), from.1.wrapping_add(mul_fix14(distance, proj.1)))
     }
 
     /// Shift a point of zone 2 by (dx, dy) where the freedom vector lets it.
@@ -669,17 +674,23 @@ impl<'a> Exec<'a> {
                     let (dax, day) = (pa1.0.wrapping_sub(pa0.0), pa1.1.wrapping_sub(pa0.1));
                     let (dx, dy) = (pb0.0.wrapping_sub(pa0.0), pb0.1.wrapping_sub(pa0.1));
                     let discriminant = mul_div(dax, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(day, dbx, 0x40));
-                    // (Windows crosses lines however nearly parallel:
-                    // `Xp`, `Xq` and `x4` of the probes.)
-                    let at = if discriminant != 0 {
+                    // Windows takes the lines for parallel where A's
+                    // direction crossed with B's unit vector (2.14, each
+                    // product to the nearest 64th) is nothing, whatever
+                    // their lengths: x4's lines (#1034's `Ik8`) are
+                    // parallel with the short one as B and cross the other
+                    // way round (`Ik0`); lines however nearly parallel
+                    // otherwise cross (`Xp`, `Xq`).
+                    let across = normalize(dbx, dby).map_or(0, |(ux, uy)| mul_fix14(dax, uy).wrapping_sub(mul_fix14(day, ux)));
+                    let at = if discriminant != 0 && across != 0 {
                         let value = mul_div(dx, dby.wrapping_neg(), 0x40).wrapping_add(mul_div(dy, dbx, 0x40));
                         (pa0.0.wrapping_add(mul_div(value, dax, discriminant)), pa0.1.wrapping_add(mul_div(value, day, discriminant)))
                     } else {
-                        // Parallel: the middle of the four.
-                        (
-                            ((pa0.0 as i64 + pa1.0 as i64 + pb0.0 as i64 + pb1.0 as i64) / 4) as i32,
-                            ((pa0.1 as i64 + pa1.1 as i64 + pb0.1 as i64 + pb1.1 as i64) / 4) as i32,
-                        )
+                        // Parallel: the middle of the two lines' middles,
+                        // each halved rounding down (`Ik8`: -45.5 is -46).
+                        let middle = |a: i32, b: i32| ((a as i64 + b as i64) >> 1) as i32;
+                        let (ma, mb) = ((middle(pa0.0, pa1.0), middle(pa0.1, pa1.1)), (middle(pb0.0, pb1.0), middle(pb0.1, pb1.1)));
+                        (middle(ma.0, mb.0), middle(ma.1, mb.1))
                     };
                     let z = &mut self.zones[self.gs.gep2];
                     let (Some(p), Some(flags)) = (z.cur.get_mut(point), z.flags.get_mut(point)) else { return Err(Skip) };
@@ -970,12 +981,13 @@ impl<'a> Exec<'a> {
                         return Err(Skip);
                     }
                     if z1 == 0 {
-                        // A twilight point is made at the reference point.
+                        // A twilight point is made that far from the
+                        // reference point along the projection vector,
+                        // whatever the freedom vector (Windows, #1034).
                         let origin = self.org(z0, rp0)?;
-                        self.zones[z1].org[point] = origin;
-                        self.move_orig(z1, point, distance)?;
-                        let org = self.org(z1, point)?;
-                        self.zones[z1].cur[point] = org;
+                        let at = self.along_projection(origin, distance);
+                        self.zones[0].org[point] = at;
+                        self.zones[0].cur[point] = at;
                     }
                     let (p, r) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
                     let current = self.project(p.0.wrapping_sub(r.0), p.1.wrapping_sub(r.1));
@@ -1014,7 +1026,8 @@ impl<'a> Exec<'a> {
                     }
                     let mut distance = self.cvt.get(entry).copied().ok_or(Skip)?;
                     if z0 == 0 {
-                        let at = (mul_fix14(distance, self.gs.free.0), mul_fix14(distance, self.gs.free.1));
+                        // Along the projection vector (Windows, #1034).
+                        let at = self.along_projection((0, 0), distance);
                         self.zones[0].org[point] = at;
                         self.zones[0].cur[point] = at;
                     }
@@ -1431,8 +1444,9 @@ impl<'a> Exec<'a> {
                     }
                     if z1 == 0 {
                         // A twilight point is made that far from the reference point.
+                        // Along the projection vector (Windows, #1034).
                         let r = self.org(z0, rp0)?;
-                        let at = (r.0.wrapping_add(mul_fix14(cvt_dist, self.gs.free.0)), r.1.wrapping_add(mul_fix14(cvt_dist, self.gs.free.1)));
+                        let at = self.along_projection(r, cvt_dist);
                         self.zones[0].org[point] = at;
                         self.zones[0].cur[point] = at;
                     }
@@ -1444,8 +1458,11 @@ impl<'a> Exec<'a> {
                         cvt_dist = cvt_dist.wrapping_neg();
                     }
                     let mut distance = if op & 4 != 0 {
-                        // The cut-in only between points of one zone.
-                        if z0 == z1 && (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin {
+                        // The cut-in between zones too: a glyph point placed
+                        // from a twilight point keeps its own distance when
+                        // the control value is too far from it (Windows,
+                        // #1034's `t` probes).
+                        if (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin {
                             cvt_dist = org_dist;
                         }
                         self.round(cvt_dist)

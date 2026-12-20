@@ -5,7 +5,8 @@
 //! each rounding, SHP, ALIGNPTS, ISECT, the twilight zone, the super
 //! roundings, GETINFO; #1034's fourth round: the super roundings of
 //! many distances in one glyph, ISECT of lines whose crossing is
-//! known), and the points
+//! known; its fifth: ISECT along one number at a time, twilight points
+//! along other vectors), and the points
 //! GetGlyphOutlineW(GGO_NATIVE) gave of it on Windows, kept in
 //! `testdata/tthint966-windows.txt`.
 
@@ -115,13 +116,15 @@ fn the_probes_are_windows() {
             wrong.push(format!("{}: {ours:?}\n  Windows {:?}", probe.name, probe.windows));
         }
     }
-    // Still not Windows' (#966, #1034): twilight points made along a
-    // slanted projection vector (`t`) and ISECT (`x`, and `X`: lines
-    // whose crossing is known). Every other family is Windows' to the
-    // 64th, the super roundings too (`r`, and `R` and `Q`: 72 distances
-    // for each period and phase, 50 for each threshold, the reserved
-    // period).
-    let known = [('t', 12), ('x', 11), ('X', 34)];
+    // Still not Windows' (#1034): ISECT's crossing (`x`; `X`: lines
+    // whose crossing is known; `I`: one number at a time, the slope of
+    // B, the length of A, B's ends, moved, turned, far and nearly
+    // parallel). Every other family is Windows' to the 64th: the super
+    // roundings (`r`, and `R` and `Q`: 72 distances for each period and
+    // phase, 50 for each threshold, the reserved period) and the twilight
+    // points (`t`, and `T`: 48 along x, y, a line or the projection
+    // vector, with control values far from the points' distances).
+    let known = [('x', 11), ('X', 34), ('I', 120)];
     let differ: Vec<(char, usize)> = by_kind.iter().filter(|k| k.2 != 0).map(|k| (k.0, k.2)).collect();
     assert!(differ == known, "{differ:?} differ (known: {known:?}) of {by_kind:?}:\n{}", wrong.join("\n"));
 }
