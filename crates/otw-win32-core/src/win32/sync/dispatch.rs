@@ -1,0 +1,840 @@
+//! The thread and synchronisation calls.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let wide = name.ends_with('W');
+    let thread = memory.current_thread();
+    match name {
+        "GetCurrentThreadId" => ok(thread),
+        "CreateEventA" | "CreateEventW" => {
+            // (security, manual reset, initially signalled, name)
+            let name = name_arg(memory, args[3], wide);
+            let handle = create(ctx, name, Object::Event { manual: args[1] != 0, signaled: args[2] != 0 });
+            secure_created(ctx, memory, handle, args[0]);
+            ok(inheritable(ctx, handle, inherits(memory, args[0])))
+        }
+        "CreateMutexA" | "CreateMutexW" => {
+            // (security, initially owned, name)
+            let name = name_arg(memory, args[2], wide);
+            let owned = args[1] != 0;
+            let handle = create(
+                ctx,
+                name,
+                Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned), abandoned: false },
+            );
+            secure_created(ctx, memory, handle, args[0]);
+            ok(inheritable(ctx, handle, inherits(memory, args[0])))
+        }
+        "CreateSemaphoreA" | "CreateSemaphoreW" => {
+            // (security, initial count, maximum, name)
+            let name = name_arg(memory, args[3], wide);
+            let label = format!("{name:?}");
+            let handle = create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) });
+            secure_created(ctx, memory, handle, args[0]);
+            let handle = inheritable(ctx, handle, inherits(memory, args[0]));
+            if trace_semaphores() {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} creates {handle:#x} {label} count {} max {}: {stack}", thread_label(thread), args[1], args[2]);
+            }
+            ok(handle)
+        }
+        "OpenEventA" | "OpenEventW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA" | "OpenSemaphoreW" => {
+            // (access, inherit, name)
+            let object = name_arg(memory, args[2], wide);
+            let kind = match name {
+                "OpenEventA" | "OpenEventW" => ObjectKind::Event,
+                "OpenMutexA" | "OpenMutexW" => ObjectKind::Mutex,
+                _ => ObjectKind::Semaphore,
+            };
+            let handle = open(ctx, object, kind, args[0]);
+            ok(inheritable(ctx, handle, args[1] != 0))
+        }
+        "SetEvent" | "ResetEvent" | "PulseEvent" => {
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            if let Some(pid) = shared_with {
+                // Shared with another process: its waiters there wake too.
+                let state = match name {
+                    "SetEvent" => Some(true),
+                    "ResetEvent" => Some(false),
+                    _ => None,
+                };
+                crate::win32::kobj::with(|k| k.set_event(pid, args[0], state));
+                if name == "PulseEvent" {
+                    run_ready_threads(ctx, memory);
+                    crate::win32::kobj::with(|k| k.set_event(pid, args[0], Some(false)));
+                }
+                return ok(1);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.sync.objects.get_mut(&args[0]) {
+                Some(Object::Event { signaled, .. }) => {
+                    *signaled = name == "SetEvent";
+                    drop(shared);
+                    if name != "ResetEvent" {
+                        wake_handle(ctx, args[0]);
+                    }
+                    if name == "PulseEvent" {
+                        // Releases the threads already waiting: let them run.
+                        if let Some(Object::Event { signaled, .. }) = ctx.shared.borrow_mut().sync.objects.get_mut(&args[0]) {
+                            *signaled = true;
+                        }
+                        run_ready_threads(ctx, memory);
+                        if let Some(Object::Event { signaled, .. }) = ctx.shared.borrow_mut().sync.objects.get_mut(&args[0]) {
+                            *signaled = false;
+                        }
+                    }
+                    ok(1)
+                }
+                _ => ok(1),
+            }
+        }
+        "ReleaseMutex" => {
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            if let Some(pid) = shared_with {
+                // Shared with another process: freed, it wakes the
+                // waiters there too.
+                return match crate::win32::kobj::with(|k| k.release_mutex(pid, args[0], thread)) {
+                    Some(false) => {
+                        ctx.shared.borrow_mut().last_error = 288; // ERROR_NOT_OWNER
+                        ok(0)
+                    }
+                    _ => ok(1),
+                };
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.sync.objects.get_mut(&args[0]) {
+                Some(Object::Mutex { owner, count, .. }) if *owner == thread => {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        *owner = 0;
+                        drop(shared);
+                        wake_handle(ctx, args[0]);
+                    }
+                    ok(1)
+                }
+                Some(Object::Mutex { .. }) => {
+                    shared.last_error = 288; // ERROR_NOT_OWNER
+                    ok(0)
+                }
+                _ => ok(1),
+            }
+        }
+        "ReleaseSemaphore" => {
+            // (semaphore, release count, &previous)
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            adopt(ctx, args[0]);
+            let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
+            let released = shared_with.and_then(|pid| crate::win32::kobj::with(|k| k.release_semaphore(pid, args[0], args[1])));
+            let previous = if let Some(released) = released {
+                // Shared with another process (its waiters there are woken).
+                let Ok(previous) = released else {
+                    ctx.shared.borrow_mut().last_error = 298; // ERROR_TOO_MANY_POSTS
+                    return ok(0);
+                };
+                previous
+            } else {
+                let mut shared = ctx.shared.borrow_mut();
+                match shared.sync.objects.get_mut(&args[0]) {
+                    Some(Object::Semaphore { count, max }) => {
+                        let previous = *count;
+                        if previous + args[1] > *max {
+                            shared.last_error = 298; // ERROR_TOO_MANY_POSTS
+                            return ok(0);
+                        }
+                        *count += args[1];
+                        previous
+                    }
+                    _ => 0,
+                }
+            };
+            wake_handle(ctx, args[0]);
+            if trace_semaphores() {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} releases {:#x} by {} (was {previous}): {stack}", thread_label(thread), args[0], args[1]);
+            }
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], previous);
+            }
+            ok(1)
+        }
+        "WaitForSingleObject" | "WaitForSingleObjectEx" => {
+            // (handle, timeout[, alertable])
+            let alertable = name == "WaitForSingleObjectEx" && args[2] != 0;
+            if trace_semaphores() && matches!(ctx.shared.borrow().sync.objects.get(&args[0]), Some(Object::Semaphore { .. })) {
+                let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
+                eprintln!("[sem] thread {} waits for {:#x} ({} ms): {stack}", thread_label(thread), args[0], args[1] as i32);
+            }
+            let spec = Wait { handles: vec![args[0]], alertable, ..Wait::default() };
+            let outcome = wait(ctx, memory, spec, args[1]);
+            ok(finish(ctx, memory, outcome))
+        }
+        "WaitForMultipleObjects" | "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" | "MsgWaitForMultipleObjectsEx" => {
+            // (count, handles, wait all, timeout[, wake mask or alertable]);
+            // MsgWaitForMultipleObjectsEx: (count, handles, timeout, wake
+            // mask, flags: MWMO_WAITALL 1, MWMO_ALERTABLE 2).
+            // HANDLEs: pointer-sized.
+            let (all, timeout, alertable) = match name {
+                "MsgWaitForMultipleObjectsEx" => (args[4] & 1 != 0, args[2], args[4] & 2 != 0),
+                "WaitForMultipleObjectsEx" => (args[2] != 0, args[3], args[4] != 0),
+                _ => (args[2] != 0, args[3], false),
+            };
+            let size = memory.ptr_size();
+            let handles: Vec<u32> = (0..args[0].min(64)).map(|i| memory.read_ptr(args[1] + i * size).unwrap_or(0) as u32).collect();
+            let messages = name.starts_with("MsgWait");
+            let spec = Wait { handles, all, messages, alertable, ..Wait::default() };
+            if !messages {
+                let outcome = wait(ctx, memory, spec, timeout);
+                return ok(finish(ctx, memory, outcome));
+            }
+            // A thread waiting here for its messages answers (as one
+            // blocked in GetMessage): its windows are not "not responding"
+            // however long it waits. Firefox's threads wait here when idle.
+            crate::win32::procs::waits(ctx, thread);
+            let outcome = wait(ctx, memory, spec, timeout);
+            if matches!(outcome, Outcome::IdleEnd) {
+                // Idle on after WM_QUIT: the process ends (#412).
+                return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(0) });
+            }
+            if !matches!(outcome, Outcome::Suspended) {
+                crate::win32::procs::pumped(ctx, memory, thread);
+            }
+            ok(finish(ctx, memory, outcome))
+        }
+        // (milliseconds, alertable)
+        "SleepEx" if args[1] != 0 => {
+            let spec = Wait { alertable: true, ..Wait::default() };
+            let outcome = wait(ctx, memory, spec, args[0]);
+            // Its time up: 0.
+            ok(if matches!(outcome, Outcome::Timeout) { 0 } else { finish(ctx, memory, outcome) })
+        }
+        "Sleep" | "SleepEx" => {
+            if args[0] == 0 {
+                if yield_cpu(ctx, memory) {
+                    return ok(0);
+                }
+                run_ready_threads(ctx, memory);
+                crate::kernel::lock::unlocked(std::thread::yield_now);
+                return ok(0);
+            }
+            // The time asked, also for the main thread alone in its
+            // process: it used to sleep at most 50 ms there (a shortcut
+            // from before threads), so cmd's `timeout /t 45` was over in
+            // about 2 s and a program polling with Sleep(1000) got a
+            // twentieth of Windows' time (#448). The wait sleeps with the
+            // lock given up, and still sees the process ended from outside.
+            let _ = wait(ctx, memory, Wait::default(), args[0]);
+            ok(0)
+        }
+        "CreateThread" => {
+            // (security, stack size, start, parameter, flags, &thread id)
+            let parameter = crate::win32::x64::whole(ctx, args[3]);
+            let token = {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.sync.next_start += 1;
+                let token = shared.sync.next_start;
+                shared.sync.starts.insert(token, (args[2], parameter));
+                token
+            };
+            let start = ctx.builtin_proc("OTW_ThreadStart");
+            let stack = thread_stack(args[1], args[4]);
+            let Some(id) = memory.create_thread(start, token, stack) else {
+                ctx.shared.borrow_mut().last_error = 8;
+                return ok(0);
+            };
+            let handle = create(ctx, None, Object::Thread { id, exit: None });
+            if args[4] & CREATE_SUSPENDED != 0 {
+                // Its suspend count is 1 (#642).
+                crate::kernel::suspend::suspend(id);
+            }
+            if args[5] != 0 {
+                let _ = memory.write_u32(args[5], id);
+            }
+            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                eprintln!("[thread] {id} created: start {:#x}({parameter:#x})", args[2]);
+            }
+            ok(handle)
+        }
+        "OTW_ThreadStart" => {
+            // The new thread's first code: DLL_THREAD_ATTACH to the loaded
+            // DLLs, then on to the start routine with the return address the
+            // kernel put on the stack.
+            let (start, parameter) = ctx.shared.borrow_mut().sync.starts.remove(&args[0]).unwrap_or((0, 0));
+            let modules: Vec<(u32, u32)> = ctx
+                .modules
+                .borrow()
+                .iter()
+                .filter(|m| !m.path.is_empty())
+                .map(|m| (m.image_base, m.entry))
+                .collect();
+            for (base, entry) in modules {
+                if entry != 0 && !ctx.shared.borrow().sync.quiet_modules.contains(&base) {
+                    memory.call_guest(entry, &[base, 2, 0]);
+                }
+            }
+            let registers = memory.registers()?;
+            // As on Windows, through kernel32!BaseThreadInitThunk(FALSE,
+            // start, parameter) (#115, #133), which a program may have
+            // hooked (Firefox's DLL blocklist refuses threads started at
+            // LoadLibrary): it calls the routine and ends the thread.
+            if let Some(thunk) = crate::win32::native::thread_start(ctx, memory) {
+                if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                    // Whether a program detoured it (its first bytes now
+                    // a jump somewhere else).
+                    let first = memory.read_bytes(thunk, 5).unwrap_or_default();
+                    let hooked = if memory.is_arm64() {
+                        // Not OTW's `stp x29, x30, [sp, #-16]!`.
+                        first.get(..4).is_some_and(|b| b != [0xFD, 0x7B, 0xBF, 0xA9])
+                    } else {
+                        first.first().is_some_and(|&b| b == 0xE9 || b == 0xFF || b == 0x49 || (b == 0x48 && first.get(1) == Some(&0xB8)))
+                    };
+                    eprintln!("[thread] starts {start:#x}({parameter:#x}) through BaseThreadInitThunk at {thunk:#x}{}: {first:02x?}", if hooked { " (hooked)" } else { "" });
+                }
+                if memory.is_arm64() {
+                    // X0, X1, X2; the stack and LR (the thread-end thunk)
+                    // as the kernel set them up.
+                    let mut full = memory.full_registers()?;
+                    full.arm64_pc = thunk as u64;
+                    full.arm64_x[0] = 0; // not the initial thread
+                    full.arm64_x[1] = start as u64;
+                    full.arm64_x[2] = parameter;
+                    full.arm64_x[29] = 0;
+                    memory.request_resume_full(full);
+                } else if memory.ptr_size() == 8 {
+                    let mut full = memory.full_registers()?;
+                    full.rip = thunk as u64;
+                    full.gpr[4] = registers.esp as u64; // rsp: the return address
+                    full.gpr[5] = 0; // rbp
+                    full.gpr[1] = 0; // rcx: not the initial thread
+                    full.gpr[2] = start as u64; // rdx
+                    full.gpr[8] = parameter; // r8
+                    memory.request_resume_full(full);
+                } else {
+                    // __fastcall: ECX, EDX, the parameter on the stack.
+                    let _ = memory.write_u32(registers.esp + 4, parameter as u32);
+                    memory.request_resume(crate::win32::Resume {
+                        esp: registers.esp,
+                        ebp: 0,
+                        eip: thunk,
+                        regs: Some([0, 0, 0, start, 0, 0]),
+                    });
+                }
+                return ok(0);
+            }
+            // The parameter: on the stack (stdcall), in X0 (ARM64), or in RCX (x64).
+            if parameter > u64::from(u32::MAX) {
+                // A 64-bit program's parameter that does not fit the
+                // 32-bit registers of a resume: all registers.
+                let mut full = memory.full_registers()?;
+                if memory.is_arm64() {
+                    full.arm64_pc = u64::from(start);
+                    full.arm64_x[0] = parameter;
+                    full.arm64_x[29] = 0;
+                } else {
+                    full.rip = u64::from(start);
+                    full.gpr[4] = u64::from(registers.esp);
+                    full.gpr[5] = 0;
+                    full.gpr[1] = parameter;
+                }
+                memory.request_resume_full(full);
+                return ok(0);
+            }
+            let parameter = parameter as u32;
+            let regs = if memory.is_arm64() {
+                Some([parameter, 0, 0, 0, 0, 0])
+            } else if memory.ptr_size() == 8 {
+                Some([0, 0, parameter, 0, 0, 0])
+            } else {
+                let _ = memory.write_u32(registers.esp + 4, parameter);
+                None
+            };
+            memory.request_resume(crate::win32::Resume {
+                esp: registers.esp,
+                ebp: 0,
+                eip: start,
+                regs,
+            });
+            ok(0)
+        }
+        // REGSVR32.EXE's program.
+        "OTW_RegSvr32" => {
+            let line = crate::win32::command_line_text(ctx, memory);
+            let code = crate::win32::regsvr32::run(ctx, memory, &line);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
+        "OTW_RunDll32" => {
+            // RUNDLL32.EXE's program: its command line names the DLL call.
+            let line = crate::win32::command_line_text(ctx, memory);
+            let code = rundll32(ctx, memory, b"", line.as_bytes()).unwrap_or(1);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
+        "ExitThread" => {
+            if memory.end_thread(args[0]) {
+                return ok(0);
+            }
+            // The first thread: the process goes on while it has others
+            // (#594), and ends with the last one's code.
+            let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, args[0]) } else { args[0] };
+            // The last thread's ExitThread ends the process as ExitProcess
+            // does: the C run-time's buffers are written (Windows: the
+            // stream's and stdout's text after the worker that ended last,
+            // probe999.c `end1019`, #1019). Not when it was ended from
+            // outside meanwhile.
+            if !memory.stopping() {
+                crate::win32::ucrt::flush_streams(ctx);
+                crate::win32::ucrt::flush_stderr();
+            }
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
+        "TerminateThread" => {
+            // (thread, exit code) (#582): the thread ends with the code
+            // wherever it is, its handle signalled, the mutexes it held
+            // abandoned; the critical sections it held stay held, no DLL
+            // hears of it (no DLL_THREAD_DETACH), as on Windows.
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            let code = args[1];
+            match terminate_target(ctx, thread, args[0]) {
+                Terminate::Ended => ok(1),
+                Terminate::NoThread => {
+                    ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                    ok(0)
+                }
+                Terminate::Running => {
+                    // As ExitThread, without the DLLs hearing of it: as the
+                    // call returns; the first thread as ExitThread does
+                    // there (the process goes on while it has others,
+                    // #594); inside a callback, once it is out of it.
+                    if memory.end_thread(code) {
+                        return ok(1);
+                    }
+                    if memory.callback_levels().is_empty() {
+                        let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, code) } else { code };
+                        return Some(ApiOutcome { value: 1, wide: None, arg_count: count, exit_code: Some(code) });
+                    }
+                    crate::kernel::terminate::mark(thread, code);
+                    ok(1)
+                }
+                Terminate::Other(id) => {
+                    crate::kernel::terminate::mark(id, code);
+                    if memory.terminate_thread(id) {
+                        // Off the CPU: gone now.
+                        thread_exited(ctx, id, code);
+                        crate::win32::ucrt::thread_exited(ctx, id);
+                    } else {
+                        // It ends where it next comes back to the kernel; a
+                        // wait it is in ends for it.
+                        let pid = ctx.shared.borrow().pid;
+                        crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(id));
+                    }
+                    ok(1)
+                }
+                Terminate::Remote(id, pid) => {
+                    crate::kernel::terminate::mark(id, code);
+                    crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(id));
+                    crate::win32::kobj::notify();
+                    ok(1)
+                }
+                Terminate::FirstOf(pid) => {
+                    // The first thread of a program this one started (its
+                    // PROCESS_INFORMATION's hThread). With other threads
+                    // the program goes on (#594): its first thread is
+                    // marked as another process's thread is. Alone, the
+                    // program ends with it (also one not started yet).
+                    let first = crate::win32::tid::first_thread(pid);
+                    if crate::win32::tid::threads_of(pid).iter().any(|&t| t != first) {
+                        crate::kernel::terminate::mark(first, code);
+                        crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(first));
+                        crate::win32::kobj::notify();
+                        return ok(1);
+                    }
+                    match crate::win32::ipc::end_other_process(ctx, pid, code) {
+                        Ok(()) => ok(1),
+                        Err(error) => {
+                            ctx.shared.borrow_mut().last_error = error;
+                            ok(0)
+                        }
+                    }
+                }
+            }
+        }
+        "CreateProcessA" | "CreateProcessW" => {
+            // (application, command line, process and thread security,
+            //  inherit, flags, environment, directory, STARTUPINFO,
+            //  PROCESS_INFORMATION*)
+            // The program, its command line and folder as OTW keeps them
+            // (UTF-8): a W call's whole, an A call's from the code page
+            // (#706, #726). The child gets its command line whole.
+            let read = |memory: &mut dyn GuestMemory, va: u32| {
+                if va == 0 {
+                    Vec::new()
+                } else if wide {
+                    crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr(memory, va))
+                } else {
+                    crate::win32::crt::read_path(ctx, memory, va)
+                }
+            };
+            let mut application = read(memory, args[0]);
+            let mut command_line = read(memory, args[1]);
+            let directory = read(memory, args[7]);
+            let explorer = through_explorer(&application, &command_line);
+            if let Some(program) = &explorer {
+                application.clear();
+                command_line = program.clone();
+            }
+            let launcher = ctx.shared.borrow().launcher.0.clone();
+            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                eprintln!(
+                    "[process] CreateProcess {:?} {:?}",
+                    String::from_utf8_lossy(&application),
+                    String::from_utf8_lossy(&command_line)
+                );
+            }
+            // Windows' own rundll32 runs as a program of its own when
+            // programs can be started; otherwise here, in this process.
+            let in_place = launcher.is_none();
+            if let Some(code) = in_place.then(|| rundll32(ctx, memory, &application, &command_line)).flatten() {
+                // Windows' own rundll32 runs here, in this process.
+                let pid = 0x7000 + ctx.shared.borrow_mut().alloc_handle();
+                let process = create(ctx, None, Object::Process { pid, exit: Some(code) });
+                let main_thread = create(ctx, None, Object::Process { pid, exit: Some(code) });
+                if args[9] != 0 {
+                    crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
+                }
+                return ok(1);
+            }
+            let Some(launcher) = launcher else {
+                eprintln!("[process] cannot start {:?}: no launcher", String::from_utf8_lossy(&command_line));
+                ctx.shared.borrow_mut().last_error = 8;
+                return ok(0);
+            };
+            // Finding the program and reading its file is the disk work
+            // of starting it, done without the lock (#106: Firefox's
+            // threads waited ~300 ms behind each content process it
+            // started). Taken first: where to look and whether to ask
+            // about elevation; a token CreateProcessAsUser left for this
+            // call is kept aside meanwhile, so that another thread's call
+            // neither takes it nor leaves this one its own.
+            let candidates = program_candidates(ctx, &application, &command_line);
+            let elevation = explorer.is_none() && {
+                let token = &ctx.shared.borrow().token;
+                !(token.elevated || token.is_legacy())
+            };
+            let pending = ctx.shared.borrow_mut().pending_token.take();
+            // (A built-in program's width may depend on what it is given.)
+            let probe_line = command_line.clone();
+            let probe_directory = if directory.is_empty() {
+                ctx.shared.borrow().current_dir.clone()
+            } else {
+                crate::win32::crt::absolute(ctx, &directory)
+            };
+            // (A program for Windows NT gets System32's 64-bit kind, #535.)
+            let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+            let found = crate::win32::slow::blocking(ctx, move || {
+                let path = first_program(candidates)?;
+                let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory, by_nt);
+                Some((path, probe))
+            });
+            ctx.shared.borrow_mut().pending_token = pending;
+            let Some((path, probe)) = found else {
+                ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+                return ok(0);
+            };
+            let command_line = if command_line.is_empty() {
+                [b"\"".as_slice(), &path, b"\""].concat()
+            } else {
+                command_line
+            };
+            let directory = if directory.is_empty() {
+                ctx.shared.borrow().current_dir.clone()
+            } else {
+                crate::win32::crt::absolute(ctx, &directory)
+            };
+            // A program that needs an administrator's rights is not
+            // started from an unelevated process (ShellExecute asks for
+            // them; CreateProcess does not), as on Windows. Explorer
+            // starting one for an installer runs it as the user.
+            let token = ctx.shared.borrow().token.clone();
+            if probe.elevation.as_ref().is_some_and(|program| crate::win32::security::elevation::needs_elevation(program, &token)) {
+                eprintln!("[uac] CreateProcess {}: elevation required", String::from_utf8_lossy(&path));
+                ctx.shared.borrow_mut().last_error = crate::win32::security::elevation::ERROR_ELEVATION_REQUIRED;
+                return ok(0);
+            }
+            let mut options = launch_options(ctx, memory, args, wide);
+            options.detached = explorer.is_some();
+            // (A file that is no program: the launcher says so, as before.)
+            options.image64 = probe.is64.ok();
+            // What confines the process and the child (`sandbox`).
+            if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, options.creation_flags) {
+                ctx.shared.borrow_mut().last_error = code;
+                return ok(0);
+            }
+            let started = launcher.start(ctx, &path, &command_line, &directory, options);
+            crate::win32::sandbox::launched(ctx);
+            match started {
+                Ok(pid) => {
+                    // Explorer hands the program on and ends at once: an
+                    // installer that waits for it goes on.
+                    let exit = explorer.is_some().then_some(0);
+                    let process = create(ctx, None, Object::Process { pid, exit });
+                    let main_thread = create(ctx, None, Object::Process { pid, exit });
+                    // Inheritable as lpProcessAttributes and
+                    // lpThreadAttributes say (#299).
+                    crate::win32::spawn::set_own_inheritable(ctx, process, inherits(memory, args[2]));
+                    crate::win32::spawn::set_own_inheritable(ctx, main_thread, inherits(memory, args[3]));
+                    refresh_processes(ctx);
+                    if args[9] != 0 {
+                        crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
+                    }
+                    ok(1)
+                }
+                Err(error) => {
+                    eprintln!("[process] {} did not start: {error}", String::from_utf8_lossy(&path));
+                    ctx.shared.borrow_mut().last_error = 193; // ERROR_BAD_EXE_FORMAT
+                    ok(0)
+                }
+            }
+        }
+        "GetExitCodeProcess" => {
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            refresh_processes(ctx);
+            let code = match ctx.shared.borrow().sync.objects.get(&args[0]) {
+                Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
+                _ => STILL_ACTIVE,
+            };
+            let _ = memory.write_u32(args[1], code);
+            ok(1)
+        }
+        "GetExitCodeThread" => {
+            if refuse_closed(ctx, args[0]) {
+                return ok(0);
+            }
+            refresh_processes(ctx);
+            let code = match ctx.shared.borrow().sync.objects.get(&args[0]) {
+                // The main thread of a program this one started ends with it.
+                Some(Object::Thread { exit, .. }) | Some(Object::Process { exit, .. }) => exit.unwrap_or(STILL_ACTIVE),
+                _ => STILL_ACTIVE,
+            };
+            let _ = memory.write_u32(args[1], code);
+            ok(1)
+        }
+        "OpenThread" => {
+            // (access, inherit, id): thread ids are system-wide (`tid`), so
+            // the id names one thread anywhere. One of this process's that
+            // has not ended: a handle to it. Another process's: a handle to
+            // that thread, when its security lets this process have the
+            // access asked for (`procs::may_open_thread`; else NULL and
+            // ERROR_ACCESS_DENIED). An id no thread has (one that ended):
+            // NULL and ERROR_INVALID_PARAMETER, as Windows says.
+            let (access, id) = (args[0], args[2]);
+            let me = ctx.shared.borrow().pid;
+            let owner = crate::win32::tid::process_of(id);
+            // (Inheritable as bInheritHandle says, #299.)
+            let inheritable = |handle: u32| {
+                crate::win32::spawn::set_own_inheritable(ctx, handle, args[1] != 0);
+                ok(handle)
+            };
+            if thread_exists(ctx, id) || owner == Some(me) {
+                return inheritable(new_thread_handle(ctx, id));
+            }
+            let Some(owner) = owner else {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(0);
+            };
+            let actor = crate::win32::security::handles::effective(ctx);
+            let target = crate::win32::security::handles::process_token(ctx, owner);
+            if !crate::win32::procs::may_open_thread(&actor, &target, access) {
+                ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+                return ok(0);
+            }
+            inheritable(create(ctx, None, Object::RemoteThread { id, pid: owner }))
+        }
+        "ResumeThread" | "SuspendThread" => {
+            // (thread) (#642): the thread's suspend count before. Up to
+            // MAXIMUM_SUSPEND_COUNT, as on Windows; one more fails with
+            // ERROR_SIGNAL_REFUSED. ResumeThread of a thread not suspended:
+            // 0. A thread suspended stops where it is (`kernel::suspend`):
+            // brought back to the kernel from its own code on a CPU of its
+            // own, at once (SuspendThread does not wait for it, as on
+            // Windows: GetThreadContext does), or as the call it is in
+            // returns; a wait it is in takes nothing meanwhile.
+            if refuse_closed(ctx, args[0]) {
+                return ok(u32::MAX);
+            }
+            let suspend = name == "SuspendThread";
+            let handle = args[0];
+            let id = if handle == 0xFFFF_FFFE {
+                thread
+            } else {
+                let object = ctx.shared.borrow().sync.objects.get(&handle).cloned();
+                match object.as_ref() {
+                    Some(Object::Thread { exit: Some(_), .. }) => return thread_gone(ctx, suspend, count),
+                    Some(Object::Thread { id, .. }) => *id,
+                    Some(Object::RemoteThread { id, .. }) if !crate::win32::tid::alive(*id) => return thread_gone(ctx, suspend, count),
+                    Some(Object::RemoteThread { id, .. }) => *id,
+                    Some(Object::Process { pid, .. }) => {
+                        // The main thread of a process started alongside this one.
+                        let pid = *pid;
+                        let was = crate::win32::kobj::with(|k| {
+                            let process = k.processes.get_mut(&pid)?;
+                            let was = process.suspended;
+                            process.suspended = suspend;
+                            Some(was)
+                        });
+                        crate::win32::kobj::notify();
+                        return ok(u32::from(was.unwrap_or(false)));
+                    }
+                    _ => {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                        return ok(u32::MAX);
+                    }
+                }
+            };
+            if !suspend {
+                let before = crate::kernel::suspend::resume(id);
+                if before == 1 {
+                    // It goes on: a wait it is in looks again.
+                    wake_thread(ctx, id);
+                }
+                return ok(before);
+            }
+            if id == thread {
+                // Itself: it stops in this call until another thread
+                // resumes it, and is then told its count before.
+                let made = made_again(ctx, thread, "SuspendThread", &[handle]);
+                let before = match made {
+                    Some(before) => before,
+                    None => match crate::kernel::suspend::suspend(thread) {
+                        Some(before) => before,
+                        None => return suspend_refused(ctx, count),
+                    },
+                };
+                let spec = Wait { until_resumed: true, ..Wait::default() };
+                if let Outcome::Suspended = wait(ctx, memory, spec, INFINITE) {
+                    came_off_in(ctx, thread, "SuspendThread", &[handle], before);
+                }
+                return ok(before);
+            }
+            let Some(before) = crate::kernel::suspend::suspend(id) else { return suspend_refused(ctx, count) };
+            ask_to_stop(ctx, memory, id);
+            ok(before)
+        }
+        "DisableThreadLibraryCalls" => {
+            ctx.shared.borrow_mut().sync.quiet_modules.insert(args[0]);
+            ok(1)
+        }
+        // CRITICAL_SECTION: debug info, lock count, recursion count, owning
+        // thread, lock semaphore, spin count.
+        "InitializeCriticalSection" | "InitializeCriticalSectionAndSpinCount" | "InitializeCriticalSectionEx" | "ReinitializeCriticalSection" => {
+            let mut section = vec![0u8; if memory.ptr_size() == 8 { 40 } else { 24 }];
+            section[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            let _ = memory.write_bytes(args[0], &section);
+            ok(1)
+        }
+        "DeleteCriticalSection" => ok(0),
+        // The owner is taken and given back at once (compare-exchange):
+        // 64-bit programs do both in their own code (native.rs), coming
+        // here only to wait, or to wake the threads waiting here (counted
+        // at +16).
+        "EnterCriticalSection" | "TryEnterCriticalSection" => {
+            use crate::win32::native::{cs_waiters, CS_OWNER, CS_RECURSION};
+            let section = args[0];
+            let waiters = section + cs_waiters(memory.ptr_size());
+            loop {
+                match memory.compare_exchange_u32(section + CS_OWNER, 0, thread) {
+                    Some(Ok(_)) => {
+                        let _ = memory.write_u32(section + CS_RECURSION, 1);
+                        return ok(1);
+                    }
+                    Some(Err(owner)) if owner == thread => {
+                        let recursion = memory.read_u32(section + CS_RECURSION).unwrap_or(0);
+                        let _ = memory.write_u32(section + CS_RECURSION, recursion + 1);
+                        return ok(1);
+                    }
+                    Some(Err(_)) if name == "EnterCriticalSection" => {}
+                    _ => return ok(0),
+                }
+                // Counted as waiting before looking again, so that the
+                // owner giving it back (in the program) has this wake us.
+                let _ = memory.update_u32(waiters, &mut |n| n + 1);
+                let spec = Wait { section, ..Wait::default() };
+                let outcome = wait(ctx, memory, spec, INFINITE);
+                let _ = memory.update_u32(waiters, &mut |n| n.saturating_sub(1));
+                if let Outcome::Suspended = outcome {
+                    return ok(0);
+                }
+            }
+        }
+        "LeaveCriticalSection" => {
+            use crate::win32::native::{cs_waiters, CS_OWNER, CS_RECURSION};
+            let section = args[0];
+            let mut released = false;
+            if memory.read_u32(section + CS_OWNER).unwrap_or(0) == thread {
+                let recursion = memory.read_u32(section + CS_RECURSION).unwrap_or(1).saturating_sub(1);
+                let _ = memory.write_u32(section + CS_RECURSION, recursion);
+                if recursion == 0 {
+                    let _ = memory.compare_exchange_u32(section + CS_OWNER, thread, 0);
+                    released = true;
+                }
+            } else {
+                // The program gave it back itself and asks for the wake-up.
+                released = true;
+            }
+            let waiting = memory.read_u32(section + cs_waiters(memory.ptr_size())).unwrap_or(0) > 0;
+            if released && waiting {
+                wake_key(ctx, crate::win32::kobj::KEY_SECTION | section as u64);
+            }
+            ok(0)
+        }
+        "TlsGetValue" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let value = if thread == shared.main_thread {
+                shared.tls_slots.get(args[0] as usize).and_then(|slot| *slot).unwrap_or(0)
+            } else {
+                shared.sync.tls.get(&(thread, args[0])).copied().unwrap_or(0)
+            };
+            shared.last_error = 0;
+            ok(value)
+        }
+        "TlsSetValue" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let allocated = shared.tls_slots.get(args[0] as usize).is_some_and(Option::is_some);
+            if !allocated {
+                shared.last_error = 87;
+                return ok(0);
+            }
+            if thread == shared.main_thread {
+                shared.tls_slots[args[0] as usize] = Some(args[1]);
+            } else {
+                shared.sync.tls.insert((thread, args[0]), args[1]);
+            }
+            drop(shared);
+            tls32_mirror(ctx, memory, args[0], args[1]);
+            ok(1)
+        }
+        _ => None,
+    }
+}

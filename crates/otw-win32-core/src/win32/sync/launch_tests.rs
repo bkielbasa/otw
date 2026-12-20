@@ -1,0 +1,200 @@
+//! Tests of starting programs: where they are found, STARTUPINFO and the command prompt.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use super::thread_tests::context;
+
+#[test]
+fn a_program_that_does_not_start_says_why() {
+    assert_eq!(start_error_code("not on a drive"), 2);
+    assert_eq!(start_error_code("The system cannot find the file specified. (os error 2)"), 2);
+    assert_eq!(start_error_code("Access is denied."), 5);
+    assert_eq!(start_error_code("memory allocation of 180000000 bytes failed"), 8);
+    assert_eq!(start_error_code("invalid PE image: no PE signature"), 193);
+}
+
+/// Firefox's 32-bit installer turns its file system redirector off and
+/// runs `$SYSDIR\regsvr32.exe` to reach the 64-bit regsvr32 (#37):
+/// a 32-bit program under WOW64 finds the program by its System32
+/// path with the redirector on or off, and by its SysWOW64 path; OTW's
+/// built-in programs' files are in SYSTEM.
+#[test]
+fn a_wow64_program_finds_system_programs_by_its_system_folders() {
+    let root = crate::win32::crt::TestDir::drive("wow64-programs").kept();
+    for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64", "WINDOWS/SYSTEM32"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(root.join("WINDOWS/SYSTEM/regsvr32.exe"), b"MZ OTW").unwrap();
+    std::fs::write(root.join("WINDOWS/SysWOW64/tool32.exe"), b"MZ").unwrap();
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().needs_nt = true;
+    let found = |ctx: &ApiContext, line: &str| program_path(ctx, b"", line.as_bytes()).map(|p| String::from_utf8(p).unwrap());
+    assert_eq!(crate::win32::system_directory(&ctx), "C:\\WINDOWS\\SYSTEM32");
+    let regsvr32 = Some("C:\\WINDOWS\\SYSTEM\\regsvr32.exe");
+    assert_eq!(found(&ctx, r#""C:\WINDOWS\SYSTEM32\regsvr32.exe" /s "C:\Firefox\x.dll""#).as_deref(), regsvr32);
+    assert_eq!(found(&ctx, r#""C:\WINDOWS\SysWOW64\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
+    assert_eq!(found(&ctx, "tool32.exe /x").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
+    assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
+    // The redirector off: the 64-bit System32, which is SYSTEM for
+    // OTW's own programs.
+    let thread = ctx.shared.borrow().current_thread;
+    ctx.shared.borrow_mut().fs_redirection_off.insert(thread);
+    assert_eq!(found(&ctx, r#""C:\WINDOWS\SYSTEM32\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
+    assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe"), None);
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn programs_started_through_explorer_start_themselves() {
+    let npp = br#""C:\WINDOWS\explorer.exe" "C:\Program Files\Notepad++\notepad++.exe""#;
+    assert_eq!(through_explorer(b"", npp).as_deref(), Some(br#""C:\Program Files\Notepad++\notepad++.exe""#.as_slice()));
+    assert_eq!(through_explorer(b"", br"explorer.exe C:\Tools\tool.exe").as_deref(), Some(br#""C:\Tools\tool.exe""#.as_slice()));
+    assert_eq!(through_explorer(br"C:\WINDOWS\EXPLORER.EXE", br#"explorer "C:\a b\x.exe""#).as_deref(), Some(br#""C:\a b\x.exe""#.as_slice()));
+    // Explorer alone, on a folder, or another program: as asked.
+    assert_eq!(through_explorer(b"", br"C:\WINDOWS\explorer.exe"), None);
+    assert_eq!(through_explorer(b"", br#"explorer.exe "C:\Program Files""#), None);
+    assert_eq!(through_explorer(b"", br#""C:\x\setup.exe" "C:\y\z.exe""#), None);
+}
+
+#[test]
+fn shell_execute_starts_programs_only() {
+    assert!(is_program(b"C:\\My Documents\\Downloads\\iview476_x64_setup.exe"));
+    assert!(is_program(b"\"C:\\Setup.EXE\""));
+    assert!(is_program(b"command.com"));
+    assert!(!is_program(b"C:\\My Documents\\readme.txt"));
+    assert!(!is_program(b"https://example.com/"));
+}
+
+#[test]
+fn startupinfo_gives_the_standard_handles_it_names() {
+    // STARTUPINFO: dwFlags at 44 (60), hStdInput at 56 (80) in a 32-bit
+    // (64-bit) program; only with STARTF_USESTDHANDLES.
+    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+    memory.write_u32(0x100 + 56, 0x11).unwrap();
+    memory.write_u32(0x100 + 60, 0x22).unwrap();
+    memory.write_u32(0x100 + 64, 0x33).unwrap();
+    assert_eq!(startup_std_handles(&mut memory, 0x100), None);
+    memory.write_u32(0x100 + 44, 0x101).unwrap();
+    assert_eq!(startup_std_handles(&mut memory, 0x100), Some([0x11, 0x22, 0x33]));
+    let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+    memory.write_u32(0x100 + 60, 0x100).unwrap();
+    for (index, handle) in [0x44u64, 0x55, 0x66].iter().enumerate() {
+        memory.write_u64(0x100 + 80 + 8 * index as u32, *handle).unwrap();
+    }
+    assert_eq!(startup_std_handles(&mut memory, 0x100), Some([0x44, 0x55, 0x66]));
+}
+
+/// #511: a 32-bit program under WOW64 that starts a built-in System32
+/// program (cmd, regsvr32, rundll32, msiexec) gets its 32-bit kind from
+/// SysWOW64 through its file system redirector (by path or bare name);
+/// with the redirector off, or through Sysnative, System32's, which
+/// for cmd, rundll32 and msiexec is the x86-64 kind (#535), as for a
+/// 64-bit caller. A Windows 95 program gets the 32-bit kind told
+/// Windows 95 from SYSTEM.
+#[test]
+fn a_wow64_callers_system32_programs_follow_its_redirector() {
+    let _drive = crate::win32::crt::TestDir::drive("wow64-builtins");
+    crate::win32::crt::prepare_drive();
+    // The program CreateProcess finds, and what kind it is: a WOW64
+    // one (32-bit, told Windows NT), a 64-bit one, or neither.
+    #[derive(Debug, PartialEq)]
+    enum Kind {
+        Wow64,
+        X64,
+        Windows95,
+    }
+    let started = |ctx: &ApiContext, line: &str| -> (String, Kind) {
+        let path = program_path(ctx, b"", line.as_bytes()).expect("found");
+        let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+        let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\", by_nt).expect("built in");
+        // CreateProcess's probe says the same.
+        let probed = crate::win32::spawn::probe(&path, false, line.as_bytes(), b"C:\\", by_nt).is64.unwrap();
+        let image = crate::kernel::pe::PeImage::parse(bytes).unwrap();
+        assert_eq!(image.is64, probed, "{line}");
+        let kind = if image.is64 {
+            Kind::X64
+        } else if crate::win32::unicode::needs_nt(&image) {
+            Kind::Wow64
+        } else {
+            Kind::Windows95
+        };
+        (String::from_utf8_lossy(&path).to_ascii_uppercase(), kind)
+    };
+    let wow64 = |file: &str| (format!("C:\\WINDOWS\\SYSWOW64\\{file}"), Kind::Wow64);
+    // System32's: regsvr32 is as wide as its DLL (none here: 32-bit).
+    let native = |file: &str| {
+        let kind = if file == "REGSVR32.EXE" { Kind::Windows95 } else { Kind::X64 };
+        (format!("C:\\WINDOWS\\SYSTEM\\{file}"), kind)
+    };
+    let windows_95 = |file: &str| (format!("C:\\WINDOWS\\SYSTEM\\{file}"), Kind::Windows95);
+    let ctx = context(false, true);
+    for file in ["CMD.EXE", "REGSVR32.EXE", "RUNDLL32.EXE", "MSIEXEC.EXE"] {
+        assert_eq!(started(&ctx, &format!("C:\\Windows\\System32\\{file} /?")), wow64(file));
+        assert_eq!(started(&ctx, &format!("\"C:\\WINDOWS\\system32\\{file}\" /?")), wow64(file));
+        assert_eq!(started(&ctx, &format!("C:\\Windows\\Sysnative\\{file} /?")), native(file));
+    }
+    assert_eq!(started(&ctx, "cmd /c exit"), wow64("CMD.EXE"));
+    assert_eq!(started(&ctx, "C:\\WINDOWS\\SysWOW64\\cmd.exe /c exit"), wow64("CMD.EXE"));
+    // Wow64DisableWow64FsRedirection: the thread's redirector is off.
+    let thread = ctx.shared.borrow().current_thread;
+    ctx.shared.borrow_mut().fs_redirection_off.insert(thread);
+    assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), native("CMD.EXE"));
+    assert_eq!(started(&ctx, "C:\\Windows\\System32\\msiexec.exe /i x.msi"), native("MSIEXEC.EXE"));
+    ctx.shared.borrow_mut().fs_redirection_off.remove(&thread);
+    assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), wow64("CMD.EXE"));
+    // A 64-bit caller: the x86-64 kind (#535); a Windows 95 program
+    // (no WOW64): the 32-bit kind told Windows 95.
+    for (ctx, kind) in [(context(true, false), native as fn(&str) -> (String, Kind)), (context(false, false), windows_95)] {
+        assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), kind("CMD.EXE"));
+        assert_eq!(started(&ctx, "cmd /c exit"), kind("CMD.EXE"));
+        assert_eq!(started(&ctx, "rundll32 shell32.dll,Control_RunDLL"), kind("RUNDLL32.EXE"));
+        assert_eq!(started(&ctx, "msiexec /i x.msi"), kind("MSIEXEC.EXE"));
+    }
+}
+
+/// #659: `%ComSpec%` started by CreateProcess is the command prompt of
+/// the caller's kind: SysWOW64's 32-bit one (a WOW64 process) for a
+/// 32-bit program for Windows NT, through its file system redirector;
+/// System32's x86-64 one for a 64-bit program; the 32-bit one told
+/// Windows 95 for a Windows 95 program.
+#[test]
+fn comspec_starts_the_command_prompt_of_the_callers_kind() {
+    let _drive = crate::win32::crt::TestDir::drive("comspec-kind");
+    crate::win32::crt::prepare_drive();
+    for (x64, needs_nt, folder, is64, nt) in [
+        (false, true, "C:\\WINDOWS\\SYSWOW64\\CMD.EXE", false, true),
+        (true, false, "C:\\WINDOWS\\SYSTEM\\CMD.EXE", true, true),
+        (false, false, "C:\\WINDOWS\\SYSTEM\\CMD.EXE", false, false),
+    ] {
+        let ctx = context(x64, needs_nt);
+        let line = crate::win32::env::expand(&ctx, "%ComSpec% /c exit 3");
+        let path = program_path(&ctx, b"", line.as_bytes()).expect("found");
+        assert_eq!(String::from_utf8_lossy(&path).to_ascii_uppercase(), folder, "{line} (64-bit {x64})");
+        let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+        let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\", by_nt).expect("built in");
+        let image = crate::kernel::pe::PeImage::parse(bytes).unwrap();
+        assert_eq!(image.is64, is64, "{line}");
+        assert_eq!(image.is64 || crate::win32::unicode::needs_nt(&image), nt, "{line}");
+    }
+}
+
+#[test]
+fn startup_info_gives_the_console_title() {
+    use crate::win32::nt6::testing::Sparse;
+    let mut memory = Sparse::new(4);
+    // STARTUPINFOA's lpTitle (offset 12) points at "My App".
+    let _ = memory.write_u32(0x1000 + 12, 0x2000);
+    let _ = memory.write_bytes(0x2000, b"My App\0");
+    assert_eq!(startup_title(&mut memory, 0x1000, false).as_deref(), Some("My App"));
+    // STARTUPINFOW's: UTF-16 text.
+    let _ = memory.write_u32(0x1000 + 12, 0x3000);
+    let _ = memory.write_bytes(0x3000, &crate::win32::nt6::testing::wide("Zażółć"));
+    assert_eq!(startup_title(&mut memory, 0x1000, true).as_deref(), Some("Zażółć"));
+    // None given.
+    let _ = memory.write_u32(0x1000 + 12, 0);
+    assert_eq!(startup_title(&mut memory, 0x1000, true), None);
+}

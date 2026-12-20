@@ -1,0 +1,400 @@
+//! Starting programs: CreateProcess's options, STARTUPINFO, ShellExecute and the program found.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+/// What `CreateProcess` asks for besides the program: the environment,
+/// the handles to inherit (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST` in an
+/// extended STARTUPINFO), whether to start suspended.
+pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
+    let flags = args[5];
+    let environment = (args[6] != 0).then(|| {
+        let unicode = flags & 0x400 != 0;
+        let mut strings = Vec::new();
+        let mut at = args[6];
+        loop {
+            let text = if unicode {
+                let units = crate::win32::unicode::read_wstr(memory, at);
+                at += 2 * (units.len() as u32 + 1);
+                String::from_utf16_lossy(&units)
+            } else {
+                let bytes = crate::win32::read_cstr(memory, at);
+                at += bytes.len() as u32 + 1;
+                // (In the code page for the program's call, #726.)
+                String::from_utf8_lossy(&crate::win32::crt::path_in(ctx, memory, bytes)).into_owned()
+            };
+            if text.is_empty() || strings.len() > 4096 {
+                break;
+            }
+            strings.push(text);
+        }
+        strings
+    });
+    let mut handles = None;
+    let mut sandbox = crate::win32::sandbox::Launch::default();
+    if flags & 0x8_0000 != 0 && args[8] != 0 {
+        // STARTUPINFOEX: the attribute list follows STARTUPINFO.
+        let x64 = memory.ptr_size() == 8;
+        let list = memory.read_ptr(args[8] + if x64 { 104 } else { 68 }).unwrap_or(0) as u32;
+        if list != 0 && memory.read_u32(list) == Some(0x4C57_544F) {
+            let entries = memory.read_u32(list + 4).unwrap_or(0).min(16);
+            for index in 0..entries {
+                let entry = list + 8 + index * 24;
+                let attribute = memory.read_u64(entry).unwrap_or(0);
+                let value = memory.read_u64(entry + 8).unwrap_or(0) as u32;
+                let size = memory.read_u64(entry + 16).unwrap_or(0) as u32;
+                if attribute == 0x2_0002 {
+                    let width = memory.ptr_size();
+                    let list: Vec<u32> = (0..size / width).filter_map(|i| memory.read_ptr(value + i * width).map(|h| h as u32)).collect();
+                    handles = Some(list);
+                }
+                // Jobs, mitigations, child process policy.
+                crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);
+            }
+        }
+    }
+    // STARTUPINFO's lpDesktop: the desktop it is to be on.
+    if args[8] != 0 {
+        let at = memory.read_ptr(args[8] + memory.ptr_size() * 2).unwrap_or(0) as u32;
+        if at != 0 {
+            let name = if wide {
+                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+            } else {
+                String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+            };
+            sandbox.desktop = (!name.is_empty()).then_some(name);
+        }
+    }
+    // Without one of its own, a child gets the parent's environment as it
+    // now is.
+    let environment = environment.or_else(|| Some(crate::win32::env::block(ctx)));
+    let std_handles = (args[8] != 0).then(|| startup_std_handles(memory, args[8])).flatten();
+    crate::win32::LaunchOptions {
+        environment,
+        handles,
+        inherit: args[4] != 0,
+        suspended: flags & 4 != 0,
+        detached: false,
+        standalone: false,
+        std_handles,
+        creation_flags: flags,
+        hidden: startup_hidden(memory, args[8]),
+        title: if args[8] != 0 { startup_title(memory, args[8], wide) } else { None },
+        sandbox,
+        image64: None,
+        service: false,
+    }
+}
+
+/// Whether a STARTUPINFO at `info` hides the program's window
+/// (`STARTF_USESHOWWINDOW` with `SW_HIDE`).
+/// STARTUPINFO's lpTitle: the title of the console window a program in a
+/// console of its own gets (`start "title" program`).
+pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u32, wide: bool) -> Option<String> {
+    let at = memory.read_ptr(info + memory.ptr_size() * 3).unwrap_or(0) as u32;
+    if at == 0 {
+        return None;
+    }
+    let text = if wide {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at))
+    } else {
+        String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+fn startup_hidden(memory: &mut dyn GuestMemory, info: u32) -> bool {
+    if info == 0 {
+        return false;
+    }
+    let x64 = memory.ptr_size() == 8;
+    let flags = memory.read_u32(info + if x64 { 60 } else { 44 }).unwrap_or(0);
+    let show = memory.read_bytes(info + if x64 { 64 } else { 48 }, 2).map_or(1, |b| u16::from_le_bytes([b[0], b[1]]));
+    flags & 1 != 0 && show == 0
+}
+
+/// The standard handles a STARTUPINFO at `info` gives the program
+/// (`STARTF_USESTDHANDLES`): input, output, error.
+pub(super) fn startup_std_handles(memory: &mut dyn GuestMemory, info: u32) -> Option<[u32; 3]> {
+    const STARTF_USESTDHANDLES: u32 = 0x100;
+    let x64 = memory.ptr_size() == 8;
+    let flags = memory.read_u32(info + if x64 { 60 } else { 44 })?;
+    if flags & STARTF_USESTDHANDLES == 0 {
+        return None;
+    }
+    let (first, width) = if x64 { (80, 8) } else { (56, 4) };
+    let mut handles = [0; 3];
+    for (index, handle) in handles.iter_mut().enumerate() {
+        *handle = memory.read_ptr(info + first + width * index as u32)? as u32;
+    }
+    Some(handles)
+}
+
+/// Whether ShellExecute starts `file` as a program (rather than opening
+/// it with one).
+/// `explorer.exe "C:\...\program.exe"`: installers start what they
+/// installed through Explorer (so that it does not inherit their rights).
+/// Explorer opens the program: its command line, quoted.
+pub(super) fn through_explorer(application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> {
+    let text = String::from_utf8_lossy(command_line);
+    let text = text.trim_start();
+    let (first, rest) = match text.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+        None => text.split_once(' ').unwrap_or((text, "")),
+    };
+    let first = if application.is_empty() { first.to_string() } else { String::from_utf8_lossy(application).into_owned() };
+    let base = first.rsplit(['\\', '/']).next().unwrap_or(&first).to_ascii_lowercase();
+    if base != "explorer.exe" && base != "explorer" {
+        return None;
+    }
+    let target = rest.trim().trim_matches('"');
+    (is_program(target.as_bytes()) && !target.contains('"')).then(|| format!("\"{target}\"").into_bytes())
+}
+
+pub(crate) fn is_program(file: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_ascii_lowercase();
+    text.ends_with(".exe") || text.ends_with(".com") || text.ends_with(".msi")
+}
+
+/// The program at guest path `path`, as User Account Control sees it.
+fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::Program> {
+    let host = crate::win32::crt::host_path(path)?;
+    crate::win32::security::elevation::Program::read(&String::from_utf8_lossy(path), &host)
+}
+
+/// Start the program `file` with `parameters` as ShellExecute does with
+/// `verb`: asking the user first when the program needs elevation or the
+/// verb is "runas". The new process's handle, or the error (file not
+/// found, `ERROR_CANCELLED` when the user said no).
+pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> Result<u32, u32> {
+    use crate::win32::security::elevation;
+    let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
+    let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
+    // A Windows Installer package opens with msiexec.
+    if file.to_ascii_lowercase().ends_with(b".msi") {
+        let package = crate::win32::crt::absolute(ctx, &file);
+        let mut arguments = [b"/i \"".as_slice(), &package, b"\""].concat();
+        if !parameters.is_empty() {
+            arguments.push(b' ');
+            arguments.extend_from_slice(parameters);
+        }
+        return shell_start(ctx, memory, b"open", b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", &arguments, directory);
+    }
+    let path = program_path(ctx, &file, b"").ok_or(2u32)?;
+    let token = ctx.shared.borrow().token.clone();
+    let runas = elevation::verb_elevates(&String::from_utf8_lossy(verb));
+    let program = elevation_program(&path);
+    let needed = program.as_ref().is_some_and(|program| elevation::needs_elevation(program, &token));
+    let elevated = if (runas || needed) && !token.elevated && !token.is_legacy() {
+        let program = program.unwrap_or_default();
+        let pid = ctx.shared.borrow().pid;
+        let text = String::from_utf8_lossy(&path).into_owned();
+        let answer = elevation::ask(&token, &text, &program, || {
+            memory.pump(true);
+            !memory.stopping() && !crate::win32::kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.terminated))
+        });
+        match answer {
+            Ok(token) => {
+                eprintln!("[uac] {text} runs elevated as {}", token.user.name);
+                Some(token)
+            }
+            Err(code) => {
+                eprintln!("[uac] {text}: elevation declined");
+                return Err(code);
+            }
+        }
+    } else {
+        None
+    };
+    let mut command_line = [b"\"".as_slice(), &path, b"\""].concat();
+    if !parameters.is_empty() {
+        command_line.push(b' ');
+        command_line.extend_from_slice(parameters);
+    }
+    let directory = if directory.is_empty() {
+        ctx.shared.borrow().current_dir.clone()
+    } else {
+        crate::win32::crt::absolute(ctx, directory)
+    };
+    let options = crate::win32::LaunchOptions {
+        // With the folders its App Paths key names first on PATH (#581).
+        environment: Some(crate::win32::env::block_for_program(ctx, &String::from_utf8_lossy(&path))),
+        handles: None,
+        inherit: false,
+        suspended: false,
+        detached: false,
+        // A program in its own right: an elevated copy talks to the one
+        // that asked for it (installers' UAC plug-ins), an installer's
+        // Finish starts the installed program.
+        standalone: true,
+        std_handles: None,
+        ..Default::default()
+    };
+    // The child gets the elevated token instead of this process's.
+    ctx.shared.borrow_mut().pending_token = elevated;
+    if let Err(code) = crate::win32::sandbox::launching(ctx, &options.sandbox, 0) {
+        ctx.shared.borrow_mut().pending_token = None;
+        return Err(code);
+    }
+    let started = launcher.start(ctx, &path, &command_line, &directory, options);
+    crate::win32::sandbox::launched(ctx);
+    ctx.shared.borrow_mut().pending_token = None;
+    match started {
+        Ok(pid) => {
+            let process = create(ctx, None, Object::Process { pid, exit: None });
+            refresh_processes(ctx);
+            Ok(process)
+        }
+        Err(error) => {
+            let code = start_error_code(&error);
+            eprintln!("[shell] {} did not start (error {code}): {error}", String::from_utf8_lossy(&path));
+            Err(code)
+        }
+    }
+}
+
+/// The Win32 error for a launcher's failure to start a program (from its
+/// message): a file that is not there is ERROR_FILE_NOT_FOUND, one that
+/// cannot be read ERROR_ACCESS_DENIED, memory ERROR_NOT_ENOUGH_MEMORY,
+/// anything else a file it cannot load as a program, ERROR_BAD_EXE_FORMAT.
+/// ShellExecute used to answer "file not found" for all of them (#94).
+pub(crate) fn start_error_code(message: &str) -> u32 {
+    let text = message.to_ascii_lowercase();
+    if ["not found", "no such file", "not on a drive", "cannot find"].iter().any(|t| text.contains(t)) {
+        2 // ERROR_FILE_NOT_FOUND
+    } else if text.contains("denied") || text.contains("permission") {
+        5 // ERROR_ACCESS_DENIED
+    } else if text.contains("memory") || text.contains("allocat") {
+        8 // ERROR_NOT_ENOUGH_MEMORY
+    } else {
+        193 // ERROR_BAD_EXE_FORMAT
+    }
+}
+
+/// The program a `CreateProcess` call names: its application name, or the
+/// start of its command line (quoted, or the shortest run of words that
+/// names a file), found as Windows searches: the current directory, the
+/// program's directory, `C:\WINDOWS\SYSTEM`, `C:\WINDOWS`.
+pub(super) fn program_path(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Option<Vec<u8>> {
+    first_program(program_candidates(ctx, application, command_line))
+}
+
+/// The first of `candidates` (from [`program_candidates`]) that is a file
+/// on the drive. Touches nothing of the process's: it may run without its
+/// lock.
+pub(super) fn first_program(candidates: Vec<Vec<u8>>) -> Option<Vec<u8>> {
+    candidates.into_iter().find(|candidate| crate::win32::crt::host_path(candidate).is_some_and(|host| host.is_file()))
+}
+
+/// The places, in the order Windows looks, where the program a
+/// `CreateProcess` call names may be (see [`program_path`]).
+pub(super) fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8]) -> Vec<Vec<u8>> {
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    if !application.is_empty() {
+        names.push(application.to_vec());
+    } else if command_line.first() == Some(&b'"') {
+        let end = command_line[1..].iter().position(|&b| b == b'"').map(|i| i + 1).unwrap_or(command_line.len());
+        names.push(command_line[1..end].to_vec());
+    } else {
+        for (index, &byte) in command_line.iter().enumerate() {
+            if byte == b' ' {
+                names.push(command_line[..index].to_vec());
+            }
+        }
+        names.push(command_line.to_vec());
+    }
+    let (program_dir, current_dir) = {
+        let shared = ctx.shared.borrow();
+        let program = &shared.program_path;
+        let dir = program.iter().rposition(|&b| b == b'\\').map(|end| program[..end].to_vec()).unwrap_or_default();
+        (dir, shared.current_dir.clone())
+    };
+    let mut all = Vec::new();
+    for name in names {
+        let name: Vec<u8> = name.iter().copied().filter(|&b| b != b'"').collect();
+        let file = name.rsplit(|&b| b == b'\\').next().unwrap_or(&name);
+        let mut name = name.clone();
+        if !file.contains(&b'.') {
+            name.extend_from_slice(b".exe");
+        }
+        let qualified = name.contains(&b':') || name.first() == Some(&b'\\');
+        let mut candidates = vec![crate::win32::crt::absolute(ctx, &name)];
+        if !qualified {
+            // The caller's system folder (System32, its SysWOW64, for a
+            // 32-bit program under WOW64), then SYSTEM.
+            let mut dirs = vec![current_dir.clone(), program_dir.clone()];
+            let system = crate::win32::system_directory(ctx);
+            if system != "C:\\WINDOWS\\SYSTEM" {
+                dirs.push(system.as_bytes().to_vec());
+            }
+            dirs.extend([b"C:\\WINDOWS\\SYSTEM".to_vec(), b"C:\\WINDOWS".to_vec()]);
+            for dir in dirs.iter().filter(|dir| !dir.is_empty()) {
+                candidates.push([dir.as_slice(), b"\\", &name].concat());
+            }
+        }
+        all.extend(candidates);
+    }
+    // As the caller's file system redirector shows them (a 32-bit
+    // program's System32 is SysWOW64, #37); then the same program in the
+    // other system folder: OTW's built-in programs' files are in SYSTEM,
+    // where a 32-bit program looking in SysWOW64 finds them, and a
+    // program in the 64-bit System32 may be in SYSTEM, OTW's 64-bit
+    // system folder (Firefox's 32-bit installer turns its redirector off
+    // to run `$SYSDIR\\regsvr32.exe`).
+    let paths = crate::win32::crt::Paths::of(ctx);
+    let x86 = !ctx.shared.borrow().x64;
+    all.into_iter()
+        .flat_map(|candidate| {
+            let candidate = paths.absolute(&candidate);
+            let other = if x86 { crate::win32::crt::other_system_folder(&candidate) } else { None };
+            let system = crate::win32::crt::system32_in_system(&candidate);
+            std::iter::once(candidate).chain(other).chain(system)
+        })
+        .collect()
+}
+
+/// `rundll32 dll,entry arguments`: load the DLL and call
+/// `entry(window, instance, arguments, show)`. Returns `None` when the
+/// command is another program.
+pub(super) fn rundll32(ctx: &ApiContext, memory: &mut dyn GuestMemory, application: &[u8], command_line: &[u8]) -> Option<u32> {
+    let line = String::from_utf8_lossy(command_line).into_owned();
+    let line = line.trim();
+    let (program, rest) = if let Some(quoted) = line.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        (&quoted[..end], quoted[end + 1..].trim_start())
+    } else {
+        line.split_once(' ').unwrap_or((line, ""))
+    };
+    let program = if application.is_empty() { program.to_owned() } else { String::from_utf8_lossy(application).into_owned() };
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(&program).to_ascii_lowercase();
+    if file != "rundll32" && file != "rundll32.exe" {
+        return None;
+    }
+    let (dll, call) = rest.split_once(',')?;
+    let (entry, arguments) = call.trim().split_once(' ').unwrap_or((call.trim(), ""));
+    if std::env::var_os("OTW_TRACE_SETUP").is_some() || std::env::var_os("OTW_TRACE_THREADS").is_some() {
+        eprintln!("[process] rundll32 {dll} {entry} {arguments:?}");
+    }
+    let Ok(module) = crate::win32::module::load_library(ctx, memory, dll.trim(), 0) else {
+        return Some(1);
+    };
+    let find = |memory: &mut dyn GuestMemory, name: &str| {
+        crate::win32::module::proc_address(ctx, memory, module, &crate::kernel::pe::ImportName::ByName(name.into()), 0)
+    };
+    let function = find(memory, entry).or_else(|| find(memory, &format!("{entry}A")));
+    let Some(function) = function else {
+        return Some(1);
+    };
+    // (The command line is whole, UTF-8; the A entry takes its arguments
+    // in the code page, #726.)
+    let arguments = crate::win32::unicode::string_to_cp(arguments);
+    let text = ctx.shared.borrow_mut().heap.alloc(arguments.len() as u32 + 1).unwrap_or(0);
+    let _ = memory.write_bytes(text, &[arguments.as_slice(), &[0]].concat());
+    memory.call_guest(function, &[0, module, text, 1]);
+    ctx.shared.borrow_mut().heap.free(text);
+    Some(0)
+}
