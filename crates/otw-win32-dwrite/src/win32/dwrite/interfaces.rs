@@ -1,0 +1,328 @@
+//! DirectWrite's interfaces: their kinds, each one's methods in vtable order, and their GUIDs.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
+    Factory,
+    Collection,
+    Family,
+    FontList,
+    Font,
+    Strings,
+    Face,
+    File,
+    Loader,
+    Stream,
+    Params,
+    Analysis,
+    Interop,
+    Fallback,
+    Resource,
+    Reference,
+    ColorRuns,
+    Analyzer,
+    NumberSubstitution,
+}
+
+pub(super) const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
+
+pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Factory => &[
+            "GetSystemFontCollection",
+            "CreateCustomFontCollection",
+            "RegisterFontCollectionLoader",
+            "UnregisterFontCollectionLoader",
+            "CreateFontFileReference",
+            "CreateCustomFontFileReference",
+            "CreateFontFace",
+            "CreateRenderingParams",
+            "CreateMonitorRenderingParams",
+            "CreateCustomRenderingParams",
+            "RegisterFontFileLoader",
+            "UnregisterFontFileLoader",
+            "CreateTextFormat",
+            "CreateTypography",
+            "GetGdiInterop",
+            "CreateTextLayout",
+            "CreateGdiCompatibleTextLayout",
+            "CreateEllipsisTrimmingSign",
+            "CreateTextAnalyzer",
+            "CreateNumberSubstitution",
+            "CreateGlyphRunAnalysis",
+            // IDWriteFactory1
+            "GetEudcFontCollection",
+            "CreateCustomRenderingParams1",
+            // IDWriteFactory2 (Qt 6 warns for every glyph it draws
+            // without it, and Notepad Next shows each warning in its log,
+            // drawing more glyphs: the program never rested).
+            "GetSystemFontFallback",
+            "CreateFontFallbackBuilder",
+            "TranslateColorGlyphRun",
+            "CreateCustomRenderingParams2",
+            "CreateGlyphRunAnalysis2",
+        ],
+        Kind::Collection => &["GetFontFamilyCount", "GetFontFamily", "FindFamilyName", "GetFontFromFontFace"],
+        Kind::FontList => &["GetFontCollection", "GetFontCount", "GetFont"],
+        Kind::Family => {
+            &["GetFontCollection", "GetFontCount", "GetFont", "GetFamilyNames", "GetFirstMatchingFont", "GetMatchingFonts"]
+        }
+        Kind::Font => &[
+            "GetFontFamily",
+            "GetWeight",
+            "GetStretch",
+            "GetStyle",
+            "IsSymbolFont",
+            "GetFaceNames",
+            "GetInformationalStrings",
+            "GetSimulations",
+            "GetMetrics",
+            "HasCharacter",
+            "CreateFontFace",
+            // IDWriteFont1 (Qt 6's DirectWrite font database skips fonts
+            // without it).
+            "GetMetrics1",
+            "GetPanose",
+            "GetUnicodeRanges",
+            "IsMonospacedFont",
+        ],
+        Kind::Strings => {
+            &["GetCount", "FindLocaleName", "GetLocaleNameLength", "GetLocaleName", "GetStringLength", "GetString"]
+        }
+        Kind::Face => &[
+            "GetType",
+            "GetFiles",
+            "GetIndex",
+            "GetSimulations",
+            "IsSymbolFont",
+            "GetMetrics",
+            "GetGlyphCount",
+            "GetDesignGlyphMetrics",
+            "GetGlyphIndices",
+            "TryGetFontTable",
+            "ReleaseFontTable",
+            "GetGlyphRunOutline",
+            "GetRecommendedRenderingMode",
+            "GetGdiCompatibleMetrics",
+            "GetGdiCompatibleGlyphMetrics",
+            // IDWriteFontFace1 (Firefox asks every face for it, #358). Its
+            // GetMetrics, GetGdiCompatibleMetrics and
+            // GetRecommendedRenderingMode are new slots, not the base
+            // interface's: named with the interface's number here.
+            "GetMetrics1",
+            "GetGdiCompatibleMetrics1",
+            "GetCaretMetrics",
+            "GetUnicodeRanges",
+            "IsMonospacedFont",
+            "GetDesignGlyphAdvances",
+            "GetGdiCompatibleGlyphAdvances",
+            "GetKerningPairAdjustments",
+            "HasKerningPairs",
+            "GetRecommendedRenderingMode1",
+            "GetVerticalGlyphVariants",
+            "HasVerticalGlyphVariants",
+            // IDWriteFontFace2
+            "IsColorFont",
+            "GetColorPaletteCount",
+            "GetPaletteEntryCount",
+            "GetPaletteEntries",
+            "GetRecommendedRenderingMode2",
+            // IDWriteFontFace3
+            "GetFontFaceReference",
+            "GetPanose",
+            "GetWeight",
+            "GetStretch",
+            "GetStyle",
+            "GetFamilyNames",
+            "GetFaceNames",
+            "GetInformationalStrings",
+            "HasCharacter",
+            "GetRecommendedRenderingMode3",
+            "IsCharacterLocal",
+            "IsGlyphLocal",
+            "AreCharactersLocal",
+            "AreGlyphsLocal",
+            // IDWriteFontFace4. Its two GetGlyphImageFormats are overloads
+            // of one class: MSVC puts the later-declared one (no
+            // arguments) first, as Wine's dwrite_3.idl has them.
+            "GetGlyphImageFormats",
+            "GetGlyphImageFormatsOfGlyph",
+            "GetGlyphImageData",
+            "ReleaseGlyphImageData",
+            // IDWriteFontFace5 (Firefox's font variations, #358)
+            "GetFontAxisValueCount",
+            "GetFontAxisValues",
+            "HasVariations",
+            "GetFontResource",
+            "Equals",
+        ],
+        Kind::File => &["GetReferenceKey", "GetLoader", "Analyze"],
+        Kind::Loader => &["CreateStreamFromKey", "GetFilePathLengthFromKey", "GetFilePathFromKey", "GetLastWriteTimeFromKey"],
+        Kind::Stream => &["ReadFileFragment", "ReleaseFileFragment", "GetFileSize", "GetLastWriteTime"],
+        Kind::Params => &["GetGamma", "GetEnhancedContrast", "GetClearTypeLevel", "GetPixelGeometry", "GetRenderingMode"],
+        Kind::Analysis => &["GetAlphaTextureBounds", "CreateAlphaTexture", "GetAlphaBlendParams"],
+        Kind::Interop => &[
+            "CreateFontFromLOGFONT",
+            "ConvertFontToLOGFONT",
+            "ConvertFontFaceToLOGFONT",
+            "CreateFontFaceFromHdc",
+            "CreateBitmapRenderTarget",
+        ],
+        Kind::Fallback => &["MapCharacters"],
+        // IDWriteFontResource (#369)
+        Kind::Resource => &[
+            "GetFontFile",
+            "GetFontFaceIndex",
+            "GetFontAxisCount",
+            "GetDefaultFontAxisValues",
+            "GetFontAxisRanges",
+            "GetFontAxisAttributes",
+            "GetAxisNames",
+            "GetAxisValueNameCount",
+            "GetAxisValueNames",
+            "HasVariations",
+            "CreateFontFace",
+            "CreateFontFaceReference",
+        ],
+        // IDWriteFontFaceReference and IDWriteFontFaceReference1, whose
+        // CreateFontFace (of an IDWriteFontFace5) is a new slot.
+        Kind::Reference => &[
+            "CreateFontFace",
+            "CreateFontFaceWithSimulations",
+            "Equals",
+            "GetFontFaceIndex",
+            "GetSimulations",
+            "GetFontFile",
+            "GetLocalFileSize",
+            "GetFileSize",
+            "GetFileTime",
+            "GetLocality",
+            "EnqueueFontDownloadRequest",
+            "EnqueueCharacterDownloadRequest",
+            "EnqueueGlyphDownloadRequest",
+            "EnqueueFileFragmentDownloadRequest",
+            "CreateFontFace1",
+            "GetFontAxisValueCount",
+            "GetFontAxisValues",
+        ],
+        // IDWriteColorGlyphRunEnumerator and ...Enumerator1, whose
+        // GetCurrentRun (of a DWRITE_COLOR_GLYPH_RUN1) is a new slot.
+        Kind::ColorRuns => &["MoveNext", "GetCurrentRun", "GetCurrentRun1"],
+        // IDWriteTextAnalyzer and IDWriteTextAnalyzer1 (#439)
+        Kind::Analyzer => &[
+            "AnalyzeScript",
+            "AnalyzeBidi",
+            "AnalyzeNumberSubstitution",
+            "AnalyzeLineBreakpoints",
+            "GetGlyphs",
+            "GetGlyphPlacements",
+            "GetGdiCompatibleGlyphPlacements",
+            "ApplyCharacterSpacing",
+            "GetBaseline",
+            "AnalyzeVerticalGlyphOrientation",
+            "GetGlyphOrientationTransform",
+            "GetScriptProperties",
+            "GetTextComplexity",
+            "GetJustificationOpportunities",
+            "JustifyGlyphAdvances",
+            "GetJustifiedGlyphs",
+        ],
+        // IDWriteNumberSubstitution: IUnknown's methods only.
+        Kind::NumberSubstitution => &[],
+    }
+}
+
+pub(super) const KINDS: [Kind; 19] = [
+    Kind::Factory,
+    Kind::Collection,
+    Kind::Family,
+    Kind::FontList,
+    Kind::Font,
+    Kind::Strings,
+    Kind::Face,
+    Kind::File,
+    Kind::Loader,
+    Kind::Stream,
+    Kind::Params,
+    Kind::Analysis,
+    Kind::Interop,
+    Kind::Fallback,
+    Kind::Resource,
+    Kind::Reference,
+    Kind::ColorRuns,
+    Kind::Analyzer,
+    Kind::NumberSubstitution,
+];
+
+pub(super) fn prefix(kind: Kind) -> String {
+    format!("DW_{kind:?}_")
+}
+
+/// Every method's entry-point name, for the thunk table.
+pub fn entry_names() -> Vec<String> {
+    let mut names = vec!["DWriteCreateFactory".to_string()];
+    for kind in KINDS {
+        for method in UNKNOWN.iter().chain(methods(kind)) {
+            names.push(format!("{}{method}", prefix(kind)));
+        }
+    }
+    names
+}
+
+/// The interfaces each object answers QueryInterface for (beyond
+/// IUnknown): GUIDs as written.
+pub(super) fn interfaces(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Factory => &[
+            "b859ee5a-d838-4b5b-a2e8-1adc7d93db48",
+            // IDWriteFactory1, IDWriteFactory2
+            "30572f99-dac6-41db-a16e-0486307e606a",
+            "0439fc60-ca44-4994-8dee-3a9af7b732ec",
+        ],
+        Kind::Collection => &["a84cee02-3eea-4eee-a827-87c1a02a0fcc"],
+        Kind::Family => &["da20d8ef-812a-4c43-9802-62ec4abd7add", "1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
+        Kind::FontList => &["1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
+        Kind::Font => &["acd16696-8c14-4f5d-877e-fe3fc1d32737", "acd16696-8c14-4f5d-877e-fe3fc1d32738"],
+        Kind::Strings => &["08eb5d8f-0ae8-4d6e-a1b2-2f21b72c7c5b"],
+        Kind::Face => &[
+            "5f49804d-7024-4d43-bfa9-d25984f53849",
+            // IDWriteFontFace1 to IDWriteFontFace5
+            "a71efdb4-9fdb-4838-ad90-cfc3be8c3daf",
+            "d8b768ff-64bc-4e66-982b-ec8e87f693f7",
+            "d37d7598-09be-4222-a236-2081341cc1f2",
+            "27f2a904-4eb8-441d-9678-0563f53e3e2f",
+            "98eff3a5-b667-479a-b145-e2fa5b9fdc29",
+        ],
+        Kind::File => &["739d886a-cef5-47dc-8769-1a8b41bebbb0"],
+        Kind::Loader => &["b2d9f3ec-c9fe-4a11-a2ec-d86208f7c0a2", "727cad4e-d6af-4c9e-8a08-d695b11caa49"],
+        Kind::Stream => &["6d4865fe-0ab8-4d91-8f62-5dd6be34a3e0"],
+        Kind::Params => &["2f0da53a-2add-47cd-82ee-d9ec34688e75"],
+        Kind::Analysis => &["7d97dbf7-e085-42d4-81e3-6a883bded118"],
+        Kind::Interop => &["1edd9491-9853-4299-898f-6432983b6f3a"],
+        Kind::Fallback => &["efa008f9-f7a1-48bf-b05c-f224713cc0ff"],
+        Kind::Resource => &["1f803a76-6871-48e8-987f-b975551c50f2"],
+        Kind::Reference => &["5e7fa7ca-dde3-424c-89f0-9fcd6fed58cd", "c081fe77-2fd1-41ac-a5a3-34983c4ba61a"],
+        Kind::ColorRuns => &["d31fbe17-f157-41a2-8d24-cb779e0560e8", "7c5f86da-c7a1-4f05-b8e1-55a179fe5a35"],
+        // IDWriteTextAnalyzer, IDWriteTextAnalyzer1
+        Kind::Analyzer => &["b7e6163e-7f46-43b4-84b3-e4e6249c365d", "80dad800-e21f-4e83-96ce-bfcce500db7c"],
+        Kind::NumberSubstitution => &["14885cc9-bab0-4f90-b6ed-5c366a2cd03d"],
+    }
+}
+
+pub(super) fn guid_bytes(text: &str) -> [u8; 16] {
+    let hex: String = text.chars().filter(|c| *c != '-').collect();
+    let byte = |i: usize| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    let mut out = [0u8; 16];
+    // Data1, Data2, Data3 little-endian; Data4 as written.
+    out[..4].copy_from_slice(&[byte(3), byte(2), byte(1), byte(0)]);
+    out[4..6].copy_from_slice(&[byte(5), byte(4)]);
+    out[6..8].copy_from_slice(&[byte(7), byte(6)]);
+    for i in 8..16 {
+        out[i] = byte(i);
+    }
+    out
+}

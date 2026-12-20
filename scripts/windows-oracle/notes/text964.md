@@ -19,7 +19,7 @@ a trimmed copy of this workflow on branch `ci-964`): `text964.c` (#964,
 846 outlines; DirectWrite's GDI-compatible side bearings at every size,
 in sixths of a pixel across). Server 2025's `box` lines are kept in
 `crates/otw-win32-dwrite/src/win32/dwrite/testdata/dwgdi-boxes-windows.txt`
-and replayed by `dwrite::tests::gdi_boxes_are_windows` (#967): across,
+and replayed by `dwrite::face_tests::gdi_boxes_are_windows` (#967): across,
 the unfitted outline at the whole em in 64ths, from the first sixth
 whose middle is at or right of its left edge to one past the last
 whose middle is at or left of its right edge; down, GDI's black-and-white
