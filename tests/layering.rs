@@ -591,3 +591,65 @@ fn every_windows_oracle_probe_has_its_notes() {
         );
     }
 }
+
+/// The longest a Rust source file may be (#1177). A longer file is split
+/// by feature (#1132–#1174); a generator of tables writes several files.
+const LONGEST_FILE: usize = 3000;
+
+/// The `.rs` files under `path` that are longer than `limit` lines, with
+/// their lengths. Third-party code (`vendor`), build output (`target`) and
+/// folders whose name starts with a dot are not read.
+fn files_longer_than(path: &Path, limit: usize, out: &mut Vec<(String, usize)>) {
+    if path.is_dir() {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name == "vendor" || name == "target" || name.starts_with('.') {
+            return;
+        }
+        for entry in fs::read_dir(path).unwrap() {
+            files_longer_than(&entry.unwrap().path(), limit, out);
+        }
+    } else if path.extension().is_some_and(|e| e == "rs") {
+        let lines = fs::read(path).unwrap().iter().filter(|b| **b == b'\n').count();
+        if lines > limit {
+            out.push((path.display().to_string(), lines));
+        }
+    }
+}
+
+#[test]
+fn no_rust_file_is_longer_than_the_limit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut long = Vec::new();
+    for entry in fs::read_dir(root).unwrap() {
+        files_longer_than(&entry.unwrap().path(), LONGEST_FILE, &mut long);
+    }
+    long.sort();
+    assert!(
+        long.is_empty(),
+        "longer than {LONGEST_FILE} lines; split by feature (scripts/code-map.py FILE shows its units): {long:?}"
+    );
+}
+
+#[test]
+fn the_length_check_finds_a_long_file_and_skips_what_is_not_ours() {
+    let dir = std::env::temp_dir().join(format!("otw-long-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    for sub in ["src/deep", "vendor", "target", ".hidden"] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    let four = "a\nb\nc\nd\n";
+    fs::write(dir.join("src/deep/long.rs"), four).unwrap();
+    fs::write(dir.join("src/short.rs"), "a\nb\nc\n").unwrap();
+    fs::write(dir.join("src/long.txt"), four).unwrap();
+    fs::write(dir.join("vendor/long.rs"), four).unwrap();
+    fs::write(dir.join("target/long.rs"), four).unwrap();
+    fs::write(dir.join(".hidden/long.rs"), four).unwrap();
+    let mut long = Vec::new();
+    for entry in fs::read_dir(&dir).unwrap() {
+        files_longer_than(&entry.unwrap().path(), 3, &mut long);
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(long.len(), 1, "{long:?}");
+    assert!(long[0].0.ends_with("long.rs") && long[0].0.contains("deep"));
+    assert_eq!(long[0].1, 4);
+}
