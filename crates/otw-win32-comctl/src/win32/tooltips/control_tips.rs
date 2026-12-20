@@ -1,0 +1,354 @@
+//! The tooltips a toolbar (TBSTYLE_TOOLTIPS) and a status bar (SBT_TOOLTIPS) make themselves.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── The tooltips controls make themselves ───────────────────────────────
+
+/// A control's own tooltip (Wine's TOOLBAR_TooltipCreateControl, the
+/// status bar's): a popup owned by the control, NM_TOOLTIPSCREATED to the
+/// control's parent.
+fn create_control_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u32, notify_to: u32, id: u32) -> u32 {
+    let params = user::CreateParams { class: "tooltips_class32".into(), style: WS_POPUP, parent: control, wide: true, ..Default::default() };
+    let tip = user::create_window(ctx, memory, params);
+    if tip == 0 {
+        return 0;
+    }
+    with_control_tip(ctx, control, |c| c.tip = tip);
+    if exists(ctx, notify_to) {
+        let size = TOOLTIPSCREATED.size(memory.ptr_size() == 8);
+        let block = user::scratch(ctx, size);
+        if block != 0 {
+            let view = View::new(memory, &TOOLTIPSCREATED, block);
+            for (field, value) in [control, id, NM_TOOLTIPSCREATED, tip].into_iter().enumerate() {
+                view.set(memory, field, value);
+            }
+            user::send(ctx, memory, notify_to, WM_NOTIFY, id, block);
+            user::free_scratch(ctx, block);
+        }
+    }
+    tip
+}
+
+/// The control's tools as its parts or buttons now are: (id, rect) each,
+/// a callback; the others gone.
+fn sync_tools(ctx: &ApiContext, tip: u32, control: u32, wanted: &[(u32, Rect)]) {
+    if !is_tooltip(ctx, tip) {
+        return;
+    }
+    with_tip(ctx, tip, |t| {
+        let mut index = 0;
+        while index < t.tools.len() {
+            let tool = &t.tools[index];
+            if tool.hwnd == control && tool.flags & TTF_IDISHWND == 0 && !wanted.iter().any(|&(id, _)| u64::from(id) == tool.id) {
+                t.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        for &(id, rect) in wanted {
+            match t.find(control, u64::from(id)) {
+                Some(i) => t.tools[i].rect = rect,
+                None => t.tools.push(Tool { hwnd: control, id: u64::from(id), rect, text: TipText::Callback, wide: true, ..Tool::default() }),
+            }
+        }
+    });
+}
+
+/// The mouse message relayed to a control's tooltip, as its TTM_RELAYEVENT.
+fn relay_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tip: u32, control: u32, msg: u32, lparam: u32) {
+    if is_tooltip(ctx, tip) {
+        relay(ctx, memory, tip, control, msg, lparam);
+    }
+}
+
+/// TTN_GETDISPINFOW from a control's tooltip, forwarded to the control's
+/// parent (Wine's TOOLBAR_TTGetDispInfo's last resort): TTN_GETDISPINFOW
+/// to a Unicode parent and, if it gave no text, TTN_GETDISPINFOA; to an
+/// ANSI parent only the A one, its text brought back as UTF-16. Returns
+/// the parent's answer.
+fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, block: u32) -> u32 {
+    let x64 = memory.ptr_size() == 8;
+    let view = View::new(memory, &DISPINFO_W, block);
+    let id = view.get(memory, 1);
+    let mut answer = 0;
+    if crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent) {
+        answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
+        let raw = view.get(memory, DI_TEXT);
+        if raw != 0 && (raw < 0x10000 || memory.read_bytes(raw as u32, 2).is_some_and(|b| b != [0, 0])) {
+            return answer;
+        }
+    }
+    let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get32(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
+    let a = new_dispinfo(ctx, memory, from, id, TTN_GETDISPINFOA, flags, lparam, false);
+    if a == 0 {
+        return answer;
+    }
+    let av = View::new(memory, &DISPINFO_A, a);
+    av.set(memory, DI_HINST, hinst);
+    answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
+    let (hinst, flags, lparam) = (av.get32(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
+    view.set(memory, DI_HINST, hinst);
+    view.set(memory, DI_FLAGS, flags);
+    view.set_wide(memory, DI_LPARAM, lparam);
+    let raw = av.get(memory, DI_TEXT);
+    if raw != 0 && raw < 0x10000 {
+        view.set(memory, DI_TEXT, raw as u32);
+    } else if raw != 0 && raw != callback_ptr(x64) {
+        let units = unicode::ansi_to_wide(&crate::win32::read_cstr(memory, raw as u32));
+        if !units.is_empty() {
+            set_dispinfo_text(ctx, memory, block, &units);
+        }
+    }
+    user::free_scratch(ctx, a);
+    answer
+}
+
+/// Text into an NMTTDISPINFOW: in its szText if it fits, else in a block
+/// of the control's (kept until the next).
+fn set_dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, units: &[u16]) {
+    let view = View::new(memory, &DISPINFO_W, block);
+    if units.len() < 80 {
+        let at = view.at(DI_SZTEXT);
+        unicode::write_wide(memory, at, units, true);
+        view.set(memory, DI_TEXT, at);
+        return;
+    }
+    let long = user::scratch(ctx, (units.len() as u32 + 1) * 2);
+    if long != 0 {
+        unicode::write_wide(memory, long, units, true);
+        view.set(memory, DI_TEXT, long);
+        // Freed when the next one is made (the tip copies it at once).
+        let mut shared = ctx.shared.borrow_mut();
+        let old = core::mem::replace(&mut shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tip_text_block, long);
+        drop(shared);
+        user::free_scratch(ctx, old);
+    }
+}
+
+/// What a toolbar does about its tooltip (TBSTYLE_TOOLTIPS), before its
+/// own procedure: made at the first mouse move over it (or TB_GETTOOLTIPS)
+/// with a tool for each button, the mouse messages relayed to it, its
+/// TTN_GETDISPINFO answered (Wine's TOOLBAR_TTGetDispInfo: TBN_GETINFOTIP,
+/// a hidden label with TBSTYLE_EX_MIXEDBUTTONS, else the parent asked);
+/// WM_NOTIFYFORMAT from it answered Unicode. Some(answer) when the
+/// message is taken.
+pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
+    let wants = style_of(ctx, hwnd) & TBSTYLE_TOOLTIPS != 0;
+    match msg {
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 => {
+            let tip = if tip == 0 && wants && msg == WM_MOUSEMOVE { create_toolbar_tip(ctx, memory, hwnd) } else { tip };
+            trace(format_args!("toolbar {hwnd:#x} mouse {msg:#x} {lparam:#x}: tip {tip:#x}"));
+            if tip != 0 {
+                sync_toolbar(ctx, tip, hwnd);
+                relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            }
+            None
+        }
+        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
+        WM_NOTIFY if lparam != 0 => {
+            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+            let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
+            if tip == 0 || from != tip {
+                return None;
+            }
+            match code {
+                TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                _ => None,
+            }
+        }
+        TB_GETTOOLTIPS => Some(if tip == 0 && wants { create_toolbar_tip(ctx, memory, hwnd) } else { tip }),
+        TB_SETTOOLTIPS => {
+            trace(format_args!("toolbar {hwnd:#x} TB_SETTOOLTIPS {wparam:#x}"));
+            with_control_tip(ctx, hwnd, |c| c.tip = wparam);
+            Some(0)
+        }
+        // WM_DESTROY: its tooltip goes with it.
+        0x0002 => {
+            drop_control_tip(ctx, memory, hwnd, tip);
+            None
+        }
+        _ => None,
+    }
+}
+
+fn drop_control_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u32, tip: u32) {
+    ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().control_tips.remove(&control);
+    if exists(ctx, tip) {
+        user::destroy_window(ctx, memory, tip);
+    }
+}
+
+fn create_toolbar_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
+    let (parent, id) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+    let tip = create_control_tip(ctx, memory, hwnd, parent, id);
+    if tip != 0 {
+        sync_toolbar(ctx, tip, hwnd);
+    }
+    tip
+}
+
+fn sync_toolbar(ctx: &ApiContext, tip: u32, hwnd: u32) {
+    let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::tip_buttons(ctx, hwnd).into_iter().filter(|b| !b.separator).map(|b| (b.command, b.rect)).collect();
+    sync_tools(ctx, tip, hwnd, &wanted);
+}
+
+/// A toolbar's answer to its tooltip's TTN_GETDISPINFOW for button
+/// `idFrom`: the parent's TBN_GETINFOTIP, else a label not shown
+/// (TBSTYLE_EX_MIXEDBUTTONS without BTNS_SHOWTEXT), else the parent's
+/// TTN_GETDISPINFO.
+fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
+    let view = View::new(memory, &DISPINFO_W, block);
+    let command = view.get32(memory, 1);
+    let buttons = crate::win32::commctrl::tip_buttons(ctx, hwnd);
+    let Some(button) = buttons.iter().find(|b| b.command == command && !b.separator) else { return 0 };
+    let (parent, id) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+    if !exists(ctx, parent) {
+        return 0;
+    }
+    // TBN_GETINFOTIPA/W(pszText, cchTextMax, iItem, lParam).
+    let wide = crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent);
+    let x64 = memory.ptr_size() == 8;
+    let size = GETINFOTIP.size(x64);
+    let capacity = INFOTIPSIZE as u32;
+    let info = user::scratch(ctx, size + capacity * 2 + 2);
+    if info != 0 {
+        let _ = memory.write_bytes(info, &vec![0u8; (size + capacity * 2 + 2) as usize]);
+        let text = info + size;
+        let iv = View::new(memory, &GETINFOTIP, info);
+        for (field, value) in [(0, hwnd), (1, id), (2, if wide { TBN_GETINFOTIPW } else { TBN_GETINFOTIPA }), (3, text), (4, capacity), (5, command), (6, button.data)] {
+            iv.set(memory, field, value);
+        }
+        user::send(ctx, memory, parent, WM_NOTIFY, id, info);
+        let at = iv.get32(memory, 3);
+        let units = if at == 0 {
+            Vec::new()
+        } else if wide {
+            unicode::read_wstr(memory, at)
+        } else {
+            unicode::ansi_to_wide(&crate::win32::read_cstr(memory, at))
+        };
+        user::free_scratch(ctx, info);
+        if !units.is_empty() {
+            set_dispinfo_text(ctx, memory, block, &units);
+            return 0;
+        }
+    }
+    if button.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0 && !button.label.is_empty() {
+        set_dispinfo_text(ctx, memory, block, &button.label);
+        return 0;
+    }
+    forward_dispinfo(ctx, memory, parent, block)
+}
+
+/// A toolbar button as its tooltip sees it.
+#[derive(Clone, Debug, Default)]
+pub struct TipButton {
+    pub command: u32,
+    pub separator: bool,
+    pub rect: Rect,
+    pub data: u32,
+    pub label: Vec<u16>,
+    pub style: u8,
+    pub ex_style: u32,
+}
+
+/// What a status bar does about its tooltip (SBT_TOOLTIPS), before its
+/// own procedure: made with it, a tool for each part, the mouse relayed;
+/// SB_SETTIPTEXT and SB_GETTIPTEXT keep a part's tip; a part shows its
+/// tip when its text does not fit (or it has none), the parent asked
+/// (TTN_GETDISPINFO) when no tip was set.
+pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    let tip = control_tip(ctx, hwnd).map_or(0, |c| c.tip);
+    match msg {
+        // WM_CREATE: its tooltip, with SBT_TOOLTIPS.
+        0x0001 => {
+            if tip == 0 && style_of(ctx, hwnd) & SBT_TOOLTIPS != 0 {
+                let (parent, id) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.id));
+                create_control_tip(ctx, memory, hwnd, parent, id);
+            }
+            None
+        }
+        WM_MOUSEMOVE | 0x0201 | 0x0202 | 0x0204 | 0x0205 | 0x0207 | 0x0208 if tip != 0 => {
+            let wanted: Vec<(u32, Rect)> = crate::win32::commctrl::status_parts(ctx, hwnd).into_iter().enumerate().map(|(i, (rect, _))| (i as u32, rect)).collect();
+            sync_tools(ctx, tip, hwnd, &wanted);
+            relay_to(ctx, memory, tip, hwnd, msg, lparam);
+            None
+        }
+        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
+        WM_NOTIFY if lparam != 0 && tip != 0 => {
+            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+            let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
+            if from != tip {
+                return None;
+            }
+            match code {
+                TTN_GETDISPINFOW => Some(status_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                _ => None,
+            }
+        }
+        SB_SETTIPTEXTA | SB_SETTIPTEXTW => {
+            let text = if lparam < 0x10000 {
+                Vec::new()
+            } else if msg == SB_SETTIPTEXTW {
+                unicode::read_wstr(memory, lparam)
+            } else {
+                unicode::ansi_to_wide(&crate::win32::read_cstr(memory, lparam))
+            };
+            with_control_tip(ctx, hwnd, |c| c.texts.insert(wparam & 0xFFFF, text));
+            Some(0)
+        }
+        // SB_GETTIPTEXTA/W(MAKEWPARAM(part, capacity), buffer).
+        SB_GETTIPTEXTA | SB_GETTIPTEXTW => {
+            let (part, capacity) = (wparam & 0xFFFF, (wparam >> 16) as usize);
+            let text = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).unwrap_or_default();
+            if lparam != 0 && capacity > 0 {
+                if msg == SB_GETTIPTEXTW {
+                    let n = text.len().min(capacity - 1);
+                    unicode::write_wide(memory, lparam, &text[..n], true);
+                } else {
+                    let bytes = unicode::wide_to_ansi(&text);
+                    let n = bytes.len().min(capacity - 1);
+                    let _ = memory.write_bytes(lparam, &[&bytes[..n], b"\0"].concat());
+                }
+            }
+            Some(0)
+        }
+        0x0002 => {
+            drop_control_tip(ctx, memory, hwnd, tip);
+            None
+        }
+        _ => None,
+    }
+}
+
+/// A status bar's answer to its tooltip for part `idFrom`: nothing while
+/// the part's text fits; else the tip SB_SETTIPTEXT gave, or the parent's
+/// TTN_GETDISPINFO.
+fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
+    let view = View::new(memory, &DISPINFO_W, block);
+    let part = view.get32(memory, 1);
+    let parts = crate::win32::commctrl::status_parts(ctx, hwnd);
+    let Some((rect, text)) = parts.get(part as usize) else { return 0 };
+    let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
+    let fits = !shown.is_empty() && crate::win32::commctrl::status_font(ctx, hwnd).width(ctx, &shown) <= rect.width() - 8;
+    if fits {
+        return 0;
+    }
+    if let Some(tip) = control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()).filter(|t| !t.is_empty()) {
+        set_dispinfo_text(ctx, memory, block, &tip);
+        return 0;
+    }
+    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+    if !exists(ctx, parent) {
+        return 0;
+    }
+    forward_dispinfo(ctx, memory, parent, block)
+}
