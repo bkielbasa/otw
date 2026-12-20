@@ -11,7 +11,11 @@
  *   nobox    the same after SetErrorMode(SEM_NOGPFAULTERRORBOX): no report;
  *   threads  the same after starting three threads that wait for an event
  *            nobody sets (two calls deep: waiter -> wait_here), so that the
- *            dump has every thread's context and stack (#508).
+ *            dump has every thread's context and stack (#508);
+ *   spinner  the same after starting a thread that spins in its own code
+ *            (no calls): on a CPU of its own (OTW_PARALLEL_THREADS=1) it
+ *            is suspended for the dump and is in it with its context and
+ *            stack (#642).
  * The process ends with the exception's code (0xC0000005) each time.
  *
  * The write is two calls deep (start -> outer -> crash_here), so that a
@@ -73,6 +77,13 @@ static DWORD WINAPI waiter(LPVOID parameter) {
     return 0;
 }
 
+static volatile LONG spins;
+
+__attribute__((noinline)) static DWORD WINAPI spinner(LPVOID parameter) {
+    (void)parameter;
+    for (;;) InterlockedIncrement(&spins);
+}
+
 void start(void) {
     const char *line = GetCommandLineA();
     if (has(line, " filter")) SetUnhandledExceptionFilter(filter);
@@ -82,6 +93,10 @@ void start(void) {
         for (int i = 0; i < 3; i++) CreateThread(NULL, 0, waiter, NULL, 0, NULL);
         /* Each starts and waits. */
         Sleep(200);
+    }
+    if (has(line, " spinner")) {
+        CreateThread(NULL, 0, spinner, NULL, 0, NULL);
+        for (int i = 0; i < 5000 && spins == 0; i++) Sleep(1);
     }
     say("crashing\n");
     outer(0);

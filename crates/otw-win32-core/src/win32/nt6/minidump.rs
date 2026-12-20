@@ -3,9 +3,9 @@
 //!
 //! The dump has the streams a reader needs to make sense of a crash: the
 //! system (processor, Windows version), the process (its id and start),
-//! its threads, each with its context and stack (#508: as far as OTW can
-//! read them: a thread running its own code on a CPU of its own has
-//! neither), its modules (where each image is, its time stamp and path),
+//! its threads, each with its context and stack (#508; a thread running
+//! its own code on a CPU of its own is suspended for it first, #642),
+//! its modules (where each image is, its time stamp and path),
 //! the exception with its thread's context when one is given, and the
 //! caller's own streams. Handle data is not in it (what MiniDumpNormal
 //! leaves out too), and a callback is not asked what to add.
@@ -352,7 +352,7 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         // Every thread's context and stack (#508); the caller's where its
         // call to MiniDumpWriteDump returns.
         let arm64 = memory.is_arm64();
-        let mut threads = own_threads(memory, &ids, current, x64, arm64);
+        let mut threads = own_threads(ctx, memory, &ids, current, x64, arm64);
         if let Some(mut full) = current_registers(memory, x64, arm64) {
             let wide = x64 || arm64;
             crate::kernel::memory::at_call_return(&mut full, wide, arm64, &mut |at| u32::try_from(at).ok().and_then(|at| memory.read_ptr(at)));
@@ -445,7 +445,7 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
     let ids = own_thread_ids(ctx, current);
     // Every thread with its context and stack, as far as they can be
     // read (#508); the faulting one's from the exception, below.
-    dump.threads = own_threads(memory, &ids, current, x64, arm64);
+    dump.threads = own_threads(ctx, memory, &ids, current, x64, arm64);
     dump.modules = own_modules(ctx);
     stamp_modules(memory, &mut dump.modules);
     // WerRegisterMemoryBlock's blocks.
@@ -711,22 +711,41 @@ const STACK_LIMIT: u64 = 64 * 1024;
 /// The threads `ids` of this process for a dump: each one's TEB, and the
 /// context and stack of each other than `current` that OTW can read
 /// (#508: a thread off the CPU, or in a call; `current`'s are the
-/// caller's to give).
-fn own_threads(memory: &mut dyn GuestMemory, ids: &[u32], current: u32, x64: bool, arm64: bool) -> Vec<Thread> {
+/// caller's to give). As Windows Error Reporting does, the other threads
+/// are suspended first (#642), so that one running its own code on a CPU
+/// of its own stops and is read where it stopped. They go on afterwards:
+/// MiniDumpWriteDump's process goes on; a crash's ends right after its
+/// dump (and its threads' suspend counts are not left behind).
+fn own_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, ids: &[u32], current: u32, x64: bool, arm64: bool) -> Vec<Thread> {
     let wide = x64 || arm64;
-    ids.iter()
+    // All asked at once: they stop together, each read once it has.
+    // (Threads taking turns are all off the CPU already.)
+    let mut suspended = Vec::new();
+    let others = if memory.others_running() { ids } else { &[] };
+    for &id in others.iter().filter(|&&id| id != current && !crate::win32::sync::thread_ended(ctx, id)) {
+        if crate::kernel::suspend::suspend(id).is_some() {
+            crate::win32::sync::ask_to_stop(ctx, memory, id);
+            suspended.push(id);
+        }
+    }
+    let threads = ids
+        .iter()
         .map(|&id| {
             let teb = if id == current { Some(memory.current_tib() as u64) } else { memory.thread_teb(id) }.unwrap_or(0);
             let mut thread = Thread { id, teb, ..Thread::default() };
-            if id != current {
-                if let Some(full) = memory.thread_registers(id) {
+            if id != current && !crate::win32::sync::thread_ended(ctx, id) {
+                if let Some(full) = crate::win32::sync::stopped_registers(ctx, memory, id) {
                     thread.stack = thread_stack(memory, stack_pointer(&full, arm64), teb, wide);
                     thread.context = context_of(&full, x64, arm64);
                 }
             }
             thread
         })
-        .collect()
+        .collect();
+    for id in suspended {
+        crate::win32::sync::let_go(ctx, id);
+    }
+    threads
 }
 
 fn stack_pointer(full: &FullRegisters, arm64: bool) -> u64 {
@@ -1339,6 +1358,8 @@ mod tests {
             }
             let mut memory = Threads { inner: &mut inner, x64 };
             let bytes = crash_dump(&ctx, &mut memory, 0x2000, 0x3000);
+            // (Taking turns: none was suspended for it.)
+            assert!(!crate::kernel::suspend::asked(2) && !crate::kernel::suspend::asked(3));
             let threads = stream(&bytes, THREAD_LIST);
             assert_eq!(u32_at(threads, 0), 3);
             let entry = |i: usize| &threads[4 + 48 * i..4 + 48 * (i + 1)];

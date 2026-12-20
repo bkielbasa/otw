@@ -97,12 +97,26 @@ holds). A thread in a call is shown where the call returns (its return
 address, the stack pointer past it): its stack walk starts in the
 function that made the call, where on Windows it would start in
 NTDLL's system call stub. A thread running its own code on a CPU of its
-own at that moment is listed with no context or stack (Windows suspends
-it first; OTW does not stop it). `GetThreadContext` answers from the
-same registers (the caller's own where its call returns), keeping the
-ContextFlags the caller set; `SetThreadContext` is still
-ERROR_NOT_SUPPORTED. `CRASH.EXE threads` (and `CRASH32.EXE threads`)
-starts three threads that wait for an event nobody sets, then crashes.
+own at that moment is suspended first, as WER does (#642): the dump
+asks every other thread to stop (`kernel::suspend`; the runner takes it
+back from its code as TerminateThread's does, #582) and reads each where
+it stopped, then lets them go on (MiniDumpWriteDump's process goes on; a
+crash's ends right after its dump). `GetThreadContext` answers from
+the same registers (the caller's own where its call returns; one running
+on a CPU of its own is stopped for the read and goes on), writing only
+the parts its ContextFlags name, as Windows does
+(`scripts/windows-oracle/susp642.c`). `SetThreadContext` changes a
+thread stopped in its own code (suspended, or running on a CPU of its
+own: stopped for it): CONTEXT_CONTROL, CONTEXT_INTEGER, and for 64-bit
+threads CONTEXT_FLOATING_POINT; not the segment or debug registers, nor
+a 32-bit thread's x87 and SSE state. A thread stopped in a call (a wait,
+or off the CPU taking turns) and the calling thread itself are refused
+with ERROR_NOT_SUPPORTED: the registers it goes on from are the call's to
+give (.NET then hijacks the thread's return address instead).
+`CRASH.EXE threads` (and `CRASH32.EXE threads`)
+starts three threads that wait for an event nobody sets, then crashes;
+`CRASH.EXE spinner` one that spins in its own code (run with
+OTW_PARALLEL_THREADS=1).
 
 WER's settings (#487), from `HKLM` and `HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting`:
 

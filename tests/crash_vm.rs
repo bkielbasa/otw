@@ -92,6 +92,54 @@ fn a_crash_nobody_handles_is_reported_with_a_minidump_unless_the_program_took_it
         check_dump(&bytes, crash.address, architecture);
         check_threads(&bytes, architecture, 4);
     }
+
+    // A thread spinning in its own code on a CPU of its own
+    // (OTW_PARALLEL_THREADS=1, so in an otw-vm of its own): suspended for
+    // the dump, as Windows Error Reporting does, it is in it with its
+    // context and stack, in the program (#642).
+    for (program, bytes, architecture) in [("CRASH.EXE", CRASH_EXE, 9), ("CRASH32.EXE", CRASH32_EXE, 0)] {
+        let drive = drive.join(format!("spinner-{program}"));
+        fs::create_dir_all(drive.join("OTW")).unwrap();
+        fs::write(drive.join("OTW").join(program), bytes).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+            .arg("--run")
+            .arg(drive.join("OTW").join(program))
+            .args(["--args", "spinner"])
+            .env("OTW_DRIVE_C", &drive)
+            .env("OTW_HOST_CLIPBOARD", "0")
+            .env("OTW_PARALLEL_THREADS", "1")
+            .env_remove("OTW_INPUT")
+            .env_remove("OTW_IDLE_EXIT")
+            .output()
+            .expect("otw-vm runs");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("guest exited with status 0xc0000005"), "{program}: {stdout}");
+        let address = stdout
+            .lines()
+            .find_map(|line| line.split("Fault address: 0x").nth(1))
+            .and_then(|rest| u64::from_str_radix(rest.split(|c: char| !c.is_ascii_hexdigit()).next()?, 16).ok())
+            .unwrap_or_else(|| panic!("{program}: no fault address: {stdout}"));
+        let dump = find_dump(&drive).unwrap_or_else(|| panic!("{program}: no minidump: {stdout}"));
+        let bytes = fs::read(&dump).unwrap();
+        check_dump(&bytes, address, architecture);
+        check_threads(&bytes, architecture, 2);
+        let _ = fs::remove_dir_all(&drive);
+    }
+}
+
+/// The first minidump (`*.dmp`) under `dir`.
+fn find_dump(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    for entry in fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_dump(&path) {
+                return Some(found);
+            }
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dmp")) {
+            return Some(path);
+        }
+    }
+    None
 }
 
 /// Every thread in the dump's thread list has a context of its
