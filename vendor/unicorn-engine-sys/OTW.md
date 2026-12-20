@@ -80,6 +80,26 @@ shared host memory, and so that hooks can run guest code:
   hooked instruction itself without calling its hooks again); callbacks are
   always called through that helper (no inline hooks).
 
+- `uc.c` (#489): `otw_strand_new`, `otw_strand_free`, `otw_strand_switch`
+  (and `otw_nested_level` for tests). OTW runs each guest thread of a
+  process on a host stack of its own ("strand"), all on one host thread
+  with one engine, one at a time, and changes stacks inside hooks (a
+  thread waits in the middle of an API call) and between runs. Unicorn
+  files what a `uc_emu_start` in progress needs under its nesting level
+  (`nested_level`, `jmp_bufs[]`, which `cpu_loop_exit` jumps to, and
+  `exits[]`), which is right only while the levels are on one stack and
+  end last started first. `otw_strand_switch` exchanges, for the stack
+  that stops and the one that goes on: the level count with the buffers
+  and exit addresses of the levels in progress, `emulation_done`,
+  `resume_pending`/`resume_at`, the watched stop flag, and the CPU's
+  `halted`, `created`, `stop`, `stopped` and `exception_index`. A new
+  strand starts at level 1, so its runs are levels 2 and up, as a run
+  nested in a hook was; only the first strand ends level 1 (the deleted
+  hooks, the JIT write protection on Apple hosts). Not per strand: the
+  stop and exit requests (the engine's, taken by the embedder after each
+  run) and the count of flushes (a flush while a strand is parked in a
+  hook is noticed when the hook returns, as for a nested run).
+
 - `qemu/accel/tcg/cputlb.c`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/exec/exec-all.h`, `uc.c`, `include/uc_priv.h` (#147): a
   guest store to a page marks the page dirty in the TLB (later stores take

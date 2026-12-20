@@ -1157,6 +1157,20 @@ pub trait GuestMemory {
         false
     }
 
+    /// Give the CPU up where the running thread is, in the middle of this
+    /// call, until it is next given the CPU (`run_thread`): the call then
+    /// goes on from here (true). For a thread that cannot come off the
+    /// CPU by making its call again (`suspend_thread`: it is inside a
+    /// callback) but has a host stack of its own to wait on (#489). The
+    /// caller records what the thread waits for first, as for
+    /// `suspend_thread`: the thread counts among `waiting_threads` until
+    /// it is run again. False: it stays on the CPU (the first thread; a
+    /// thread on a CPU of its own; a process that is ending; bare metal,
+    /// where a thread that waits blocks in the kernel).
+    fn park_thread(&mut self) -> bool {
+        false
+    }
+
     /// End the running thread (not the first one) when this call returns.
     fn end_thread(&mut self, _code: u32) -> bool {
         false
@@ -1448,6 +1462,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn suspend_thread(&mut self) -> bool {
         self.0.suspend_thread()
+    }
+    fn park_thread(&mut self) -> bool {
+        self.0.park_thread()
     }
     fn end_thread(&mut self, code: u32) -> bool {
         self.0.end_thread(code)

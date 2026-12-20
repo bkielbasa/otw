@@ -645,6 +645,22 @@ impl BigLock {
         let _ = self.call_state.set((save, restore, argument));
     }
 
+    /// The state of the call this thread is in (`set_call_state`), to be
+    /// put back with [`BigLock::put_call_state`]: for a thread that gives
+    /// the CPU up in the middle of a call while it keeps the lock for the
+    /// thread that goes on (#489: the headless runner's threads change
+    /// host stacks on one host thread, which holds the lock throughout).
+    pub fn call_state(&self) -> Option<CallState> {
+        self.call_state.get().and_then(|&(save, _, argument)| save(argument))
+    }
+
+    /// Put back what [`BigLock::call_state`] read.
+    pub fn put_call_state(&self, saved: Option<CallState>) {
+        if let (Some(saved), Some(&(_, restore, argument))) = (saved, self.call_state.get()) {
+            restore(argument, saved);
+        }
+    }
+
     #[track_caller]
     fn check_not_in_use(&self) {
         if let Some(&(check, argument)) = self.in_use.get() {
@@ -737,6 +753,36 @@ impl BigLock {
             }
         }
     }
+}
+
+/// The call states a host stack saved on giving locks up
+/// (`BigLock::release_all`) and has yet to take back (`reacquire`): the
+/// part of this host thread's list that belongs to the calls in progress
+/// on that stack (#489). The headless runner's threads each have a host
+/// stack of their own on one host thread; `reacquire` takes the innermost
+/// state kept for its lock, which is the right one only while the list
+/// holds the running stack's entries on top.
+#[derive(Default)]
+pub struct Kept(Vec<(usize, Option<CallState>, usize)>);
+
+/// How many call states this host thread has kept: where a stack about
+/// to run begins its own ([`put_kept`], [`take_kept`]).
+pub fn kept_mark() -> usize {
+    KEPT.with(|kept| kept.borrow().len())
+}
+
+/// A stack goes on: its kept call states go back on top of the list.
+pub fn put_kept(stack: Kept) {
+    KEPT.with(|kept| kept.borrow_mut().extend(stack.0));
+}
+
+/// A stack stops: the call states kept since `mark` are its own.
+pub fn take_kept(mark: usize) -> Kept {
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        let mark = mark.min(kept.len());
+        Kept(kept.split_off(mark))
+    })
 }
 
 /// Run `f` without the lock of the process this host thread is in the

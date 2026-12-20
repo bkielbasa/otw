@@ -1,0 +1,118 @@
+# The headless runner's threads
+
+How `otw-vm --run` (the Unicorn runner, `crates/otw-kernel/src/cpu.rs` and
+`cpu_arm64.rs`) runs a program's threads. Bare metal is not described
+here: there every thread has a kernel stack and the scheduler is the
+kernel's.
+
+## Two ways
+
+- **Taking turns (the default).** One host thread, one Unicorn engine and
+  one `RunState` per process. One guest thread runs at a time; the others
+  are off the CPU (`RunState::threads`). The subsystem decides who runs
+  (`sync::run_ready_threads`, in `otw-win32-core`), the runner only
+  changes places (`GuestMemory::run_thread`, `suspend_thread`,
+  `park_thread`).
+- **A CPU each (`OTW_PARALLEL_THREADS=1`).** An engine, a host thread and
+  a `RunState` per guest thread over one address space; the process's
+  lock (`BigLock`) keeps the subsystem to one thread at a time. Nothing
+  below applies to it.
+
+## A host stack per guest thread ("strands", #489)
+
+Running a thread's guest code means `uc_emu_start` on some host stack,
+and every callback the subsystem makes into the program in the middle of
+an API call (a window procedure, an APC, a DllMain, an exception handler)
+is another `uc_emu_start` nested in the hook of that call. So a thread in
+the middle of a callback has host frames that cannot be put aside by
+making its call again later.
+
+Until #489 the threads were nested on the one host stack: the first
+thread ran thread A from inside its own wait, A ran B from inside its
+wait. A thread that waited at its top level came off the CPU by making
+its call again later, and all was well. A thread that waited inside a
+callback could not: it ran the others *over* itself and went on only when
+they had all returned to it, and everything under it, the first thread
+included, stood still meanwhile. If what it waited for was the work of a
+thread under it, it waited for good (#274, #475, #459, #478).
+
+Now every guest thread but the first has a host stack of its own
+(`strand::Strand`: 64 MiB of address space, used pages only, a guard
+page; switched with a few lines of assembly), all on the process's one
+host thread:
+
+- `run_thread(id)` switches to the thread's stack. Its guest code and
+  everything it calls, callbacks included, live there.
+- A thread that waits at its top level comes off the CPU as before: its
+  call is made again when it next runs (`suspend_thread`), and its stack
+  is empty meanwhile (parked in the loop that runs its code).
+- A thread that waits where it cannot make its call again (inside a
+  callback) **parks in place** (`park_thread`): control goes back to
+  whoever gave it the CPU, its frames stay on its own stack, and the next
+  `run_thread` goes on in the middle of its wait.
+- The first thread keeps the host thread's own stack and is never parked:
+  it is where the others are run from. When it waits, wherever, it runs
+  the threads that can go on, each until it waits again.
+
+Nothing is ever run *over* a waiting thread, so no thread goes on only
+once another returns.
+
+### Invariants
+
+1. **One runs.** Exactly one host stack of a process runs at a time, and
+   they change places only at `HostStack::run` (to a thread) and
+   `strand::Handle::park` (back). No preemption by the host: a stack
+   keeps the CPU until it calls one of the two.
+2. **Parks only where another thread could get in anyway.** `park_thread`
+   is called from the subsystem's waits (`sync::park_for`: the wait
+   loop, a time slice's end at an API call, `Sleep(0)`), with the
+   process's lock held once and no borrow of the process's state alive:
+   the places where, with a CPU per thread, the lock is given up and any
+   other thread may run the subsystem. So a switch brings no interleaving
+   that `OTW_PARALLEL_THREADS=1` and bare metal do not already have.
+3. **The lock stays with the host thread.** The process's lock is held
+   across a switch, at the same depth on both sides (a hook holds it
+   once). What goes with the *call* and not with the host thread changes
+   hands with the stack (`HostStack::run`):
+   - Unicorn's levels of `uc_emu_start` in progress (`otw_strand_switch`,
+     see `vendor/unicorn-engine-sys/OTW.md`);
+   - the call a panic's report would name (`contain::host` `SERVING`);
+   - the call states saved by `BigLock::release_all` and not yet taken
+     back (`lock::KEPT`): `reacquire` takes the innermost one, which is
+     the running stack's only if the list ends with that stack's;
+   - the process's call state itself (the running thread's id, its last
+     error, whether it is in a system service): read before a park or a
+     run and put back after (`BigLock::call_state`).
+4. **Thread-locals are the host thread's.** Any other `thread_local!`
+   that a call sets for its own length must not be set across a wait or a
+   callback into the program (none is today: the ones that are set for
+   the length of a call cover file, registry and allocation work that
+   neither waits nor calls the program). One that must would have to
+   change hands in `HostStack::run` like the three above.
+5. **A parked thread's frames are left the ordinary way.** A stack is
+   never thrown away with frames on it. At the process's end
+   (`drain_strands`) each parked thread is given the CPU a last time: the
+   process is ending, so its wait gives way, its callbacks return and its
+   stack unwinds by returning. TerminateThread on a thread parked in
+   place does the same for that thread. A stack that still does not end
+   is leaked with a message, not freed.
+6. **The first thread is not parked.** `park_thread` refuses on the host
+   thread's own stack, for a thread on a CPU of its own, on bare metal,
+   while the process is ending and while an exception's resume is on its
+   way out through the levels; the caller then waits as before (it runs
+   the others, or sleeps).
+7. **Registers.** The engine holds the running thread's registers. A
+   thread off the CPU has them in its `ThreadSlot`; a thread that gave
+   the CPU to another has them in `RunState::beneath` until it gets the
+   CPU back.
+
+### What still runs one thread from another
+
+- The first thread runs every other thread: from its waits, at the end
+  of its time slice, when a new internal thread must start at once. It
+  is never under a thread that waits for it: that thread parks.
+- A thread whose park is refused (invariant 6: the process ending, an
+  exception's resume in progress) falls back to running the others from
+  where it is, as all threads did before. It cannot wait for long there:
+  the first is ending and waits give way, the second is on its way back
+  to guest code.

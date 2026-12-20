@@ -94,6 +94,18 @@ pub fn serving<'a>(pid: u32, lock: &'a BigLock, dll: &'a str, name: &'a ImportNa
     ServingGuard(SERVING.with(|s| s.replace(Some(call))), core::marker::PhantomData)
 }
 
+/// The call a host stack serves, kept while another stack runs on this
+/// host thread (#489: the headless runner's threads each have a host
+/// stack; the one that runs names its own call).
+#[derive(Default)]
+pub struct KeptServing(Option<Serving>);
+
+/// Name `stack`'s call as the one this host thread serves; the one named
+/// until now is returned, to be put back the same way.
+pub fn exchange_serving(stack: KeptServing) -> KeptServing {
+    KeptServing(SERVING.with(|s| s.replace(stack.0)))
+}
+
 pub struct ServingGuard<'a>(Option<Serving>, core::marker::PhantomData<&'a ()>);
 
 impl Drop for ServingGuard<'_> {

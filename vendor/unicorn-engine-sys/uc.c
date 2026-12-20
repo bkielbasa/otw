@@ -614,6 +614,114 @@ void otw_clear_stop(uc_engine *uc)
     uc->stop_request = false;
 }
 
+/*
+ * OTW (#489): strands. The embedder runs each guest thread on a host stack
+ * of its own ("strand"), all on one host thread and one engine, one at a
+ * time, and changes stacks inside hooks (a guest thread waits inside an
+ * API call) or between runs. uc_emu_start nests on one engine: the levels
+ * count up in nested_level, and each level's setjmp buffer and exit
+ * address are filed under its number. That is right while the levels are
+ * on one stack and end last started first. On several stacks, each stack
+ * has levels of its own in progress, and whichever stack runs must find
+ * its own: its count, its buffers (cpu_loop_exit jumps to
+ * jmp_bufs[nested_level - 1], a frame on the stack that set it) and its
+ * exit addresses. So what belongs to the calls in progress on a stack is
+ * kept per strand and exchanged when the embedder changes stacks.
+ *
+ * Also kept per strand: whether the engine is inside a run at all
+ * (emulation_done, which makes uc_emu_stop a no-op; the CPU's halted,
+ * created, stop, stopped and exception_index, which the end of the first
+ * strand's outermost run sets as for an engine at rest while other
+ * strands are in the middle of theirs), the flush-resume state of
+ * helper_uc_tracecode, and the stop flag the run watches. Not kept: a
+ * stop asked of the engine (stop_request, the CPU's exit request). It is
+ * asked of whichever strand runs; the embedder clears it when it takes
+ * it (otw_clear_stop).
+ *
+ * A new strand starts at level 1 with no run of its own: its runs are
+ * levels 2 and up, as a thread run nested in a hook's uc_emu_start was.
+ * Only the first strand (the host thread's own stack) ever leaves level
+ * 1, so only its outermost run does what the end of level 1 does (the
+ * deleted hooks, the JIT's write protection on Apple hosts).
+ */
+struct otw_strand {
+    int nested_level;
+    bool emulation_done;
+    bool resume_pending;
+    bool created;
+    bool stop;
+    bool stopped;
+    uint32_t halted;
+    int32_t exception_index;
+    uint64_t resume_at;
+    const volatile uint8_t *stop_flag;
+    uint64_t exits[UC_MAX_NESTED_LEVEL];
+    sigjmp_buf jmp_bufs[UC_MAX_NESTED_LEVEL];
+};
+
+UNICORN_EXPORT
+struct otw_strand *otw_strand_new(void)
+{
+    struct otw_strand *strand = calloc(1, sizeof(*strand));
+    if (strand != NULL) {
+        strand->nested_level = 1;
+        strand->created = true;
+        strand->exception_index = -1;
+    }
+    return strand;
+}
+
+UNICORN_EXPORT
+void otw_strand_free(struct otw_strand *strand)
+{
+    free(strand);
+}
+
+/* Keep the running stack's levels in `from` and put back those of `to`
+ * (which otw_strand_new made, or an earlier call here filled). */
+UNICORN_EXPORT
+void otw_strand_switch(uc_engine *uc, struct otw_strand *from,
+                       const struct otw_strand *to)
+{
+    CPUState *cpu = uc->cpu;
+    int levels = uc->nested_level;
+
+    from->nested_level = levels;
+    memcpy(from->exits, uc->exits, levels * sizeof(uc->exits[0]));
+    memcpy(from->jmp_bufs, uc->jmp_bufs, levels * sizeof(uc->jmp_bufs[0]));
+    from->emulation_done = uc->emulation_done;
+    from->resume_pending = uc->resume_pending;
+    from->resume_at = uc->resume_at;
+    from->stop_flag = uc->stop_flag;
+    from->halted = cpu->halted;
+    from->created = cpu->created;
+    from->stop = cpu->stop;
+    from->stopped = cpu->stopped;
+    from->exception_index = cpu->exception_index;
+
+    levels = to->nested_level;
+    uc->nested_level = levels;
+    memcpy(uc->exits, to->exits, levels * sizeof(uc->exits[0]));
+    memcpy(uc->jmp_bufs, to->jmp_bufs, levels * sizeof(uc->jmp_bufs[0]));
+    uc->emulation_done = to->emulation_done;
+    uc->resume_pending = to->resume_pending;
+    uc->resume_at = to->resume_at;
+    uc->stop_flag = to->stop_flag;
+    cpu->halted = to->halted;
+    cpu->created = to->created;
+    cpu->stop = to->stop;
+    cpu->stopped = to->stopped;
+    cpu->exception_index = to->exception_index;
+}
+
+/* OTW (#489), tests: how deep uc_emu_start is nested on the running
+ * stack. */
+UNICORN_EXPORT
+int otw_nested_level(uc_engine *uc)
+{
+    return uc->nested_level;
+}
+
 /* OTW (#410), tests only: call `fn(data)` (NULL: nothing) as vm_start
  * begins, before it clears the stop and exit requests of earlier runs,
  * standing in for the thread that started the run being off its CPU
