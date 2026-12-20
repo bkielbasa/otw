@@ -203,19 +203,5 @@ fn pens_scale_with_the_world_transform_and_the_mapping() {
         n += 1;
     }
     assert_eq!(n, 68);
-    // Not yet as Windows (#1079): a one-pixel pen's line between
-    // fractional points (Windows' steps).
-    let known = [
-        "world xform 0.75 pen 0",
-        "world xform 0.75 pen 1",
-        "world xform 2+0.25 pen 0",
-        "world xform 1+0.5 pen 0",
-        "world xform 1+0.5 pen 1",
-        "world xform 1+0.25 pen 0",
-        "world xform 1+0.25 pen 1",
-        "world xform 1.25 pen 0",
-        "world xform 1.25 pen 1",
-    ];
-    let names: Vec<&str> = wrong.iter().map(|w| w.lines().next().unwrap()).collect();
-    assert_eq!(names, known, "{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -506,6 +506,75 @@ pub fn outline(pen: Pen, points: &[P16], closed: bool) -> Option<Vec<Vec<P16>>> 
     Some(vec![right, left])
 }
 
+/// The pixels of a one-pixel line through points in sixteenths whose
+/// ends are not all whole pixels, as Windows draws a cosmetic pen there
+/// (#1079): a pixel is lit when a segment leaves its diamond, the
+/// points within half a pixel of its centre by |dx| + |dy|, after the
+/// segment's start (or from its start on the diamond's right or bottom
+/// corner) and no later than its end. The diamond's edges are in but
+/// its top left one; a segment running along its top right edge is out.
+/// Measured (caps1081-world "line1081", nine lines and a polyline under
+/// four scales and 24 fractional translations): 959 of 960 as Windows.
+pub fn thin_pixels(points: &[P16]) -> Vec<(i32, i32)> {
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a == b {
+            continue;
+        }
+        let (x0, x1) = (a.0.min(b.0).div_euclid(16) - 1, a.0.max(b.0).div_euclid(16) + 2);
+        let (y0, y1) = (a.1.min(b.1).div_euclid(16) - 1, a.1.max(b.1).div_euclid(16) + 2);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if leaves_diamond(a, b, (16 * x, 16 * y)) && !out.contains(&(x, y)) {
+                    out.push((x, y));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether the segment from `a` to `b` leaves the diamond round `c`
+/// (see [`thin_pixels`]).
+fn leaves_diamond(a: P16, b: P16, c: P16) -> bool {
+    // t as a fraction (numerator, positive denominator).
+    let lt = |p: (i64, i64), q: (i64, i64)| p.0 * q.1 < q.0 * p.1;
+    let (dx, dy) = ((b.0 - a.0) as i64, (b.1 - a.1) as i64);
+    let mut lo: Option<((i64, i64), bool)> = None;
+    let mut hi: Option<((i64, i64), bool)> = None;
+    for (k, (sx, sy)) in [(1i64, 1i64), (1, -1), (-1, 1), (-1, -1)].into_iter().enumerate() {
+        // sx (x - cx) + sy (y - cy) <= 8, the top left edge (k = 3)
+        // strictly; along the top right one (k = 1) out.
+        let strict = k == 3;
+        let base = sx * (a.0 - c.0) as i64 + sy * (a.1 - c.1) as i64;
+        let slope = sx * dx + sy * dy;
+        if slope == 0 {
+            if base > 8 || (base == 8 && (strict || k == 1)) {
+                return false;
+            }
+            continue;
+        }
+        let t = if slope > 0 { (8 - base, slope) } else { (base - 8, -slope) };
+        if slope > 0 {
+            if hi.is_none_or(|(h, _)| lt(t, h) || (!lt(h, t) && strict)) {
+                hi = Some((t, strict));
+            }
+        } else if lo.is_none_or(|(l, _)| lt(l, t) || (!lt(t, l) && strict)) {
+            lo = Some((t, strict));
+        }
+    }
+    let (Some((h, h_open)), Some((l, l_open))) = (hi, lo) else { return false };
+    if lt(h, l) || (!lt(l, h) && (l_open || h_open)) {
+        return false;
+    }
+    let (zero, one) = ((0, 1), (1, 1));
+    let corner = (a.0 - c.0, a.1 - c.1) == (8, 0) || (a.0 - c.0, a.1 - c.1) == (0, 8);
+    // Leaves after the start (at it from the right or bottom corner),
+    // enters before the end and has left by it.
+    (lt(zero, h) || (!lt(h, zero) && corner)) && lt(l, one) && !lt(one, h)
+}
+
 /// The pixels of figures in sixteenths, nonzero winding, a pixel in
 /// when its top left corner is: spans `(y, x0, x1)`, each row's in
 /// order.

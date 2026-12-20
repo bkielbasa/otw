@@ -15,6 +15,7 @@ const LINES: &str = include_str!("../../testdata/caps1032-line-windows.txt");
 const JOINS: &str = include_str!("../../testdata/caps1032b-join-windows.txt");
 const FAN: &str = include_str!("../../testdata/caps1032b-fan-windows.txt");
 const NIB: &str = include_str!("../../testdata/caps1081-nib-windows.txt");
+const WORLD: &str = include_str!("../../testdata/caps1081-world-windows.txt");
 
 fn pt(s: &str) -> P16 {
     let (x, y) = s.split_once(',').unwrap();
@@ -343,6 +344,107 @@ fn flatten_path_of_an_ellipse_is_windows() {
         n += 1;
     }
     assert_eq!(n, 80);
+}
+
+#[test]
+fn one_pixel_lines_between_fractional_points() {
+    // `line1081 SCALE FX/16,FY/16 X0,Y0 X1,Y1` (LineTo) or `... polyline
+    // P P P` under a world transform of SCALE moved FX/16, FY/16, and
+    // the pixels Windows drew. A point goes to device space by the
+    // transform's floats in double precision, to the nearest sixteenth; LineTo under a transform that only
+    // moves drops the move's fraction.
+    let mut lines = WORLD.lines().peekable();
+    let (mut n, mut wrong) = (0, Vec::new());
+    while let Some(head) = lines.next() {
+        let Some(rest) = head.strip_prefix("line1081 ") else { continue };
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        let scale: f32 = f[0].parse().unwrap();
+        let (fx, fy) = f[1].split_once(',').unwrap();
+        let frac = |s: &str| s.split_once('/').unwrap().0.parse::<f64>().unwrap() / 16.0;
+        let (fx, fy) = (frac(fx), frac(fy));
+        let logical: Vec<P16> = f[2..].iter().filter(|s| s.contains(',')).map(|s| pt(s)).collect();
+        let line_to = f[2] != "polyline";
+        let points: Vec<P16> = logical
+            .iter()
+            .map(|&(x, y)| {
+                let dev = |v: i32, off: f64| ((v as f64 * scale as f64 + off) * 16.0 + 0.5).floor() as i32;
+                let p = (dev(x, fx), dev(y, fy));
+                if line_to && scale == 1.0 { (p.0.div_euclid(16) * 16, p.1.div_euclid(16) * 16) } else { p }
+            })
+            .collect();
+        let mut windows = BTreeSet::new();
+        let mut left = 0;
+        while let Some(l) = lines.peek() {
+            let t = l.trim_start();
+            if let Some(b) = t.strip_prefix("box ") {
+                left = b.split_whitespace().next().unwrap().parse().unwrap();
+            } else if let Some((y, row)) = t.split_once(' ').filter(|(y, _)| y.parse::<i32>().is_ok()) {
+                let y: i32 = y.parse().unwrap();
+                windows.extend(row.trim().chars().enumerate().filter(|c| c.1 == '#').map(|(k, _)| (left + k as i32, y)));
+            } else if t != "(nothing)" {
+                break;
+            }
+            lines.next();
+        }
+        let mine: BTreeSet<(i32, i32)> = thin_pixels(&points).into_iter().collect();
+        if mine != windows {
+            wrong.push(rest.to_string());
+        }
+        n += 1;
+    }
+    assert_eq!(n, 960);
+    // A diagonal from (3, 4.5) to (21, 22.5): its end on the bottom
+    // corner of (21, 22) does not light it (#1079).
+    let known = ["1.5 0/16,0/16 2,3 14,15"];
+    assert_eq!(wrong, known);
+}
+
+#[test]
+fn world_round_outlines_are_windows() {
+    // WidenPath of the world round's polyline and line (pens 1 to 3
+    // under 11 world transforms, the device ones over one pixel): the
+    // nib of the pen's real radii, points to the nearest sixteenth.
+    let xforms: [(&str, f32, f32, f32, f32); 11] = [
+        ("2", 2.0, 2.0, 0.0, 0.0),
+        ("0.5+8,6", 0.5, 0.5, 8.0, 6.0),
+        ("1.5", 1.5, 1.5, 0.0, 0.0),
+        ("0.75", 0.75, 0.75, 0.0, 0.0),
+        ("2.5", 2.5, 2.5, 0.0, 0.0),
+        ("48/31,24/23", 48.0 / 31.0, 24.0 / 23.0, 0.0, 0.0),
+        ("2+0.25", 2.0, 2.0, 0.25, 0.25),
+        ("1+0.5", 1.0, 1.0, 0.5, 0.5),
+        ("1+0.25", 1.0, 1.0, 0.25, 0.75),
+        ("1.25", 1.25, 1.25, 0.0, 0.0),
+        ("1", 1.0, 1.0, 0.0, 0.0),
+    ];
+    let mut lines = WORLD.lines();
+    let (mut n, mut wrong) = (0, Vec::new());
+    while let Some(head) = lines.next() {
+        let Some(rest) = head.strip_prefix("world1081 ") else { continue };
+        let o = lines.next().unwrap();
+        let f: Vec<&str> = rest.split_whitespace().collect();
+        let &(_, sx, sy, dx, dy) = xforms.iter().find(|x| x.0 == f[0]).unwrap();
+        let pw: f64 = f[2].parse().unwrap();
+        let radius = ((pw * sx as f64 * 8.0 + 0.5).floor() as i32, (pw * sy as f64 * 8.0 + 0.5).floor() as i32);
+        let size = (((pw * sx as f64) + 0.5).floor() as i32, ((pw * sy as f64) + 0.5).floor() as i32);
+        if size.0 <= 1 && size.1 <= 1 {
+            continue;
+        }
+        let pen = Pen { size, radius, cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let dev = |&(x, y): &(i32, i32)| (((x as f64 * sx as f64 + dx as f64) * 16.0 + 0.5).floor() as i32, ((y as f64 * sy as f64 + dy as f64) * 16.0 + 0.5).floor() as i32);
+        let poly: Vec<P16> = [(2, 4), (16, 4), (16, 12)].iter().map(dev).collect();
+        let line: Vec<P16> = [(1, 16), (13, 19)].iter().map(dev).collect();
+        let mut mine = outline(pen, &poly, false).unwrap();
+        mine.extend(outline(pen, &line, false).unwrap());
+        if mine != figures(o.trim_start().strip_prefix("outline16 ").unwrap()) {
+            wrong.push(rest.to_string());
+        }
+        n += 1;
+    }
+    assert_eq!(n, 26);
+    // Radii of 12.4 and 8.35 sixteenths: Windows adds them to the
+    // unrounded points.
+    assert_eq!(wrong, ["48/31,24/23 pen 1"]);
 }
 
 #[test]

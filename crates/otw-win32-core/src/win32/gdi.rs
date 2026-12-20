@@ -525,9 +525,12 @@ impl DcAttrs {
     /// Logical to device-relative coordinates without rounding: the
     /// world transform, then the mapping.
     pub fn lp_to_dp_exact(&self, x: i32, y: i32) -> (f64, f64) {
-        let w = &self.world;
-        let (fx, fy) = (x as f32, y as f32);
-        let (x, y) = ((fx * w[0] + fy * w[2] + w[4]) as f64, (fx * w[1] + fy * w[3] + w[5]) as f64);
+        // The transform's floats, multiplied out in double precision
+        // (measured, caps1081-world: a pen's outline under 48/31 by 24/23
+        // is where the double products put it, not the float ones).
+        let w = self.world.map(f64::from);
+        let (fx, fy) = (x as f64, y as f64);
+        let (x, y) = (fx * w[0] + fy * w[2] + w[4], fx * w[1] + fy * w[3] + w[5]);
         if self.map_mode == 1 {
             return (x - self.window_org.0 as f64 + self.viewport_org.0 as f64, y - self.window_org.1 as f64 + self.viewport_org.1 as f64);
         }
@@ -2871,17 +2874,45 @@ pub fn stroke_polyline(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i
 /// in sixteenths, as Windows does (#1036: from 2,4 under twice the size
 /// and a quarter over, a 2-wide line is rows 8 and 9); GM_COMPATIBLE
 /// rounds them to device pixels first (in a 0.75 mapping, 2,4 is 2,3).
+/// A one-pixel solid pen there draws between the fractional points too
+/// (#1079, [`gdipen::thin_fixed`]).
 pub fn stroke_logical(target: &mut Target<'_>, ctx: &DrawCtx, logical: &[(i32, i32)], closed: bool) {
-    if ctx.attrs.advanced && !ctx.attrs.mirrored() && ctx.pen.region && ctx.pen.width > 1 && ctx.pen.dashes.is_empty() {
-        let points: Vec<gdipen::fixed::P16> = logical
-            .iter()
-            .map(|&(x, y)| {
-                let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
-                (((dx + ctx.origin.0 as f64) * 16.0).round() as i32, ((dy + ctx.origin.1 as f64) * 16.0).round() as i32)
-            })
-            .collect();
-        if gdipen::stroke_fixed(target, &ctx.pen, &points, closed) {
-            return;
+    stroke_logical_as(target, ctx, logical, closed, false);
+}
+
+/// [`stroke_logical`]; `line_to` for LineTo, whose ends under a world
+/// transform that only moves are its whole pixels (the move's fraction
+/// dropped; measured, caps1081-world: Polyline keeps it).
+fn stroke_logical_as(target: &mut Target<'_>, ctx: &DrawCtx, logical: &[(i32, i32)], closed: bool, line_to: bool) {
+    if ctx.attrs.advanced && !ctx.attrs.mirrored() && logical.len() >= 2 {
+        let to16 = |(x, y): (i32, i32)| {
+            let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
+            (((dx + ctx.origin.0 as f64) * 16.0 + 0.5).floor() as i32, ((dy + ctx.origin.1 as f64) * 16.0 + 0.5).floor() as i32)
+        };
+        if ctx.pen.region && ctx.pen.width > 1 && ctx.pen.dashes.is_empty() {
+            let points: Vec<gdipen::fixed::P16> = logical
+                .iter()
+                .map(|&(x, y)| {
+                    let (dx, dy) = ctx.attrs.lp_to_dp_exact(x, y);
+                    (((dx + ctx.origin.0 as f64) * 16.0).round() as i32, ((dy + ctx.origin.1 as f64) * 16.0).round() as i32)
+                })
+                .collect();
+            if gdipen::stroke_fixed(target, &ctx.pen, &points, closed) {
+                return;
+            }
+        } else if !ctx.pen.region {
+            let w = &ctx.attrs.world;
+            let moves_only = w[0] == 1.0 && w[1] == 0.0 && w[2] == 0.0 && w[3] == 1.0;
+            let mut points: Vec<gdipen::fixed::P16> = logical.iter().map(|&p| to16(p)).collect();
+            if line_to && moves_only {
+                points = points.into_iter().map(|(x, y)| (x.div_euclid(16) * 16, y.div_euclid(16) * 16)).collect();
+            }
+            if closed {
+                points.push(points[0]);
+            }
+            if points.iter().any(|p| p.0 % 16 != 0 || p.1 % 16 != 0) && gdipen::thin_fixed(target, &ctx.pen, &points) {
+                return;
+            }
         }
     }
     let device: Vec<(i32, i32)> = logical.iter().map(|&(x, y)| ctx.pt(x, y)).collect();
@@ -5504,7 +5535,7 @@ pub fn dispatch(
         "LineTo" => {
             let (x, y) = (a(1), a(2));
             with_dc(ctx, memory, args[0], |target, dctx| {
-                stroke_logical(target, dctx, &[dctx.attrs.pos, (x, y)], false);
+                stroke_logical_as(target, dctx, &[dctx.attrs.pos, (x, y)], false, true);
             });
             update_pos(ctx, args[0], (x, y));
             ok(1)

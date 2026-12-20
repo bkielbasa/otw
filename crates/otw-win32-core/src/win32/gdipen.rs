@@ -442,6 +442,27 @@ fn widen_fixed(pen: &PenDraw, points: &[fixed::P16], close: bool, cover: &mut Co
     true
 }
 
+/// A one-pixel solid pen's polyline through points in sixteenths that
+/// are not all whole pixels (a world transform's fractions), as Windows
+/// draws it (#1079, [`fixed::thin_pixels`]); false, drawing nothing, for
+/// a wide, dashed or styled pen.
+pub fn thin_fixed(target: &mut Target<'_>, pen: &PenDraw, points: &[fixed::P16]) -> bool {
+    if pen.null {
+        return true;
+    }
+    if pen.region || !pen.dashes.is_empty() || pen.gap.is_some() {
+        return false;
+    }
+    let color = match pen.fill {
+        Fill::Solid(c) => c,
+        _ => pen.fill.sample(0, 0, pen.origin, pen.mono).unwrap_or(0),
+    };
+    for (x, y) in fixed::thin_pixels(points) {
+        target.plot(x, y, color, pen.mode);
+    }
+    true
+}
+
 /// A one-pixel cosmetic pen: plotted pixel by pixel.
 fn thin(target: &mut Target<'_>, pen: &PenDraw, points: &[(i32, i32)], close: bool) {
     let color = match pen.fill {
