@@ -4,7 +4,7 @@ issues: [781, 893, 829, 840, 866]
 prints: "OTW's own guest programs from binaries/guests (WCTOMB, ARGV32, MIRROR, USP, HOOKS, LABELS), each in the ..."
 kept_as:
   - crates/otw-win32-core/src/win32/inputhook.rs
-  - crates/otw-win32-comctl/src/win32/comctl32.rs
+  - crates/otw-win32-comctl/src/win32/comctl32/tests/labels_guest.rs
 ---
 
 # guests: `guests.py`
