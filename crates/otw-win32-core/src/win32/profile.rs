@@ -61,16 +61,19 @@ fn section_name(line: &str) -> Option<&str> {
     line.strip_prefix('[').map(|rest| trim(&rest[..rest.find(']').unwrap_or(rest.len())]))
 }
 
-fn key_value(line: &str) -> Option<(&str, &str)> {
+/// A line's text, unless it is blank or a comment.
+fn content(line: &str) -> Option<&str> {
     let line = trim(line);
-    if line.is_empty() || line.starts_with(';') {
-        return None;
-    }
-    // A line without `=` is a key with no value (INF file lists).
-    match line.find('=') {
-        Some(eq) => Some((trim(&line[..eq]), trim(&line[eq + 1..]))),
-        None => Some((line, "")),
-    }
+    (!line.is_empty() && !line.starts_with(';')).then_some(line)
+}
+
+/// A `key=value` line. A line without `=` (an INF file list's entry) is
+/// no key: Windows lists it in its section but not among the keys, and
+/// reading it as a key gives the default (measured, #431).
+fn key_value(line: &str) -> Option<(&str, &str)> {
+    let line = content(line)?;
+    let eq = line.find('=')?;
+    Some((trim(&line[..eq]), trim(&line[eq + 1..])))
 }
 
 impl Ini {
@@ -144,9 +147,9 @@ impl Ini {
         };
         self.lines[start + 1..end]
             .iter()
-            .filter_map(|line| {
-                let (key, value) = key_value(line)?;
-                Some(if trim(line).contains('=') { format!("{key}={value}") } else { key.to_string() })
+            .filter_map(|line| match key_value(line) {
+                Some((key, value)) => Some(format!("{key}={value}")),
+                None => content(line).map(str::to_string),
             })
             .collect()
     }
@@ -482,9 +485,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     }
                     // (Past the line as the caller wrote it, in its units.)
                     va += (form.encode(&line).len() as u32 + 1) * form.unit();
-                    if let Some((key, value)) = key_value(&line) {
-                        ini.set(&section, key, Some(value));
-                    }
+                    // Each line as given: a bare file name stays bare
+                    // (IE5's setup keeps its bind list so, #431).
+                    let at = match ini.section(&section) {
+                        Some((_, end)) => end,
+                        None => {
+                            if ini.lines.last().is_some_and(|l| !l.is_empty()) {
+                                ini.lines.push(String::new());
+                            }
+                            ini.lines.push(format!("[{section}]"));
+                            ini.lines.len()
+                        }
+                    };
+                    ini.lines.insert(at, line);
                 },
             }
             ok(u32::from(save(ctx, &file, &ini)))
@@ -732,6 +745,30 @@ mod tests {
                 let n = p.kernel32("GetPrivateProfileSectionW", &[s, OUT, 0x400, fw]);
                 let lines = p.units_at(OUT, n);
                 assert_eq!(String::from_utf16_lossy(&lines), format!("Plik1={PATH}\0Ścieżka=🐢\0"));
+            });
+        }
+
+        #[test]
+        fn a_written_section_keeps_its_lines_as_given() {
+            // As measured on Windows (#431): the lines are written as they
+            // are, the section reads back trimmed, and a line without `=`
+            // (an INF file list's entry) is no key.
+            both(|mut p| {
+                std::fs::write(p.root.join("WINDOWS/bind.inf"), b"[Other]\r\nx=1\r\n").unwrap();
+                let (s, f) = (p.narrow(SECTION, b"Files"), p.narrow(FILE, b"bind.inf"));
+                let lines = p.narrow(VALUE, b"C:\\A\\ONE.DLL\0key=value\0 spaced = x \0bare only\0");
+                assert_eq!(p.kernel32("WritePrivateProfileSectionA", &[s, lines, f]), 1);
+                assert_eq!(
+                    std::fs::read(p.root.join("WINDOWS/bind.inf")).unwrap(),
+                    b"[Other]\r\nx=1\r\n\r\n[Files]\r\nC:\\A\\ONE.DLL\r\nkey=value\r\n spaced = x \r\nbare only\r\n"
+                );
+                let n = p.kernel32("GetPrivateProfileSectionA", &[s, OUT, 0x400, f]);
+                assert_eq!(p.memory.read_bytes(OUT, n as usize).unwrap(), b"C:\\A\\ONE.DLL\0key=value\0spaced=x\0bare only\0");
+                let n = p.kernel32("GetPrivateProfileStringA", &[s, 0, 0, OUT, 0x400, f]);
+                assert_eq!(p.memory.read_bytes(OUT, n as usize).unwrap(), b"key\0spaced\0");
+                let (k, d) = (p.narrow(KEY, b"C:\\A\\ONE.DLL"), p.narrow(VALUE, b"dflt"));
+                assert_eq!(p.kernel32("GetPrivateProfileStringA", &[s, k, d, OUT, 0x400, f]), 4);
+                assert_eq!(crate::win32::read_cstr(&mut p.memory, OUT), b"dflt");
             });
         }
 
