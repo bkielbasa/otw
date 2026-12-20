@@ -1,0 +1,368 @@
+//! Character classes of the "C" locale, numbers parsed (`strtol`, `strtod`)
+//! and formatted input (`scanf`).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+
+// ── Character classes of the "C" locale ──────────────────────────────────
+
+pub(super) const UPPER: u16 = 0x1;
+pub(super) const LOWER: u16 = 0x2;
+pub(super) const DIGIT: u16 = 0x4;
+pub(super) const SPACE: u16 = 0x8;
+const PUNCT: u16 = 0x10;
+const CONTROL: u16 = 0x20;
+const BLANK: u16 = 0x40;
+pub(super) const HEX: u16 = 0x80;
+pub(super) const ALPHA: u16 = 0x100;
+
+pub(super) fn ctype(c: u32) -> u16 {
+    let Ok(b) = u8::try_from(c) else { return 0 };
+    let mut flags = 0;
+    if b.is_ascii_uppercase() {
+        flags |= UPPER | ALPHA;
+    }
+    if b.is_ascii_lowercase() {
+        flags |= LOWER | ALPHA;
+    }
+    if b.is_ascii_digit() {
+        flags |= DIGIT;
+    }
+    if b.is_ascii_hexdigit() {
+        flags |= HEX;
+    }
+    if matches!(b, b' ' | b'\t'..=b'\r') {
+        flags |= SPACE;
+    }
+    if matches!(b, b' ' | b'\t') {
+        flags |= BLANK;
+    }
+    if b < 0x20 || b == 0x7F {
+        flags |= CONTROL;
+    }
+    if b.is_ascii_punctuation() {
+        flags |= PUNCT;
+    }
+    flags
+}
+
+pub(super) fn lower_unit(unit: u16) -> u16 {
+    char::from_u32(unit as u32)
+        .map(|c| {
+            let mut l = c.to_lowercase();
+            if l.len() == 1 { l.next().unwrap_or(c) as u32 as u16 } else { unit }
+        })
+        .unwrap_or(unit)
+}
+
+pub(super) fn upper_unit(unit: u16) -> u16 {
+    char::from_u32(unit as u32)
+        .map(|c| {
+            let mut u = c.to_uppercase();
+            if u.len() == 1 { u.next().unwrap_or(c) as u32 as u16 } else { unit }
+        })
+        .unwrap_or(unit)
+}
+
+// ── Number parsing ───────────────────────────────────────────────────────
+
+/// Parse an integer as strtol does: (magnitude, negative, consumed,
+/// overflowed past u64).
+pub(super) fn parse_integer(text: &[u16], base: u32) -> (u64, bool, usize, bool) {
+    let mut i = 0;
+    while i < text.len() && is_space(text[i]) {
+        i += 1;
+    }
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'-' as u16 || text[i] == b'+' as u16) {
+        negative = text[i] == b'-' as u16;
+        i += 1;
+    }
+    let mut base = base;
+    let at = |k: usize| text.get(k).copied().unwrap_or(0);
+    if (base == 0 || base == 16) && at(i) == b'0' as u16 && (at(i + 1) | 0x20) == b'x' as u16 && digit(at(i + 2), 16).is_some() {
+        i += 2;
+        base = 16;
+    } else if base == 0 && at(i) == b'0' as u16 {
+        base = 8;
+    } else if base == 0 {
+        base = 10;
+    }
+    if !(2..=36).contains(&base) {
+        return (0, false, 0, false);
+    }
+    let start = i;
+    let mut value: u64 = 0;
+    let mut overflow = false;
+    while let Some(d) = digit(at(i), base) {
+        match value.checked_mul(base as u64).and_then(|v| v.checked_add(d as u64)) {
+            Some(v) => value = v,
+            None => overflow = true,
+        }
+        i += 1;
+    }
+    if i == start {
+        return (0, false, 0, false);
+    }
+    (value, negative, i, overflow)
+}
+
+fn digit(unit: u16, base: u32) -> Option<u32> {
+    char::from_u32(unit as u32)?.to_digit(base)
+}
+
+fn is_space(unit: u16) -> bool {
+    matches!(unit, 0x20 | 0x09..=0x0D)
+}
+
+/// Parse a floating-point number as strtod does: (value, consumed).
+pub(super) fn parse_float(text: &[u16]) -> (f64, usize) {
+    let mut i = 0;
+    while i < text.len() && is_space(text[i]) {
+        i += 1;
+    }
+    let start = i;
+    let mut s = String::new();
+    let at = |k: usize| text.get(k).map(|&u| (u as u8 as char).to_ascii_lowercase()).unwrap_or('\0');
+    if at(i) == '+' || at(i) == '-' {
+        s.push(at(i));
+        i += 1;
+    }
+    let word = |i: usize, w: &str| w.chars().enumerate().all(|(k, c)| at(i + k) == c);
+    if word(i, "infinity") {
+        return (if s == "-" { f64::NEG_INFINITY } else { f64::INFINITY }, i + 8);
+    }
+    if word(i, "inf") {
+        return (if s == "-" { f64::NEG_INFINITY } else { f64::INFINITY }, i + 3);
+    }
+    if word(i, "nan") {
+        return (f64::NAN, i + 3);
+    }
+    let mut digits = 0;
+    while at(i).is_ascii_digit() {
+        s.push(at(i));
+        i += 1;
+        digits += 1;
+    }
+    if at(i) == '.' {
+        s.push('.');
+        i += 1;
+        while at(i).is_ascii_digit() {
+            s.push(at(i));
+            i += 1;
+            digits += 1;
+        }
+    }
+    if digits == 0 {
+        return (0.0, 0);
+    }
+    if at(i) == 'e' {
+        let mut j = i + 1;
+        let mut exponent = String::from("e");
+        if at(j) == '+' || at(j) == '-' {
+            exponent.push(at(j));
+            j += 1;
+        }
+        if at(j).is_ascii_digit() {
+            while at(j).is_ascii_digit() {
+                exponent.push(at(j));
+                j += 1;
+            }
+            s.push_str(&exponent);
+            i = j;
+        }
+    }
+    let _ = start;
+    (s.parse().unwrap_or(0.0), i)
+}
+
+// ── Formatted input ──────────────────────────────────────────────────────
+
+/// Scan `input` by `fmt`, storing through pointers from `va`. Returns
+/// (fields assigned, units consumed), or None at end of input before any.
+pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: u32, wide: bool) -> (i32, usize) {
+    let slot = memory.ptr_size();
+    let mut args = VaList { at: va, slot };
+    let (mut i, mut k, mut assigned) = (0usize, 0usize, 0i32);
+    let at = |k: usize| fmt.get(k).copied().unwrap_or(0);
+    let mut any_input = false;
+    while i < fmt.len() {
+        let unit = fmt[i];
+        if is_space(unit) {
+            while k < input.len() && is_space(input[k]) {
+                k += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if unit != b'%' as u16 || at(i + 1) == b'%' as u16 {
+            let expected = if unit == b'%' as u16 { i += 1; b'%' as u16 } else { unit };
+            if input.get(k) != Some(&expected) {
+                break;
+            }
+            k += 1;
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let suppress = at(i) == b'*' as u16;
+        if suppress {
+            i += 1;
+        }
+        let mut width = 0usize;
+        while (b'0' as u16..=b'9' as u16).contains(&at(i)) {
+            width = width * 10 + (at(i) - b'0' as u16) as usize;
+            i += 1;
+        }
+        let mut size = 4u32;
+        let mut long = false;
+        loop {
+            match at(i) as u8 {
+                b'h' => size = if at(i + 1) == b'h' as u16 { i += 1; 1 } else { 2 },
+                b'l' => {
+                    if at(i + 1) == b'l' as u16 {
+                        i += 1;
+                        size = 8;
+                    } else {
+                        long = true;
+                    }
+                }
+                b'L' | b'j' => size = 8,
+                b'z' | b't' => size = slot,
+                b'I' => {
+                    if at(i + 1) == b'6' as u16 {
+                        i += 2;
+                        size = 8;
+                    } else {
+                        size = slot;
+                    }
+                }
+                b'w' => long = true,
+                _ => break,
+            }
+            i += 1;
+        }
+        let conversion = at(i) as u8;
+        i += 1;
+        if conversion != b'c' && conversion != b'[' && conversion != b'n' {
+            while k < input.len() && is_space(input[k]) {
+                k += 1;
+            }
+        }
+        if k >= input.len() && conversion != b'n' {
+            if !any_input {
+                return (-1, k);
+            }
+            break;
+        }
+        let limit = if width == 0 { usize::MAX } else { width };
+        let rest = &input[k..input.len().min(k.saturating_add(limit))];
+        match conversion {
+            b'd' | b'i' | b'u' | b'x' | b'X' | b'o' | b'p' => {
+                let base = match conversion {
+                    b'd' | b'u' => 10,
+                    b'x' | b'X' | b'p' => 16,
+                    b'o' => 8,
+                    _ => 0,
+                };
+                let (value, negative, used, _) = parse_integer(rest, base);
+                if used == 0 {
+                    break;
+                }
+                k += used;
+                any_input = true;
+                if !suppress {
+                    let value = if negative { value.wrapping_neg() } else { value };
+                    let target = args.next(memory, slot) as u32;
+                    let size = if conversion == b'p' { slot } else { size };
+                    let bytes = value.to_le_bytes();
+                    let _ = memory.write_bytes(target, &bytes[..size as usize]);
+                    assigned += 1;
+                }
+            }
+            b'e' | b'E' | b'f' | b'g' | b'G' | b'a' => {
+                let (value, used) = parse_float(rest);
+                if used == 0 {
+                    break;
+                }
+                k += used;
+                any_input = true;
+                if !suppress {
+                    let target = args.next(memory, slot) as u32;
+                    if long || size == 8 {
+                        let _ = memory.write_u64(target, value.to_bits());
+                    } else {
+                        let _ = memory.write_u32(target, (value as f32).to_bits());
+                    }
+                    assigned += 1;
+                }
+            }
+            b's' | b'c' | b'[' => {
+                let mut set: Vec<u16> = Vec::new();
+                let mut negate = false;
+                if conversion == b'[' {
+                    if at(i) == b'^' as u16 {
+                        negate = true;
+                        i += 1;
+                    }
+                    if at(i) == b']' as u16 {
+                        set.push(b']' as u16);
+                        i += 1;
+                    }
+                    while i < fmt.len() && at(i) != b']' as u16 {
+                        if at(i + 1) == b'-' as u16 && at(i + 2) != b']' as u16 && at(i + 2) != 0 {
+                            for c in at(i)..=at(i + 2) {
+                                set.push(c);
+                            }
+                            i += 3;
+                        } else {
+                            set.push(at(i));
+                            i += 1;
+                        }
+                    }
+                    i += 1;
+                }
+                let count = match conversion {
+                    b'c' => rest.len().min(if width == 0 { 1 } else { width }),
+                    b's' => rest.iter().position(|&u| is_space(u)).unwrap_or(rest.len()),
+                    _ => rest.iter().position(|u| set.contains(u) == negate).unwrap_or(rest.len()),
+                };
+                if count == 0 {
+                    break;
+                }
+                let taken = &rest[..count];
+                k += count;
+                any_input = true;
+                if !suppress {
+                    let target = args.next(memory, slot) as u32;
+                    // The secure forms pass a buffer size after each buffer.
+                    let is_wide = long || (wide && !matches!(size, 1 | 2));
+                    write_units(memory, target, &output_for(taken, is_wide), is_wide, conversion != b'c');
+                    assigned += 1;
+                }
+            }
+            b'n' => {
+                if !suppress {
+                    let target = args.next(memory, slot) as u32;
+                    let _ = memory.write_u32(target, k as u32);
+                }
+            }
+            _ => break,
+        }
+    }
+    (assigned, k)
+}
+
+/// iscntrl, isgraph and ispunct in the "C" locale.
+pub fn ascii_class(name: &str, c: u32) -> bool {
+    let Ok(b) = u8::try_from(c) else { return false };
+    match name {
+        "iscntrl" => b < 0x20 || b == 0x7F,
+        "isgraph" => (0x21..0x7F).contains(&b),
+        _ => b.is_ascii_punctuation(),
+    }
+}
