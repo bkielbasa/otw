@@ -24,8 +24,8 @@
 //! smoothing (#966).
 //!
 //! OTW's interpreter leaves every measured outline where Windows' does
-//! (#966), and the scan conversion turns on Windows' pixels but for two
-//! glyphs (#1033): each test holds how many glyphs differ, so that none
+//! (#966), and the scan conversion turns on Windows' pixels but for one
+//! glyph (#1033): each test holds how many glyphs differ, so that none
 //! is lost and a gain is seen.
 
 #[allow(unused_imports)]
@@ -282,9 +282,7 @@ fn bitmaps_are_windows() {
             }
         }
     }
-    // (Carlito's & at 13 pixels: a stretch between two curves turns on
-    // the lower pixel of a column on Windows, #1033.)
-    tally.holds(3 * 3 * 94, 1);
+    tally.holds(3 * 3 * 94, 0);
 }
 
 /// GetGlyphOutline(GGO_GRAY4_BITMAP) in a font with standard smoothing:
@@ -306,7 +304,8 @@ fn smoothed_levels_are_windows() {
         }
     }
     // (Carlito's @ at 16 pixels, by one level of one pixel: a part's
-    // centre exactly on a curve a third of the way along it, #1033.)
+    // centre exactly on a curve a third of the way along it, where
+    // Windows has the curve a hair further out, #1033.)
     tally.holds(3 * 3 * 94, 1);
 }
 

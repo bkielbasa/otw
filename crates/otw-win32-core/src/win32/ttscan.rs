@@ -39,7 +39,8 @@
 //!   the left (or lower) one (rules 0 and 1), or the one nearer its
 //!   middle (the "smart" rules 4 and 5; the left or lower one of two as
 //!   near). The middle is taken of whole 64ths: a line's crossing to
-//!   the nearest (a half away from the line's start). The rows are
+//!   the nearest (a half away from the line's start), a curve's where
+//!   halving the curve in whole 64ths ends (`halved`). The rows are
 //!   swept first, left to right, then the columns (for thin horizontal
 //!   pieces), each from its top down.
 //! - Rules 1 and 5 leave out stubs: the piece must go on both ways, that
@@ -64,11 +65,15 @@
 //! (`ttfont/testdata/fontink-windows.txt`, scripts/windows-oracle/fontink.c)
 //! and for made-up glyphs that put one thing at a time on a pixel centre
 //! (`ttscan/testdata/ttscan1033-windows.txt`,
-//! scripts/windows-oracle/ttscan1033.py, #1033). Still not Windows': the
-//! whole 64th the smart rules take a curve's crossing for (the nearest
-//! of one going up and the one below of one going down fit all but
-//! Carlito's & at 13 pixels), and a centre exactly on a curve away from
-//! its quarters and its middle (Carlito's @ at 16).
+//! scripts/windows-oracle/ttscan1033.py, and
+//! `ttscan/testdata/scan1033-windows.txt`,
+//! scripts/windows-oracle/scan1033.py, #1033). Still not Windows': a
+//! centre exactly on a curve, or within 0.0003 of a 64th of
+//! it, anywhere but a half, a quarter or three eighths of the way along
+//! (Carlito's @ at 16). There Windows has the curve a hair to the
+//! outside of its bend, mostly; 1588 of the 3087 probes of it differ
+//! (`windows_tests::the_second_round_is_windows`), and no rule tried
+//! fits them all.
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
@@ -386,11 +391,46 @@ impl Piece {
                 }
             }
         }
-        // The smart rules' whole 64th: the nearest of a piece going up,
-        // the one below of a piece going down.
-        cross.smart = cross.whole + i64::from(self.up && cross.part >= 0.5);
+        // The smart rules' whole 64th is not the crossing rounded: the
+        // rasteriser halves the curve in whole 64ths until a middle is
+        // on the scan line (`halved`), which can be nearly two 64ths
+        // off. (A piece that turns back, or one the halving does not
+        // settle: the crossing cut off.)
+        cross.smart = match self.part {
+            Part::Whole => halved(a, c, b, y),
+            _ => None,
+        }
+        .unwrap_or(cross.whole);
         Some(cross)
     }
+}
+
+/// Where the smart dropout rules take a curve to cross the scan line
+/// `y`, as Windows finds it (#1033, `scan1033.py`'s `s-` probes: ten
+/// curves against a flat edge moved a 64th at a time): the curve is
+/// halved in whole 64ths, the new control points the middles cut off
+/// (`(p + q) >> 1`) and the new point `(p + 2 q + r + 1) >> 2`, keeping
+/// the half the scan line is in, until a new point is on the scan line;
+/// its x is the crossing. The cut-off middles pull it off the curve:
+/// Carlito's & at 13 pixels has curves crossing a column at 94.67 and
+/// 35.65, taken for 94 and 34, so that the stretch between them has its
+/// middle on the boundary and not above it.
+fn halved(a: Point, c: Point, b: Point, y: i64) -> Option<i64> {
+    let (mut from, mut control, mut to) = (a, c, b);
+    for _ in 0..64 {
+        let middle = ((from.0 + 2 * control.0 + to.0 + 1) >> 2, (from.1 + 2 * control.1 + to.1 + 1) >> 2);
+        if middle.1 == y {
+            return Some(middle.0);
+        }
+        if (middle.1 > y) == (to.1 > from.1) {
+            control = ((from.0 + control.0) >> 1, (from.1 + control.1) >> 1);
+            to = middle;
+        } else {
+            control = ((control.0 + to.0) >> 1, (control.1 + to.1) >> 1);
+            from = middle;
+        }
+    }
+    None
 }
 
 /// A stretch of a contour that goes one way, up or down: one crossing
@@ -783,6 +823,36 @@ mod tests {
         let disc = vec![(0, 0, true), (0, 256, true), (256, 256, false), (256, 0, true)];
         let bitmap = scan(&[disc], None).unwrap();
         assert_eq!(rows(&bitmap), ["##..", "###.", "####", "####"]);
+    }
+
+    /// The whole 64th the smart rules take a curve's crossing for, as
+    /// Windows gave it for ten curves crossing a column (`scan1033.py`'s
+    /// `s-` probes; the column is the scan line here, so x and y are
+    /// swapped), the same from either end, and far from the nearest:
+    /// the two of Carlito's & cross at 94.67 and 35.65.
+    #[test]
+    fn a_curves_smart_crossing_is_where_halving_it_ends() {
+        let measured = [
+            ((300, 68), (336, 81), (363, 103), 94),
+            ((303, 68), (339, 81), (366, 103), 92),
+            ((316, 19), (365, 38), (403, 71), 34),
+            ((319, 19), (368, 38), (406, 71), 33),
+            ((290, 110), (330, 100), (410, 50), 82),
+            ((300, 120), (372, 60), (400, 40), 76),
+            ((280, 70), (340, 70), (420, 110), 81),
+            ((280, 60), (370, 100), (420, 100), 87),
+            ((270, 60), (352, 120), (434, 90), 97),
+            ((330, 20), (350, 60), (380, 150), 72),
+        ];
+        for (a, c, b, windows) in measured {
+            let turned = |p: (i64, i64)| (p.1, p.0);
+            assert_eq!(halved(turned(a), turned(c), turned(b), 352), Some(windows), "{a:?} {c:?} {b:?}");
+            assert_eq!(halved(turned(b), turned(c), turned(a), 352), Some(windows), "{a:?} {c:?} {b:?} backwards");
+        }
+        // A middle on the scan line at once; and a scan line no middle
+        // comes to (the curve's end) is left to the crossing itself.
+        assert_eq!(halved((0, 0), (10, 10), (40, 20), 10), Some(15));
+        assert_eq!(halved((0, 0), (10, 10), (40, 20), 20), None);
     }
 
     /// A bar under the glyph, so that the box is 5 pixels wide from -1.
