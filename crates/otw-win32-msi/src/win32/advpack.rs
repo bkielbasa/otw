@@ -84,6 +84,7 @@ pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf
     }
     copy_files(ctx, inf, section);
     inf.install_registry(section);
+    inf.install_per_user(section);
     // Lines are `path[,flags[,DllInstall argument]]`: flag I calls
     // DllInstall, N skips DllRegisterServer.
     for dll in inf.directive(section, "RegisterOCXs") {

@@ -225,6 +225,39 @@ impl Inf {
             .collect()
     }
 
+    /// The text of a `key=` line, substituted and unquoted, commas kept.
+    fn value_text(&self, section: &str, key: &str) -> Option<String> {
+        self.section(section)?.iter().find_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            name.trim().eq_ignore_ascii_case(key).then(|| unquote(&self.substitute(value.trim())))
+        })
+    }
+
+    /// ADVPACK's `PerUserInstall=Section`: the component's Active Setup
+    /// entry, `HKLM\Software\Microsoft\Active Setup\Installed
+    /// Components\{GUID}`, from the section's `GUID`, `DisplayName` (the
+    /// key's default value), `ComponentID`, `Version`, `Locale`,
+    /// `IsInstalled` (a DWORD, 1 if not given) and `StubPath`. Internet
+    /// Explorer's setup reads the entry back after a component's INF ran:
+    /// with none, the component "did not write to InstalledComponent
+    /// branch" and counts as failed (#431).
+    pub fn install_per_user(&self, section: &str) {
+        for list in self.directive(section, "PerUserInstall") {
+            let Some(guid) = self.value_text(&list, "GUID").filter(|g| !g.is_empty()) else {
+                continue;
+            };
+            let key = format!("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Active Setup\\Installed Components\\{guid}");
+            registry::create_key(&key);
+            for (entry, value) in [("DisplayName", ""), ("ComponentID", "ComponentID"), ("Version", "Version"), ("Locale", "Locale"), ("StubPath", "StubPath")] {
+                if let Some(text) = self.value_text(&list, entry) {
+                    registry::set_string(&key, value, text.as_bytes());
+                }
+            }
+            let installed = self.value_text(&list, "IsInstalled").map_or(1, |v| number(&v));
+            registry::set(&key, "IsInstalled", 4, &installed.to_le_bytes());
+        }
+    }
+
     /// Process a section's `DelReg` and then its `AddReg` sections.
     pub fn install_registry(&self, section: &str) {
         for name in self.directive(section, "DelReg") {
@@ -420,6 +453,34 @@ mod tests {
         assert_eq!(inf.directive("Install", "AddReg"), ["A", "B"]);
         assert_eq!(inf.fields(&inf.section("A").unwrap()[0]), ["HKCR", "CLSID\\{1}", "", "", "Say \"hi\""]);
         assert_eq!(inf.substitute("%11%\\X.DLL %% %UNKNOWN%"), "C:\\WINDOWS\\SYSTEM\\X.DLL % %UNKNOWN%");
+    }
+
+    /// A component's INF names its Active Setup entry with
+    /// `PerUserInstall`; Internet Explorer 5's setup counts a component
+    /// whose entry is missing as failed ("Installation Incomplete", #431).
+    #[test]
+    fn per_user_install_writes_the_components_installed_components_entry() {
+        let _drive = crate::win32::crt::TestDir::drive("inf-per-user");
+        let inf = Inf::parse(
+            "[DefaultInstall]\r\nPerUserInstall=Entry\r\n\
+             [Entry]\r\nDisplayName=%Name%\r\nComponentID=Widget\r\nGUID={12345678-1234-1234-1234-123456789abc} \r\n\
+             Version=1,02,300,4000\r\nLocale=%Lang%\r\nStubPath=\"rundll32 x.dll,Run\"\r\nRollbackUninstall=1\r\n\
+             [NoGuid]\r\nPerUserInstall=Nameless\r\n[Nameless]\r\nDisplayName=x\r\n\
+             [Strings]\r\nName=\"A Widget\"\r\nLang=EN\r\n",
+        );
+        inf.install_per_user("DefaultInstall");
+        let key = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Active Setup\\Installed Components\\{12345678-1234-1234-1234-123456789abc}";
+        let text = |value: &str| registry::query(key, value).map(|(kind, data)| (kind, String::from_utf8_lossy(&data).trim_end_matches('\0').to_string()));
+        assert_eq!(text(""), Some((1, "A Widget".into())), "the display name is the key's own value");
+        assert_eq!(text("ComponentID"), Some((1, "Widget".into())));
+        assert_eq!(text("Version"), Some((1, "1,02,300,4000".into())), "commas kept");
+        assert_eq!(text("Locale"), Some((1, "EN".into())));
+        assert_eq!(text("StubPath"), Some((1, "rundll32 x.dll,Run".into())));
+        assert_eq!(registry::query(key, "IsInstalled"), Some((4, 1u32.to_le_bytes().to_vec())));
+        assert_eq!(registry::query(key, "RollbackUninstall"), None, "ADVPACK's own, not the entry's");
+        // No GUID: nothing to write.
+        inf.install_per_user("NoGuid");
+        assert_eq!(registry::subkeys("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Active Setup\\Installed Components").len(), 1);
     }
 
     /// What Internet Explorer 5's setup needed of a section's registry
