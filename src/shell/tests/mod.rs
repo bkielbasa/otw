@@ -14,6 +14,8 @@ struct Fixture {
     /// The test's own mixer: the speaker and the volume slider painted
     /// from it (#1055).
     _mixer: crate::audio::mixer::OwnMixer,
+    /// And its own recorder: the microphone's level and mute (#1176).
+    _recorder: crate::audio::input::OwnRecorder,
 }
 
 impl Drop for Fixture {
@@ -32,6 +34,10 @@ fn fixture(tag: &str) -> Fixture {
     // muting the system's mixer between two paints changed the frame
     // (#909, #1055). Before the shell starts: it sets the kept volume.
     let mixer = crate::audio::mixer::own_for_test();
+    // The recorder too: the volume is kept once neither it nor the mixer
+    // has changed for a moment, and a test elsewhere setting the system's
+    // microphone level in between kept the mute from being saved (#1176).
+    let recorder = crate::audio::input::own_for_test();
     let root = crate::win32::crt::TestDir::new(&format!("shell-{tag}")).kept();
     let source = root.join("source");
     std::fs::create_dir_all(&source).unwrap();
@@ -50,7 +56,7 @@ fn fixture(tag: &str) -> Fixture {
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.join("C")));
     let mut shell = Shell::new(Some(volume), Vec::new());
     shell.set_screen(1024, 700);
-    Fixture { shell, root, _mixer: mixer }
+    Fixture { shell, root, _mixer: mixer, _recorder: recorder }
 }
 
 /// Where two paints of the shell differ, for an assert's message: the

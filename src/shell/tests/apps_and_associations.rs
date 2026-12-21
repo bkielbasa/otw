@@ -443,6 +443,31 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
 }
 
 #[test]
+fn another_tests_microphone_level_does_not_keep_the_mute_from_being_saved() {
+    // The fixture gives the test a recorder of its own (#1176): the
+    // system's, set from another thread as a parallel test does, reaches
+    // neither its level nor the saving of the volume.
+    let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
+    let mut f = fixture("speaker-mic");
+    let (x, y) = center(f.shell.speaker_icon_rect().expect("the speaker shows"));
+    assert!(f.shell.wheel(x, y, -3));
+    let now = crate::shell::now();
+    f.shell.keep_volume(now);
+    assert_eq!(f.shell.keep_volume(now + sound::SAVE_AFTER), Some((0.94, false)));
+    let generation = crate::audio::input::with(|r| r.generation);
+    // (The level as it was: only its generation moves, as the desktop
+    // sees a change.)
+    std::thread::spawn(|| crate::audio::input::with(|r| r.set_level(r.volume, r.muted))).join().unwrap();
+    assert_eq!(crate::audio::input::with(|r| r.generation), generation);
+    // A later look sees nothing changed; then the mute, kept once still.
+    assert_eq!(f.shell.keep_volume(now + 2 * sound::SAVE_AFTER), None);
+    crate::audio::mixer::with(|m| m.set_master(m.volume, true));
+    f.shell.keep_volume(now);
+    assert_eq!(f.shell.keep_volume(now + sound::SAVE_AFTER), Some((0.94, true)));
+    assert_eq!(sound::saved(), Some(master()));
+}
+
+#[test]
 fn each_output_keeps_its_volume_the_choice_survives_a_restart_and_the_microphone_names_who_records() {
     use crate::audio::outputs::{Kind, Output, Outputs};
     let master = || crate::audio::mixer::with(|m| (m.volume, m.muted));
@@ -526,16 +551,8 @@ fn each_output_keeps_its_volume_the_choice_survives_a_restart_and_the_microphone
     crate::audio::input::with(|r| r.set_level(0.8, false));
     assert!(f.shell.tick());
     assert!(f.shell.tray_icon_rect_of(tray::TrayIcon::Microphone).is_none());
-    // (As the other tests expect the system.)
-    crate::audio::input::with(|r| {
-        r.close(stream);
-        r.set_level(1.0, false);
-        r.detach_hardware();
-    });
-    crate::audio::mixer::with(|m| {
-        m.outputs = Outputs::new();
-        m.set_master(1.0, false);
-    });
+    // (The mixer and the recorder were the test's own: nothing to put
+    // back for the other tests, #1176.)
 }
 
 #[test]

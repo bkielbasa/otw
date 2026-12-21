@@ -280,8 +280,43 @@ impl Recorder {
 /// The system's recorder.
 static RECORDER: std::sync::Mutex<Recorder> = std::sync::Mutex::new(Recorder::new());
 
-/// Use the system's recorder.
+#[cfg(all(feature = "std", feature = "testing"))]
+::std::thread_local! {
+    /// A test's own recorder ([`own_for_test`]), for its thread alone.
+    static OWN: ::std::cell::RefCell<Option<Recorder>> = const { ::std::cell::RefCell::new(None) };
+}
+
+/// A unit test gets a recorder of its own: from now on [`with`] on its
+/// thread uses it, with no card, at full level and unmuted, and no other
+/// test's microphone level, mute or streams reach it. The shell's tests
+/// take one: the desktop keeps the volume once neither the mixer nor the
+/// recorder has changed for a moment, and another test setting the
+/// system's microphone level in between kept the mute from being saved
+/// (#1176). Until the guard goes.
+#[cfg(all(feature = "std", feature = "testing"))]
+#[must_use]
+pub fn own_for_test() -> OwnRecorder {
+    OWN.with(|r| *r.borrow_mut() = Some(Recorder::new()));
+    OwnRecorder(())
+}
+
+/// A test's own recorder, while this is kept ([`own_for_test`]).
+#[cfg(all(feature = "std", feature = "testing"))]
+pub struct OwnRecorder(());
+
+#[cfg(all(feature = "std", feature = "testing"))]
+impl Drop for OwnRecorder {
+    fn drop(&mut self) {
+        OWN.with(|r| *r.borrow_mut() = None);
+    }
+}
+
+/// Use the system's recorder (a unit test's own, if it took one).
 pub fn with<R>(f: impl FnOnce(&mut Recorder) -> R) -> R {
+    #[cfg(all(feature = "std", feature = "testing"))]
+    if OWN.with(|r| r.borrow().is_some()) {
+        return OWN.with(|r| f(r.borrow_mut().as_mut().expect("the test's own recorder")));
+    }
     f(&mut RECORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
