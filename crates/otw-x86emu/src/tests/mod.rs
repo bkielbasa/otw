@@ -7,6 +7,7 @@ use std::vec::Vec;
 use crate::{Access, Fault, Memory};
 
 mod pure;
+mod pure64;
 mod pure_ops;
 
 #[cfg(feature = "emulator")]
@@ -66,14 +67,18 @@ impl TestMemory {
 
     /// The first address of `at..at + len` whose page lacks `perm`.
     fn check(&self, at: u64, len: usize, perm: u8) -> Option<u64> {
-        let end = at + len as u64;
+        // (64-bit addresses may end at or wrap past 2^64.)
+        let end = at.saturating_add(len as u64);
         let mut page = at & !(PAGE - 1);
         while page < end {
             match self.pages.get(&page) {
                 Some((_, p)) if p & perm != 0 => {}
                 _ => return Some(page.max(at)),
             }
-            page += PAGE;
+            match page.checked_add(PAGE) {
+                Some(next) => page = next,
+                None => break,
+            }
         }
         None
     }

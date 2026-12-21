@@ -2,7 +2,7 @@
 //! and the OTW boundary: no Unicorn needed.
 
 use super::{TestMemory, R, W, X};
-use crate::{flags, reg, Access, Cpu, Exit, Fault, Mode, Seg};
+use crate::{flags, reg, Access, Cpu, Exit, Fault, Seg};
 
 pub(crate) const CODE: u64 = 0x1000;
 pub(crate) const DATA: u64 = 0x10000;
@@ -275,15 +275,6 @@ fn cpuid_and_rdtsc_answer_from_the_configuration() {
     cpu.config.rdtsc = |retired| retired * 1000 + (5 << 32);
     cpu.step(&mut mem).unwrap();
     assert_eq!((cpu.r32(reg::EAX), cpu.r32(reg::EDX)), (2000, 5));
-}
-
-/// 64-bit mode is not interpreted yet (#1322).
-#[test]
-fn long_mode_is_not_there_yet() {
-    let (mut cpu, mut mem) = machine(&[0x90]);
-    cpu.mode = Mode::Long64;
-    assert_eq!(cpu.step(&mut mem), Err(Exit::Unsupported));
-    assert_eq!(cpu.rip, CODE);
 }
 
 /// Instructions per second on a simple loop, printed (`--nocapture`):

@@ -1,6 +1,7 @@
 //! An x86 interpreter for OTW's aarch64 kernel (#1314, part 1: #1320).
 //!
-//! It decodes and runs 32-bit protected-mode user code: the prefixes,
+//! It decodes and runs 32-bit protected-mode and 64-bit user code (see
+//! "64-bit mode" below for what that adds): the prefixes,
 //! ModRM/SIB with 16- and 32-bit addressing, the integer instruction set,
 //! EFLAGS exactly, the FS and GS bases. Memory is the embedder's
 //! ([`Memory`]): every access can fault, and the fault comes back with
@@ -48,13 +49,27 @@
 //! written. A cache, when one comes, must be invalidated by the
 //! embedder's writes.
 //!
+//! # 64-bit mode
+//!
+//! [`Mode::Long64`] (#1322) runs 64-bit user code: REX prefixes (only
+//! right before the opcode; SPL-DIL and R8B-R15B with one), RIP-relative
+//! operands, 64-bit pushes, pops and near branches (Intel's: 66 does not
+//! cut them), 32-bit results zero-extended, `movsxd`, `cmpxchg16b`,
+//! `movabs`, FS and GS bases of 64 bits, the others 0. Addresses must be
+//! canonical (48 bits): `#GP` ([`Exit::GeneralProtection`]), or `#SS`
+//! ([`Exit::StackFault`]) for a stack reference; a branch to a
+//! non-canonical address faults at the branch. The opcodes the mode does
+//! not have are `#UD`. `syscall` is [`Exit::Syscall`] with RIP after it,
+//! RCX and R11 as the CPU sets them; `sysret` and `swapgs` are `#GP`.
+//!
 //! # What comes later
 //!
-//! 64-bit mode (#1322): the registers are 64 bits wide, [`Size::Q`] and
-//! [`Mode::Long64`] exist, the decoder keeps a place for REX; the
-//! interpreter answers [`Exit::Unsupported`] in that mode for now. x87,
-//! MMX and SSE (#1321): their opcodes reach [`ext`], which answers
-//! [`Exit::Unsupported`]; their state goes in [`ext::Extended`].
+//! x87, MMX and SSE (#1321): their opcodes reach [`ext`], which answers
+//! [`Exit::Unsupported`]; their state goes in [`ext::Extended`]. There
+//! the ModRM `reg` field is `reg_field()` (three bits: x87, MMX, a
+//! group's `/n`) or `reg_r()` (REX.R added: XMM0-15), and a register
+//! r/m from `modrm()` is 0-15 (REX.B added): x87 and MMX take its low
+//! three bits.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -65,6 +80,7 @@ extern crate std;
 mod alu;
 mod decode;
 pub mod ext;
+mod long;
 mod memory;
 mod ops;
 mod ops0f;

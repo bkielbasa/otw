@@ -41,6 +41,9 @@ pub mod reg {
     pub const EBP: usize = 5;
     pub const ESI: usize = 6;
     pub const EDI: usize = 7;
+    /// R8-R15 (64-bit mode) follow: 8..=15.
+    pub const R8: usize = 8;
+    pub const R11: usize = 11;
 }
 
 /// An operand size.
@@ -89,7 +92,9 @@ pub enum Mode {
     /// 32-bit protected mode, flat segments but FS and GS (a WOW64 or
     /// Windows 9x/NT x86 program).
     Protected32,
-    /// 64-bit mode (#1322): not interpreted yet.
+    /// 64-bit mode (#1322): a 64-bit Windows program. REX, RIP-relative
+    /// addressing, 64-bit stack and branches; the segment bases but FS's
+    /// and GS's are 0; addresses must be canonical.
     Long64,
 }
 
@@ -107,7 +112,8 @@ pub enum Seg {
 /// Why [`Cpu::run`] or [`Cpu::step`] stopped.
 ///
 /// Faults leave the CPU as at the start of the instruction (EIP at it);
-/// traps (`Interrupt`, `Breakpoint`, `Sysenter`) leave EIP after it.
+/// traps (`Interrupt`, `Breakpoint`, `Sysenter`, `Syscall`) leave EIP
+/// after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
     /// `int n` (`CD n`), `into` with OF set (4), `int1` (`F1`, 1). EIP
@@ -118,6 +124,9 @@ pub enum Exit {
     Breakpoint,
     /// `sysenter`; EIP after it.
     Sysenter,
+    /// `syscall` (64-bit mode); RIP after it, RCX = that RIP, R11 =
+    /// RFLAGS, as the CPU leaves them before it enters the kernel.
+    Syscall,
     /// `hlt`: privileged in user mode (Windows: a privileged-instruction
     /// exception); EIP at it.
     Halt,
@@ -128,9 +137,13 @@ pub enum Exit {
     DivideError,
     /// `#BR`: `bound` out of range.
     BoundRange,
-    /// `#GP`: a privileged instruction (`cli`, `in`, `mov cr0`, ...) or an
-    /// instruction longer than 15 bytes.
+    /// `#GP`: a privileged instruction (`cli`, `in`, `mov cr0`, `swapgs`,
+    /// `sysret`, ...), an instruction longer than 15 bytes, or (64-bit
+    /// mode) a non-canonical address or branch target.
     GeneralProtection,
+    /// `#SS`: a stack reference (push, pop, an operand based on RSP or
+    /// RBP) at a non-canonical address (64-bit mode).
+    StackFault,
     /// `#PF`: an access the memory refused.
     PageFault(Fault),
     /// An instruction a CPU runs that the interpreter does not have yet

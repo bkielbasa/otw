@@ -1,6 +1,7 @@
 //! Fetching, prefixes, ModRM/SIB and operands: what every instruction
 //! shares; [`Cpu::step`] and [`Cpu::run`].
 
+use crate::long::canonical;
 use crate::memory::Memory;
 use crate::state::{flags, reg, Cpu, Exit, Mode, Seg, Size};
 
@@ -30,6 +31,18 @@ pub(crate) struct Insn {
     pub lock: bool,
     /// Whether 66 was seen (SSE's mandatory prefix, #1321).
     pub prefix66: bool,
+    /// 64-bit mode.
+    pub long: bool,
+    /// The REX prefix (40-4F) right before the opcode, or 0 (64-bit
+    /// mode; a REX followed by another prefix is ignored).
+    pub rex: u8,
+    /// The opcode byte (the second for `0F xx`, with `map0f` set): what a
+    /// RIP-relative operand needs to know how many immediate bytes follow.
+    pub op: u8,
+    pub map0f: bool,
+    /// 64-bit mode: the ModRM operand is in SS (a non-canonical address
+    /// is `#SS`, not `#GP`).
+    pub mem_ss: bool,
     /// The ModRM byte, once read.
     pub modrm: u8,
     /// A memory operand's effective address (its offset in the segment).
@@ -59,13 +72,11 @@ impl Cpu {
     /// Runs one instruction. `Err` is an exit: see [`Exit`] for where it
     /// leaves EIP.
     pub fn step<M: Memory>(&mut self, mem: &mut M) -> Result<(), Exit> {
-        if self.mode != Mode::Protected32 {
-            return Err(Exit::Unsupported);
-        }
         let saved_gpr = self.gpr;
         let saved_flags = self.eflags;
         let start = self.rip;
-        let mut exec = Exec { cpu: self, mem, i: Insn::new(start) };
+        let long = self.mode == Mode::Long64;
+        let mut exec = Exec { cpu: self, mem, i: Insn::new(start, long) };
         let result = exec.execute();
         let committed = exec.i.committed;
         match result {
@@ -73,7 +84,7 @@ impl Cpu {
                 self.retired += 1;
                 Ok(())
             }
-            Err(exit @ (Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter)) => {
+            Err(exit @ (Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall)) => {
                 self.retired += 1;
                 Err(exit)
             }
@@ -102,18 +113,23 @@ impl Cpu {
 
 impl Insn {
     #[inline(always)]
-    fn new(start: u64) -> Self {
+    fn new(start: u64, long: bool) -> Self {
         Insn {
             start,
             buf: [0; 16],
             have: 0,
             len: 0,
             opsize: Size::D,
-            addrsize: Size::D,
+            addrsize: if long { Size::Q } else { Size::D },
             seg: None,
             rep: 0,
             lock: false,
             prefix66: false,
+            long,
+            rex: 0,
+            op: 0,
+            map0f: false,
+            mem_ss: false,
             modrm: 0,
             ea: 0,
             branch: None,
@@ -126,6 +142,7 @@ impl<M: Memory> Exec<'_, M> {
     /// Decodes and runs the instruction at EIP.
     fn execute(&mut self) -> Result<(), Exit> {
         let op = self.prefixes()?;
+        self.i.op = op;
         if self.i.lock {
             if !self.lockable(op)? {
                 return Err(Exit::InvalidOpcode);
@@ -148,6 +165,23 @@ impl<M: Memory> Exec<'_, M> {
     fn prefixes(&mut self) -> Result<u8, Exit> {
         loop {
             let b = self.byte()?;
+            if self.i.long {
+                if b & 0xF0 == 0x40 {
+                    // REX; the last one counts.
+                    self.i.rex = b;
+                    continue;
+                }
+                if matches!(b, 0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 | 0x66 | 0x67 | 0xF0 | 0xF2 | 0xF3) {
+                    // Only right before the opcode: one followed by
+                    // another prefix is ignored.
+                    self.i.rex = 0;
+                }
+                if b == 0x67 {
+                    // 32-bit addresses here.
+                    self.i.addrsize = Size::D;
+                    continue;
+                }
+            }
             match b {
                 0x26 => self.i.seg = Some(Seg::Es),
                 0x2E => self.i.seg = Some(Seg::Cs),
@@ -162,8 +196,13 @@ impl<M: Memory> Exec<'_, M> {
                 0x67 => self.i.addrsize = Size::W,
                 0xF0 => self.i.lock = true,
                 0xF2 | 0xF3 => self.i.rep = b,
-                // 64-bit mode reads REX (40-4F) here (#1322).
-                _ => return Ok(b),
+                _ => {
+                    // REX.W: 64-bit operands, whatever a 66 said.
+                    if self.i.rex & 8 != 0 {
+                        self.i.opsize = Size::Q;
+                    }
+                    return Ok(b);
+                }
             }
         }
     }
@@ -195,15 +234,29 @@ impl<M: Memory> Exec<'_, M> {
     /// EIP after the bytes decoded so far.
     #[inline(always)]
     pub fn next_ip(&self) -> u64 {
-        (self.i.start + self.i.len as u64) & 0xFFFF_FFFF
+        let ip = self.i.start.wrapping_add(self.i.len as u64);
+        if self.i.long {
+            ip
+        } else {
+            ip & 0xFFFF_FFFF
+        }
     }
 
     /// Goes to `target` (an offset in CS) after this instruction; a
-    /// 16-bit operand size cuts it to 16 bits.
+    /// 16-bit operand size cuts it to 16 bits. In 64-bit mode a
+    /// non-canonical target is `#GP` at the branch (as Intel's CPUs do).
     #[inline(always)]
-    pub fn jump(&mut self, target: u64) {
-        let mask = if self.i.opsize == Size::W { 0xFFFF } else { 0xFFFF_FFFF };
-        self.i.branch = Some(target & mask);
+    pub fn jump(&mut self, target: u64) -> Result<(), Exit> {
+        if self.i.long {
+            if !canonical(target) {
+                return Err(Exit::GeneralProtection);
+            }
+            self.i.branch = Some(target);
+        } else {
+            let mask = if self.i.opsize == Size::W { 0xFFFF } else { 0xFFFF_FFFF };
+            self.i.branch = Some(target & mask);
+        }
+        Ok(())
     }
 
     /// The next instruction byte.
@@ -230,7 +283,15 @@ impl<M: Memory> Exec<'_, M> {
         if self.i.have >= MAX_LENGTH {
             return Err(Exit::GeneralProtection);
         }
-        let at = (self.cpu.base[Seg::Cs as usize] + self.i.start + self.i.have as u64) & 0xFFFF_FFFF;
+        let at = if self.i.long {
+            let at = self.i.start.wrapping_add(self.i.have as u64);
+            if !canonical(at) {
+                return Err(Exit::GeneralProtection);
+            }
+            at
+        } else {
+            (self.cpu.base[Seg::Cs as usize] + self.i.start + self.i.have as u64) & 0xFFFF_FFFF
+        };
         let have = self.i.have as usize;
         let n = self.mem.fetch(at, &mut self.i.buf[have..MAX_LENGTH as usize])?;
         debug_assert!(n > 0);
@@ -284,23 +345,62 @@ impl<M: Memory> Exec<'_, M> {
         Ok(size.sext(value))
     }
 
-    /// The ModRM `reg` field.
+    /// The ModRM `reg` field's three bits: a group's `/n`, a segment
+    /// register, an x87 or MMX register (REX.R does not extend them).
     #[inline(always)]
     pub fn reg_field(&self) -> u8 {
         (self.i.modrm >> 3) & 7
     }
 
-    /// Reads ModRM (and SIB and displacement): the r/m operand.
+    /// The ModRM `reg` field as a general (or XMM) register: 0-15, REX.R
+    /// its fourth bit.
+    #[inline(always)]
+    pub fn reg_r(&self) -> u8 {
+        ((self.i.modrm >> 3) & 7) | (self.i.rex & 4) << 1
+    }
+
+    /// REX.B as a register number's fourth bit (8 or 0).
+    #[inline(always)]
+    pub fn rex_b(&self) -> u8 {
+        (self.i.rex & 1) << 3
+    }
+
+    /// Reads ModRM (and SIB and displacement): the r/m operand. A
+    /// register is 0-15 (REX.B its fourth bit).
     #[inline(always)]
     pub fn modrm(&mut self) -> Result<Loc, Exit> {
         let m = self.byte()?;
         self.i.modrm = m;
         if m >= 0xC0 {
-            return Ok(Loc::Reg(m & 7));
+            return Ok(Loc::Reg((m & 7) | self.rex_b()));
         }
         let (offset, seg) = self.effective(m)?;
         self.i.ea = offset;
-        Ok(Loc::Mem(self.linear(seg, offset)))
+        if self.i.long {
+            // Not checked here: a non-canonical address faults when it
+            // is accessed (`check_at`), after the decoder's `#UD`s, and
+            // not for an operand nothing accesses (prefetch).
+            let seg = self.i.seg.unwrap_or(seg);
+            self.i.mem_ss = seg == Seg::Ss;
+            let base = match seg {
+                Seg::Fs | Seg::Gs => self.cpu.base[seg as usize],
+                _ => 0,
+            };
+            return Ok(Loc::Mem(base.wrapping_add(offset)));
+        }
+        Ok(Loc::Mem(self.linear(seg, offset)?))
+    }
+
+    /// In 64-bit mode, `#GP` (`#SS` for a stack-segment operand) if the
+    /// ModRM operand's linear address `at` is not canonical. Every access
+    /// to an address from [`Exec::modrm`] goes through this (`load`,
+    /// `store`, `get_rmw` do it).
+    #[inline(always)]
+    pub fn check_at(&self, at: u64) -> Result<(), Exit> {
+        if self.i.long && !canonical(at) {
+            return Err(if self.i.mem_ss { Exit::StackFault } else { Exit::GeneralProtection });
+        }
+        Ok(())
     }
 
     /// Reads ModRM and wants memory (`#UD` for a register).
@@ -314,14 +414,37 @@ impl<M: Memory> Exec<'_, M> {
 
     /// The linear address of `offset` in the override segment or `seg`.
     #[inline(always)]
-    pub fn linear(&self, seg: Seg, offset: u64) -> u64 {
-        let seg = self.i.seg.unwrap_or(seg);
-        (self.cpu.base[seg as usize].wrapping_add(offset)) & 0xFFFF_FFFF
+    pub fn linear(&self, seg: Seg, offset: u64) -> Result<u64, Exit> {
+        self.linear_in(self.i.seg.unwrap_or(seg), offset)
+    }
+
+    /// The linear address of `offset` in `seg` (no override). In 64-bit
+    /// mode only FS and GS have a base, and the address must be
+    /// canonical: `#SS` for the stack segment, `#GP` for the others.
+    #[inline(always)]
+    pub fn linear_in(&self, seg: Seg, offset: u64) -> Result<u64, Exit> {
+        if !self.i.long {
+            return Ok((self.cpu.base[seg as usize].wrapping_add(offset)) & 0xFFFF_FFFF);
+        }
+        let at = match seg {
+            Seg::Fs | Seg::Gs => self.cpu.base[seg as usize].wrapping_add(offset),
+            _ => offset,
+        };
+        if canonical(at) {
+            Ok(at)
+        } else if seg == Seg::Ss {
+            Err(Exit::StackFault)
+        } else {
+            Err(Exit::GeneralProtection)
+        }
     }
 
     /// The effective address (offset) of a memory ModRM `m`, and its
     /// default segment (SS when based on ESP/EBP or BP).
     pub fn effective(&mut self, m: u8) -> Result<(u64, Seg), Exit> {
+        if self.i.long {
+            return self.effective64(m);
+        }
         if self.i.addrsize == Size::W {
             return self.effective16(m);
         }
@@ -385,12 +508,13 @@ impl<M: Memory> Exec<'_, M> {
         Ok((ea & 0xFFFF, seg))
     }
 
-    /// A register of `size` by its ModRM number (AH-BH for 4-7 bytes).
+    /// A register of `size` by its number (0-15). Bytes 4-7 are AH-BH
+    /// without a REX prefix, SPL-DIL with one.
     #[inline(always)]
     pub fn reg(&self, r: u8, size: Size) -> u64 {
         let r = r as usize;
         match size {
-            Size::B if r >= 4 => (self.cpu.gpr[r - 4] >> 8) & 0xFF,
+            Size::B if (4..8).contains(&r) && self.i.rex == 0 => (self.cpu.gpr[r - 4] >> 8) & 0xFF,
             _ => self.cpu.gpr[r] & size.mask(),
         }
     }
@@ -399,9 +523,10 @@ impl<M: Memory> Exec<'_, M> {
     #[inline(always)]
     pub fn set_reg(&mut self, r: u8, size: Size, value: u64) {
         let r = r as usize;
+        let high_byte = (4..8).contains(&r) && self.i.rex == 0;
         let g = &mut self.cpu.gpr;
         match size {
-            Size::B if r >= 4 => g[r - 4] = (g[r - 4] & !0xFF00) | (value & 0xFF) << 8,
+            Size::B if high_byte => g[r - 4] = (g[r - 4] & !0xFF00) | (value & 0xFF) << 8,
             Size::B => g[r] = (g[r] & !0xFF) | (value & 0xFF),
             Size::W => g[r] = (g[r] & !0xFFFF) | (value & 0xFFFF),
             Size::D => g[r] = value & 0xFFFF_FFFF,
@@ -411,6 +536,7 @@ impl<M: Memory> Exec<'_, M> {
 
     #[inline(always)]
     pub fn load(&mut self, at: u64, size: Size) -> Result<u64, Exit> {
+        self.check_at(at)?;
         let mut b = [0u8; 8];
         self.mem.read(at, &mut b[..size.bytes()])?;
         Ok(u64::from_le_bytes(b))
@@ -418,6 +544,7 @@ impl<M: Memory> Exec<'_, M> {
 
     #[inline(always)]
     pub fn store(&mut self, at: u64, size: Size, value: u64) -> Result<(), Exit> {
+        self.check_at(at)?;
         self.mem.write(at, &value.to_le_bytes()[..size.bytes()])?;
         Ok(())
     }
@@ -436,6 +563,7 @@ impl<M: Memory> Exec<'_, M> {
         match loc {
             Loc::Reg(r) => Ok(self.reg(r, size)),
             Loc::Mem(at) => {
+                self.check_at(at)?;
                 let mut b = [0u8; 8];
                 self.mem.read_for_write(at, &mut b[..size.bytes()])?;
                 Ok(u64::from_le_bytes(b))
@@ -454,39 +582,54 @@ impl<M: Memory> Exec<'_, M> {
         }
     }
 
+    /// What ESP/RSP and the stack's offsets wrap at.
+    #[inline(always)]
+    pub fn sp_mask(&self) -> u64 {
+        if self.i.long {
+            u64::MAX
+        } else {
+            0xFFFF_FFFF
+        }
+    }
+
+    /// ESP + `delta`, wrapped.
+    #[inline(always)]
+    pub fn sp_plus(&self, delta: u64) -> u64 {
+        self.cpu.gpr[reg::ESP].wrapping_add(delta) & self.sp_mask()
+    }
+
     /// The stack's linear address of ESP + `delta`.
     #[inline(always)]
-    fn stack_at(&self, delta: u64) -> u64 {
-        let sp = self.cpu.gpr[reg::ESP].wrapping_add(delta) & 0xFFFF_FFFF;
-        (self.cpu.base[Seg::Ss as usize] + sp) & 0xFFFF_FFFF
+    fn stack_at(&self, delta: u64) -> Result<u64, Exit> {
+        self.linear_in(Seg::Ss, self.sp_plus(delta))
     }
 
     #[inline(always)]
     pub fn push(&mut self, value: u64, size: Size) -> Result<(), Exit> {
         let delta = (size.bytes() as u64).wrapping_neg();
-        let at = self.stack_at(delta);
+        let at = self.stack_at(delta)?;
         self.store(at, size, value)?;
-        self.cpu.gpr[reg::ESP] = self.cpu.gpr[reg::ESP].wrapping_add(delta) & 0xFFFF_FFFF;
+        self.cpu.gpr[reg::ESP] = self.sp_plus(delta);
         Ok(())
     }
 
     #[inline(always)]
     pub fn pop(&mut self, size: Size) -> Result<u64, Exit> {
-        let at = self.stack_at(0);
+        let at = self.stack_at(0)?;
         let value = self.load(at, size)?;
-        self.cpu.gpr[reg::ESP] = self.cpu.gpr[reg::ESP].wrapping_add(size.bytes() as u64) & 0xFFFF_FFFF;
+        self.cpu.gpr[reg::ESP] = self.sp_plus(size.bytes() as u64);
         Ok(value)
     }
 
     /// Reads `buf.len()` bytes at ESP + `delta` (`popa`, `ret`).
     pub fn stack_read(&mut self, delta: u64, buf: &mut [u8]) -> Result<(), Exit> {
-        let at = self.stack_at(delta);
+        let at = self.stack_at(delta)?;
         self.mem.read(at, buf).map_err(Exit::from)
     }
 
     /// Writes bytes at ESP + `delta` (`pusha`).
     pub fn stack_write(&mut self, delta: u64, data: &[u8]) -> Result<(), Exit> {
-        let at = self.stack_at(delta);
+        let at = self.stack_at(delta)?;
         self.mem.write(at, data).map_err(Exit::from)
     }
 

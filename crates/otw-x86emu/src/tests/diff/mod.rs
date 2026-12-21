@@ -37,6 +37,8 @@ use crate::{flags::*, Access, Cpu, Exit, Seg};
 
 mod forms;
 mod forms_more;
+mod long64;
+mod long64_forms;
 
 pub(crate) use forms::Form;
 

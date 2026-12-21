@@ -8,7 +8,7 @@ use super::forms::{arithmetic, f, fs, multiply_divide, shifts, Form, Imm, M, BRA
 use super::{check_forms, check_sequences};
 use crate::flags::*;
 
-fn bits() -> Vec<Form> {
+pub(crate) fn bits() -> Vec<Form> {
     let bt = OF | SF | AF | PF;
     let mut v = std::vec![
         f("bt Ev,Gv", &[0x0F, 0xA3], M::Any, Imm::None, bt, 0),
@@ -31,7 +31,7 @@ fn bits() -> Vec<Form> {
     v
 }
 
-fn moves() -> Vec<Form> {
+pub(crate) fn moves() -> Vec<Form> {
     std::vec![
         f("mov Eb,Gb", &[0x88], M::Any, Imm::None, 0, 0),
         f("mov Ev,Gv", &[0x89], M::Any, Imm::None, 0, 0),
@@ -61,7 +61,7 @@ fn moves() -> Vec<Form> {
     ]
 }
 
-fn stack() -> Vec<Form> {
+pub(crate) fn stack() -> Vec<Form> {
     std::vec![
         fs("push r", &[0x50], 8, M::None, Imm::None, 0, 0),
         fs("pop r", &[0x58], 8, M::None, Imm::None, 0, 0),
@@ -84,7 +84,7 @@ fn stack() -> Vec<Form> {
     ]
 }
 
-fn branches() -> Vec<Form> {
+pub(crate) fn branches() -> Vec<Form> {
     std::vec![
         fs("jcc rel8", &[0x70], 16, M::None, Imm::B, 0, BRANCH),
         fs("jcc rel", &[0x0F, 0x80], 16, M::None, Imm::Z, 0, BRANCH),
@@ -99,7 +99,7 @@ fn branches() -> Vec<Form> {
     ]
 }
 
-fn strings() -> Vec<Form> {
+pub(crate) fn strings() -> Vec<Form> {
     let mut v = Vec::new();
     for (op, name) in [(0xA4, "movs"), (0xA6, "cmps"), (0xAA, "stos"), (0xAC, "lods"), (0xAE, "scas")] {
         v.push(f(&format!("{name}b"), &[op], M::None, Imm::None, 0, STRING));
@@ -108,7 +108,7 @@ fn strings() -> Vec<Form> {
     v
 }
 
-fn exits() -> Vec<Form> {
+pub(crate) fn exits() -> Vec<Form> {
     std::vec![
         f("int3", &[0xCC], M::None, Imm::None, 0, TRAP),
         f("int n", &[0xCD], M::None, Imm::B, 0, TRAP),

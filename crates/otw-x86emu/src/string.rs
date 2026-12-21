@@ -44,10 +44,10 @@ impl<M: Memory> Exec<'_, M> {
 
     /// The linear address of ESI (in DS or the override) or EDI (in ES).
     #[inline(always)]
-    fn string_at(&self, r: usize) -> u64 {
+    fn string_at(&self, r: usize) -> Result<u64, Exit> {
         let offset = self.cpu.gpr[r] & self.i.addrsize.mask();
         let seg = if r == reg::EDI { Seg::Es } else { self.i.seg.unwrap_or(Seg::Ds) };
-        (self.cpu.base[seg as usize] + offset) & 0xFFFF_FFFF
+        self.linear_in(seg, offset)
     }
 
     /// Moves ESI or EDI by the operand size, back when DF is set.
@@ -63,30 +63,30 @@ impl<M: Memory> Exec<'_, M> {
     fn string_once(&mut self, kind: u8, size: Size) -> Result<(), Exit> {
         match kind {
             0xA4 => {
-                let v = self.load(self.string_at(reg::ESI), size)?;
-                self.store(self.string_at(reg::EDI), size, v)?;
+                let v = self.load(self.string_at(reg::ESI)?, size)?;
+                self.store(self.string_at(reg::EDI)?, size, v)?;
                 self.string_advance(reg::ESI, size);
                 self.string_advance(reg::EDI, size);
             }
             0xA6 => {
-                let a = self.load(self.string_at(reg::ESI), size)?;
-                let b = self.load(self.string_at(reg::EDI), size)?;
+                let a = self.load(self.string_at(reg::ESI)?, size)?;
+                let b = self.load(self.string_at(reg::EDI)?, size)?;
                 let (_, f) = alu::sub(a, b, 0, size);
                 self.set_arith(f);
                 self.string_advance(reg::ESI, size);
                 self.string_advance(reg::EDI, size);
             }
             0xAA => {
-                self.store(self.string_at(reg::EDI), size, self.reg(0, size))?;
+                self.store(self.string_at(reg::EDI)?, size, self.reg(0, size))?;
                 self.string_advance(reg::EDI, size);
             }
             0xAC => {
-                let v = self.load(self.string_at(reg::ESI), size)?;
+                let v = self.load(self.string_at(reg::ESI)?, size)?;
                 self.set_reg(0, size, v);
                 self.string_advance(reg::ESI, size);
             }
             _ => {
-                let b = self.load(self.string_at(reg::EDI), size)?;
+                let b = self.load(self.string_at(reg::EDI)?, size)?;
                 let (_, f) = alu::sub(self.reg(0, size), b, 0, size);
                 self.set_arith(f);
                 self.string_advance(reg::EDI, size);

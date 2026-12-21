@@ -8,10 +8,17 @@ use crate::state::{flags::*, reg, Exit, Seg, Size};
 impl<M: Memory> Exec<'_, M> {
     pub(crate) fn op0f(&mut self) -> Result<(), Exit> {
         let op = self.byte()?;
+        self.i.op = op;
+        self.i.map0f = true;
         let opsize = self.i.opsize;
         match op {
+            // swapgs: privileged.
+            0x01 if self.i.long && self.peek(0)? == 0xF8 => Err(Exit::GeneralProtection),
             // sldt, str, ..., sgdt, sidt, smsw, xgetbv, rdtscp, ...
             0x00 | 0x01 | 0x02 | 0x03 => Err(Exit::Unsupported),
+            0x05 if self.i.long => self.syscall(),
+            // sysret: privileged in 64-bit mode.
+            0x07 if self.i.long => Err(Exit::GeneralProtection),
             // syscall and sysret are #UD in 32-bit mode (Intel).
             0x05 | 0x07 => Err(Exit::InvalidOpcode),
             // clts, invd, wbinvd, mov to/from CR/DR, wrmsr, rdmsr, rdpmc,
@@ -48,14 +55,19 @@ impl<M: Memory> Exec<'_, M> {
                 // The source is read whether or not it moves.
                 let v = self.get(loc, opsize)?;
                 if self.cpu.condition(op & 15) {
-                    self.set_reg(self.reg_field(), opsize, v);
+                    self.set_reg(self.reg_r(), opsize, v);
+                } else if self.i.long && opsize == Size::D {
+                    // A 32-bit destination is written (zero-extended)
+                    // even when nothing moves.
+                    let r = self.reg_r();
+                    self.set_reg(r, Size::D, self.reg(r, Size::D));
                 }
                 Ok(())
             }
             0x80..=0x8F => {
-                let rel = self.rel(opsize)?;
+                let rel = self.rel(self.rel_size())?;
                 if self.cpu.condition(op & 15) {
-                    self.jump(self.next_ip().wrapping_add(rel));
+                    self.jump(self.next_ip().wrapping_add(rel))?;
                 }
                 Ok(())
             }
@@ -66,11 +78,11 @@ impl<M: Memory> Exec<'_, M> {
             }
             0xA0 | 0xA8 => {
                 let seg = if op == 0xA0 { Seg::Fs } else { Seg::Gs };
-                self.push(self.cpu.selector[seg as usize] as u64, opsize)
+                self.push(self.cpu.selector[seg as usize] as u64, self.stack_size())
             }
             0xA1 | 0xA9 => {
                 let seg = if op == 0xA1 { Seg::Fs } else { Seg::Gs };
-                let v = self.pop(opsize)?;
+                let v = self.pop(self.stack_size())?;
                 self.cpu.selector[seg as usize] = v as u16;
                 Ok(())
             }
@@ -86,7 +98,7 @@ impl<M: Memory> Exec<'_, M> {
             }
             0xA3 | 0xAB | 0xB3 | 0xBB => {
                 let loc = self.modrm()?;
-                let offset = self.reg(self.reg_field(), opsize);
+                let offset = self.reg(self.reg_r(), opsize);
                 self.bit_op(op, loc, offset, true)
             }
             0xBA => {
@@ -105,7 +117,7 @@ impl<M: Memory> Exec<'_, M> {
                 let loc = self.modrm()?;
                 let count = if op & 1 == 0 { self.imm8()? } else { self.reg(reg::ECX as u8, Size::B) } as u32;
                 let n = count & if opsize == Size::Q { 63 } else { 31 };
-                let src = self.reg(self.reg_field(), opsize);
+                let src = self.reg(self.reg_r(), opsize);
                 let dest = self.get_rmw(loc, opsize)?;
                 if n == 0 {
                     // Written back as it was (as QEMU does).
@@ -120,14 +132,14 @@ impl<M: Memory> Exec<'_, M> {
             0xAF => {
                 let loc = self.modrm()?;
                 let b = self.get(loc, opsize)?;
-                let a = self.reg(self.reg_field(), opsize);
+                let a = self.reg(self.reg_r(), opsize);
                 self.imul_into(a, b, opsize);
                 Ok(())
             }
             0xB0 | 0xB1 => {
                 let size = if op & 1 == 0 { Size::B } else { opsize };
                 let loc = self.modrm()?;
-                let src = self.reg(self.reg_field(), size);
+                let src = self.reg(self.reg_r(), size);
                 let dest = self.get_rmw(loc, size)?;
                 let acc = self.reg(0, size);
                 let (_, f) = alu::sub(acc, dest, 0, size);
@@ -151,7 +163,7 @@ impl<M: Memory> Exec<'_, M> {
                 let loc = self.modrm()?;
                 let v = self.get(loc, from)?;
                 let v = if op >= 0xBE { from.sext(v) } else { v };
-                self.set_reg(self.reg_field(), opsize, v);
+                self.set_reg(self.reg_r(), opsize, v);
                 Ok(())
             }
             0xB8 => {
@@ -160,7 +172,7 @@ impl<M: Memory> Exec<'_, M> {
                 }
                 let loc = self.modrm()?;
                 let v = self.get(loc, opsize)?;
-                self.set_reg(self.reg_field(), opsize, v.count_ones() as u64);
+                self.set_reg(self.reg_r(), opsize, v.count_ones() as u64);
                 self.set_arith(if v == 0 { ZF } else { 0 });
                 Ok(())
             }
@@ -170,11 +182,16 @@ impl<M: Memory> Exec<'_, M> {
                 let v = self.get(loc, opsize)?;
                 if v == 0 {
                     // The destination is left as it was; CF, OF, SF, AF,
-                    // PF (undefined) too.
+                    // PF (undefined) too. (A 32-bit one in 64-bit mode:
+                    // zero-extended, as QEMU does; undefined.)
+                    if self.i.long && opsize == Size::D {
+                        let r = self.reg_r();
+                        self.set_reg(r, Size::D, self.reg(r, Size::D));
+                    }
                     self.set_flags(ZF, ZF);
                 } else {
                     let index = if op == 0xBC { v.trailing_zeros() } else { 63 - v.leading_zeros() };
-                    self.set_reg(self.reg_field(), opsize, index as u64);
+                    self.set_reg(self.reg_r(), opsize, index as u64);
                     self.set_flags(ZF, 0);
                 }
                 Ok(())
@@ -182,7 +199,7 @@ impl<M: Memory> Exec<'_, M> {
             0xC0 | 0xC1 => {
                 let size = if op & 1 == 0 { Size::B } else { opsize };
                 let loc = self.modrm()?;
-                let r = self.reg_field();
+                let r = self.reg_r();
                 let src = self.reg(r, size);
                 let dest = self.get_rmw(loc, size)?;
                 let (sum, f) = alu::add(dest, src, 0, size);
@@ -195,16 +212,21 @@ impl<M: Memory> Exec<'_, M> {
             0xC7 => {
                 let loc = self.modrm()?;
                 match (self.reg_field(), loc) {
+                    (1, Loc::Mem(at)) if opsize == Size::Q => self.cmpxchg16b(at),
                     (1, Loc::Mem(at)) => self.cmpxchg8b(at),
                     // rdrand, rdseed: not reported.
                     _ => Err(Exit::InvalidOpcode),
                 }
             }
             0xC8..=0xCF => {
-                let r = op & 7;
+                let r = op & 7 | self.rex_b();
                 // With a 16-bit operand the result is undefined: zero, as
                 // CPUs give.
-                let v = if opsize == Size::W { 0 } else { (self.reg(r, Size::D) as u32).swap_bytes() as u64 };
+                let v = match opsize {
+                    Size::W => 0,
+                    Size::Q => self.reg(r, Size::Q).swap_bytes(),
+                    _ => (self.reg(r, Size::D) as u32).swap_bytes() as u64,
+                };
                 self.set_reg(r, opsize, v);
                 Ok(())
             }
@@ -230,7 +252,10 @@ impl<M: Memory> Exec<'_, M> {
                 let ea = self.i.ea;
                 let moved = ea.wrapping_add(step as u64) & self.i.addrsize.mask();
                 let base = at.wrapping_sub(ea);
-                (Loc::Mem(base.wrapping_add(moved) & 0xFFFF_FFFF), signed.rem_euclid(bits as i64) as u64)
+                let at = base.wrapping_add(moved);
+                // (In 64-bit mode the access checks it is canonical.)
+                let at = if self.i.long { at } else { at & 0xFFFF_FFFF };
+                (Loc::Mem(at), signed.rem_euclid(bits as i64) as u64)
             }
             _ => (loc, offset % bits),
         };
@@ -250,6 +275,7 @@ impl<M: Memory> Exec<'_, M> {
     }
 
     fn cmpxchg8b(&mut self, at: u64) -> Result<(), Exit> {
+        self.check_at(at)?;
         let mut b = [0u8; 8];
         self.mem.read_for_write(at, &mut b)?;
         let dest = u64::from_le_bytes(b);

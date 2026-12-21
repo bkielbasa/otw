@@ -2,7 +2,7 @@
 name = "otw-x86emu"
 version = "0.1.0"
 edition = "2021"
-description = "OTW: an x86 interpreter (32-bit user mode: decoder, integer instructions, EFLAGS, FS/GS bases), so that the aarch64 kernel can run x86 Windows programs"
+description = "OTW: an x86 interpreter (32- and 64-bit user mode: decoder, integer instructions, EFLAGS, FS/GS bases), so that the aarch64 kernel can run x86 Windows programs"
 license = "GPL-2.0-only"
 publish = false
 
