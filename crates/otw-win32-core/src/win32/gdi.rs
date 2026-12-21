@@ -143,6 +143,15 @@ pub struct LogFont {
     pub face: Vec<u8>,
 }
 
+/// Windows' raster fonts by name: the ones whose size at lfHeight 0 is
+/// the one their cell of 16 selects (hfont1181.c: 16 high, Fixedsys 15).
+/// Not the vector fonts (Modern, Roman, Script) nor MS Shell Dlg, which
+/// are the 16 pixel em there as the TrueType fonts are.
+pub const RASTER_FACES: [&str; 9] = ["System", "Fixedsys", "Terminal", "MS Sans Serif", "MS Serif", "Small Fonts", "Courier", "Helv", "Tms Rmn"];
+
+/// The cell a raster font with no height asks for.
+pub const DEFAULT_RASTER_CELL: i32 = 16;
+
 impl LogFont {
     fn named(face: &[u8], height: i32, weight: i32) -> Self {
         Self {
@@ -162,12 +171,30 @@ impl LogFont {
 
     /// Cell height in pixels, following the Win32 sign convention: negative
     /// heights are character heights (excluding internal leading).
+    ///
+    /// No height (0) is what Windows gives it (measured:
+    /// scripts/windows-oracle/hfont1181.c, #1181, #1227): a raster font
+    /// (`RASTER_FACES`) is the size its cell of 16 selects, any other name,
+    /// no name and a name no font has (Arial on Windows) the 16 pixel em
+    /// lfHeight -16 selects (`ttfont::DEFAULT_EM`).
     pub fn cell_height(&self) -> i32 {
         match self.height {
-            0 => 13,
-            h if h < 0 => ((-h) as f32 * 1.2).round() as i32,
+            0 if self.raster() => DEFAULT_RASTER_CELL,
+            0 => Self::em_cell(crate::win32::ttfont::DEFAULT_EM),
+            h if h < 0 => Self::em_cell(-h),
             h => h,
         }
+    }
+
+    /// The cell of an em `em` pixels high in OTW's bitmap faces.
+    fn em_cell(em: i32) -> i32 {
+        (em as f32 * 1.2).round() as i32
+    }
+
+    /// Whether the font's name is one of Windows' raster fonts.
+    pub fn raster(&self) -> bool {
+        let name = crate::win32::unicode::ansi_to_string(&self.face);
+        RASTER_FACES.iter().any(|r| r.eq_ignore_ascii_case(name.trim()))
     }
 
     /// The bitmap face GDI draws this font with: the System font's own

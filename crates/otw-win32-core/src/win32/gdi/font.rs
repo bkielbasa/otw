@@ -158,7 +158,7 @@ pub(super) fn logfont_bytes(font: &LogFont) -> Vec<u8> {
     bytes
 }
 
-pub(super) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
+pub(crate) fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
     let face = font.face();
     let descent = face.height - face.ascent;
     let internal = (face.height - (font.cell_height() as f32 / 1.2) as i32).max(0);

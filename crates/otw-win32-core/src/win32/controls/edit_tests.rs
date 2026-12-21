@@ -629,6 +629,28 @@ fn a_bitmap_face_edit_draws_what_its_code_page_lacks_in_truetype() {
     assert_ne!(ogonek, question, "the a with ogonek is not drawn as '?'");
 }
 
+/// #1227: an edit in a raster font with no height has the 16 pixel face's
+/// lines (the cell of 16 Windows gives it), and measures what the face
+/// lacks in the TrueType font GDI draws it with (`mixed::fallback_logfont`,
+/// that cell), not at another size.
+#[test]
+fn a_raster_font_without_a_height_measures_what_it_lacks_at_the_cell_it_draws() {
+    let ctx = ApiContext::default();
+    let lf = gdi::LogFont { height: 0, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: b"MS Sans Serif".to_vec() };
+    let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(lf.clone()));
+    let font = EditFont::of(&ctx.shared.borrow(), handle);
+    assert!(!font.truetype);
+    assert_eq!((font.height, font.face.height), (16, 16));
+    let Some(stand_in) = font.font.clone() else {
+        eprintln!("skipping: no TrueType font in the fonts folder");
+        return;
+    };
+    let drawn = crate::win32::ttfont::Font::realize(&ctx.shared.borrow().ttfont, &crate::win32::gdi::mixed::fallback_logfont(font.face, &lf)).unwrap();
+    assert_eq!((stand_in.ppem, stand_in.text_metrics().height), (drawn.ppem, drawn.text_metrics().height));
+    assert_eq!(stand_in.text_metrics().height, 16, "the face's cell, not the 16 pixel em's");
+    assert_eq!(font.unit_advance(&[0x0105], 0), drawn.char_advance(0x0105));
+}
+
 /// #811: an edit in a bitmap face on a mirrored DC (a mirrored
 /// window's) draws its line where ExtTextOut draws it: the
 /// unmirrored picture moved to the mirrored place, its selected "a"

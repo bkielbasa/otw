@@ -141,18 +141,64 @@ fn windows_gives_a_truetype_font_without_a_height_the_16_pixel_em() {
     assert_eq!((&segoe.at(0)[..4], &segoe.at(16)[..4]), (&[21, 17, 4, 5][..], &[15, 12, 3, 3][..]));
 }
 
+/// OTW's TEXTMETRIC (height, ascent, descent, internal leading) of a font
+/// drawn with its bitmap faces, as GetTextMetrics answers it.
+fn bitmap_cell(face: &str, height: i32, weight: i32) -> [i32; 4] {
+    let bytes = crate::win32::gdi::textmetric_bytes(&LogFont { charset: 0, ..logfont(face, height, 0, weight) });
+    let v = |i: usize| i32::from_le_bytes([bytes[4 * i], bytes[4 * i + 1], bytes[4 * i + 2], bytes[4 * i + 3]]);
+    [v(0), v(1), v(2), v(3)]
+}
+
 /// A raster font without a height is the size its cell of 16 selects (the
 /// System font's one size, Fixedsys' 15), which is not its em of 16 where
-/// it has a larger size too. (OTW's bitmap faces: `gdi::Font::cell_height`.)
+/// it has a larger size too. OTW's bitmap faces (`gdi::LogFont::cell_height`)
+/// give 0 what they give 16, as Windows does: the 16 pixel face, Windows'
+/// whole cell where Windows' face is that shape (MS Sans Serif, MS Serif,
+/// System, Helv, Tms Rmn). (OTW has no 15 pixel face: its Fixedsys of 15,
+/// the stock font, is 16 high, and so is its Fixedsys of 0.)
 #[test]
-fn windows_gives_a_raster_font_without_a_height_its_cell_of_16() {
+fn a_raster_font_without_a_height_is_its_cell_of_16_as_on_windows() {
     let faces = measured();
+    let mut exact = 0;
     for face in faces.iter().filter(|f| f.raster()) {
-        assert_eq!(face.at(0), face.at(16), "{}", face.face);
-        assert_eq!(face.at(0)[0], if face.face == "Fixedsys" { 15 } else { 16 }, "{}", face.face);
+        assert_eq!(face.at(0), face.at(16), "Windows: {}", face.face);
+        assert_eq!(face.at(0)[0], if face.face == "Fixedsys" { 15 } else { 16 }, "Windows: {}", face.face);
+        let ours = bitmap_cell(&face.face, 0, face.weight);
+        assert_eq!(ours, bitmap_cell(&face.face, 16, face.weight), "{}", face.face);
+        assert_eq!(ours[0], 16, "{}", face.face);
+        if face.face == "Fixedsys" {
+            // (Its internal leading, the cell asked for less the face's
+            // em, is 4 there and Windows' 3 here.)
+            assert_eq!((&ours[..3], ours[3]), (&bitmap_cell("Fixedsys", 15, 400)[..3], face.at(0)[3]), "OTW's Fixedsys of 15 is that face too");
+        }
+        if matches!(face.face.as_str(), "MS Sans Serif" | "MS Serif" | "System" | "Helv" | "Tms Rmn") {
+            assert_eq!(ours[..], face.at(0)[..4], "{} {}", face.face, face.weight);
+            exact += 1;
+        }
     }
+    assert_eq!(exact, 6);
     let sans = faces.iter().find(|f| f.face == "MS Sans Serif").unwrap();
     assert_eq!((sans.at(0)[0], sans.at(-16)[0]), (16, 20));
+    let lf = logfont("MS Sans Serif", 0, 0, 400);
+    assert_eq!((lf.raster(), lf.cell_height()), (true, 16));
+}
+
+/// No name, a name no font has, the vector fonts and MS Shell Dlg are the
+/// 16 pixel em without a height on Windows (Arial for the first two): what
+/// lfHeight -16 gives. OTW draws those with its bitmap faces, and gives 0
+/// what it gives -16 (its cell of that em, 19), not a cell of 13.
+#[test]
+fn a_font_without_a_height_that_is_no_raster_font_is_the_16_pixel_em() {
+    let faces = measured();
+    for face in faces.iter().filter(|f| ["", "No Such Font 1181", "Modern", "Roman", "Script", "MS Shell Dlg"].contains(&f.face.as_str())) {
+        assert_eq!(face.at(0), face.at(-16), "Windows: {}", face.face);
+        let lf = logfont(&face.face, 0, 0, face.weight);
+        assert!(!lf.raster(), "{}", face.face);
+        assert_eq!(lf.cell_height(), logfont(&face.face, -16, 0, face.weight).cell_height(), "{}", face.face);
+        assert_eq!(bitmap_cell(&face.face, 0, face.weight), bitmap_cell(&face.face, -16, face.weight), "{}", face.face);
+        assert!(face.at(0)[0] > 16, "Windows: {} is higher than a raster font's 16", face.face);
+    }
+    assert_eq!(logfont("", 0, 0, 400).cell_height(), 19);
 }
 
 /// OTW's fonts by their own names: no height is the font lfHeight -16

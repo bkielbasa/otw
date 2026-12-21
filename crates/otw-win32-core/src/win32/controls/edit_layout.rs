@@ -110,12 +110,13 @@ impl EditFont {
         };
         let letters: i32 = (b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advances[b as usize]).sum();
         // A bitmap face draws the code page only: the characters it lacks
-        // (Polish typed into Windows 95 Notepad, #696) come from the
-        // TrueType font GDI realizes for its LOGFONT (by pitch: Arial,
-        // Courier New), as a font linked to it.
+        // (Polish typed into Windows 95 Notepad, #696) come from a
+        // TrueType font linked to it, measured in the very font GDI draws
+        // them with (`mixed::fallback_logfont`: the face's cell), so a
+        // font with no height measures them at the cell it draws (#1227).
         let is_truetype = truetype.is_some();
         let bearings = truetype.as_ref().map_or((0, 0), |font| font.min_side_bearings());
-        let font = truetype.or_else(|| crate::win32::ttfont::Font::realize(&shared.ttfont, &shared.gdi.font(handle)));
+        let font = truetype.or_else(|| crate::win32::ttfont::Font::realize(&shared.ttfont, &crate::win32::gdi::mixed::fallback_logfont(face, &shared.gdi.font(handle))));
         Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, bearings, face, font }
     }
 
