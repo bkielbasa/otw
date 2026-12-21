@@ -1,0 +1,420 @@
+lv1066: comctl32 version 6
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vsmall X16 I1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 58 21 icon 2 2 21 21 label 21 2 58 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 58 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/4 58:-1/1
+  ink:
+  I1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 58 21 icon 2 2 21 21 label 21 2 58 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 2 2 58 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/4 58:-1/1
+  ink: 2-17
+lv1125: Vsmall X16 I2 I0
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 58 21 icon 2 2 21 21 label 21 2 58 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 58 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/4 58:-1/1
+  ink:
+  I2: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 58 21 icon 2 2 21 21 label 21 2 58 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 2 state list given given 16 x 16 of 3
+  select 2 2 58 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/4 58:-1/1
+  ink: 2-17
+  I0: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 58 21 icon 2 2 21 21 label 21 2 58 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 58 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/4 58:-1/1
+  ink:
+lv1125: Vsmall S16 X16 I1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  X16 answers none
+  X16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 21-36
+  I1: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 2-17 21-36
+lv1125: Vsmall S16 X32 I1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  X32 answers none
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 90 35 icon 2 2 53 35 label 53 2 90 35 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..995 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  select 2 2 90 35
+  hits at y 18: -18:-1/1 2:0/8 37:0/2 53:0/4 90:-1/1
+  ink: 37-52
+  I1: small large 43 x 43 small 112 x 33 font 15 at 0,594 0,627 0,660 0,693 0,726 bounds 2 2 90 35 icon 2 2 53 35 label 53 2 90 35 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..995 line 21 boxes 0 state image 1 state list given given 32 x 32 of 3
+  select 2 2 90 35
+  hits at y 18: -18:-1/1 2:0/8 37:0/2 53:0/4 90:-1/1
+  ink: 2-33 37-52
+lv1125: Vsmall S16 X16 I1 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  X16 answers none
+  X16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 21-36
+  I1: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 2-17 21-36
+  Vlist: list large 59 x 59 small 86 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 86 17 icon 19 0 35 17 label 35 0 86 17 ave 6 zero 6 letters 7 max 31 column 86 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 19 0 86 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/2 32:0/4 69:0/1 86:5/8
+  ink: 0-15 19-34
+  Vsmall: small large 59 x 59 small 131 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 0 0 72 19 icon 0 0 35 19 label 35 0 72 19 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 29 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 0 2 72 21
+  hits at y 11: -20:-1/1 0:0/8 19:0/2 35:0/4 72:-1/1
+  ink: 0-15 19-34
+lv1125: Vsmall E S16 X16 I1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  E: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 43 20 icon 2 2 6 20 label 6 2 43 20 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 43 20
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 20 font 15 at 0,580 0,600 0,620 0,640 0,660 bounds 2 2 59 21 icon 2 2 22 21 label 22 2 59 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..604 line 21 boxes 0 state image 0 state list none
+  select 2 2 59 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 6-21
+  X16 answers none
+  X16: small large 43 x 43 small 112 x 20 font 15 at 0,0 0,20 0,40 0,60 0,80 bounds 2 -487 78 -468 icon 2 -487 41 -468 label 41 -487 78 -468 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..604 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 78 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 25-40
+  I1: small large 43 x 43 small 112 x 20 font 15 at 0,0 0,20 0,40 0,60 0,80 bounds 2 2 78 21 icon 2 2 41 21 label 41 2 78 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..604 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 2 2 78 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 6-21 25-40
+lv1125: Vsmall C1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  C1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/4 55:-1/1
+  ink: 3-13
+lv1125: Vsmall S16 C1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  C1: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 71 21 icon 2 2 34 21 label 34 2 71 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 71 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/2 34:0/4 71:-1/1
+  ink: 3-13 18-33
+lv1125: Vsmall S16 C1 I2
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  C1: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 71 21 icon 2 2 34 21 label 34 2 71 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 71 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/2 34:0/4 71:-1/1
+  ink: 3-13 18-33
+  I2: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 71 21 icon 2 2 34 21 label 34 2 71 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 2 state list another of 13 x 13 of 2
+  select 2 2 71 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/2 34:0/4 71:-1/1
+  ink: 3-13 18-33
+lv1125: Vsmall C1 I0
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  C1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/4 55:-1/1
+  ink: 3-13
+  I0: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 0 state list another of 13 x 13 of 2
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/4 55:-1/1
+  ink:
+lv1125: Vsmall C1 X0
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  C1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/4 55:-1/1
+  ink: 3-13
+  X0 answers another list
+  X0: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+lv1125: Vsmall S16 X16 I1 X0
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  S16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+  X16 answers none
+  X16: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 21-36
+  I1: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 74 21 icon 2 2 37 21 label 37 2 74 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 2 2 74 21
+  hits at y 11: -18:-1/1 2:0/8 21:0/2 37:0/4 74:-1/1
+  ink: 2-17 21-36
+  X0 answers the list given before
+  X0: small large 43 x 43 small 112 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 1 state list none given 16 x 16 of 3
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/2 18:0/4 55:-1/1
+  ink: 2-17
+lv1125: Vsmall L32 C1
+  Vsmall: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  L32: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 39 21 icon 2 2 2 21 label 2 2 39 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 0 state image 0 state list none
+  select 2 2 39 21
+  hits at y 11: -18:-1/1 2:0/4 39:-1/1
+  ink:
+  C1: small large 43 x 43 small 96 x 19 font 15 at 0,0 0,19 0,38 0,57 0,76 bounds 2 2 55 21 icon 2 2 18 21 label 18 2 55 21 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..575 line 21 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 2 2 55 21
+  hits at y 11: -18:-1/1 2:0/8 18:0/4 55:-1/1
+  ink: 3-13
+lv1125: Vlist X16
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  X16 answers none
+  X16: list large 43 x 43 small 96 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 96 17 icon 19 0 19 17 label 19 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 19 0 96 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/4 53:0/1 96:5/8
+  ink:
+lv1125: Vlist X16 I1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  X16 answers none
+  X16: list large 43 x 43 small 96 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 96 17 icon 19 0 19 17 label 19 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 19 0 96 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/4 53:0/1 96:5/8
+  ink:
+  I1: list large 43 x 43 small 96 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 96 17 icon 19 0 19 17 label 19 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 19 0 96 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/4 53:0/1 96:5/8
+  ink: 0-15
+lv1125: Vlist S16 X16 I1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list none
+  select 0 0 112 17
+  hits at y 8: -20:-1/1 0:0/2 16:0/4 53:0/1 112:5/2
+  ink: 0-15
+  X16 answers none
+  X16: list large 43 x 43 small 112 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 112 17 icon 19 0 35 17 label 35 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 19 0 112 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/2 32:0/4 69:0/1 112:5/8
+  ink: 19-34
+  I1: list large 43 x 43 small 112 x 17 font 15 at 19,0 19,17 19,34 19,51 19,68 bounds 0 0 112 17 icon 19 0 35 17 label 35 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 19 0 112 17
+  hits at y 8: -20:-1/1 0:0/8 16:0/2 32:0/4 69:0/1 112:5/8
+  ink: 0-15 19-34
+lv1125: Vlist S16 X32 I1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list none
+  select 0 0 112 17
+  hits at y 8: -20:-1/1 0:0/2 16:0/4 53:0/1 112:5/2
+  ink: 0-15
+  X32 answers none
+  X32: list large 43 x 43 small 112 x 33 font 15 at 35,0 35,33 35,66 147,0 147,33 bounds 0 0 112 33 icon 35 0 51 33 label 51 0 112 33 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list given given 32 x 32 of 3
+  select 35 0 112 33
+  hits at y 16: -20:-1/1 0:0/8 32:0/2 48:0/4 85:0/1 112:3/8
+  ink: 35-50
+  I1: list large 43 x 43 small 112 x 33 font 15 at 35,0 35,33 35,66 147,0 147,33 bounds 0 0 112 33 icon 35 0 51 33 label 51 0 112 33 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 1 state list given given 32 x 32 of 3
+  select 35 0 112 33
+  hits at y 16: -20:-1/1 0:0/8 32:0/2 48:0/4 85:0/1 112:3/8
+  ink: 0-31 35-50
+lv1125: Vlist C1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  C1: list large 43 x 43 small 96 x 16 font 15 at 16,0 16,16 16,32 16,48 16,64 bounds 0 0 96 16 icon 16 0 16 16 label 16 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 16 0 96 16
+  hits at y 8: -20:-1/1 0:0/8 13:0/4 50:0/1 96:6/8
+  ink: 1-11
+lv1125: Vlist S16 C1
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list none
+  select 0 0 112 17
+  hits at y 8: -20:-1/1 0:0/2 16:0/4 53:0/1 112:5/2
+  ink: 0-15
+  C1: list large 43 x 43 small 112 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 112 17 icon 16 0 32 17 label 32 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 16 0 112 17
+  hits at y 8: -20:-1/1 0:0/8 13:0/2 29:0/4 66:0/1 112:5/8
+  ink: 1-11 16-31
+lv1125: Vlist S16 C1 I0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  select 0 0 96 16
+  hits at y 8: -20:-1/1 0:0/4 37:0/1 96:6/4
+  ink:
+  S16: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 0 state list none
+  select 0 0 112 17
+  hits at y 8: -20:-1/1 0:0/2 16:0/4 53:0/1 112:5/2
+  ink: 0-15
+  C1: list large 43 x 43 small 112 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 112 17 icon 16 0 32 17 label 32 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 16 0 112 17
+  hits at y 8: -20:-1/1 0:0/8 13:0/2 29:0/4 66:0/1 112:5/8
+  ink: 1-11 16-31
+  I0: list large 43 x 43 small 112 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 112 17 icon 16 0 32 17 label 32 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 1 state image 0 state list another of 13 x 13 of 2
+  select 16 0 112 17
+  hits at y 8: -20:-1/1 0:0/8 13:0/2 29:0/4 66:0/1 112:5/8
+  ink: 16-31
+lv1125: Vreport X16
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  X16 answers none
+  X16: report large 43 x 43 small 96 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 0 43 icon 23 24 23 43 label 23 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 23 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport X16 I1
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  X16 answers none
+  X16: report large 43 x 43 small 96 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 0 43 icon 23 24 23 43 label 23 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 23 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+  I1: report large 43 x 43 small 96 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 0 43 icon 23 24 23 43 label 23 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport S16 X16 I1
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 20 43 label 20 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1 4:0/2
+  ink:
+  X16 answers none
+  X16: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 0 43 icon 23 24 39 43 label 39 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 23 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+  I1: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 0 43 icon 23 24 39 43 label 39 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport C1
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  C1: report large 43 x 43 small 96 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 20 43 label 20 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport S16 C1
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 20 43 label 20 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1 4:0/2
+  ink:
+  C1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 36 43 label 36 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport S16 C1 I2
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 20 43 label 20 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1 4:0/2
+  ink:
+  C1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 36 43 label 36 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+  I2: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 36 43 label 36 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 2 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+lv1125: Vreport S16 C1 I0
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 20 43 label 20 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1 4:0/2
+  ink:
+  C1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 36 43 label 36 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+  I0: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 0 43 icon 20 24 36 43 label 36 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 0 state list another of 13 x 13 of 2
+  select 20 24 0 43
+  hits at y 33: -20:-1/1 4:0/8
+  ink:
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

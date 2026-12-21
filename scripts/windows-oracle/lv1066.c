@@ -36,6 +36,9 @@
  * is one, for check boxes over a state list; and the system's icon
  * metrics after each change of them, for when the list takes them.
  * `lv1201b`: lists made after such a change.
+ * `lv1219` (#1219, both versions): lv1201's lines with item 0's select
+ * bounds, hit tests across its row and where its paint puts ink, for
+ * state images and check boxes in the small icon, list and report views.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -938,7 +941,60 @@ static int parts1124;
 static int parts1205;
 static int parts1201;
 static int parts1187;
+static int parts1219;
 static HIMAGELIST given1201;
+
+/* (lv1219: item 0's LVIR_SELECTBOUNDS; what LVM_HITTEST finds across
+ * the middle of its bounds, from 20 left of them to 4 right; and where
+ * WM_PRINTCLIENT puts ink in its row: the columns of the client, from
+ * the bounds' left to their right and 4, with at least 12 pixels that
+ * are not the window's colour between the bounds' top and bottom (the
+ * images are black squares, the check boxes' edges 13 high; a label's
+ * letters are lower).) */
+static void parts_of1219(HWND lv) {
+    RECT b, s;
+    rect_of(lv, 0, LVIR_BOUNDS, &b);
+    rect_of(lv, 0, LVIR_SELECTBOUNDS, &s);
+    printf("  select %ld %ld %ld %ld\n", s.left, s.top, s.right, s.bottom);
+    hits_across(lv, (b.top + b.bottom) / 2, b.left - 20, b.right + 4);
+    RECT cr;
+    GetClientRect(lv, &cr);
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = cr.right;
+    bi.bmiHeader.biHeight = -cr.bottom;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits = 0;
+    HDC dc = CreateCompatibleDC(0);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT all = {0, 0, cr.right, cr.bottom};
+    FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    SendMessageW(lv, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+    GdiFlush();
+    COLORREF window = GetSysColor(COLOR_WINDOW);
+    DWORD back = (GetRValue(window) << 16) | (GetGValue(window) << 8) | GetBValue(window);
+    printf("  ink:");
+    int from = -1;
+    for (int x = b.left < 0 ? 0 : b.left; x <= b.right + 4 && x <= cr.right; x++) {
+        int count = 0;
+        for (int y = b.top < 0 ? 0 : b.top; x < cr.right && y < b.bottom && y < cr.bottom; y++)
+            count += (bits[y * cr.right + x] & 0xFFFFFF) != back;
+        int inked = count >= 12;
+        if (inked && from < 0)
+            from = x;
+        if (!inked && from >= 0) {
+            printf(" %d-%d", from, x - 1);
+            from = -1;
+        }
+    }
+    printf("\n");
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
 
 /* (lv1201: whether `list` still is an image list, and its images' size;
  * the handle of a destroyed list may fault.) */
@@ -1047,6 +1103,15 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         break;
     }
     case 'C': SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_CHECKBOXES, n ? LVS_EX_CHECKBOXES : 0); break;
+    /* (lv1219: item 0's state image index.) */
+    case 'I': {
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.stateMask = LVIS_STATEIMAGEMASK;
+        item.state = INDEXTOSTATEIMAGEMASK(n);
+        SendMessageW(lv, LVM_SETITEMSTATE, 0, (LPARAM)&item);
+        break;
+    }
     case 'E':
         if (step[1] == '0')
             SetWindowTheme(lv, 0, 0);
@@ -1159,6 +1224,8 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
             alive1201("given", given1201);
     }
     printf("\n");
+    if (parts1219)
+        parts_of1219(lv);
 }
 
 static void run1125(const char *text, HIMAGELIST *by_size) {
@@ -1344,6 +1411,18 @@ static const char *const runs1201[] = {
     /* (A list not told of the change, then a new one: whether version
      * 5 keeps what it took for all its lists.) */
     "Vsmall G1 T G0", "Vicon L32 T", "Vicon G1 T G0", "Vicon", "Vicon L32", "Vicon L32 T",
+};
+
+/* lv1219 (#1219, both versions): state images and check boxes in the
+ * small icon, list and report views' items. lv1201's lines with, after
+ * each, item 0's LVIR_SELECTBOUNDS, what LVM_HITTEST finds across its
+ * row and where the paint puts ink in it (`parts_of1219`); I steps set
+ * item 0's state image index (I0 none, I1 the first image). */
+static const char *const runs1219[] = {
+    "Vsmall X16 I1", "Vsmall X16 I2 I0", "Vsmall S16 X16 I1", "Vsmall S16 X32 I1", "Vsmall S16 X16 I1 Vlist Vsmall", "Vsmall E S16 X16 I1",
+    "Vsmall C1", "Vsmall S16 C1", "Vsmall S16 C1 I2", "Vsmall C1 I0", "Vsmall C1 X0", "Vsmall S16 X16 I1 X0", "Vsmall L32 C1",
+    "Vlist X16", "Vlist X16 I1", "Vlist S16 X16 I1", "Vlist S16 X32 I1", "Vlist C1", "Vlist S16 C1", "Vlist S16 C1 I0",
+    "Vreport X16", "Vreport X16 I1", "Vreport S16 X16 I1", "Vreport C1", "Vreport S16 C1", "Vreport S16 C1 I2", "Vreport S16 C1 I0",
 };
 
 /* lv1201b (#1201, both versions): lists made after the system's icon
@@ -1737,6 +1816,13 @@ int main(int argc, char **argv) {
             lv1125(runs1201b, (int)(sizeof runs1201b / sizeof runs1201b[0]), 0);
         else
             lv1125(runs1201, (int)(sizeof runs1201 / sizeof runs1201[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1219")) {
+        parts1124 = parts1205 = parts1201 = parts1219 = 1;
+        lv1125(runs1219, (int)(sizeof runs1219 / sizeof runs1219[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

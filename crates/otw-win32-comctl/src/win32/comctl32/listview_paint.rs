@@ -230,9 +230,20 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             };
             let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
             let image_at = layout.image_at(rects);
+            // (The state image, #1219: the check boxes as check boxes,
+            // unticked at 1 and ticked at 2; a program's list's image.)
+            let state_at = layout.state_image_at(rects, *state);
+            let state_image = state_at.filter(|_| layout.check_box_left(0).is_none()).and_then(|(.., index)| list_image(ctx, layout.state_list, index).1);
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
+                    if let Some((x, y, index)) = state_at {
+                        match (layout.check_box_left(x), &state_image) {
+                            (Some(left), _) => paint_checkbox(p, Rect::sized(left, rects.icon.top + (rects.icon.height() - 13).max(0) / 2, 13, 13), index == 1),
+                            (None, Some(image)) => paint_image(p, x, y, image),
+                            _ => {}
+                        }
+                    }
                     if let Some(image) = image {
                         paint_image(p, image_at.0, image_at.1, image);
                     }

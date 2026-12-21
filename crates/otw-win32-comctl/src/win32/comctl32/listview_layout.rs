@@ -1017,6 +1017,16 @@ pub(super) struct IconLayout {
     /// Version 6's small icons (#1066): whether the list has the Explorer
     /// theme, and its items' bounds' height (`small_icon_rows_v6`).
     v6: Option<(bool, i32)>,
+    /// The state images outside large icons (#1219): the size of the
+    /// state list's images while the list has one, `state_room`.
+    state: Option<(i32, i32)>,
+    /// The state list, and whether it is the check boxes' own.
+    pub(super) state_list: u32,
+    check_boxes: bool,
+    themed: bool,
+    /// The items that show a state image (an index other than 0):
+    /// version 5's small icons have one left of them.
+    stated: Vec<bool>,
 }
 
 /// Version 6's small icons (#1066): an item's bounds' height and the
@@ -1216,10 +1226,14 @@ impl IconLayout {
     /// (bounds 96 0 192 16 for the second of 30). Large and small icons
     /// are each at a place of their own (`place_icons`).
     pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
-        let (lists, scrolled, scrolled_across, spacing, column, places) = with_list(ctx, hwnd, |list| {
+        let (lists, scrolled, scrolled_across, spacing, column, places, stated, box_images) = with_list(ctx, hwnd, |list| {
             let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
-            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places)
+            let stated = list.items.kept.iter().map(|item| item.state & LVIS_STATEIMAGEMASK != 0).collect();
+            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places, stated, list.box_images)
         });
+        let themed = ctx.shared.borrow().uxtheme.themed;
+        let state = if view == LVS_ICON { None } else { list_image(ctx, lists[2], -1).0 };
+        let (state_list, check_boxes) = (lists[2], lists[2] != 0 && lists[2] == box_images);
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         // (Version 6's small icons are the images and `LIST_COLUMN`
         // apart after large icons too, where version 5's take the
@@ -1260,7 +1274,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6 };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, state_list, check_boxes, themed, stated };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = room_without_bars(ctx, hwnd);
@@ -1271,7 +1285,7 @@ impl IconLayout {
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6 }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, state_list, check_boxes, themed, stated }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -1352,6 +1366,7 @@ impl IconLayout {
     fn item_at(&self, index: usize, point: (i32, i32), text_width: i32) -> ItemRects {
         let at = if self.view == LVS_LIST { icon_cell(index, self.per_line, self.down, self.cell) } else { crate::win32::gfx::Rect::sized(point.0, point.1, self.cell.0, self.cell.1) };
         let rects = icon_item_rects(self.view, at, point, self.image, self.cell.0, self.label(index, text_width), self.row);
+        let rects = self.with_state(index, at, rects);
         let Some((explorer, height)) = self.v6 else { return rects };
         // Version 6's small icons (#1066; lv1066.c, run 50547136013): the
         // bounds 2 under the point, `small_icon_rows_v6` high; with the
@@ -1364,10 +1379,81 @@ impl IconLayout {
         let top = point.1 + 2;
         let iw = self.image.map_or(0, |i| i.0);
         let x = point.0 + if !explorer && self.image.is_none() { 2 } else { 0 };
-        let icon = Rect::new(x, top, x + iw + if explorer { 4 } else { 0 }, top + height);
+        // (#1219: the state images and 3 at the icon rectangle's left,
+        // after the Explorer theme's 4, `state_room`.)
+        let room = self.state_room();
+        let icon = Rect::new(x, top, x + room + iw + if explorer { 4 } else { 0 }, top + height);
         let label = Rect::new(icon.right, top, icon.right + rects.label.width(), top + height);
         let bounds = icon.union(&label);
-        ItemRects { bounds, icon, label, select: bounds, state: None, text: label }
+        let state = self.state.map(|_| Rect::new(x, top, x + room, top + height));
+        ItemRects { bounds, icon, label, select: bounds, state, text: label }
+    }
+
+    /// What the state images take before an item's image (#1219): their
+    /// width while the list has a state list (the program's or the check
+    /// boxes'), and 3 in version 6; 0 without one.
+    ///
+    /// Windows Server 2025 and 2022 (`scripts/windows-oracle/lv1066.c`
+    /// rounds lv1205 and lv1219, runs 50827234073 and 50844082241,
+    /// `testdata/lv1205*-windows.txt` and `lv1219*-windows.txt`): version
+    /// 6's small icons' icon rectangle is the state images, 3 and the
+    /// small images' room ("Vsmall X16" 2 2 21 21, "Vsmall S16 X16" 2 2
+    /// 37 21, "Vsmall S16 C1" 2 2 34 21 with check boxes of 13, "Vsmall
+    /// E S16 X16" 2 2 41 21 with the Explorer theme's 4), the label after
+    /// it, whatever the items' state image index ("I0" the same); a list
+    /// view's items are as far right in their cells ("Vlist S16 X16"
+    /// icon 19 0 35 17 in a cell 0 0 112 17 and LVM_GETITEMPOSITION
+    /// 19,0; version 5 16 0 32 17 and 16,0). No state list, none ("Vsmall
+    /// C1 X0" 2 2 2 21).
+    fn state_room(&self) -> i32 {
+        self.state.map_or(0, |(width, _)| width + if self.themed { 3 } else { 0 })
+    }
+
+    /// Item `index`'s state image in a list view or version 5's small
+    /// icons (#1219; lv1219, run 50844082241). A list view's items take
+    /// the state images' room at their cells' left (`state_room`), where
+    /// the image is drawn and hit (LVHT_ONITEMSTATEICON from the cell's
+    /// left, whatever the item's index: "Vlist X16" 0..16), and their
+    /// selection starts at their image ("Vlist S16 X16" select 16 0 112
+    /// 17 in version 5, 19 0 112 17 in version 6). Version 5's small
+    /// icons stay where they are with the state image left of their
+    /// point, in their bounds but not their selection, and only while
+    /// the item has a state image ("Vsmall X16 I1" bounds -16 0 37 17,
+    /// select 0 0 37 17; "I0" 0 0 37 17; "Vsmall C1" -16 with check boxes
+    /// of 16, "Vsmall L32 C1" -32 with check boxes of 32).
+    fn with_state(&self, index: usize, at: crate::win32::gfx::Rect, rects: ItemRects) -> ItemRects {
+        use crate::win32::gfx::Rect;
+        let Some((width, _)) = self.state else { return rects };
+        match self.view {
+            LVS_LIST => {
+                let room = self.state_room();
+                let icon = rects.icon.offset(room, 0);
+                let label = Rect::new(icon.right, at.top, at.right.max(icon.right), at.bottom);
+                let text = Rect::new(label.left, label.top, (label.left + rects.text.width()).min(label.right), label.bottom);
+                let state = Some(Rect::new(at.left, at.top, at.left + width, at.bottom));
+                ItemRects { bounds: at, icon, label, select: Rect::new(icon.left, at.top, at.right, at.bottom), state, text }
+            }
+            LVS_SMALLICON if !self.themed && self.stated.get(index).copied().unwrap_or(false) => {
+                let state = Rect::new(rects.icon.left - width, rects.icon.top, rects.icon.left, rects.icon.bottom);
+                ItemRects { bounds: rects.bounds.union(&state), state: Some(state), ..rects }
+            }
+            _ => rects,
+        }
+    }
+
+    /// Where item `index`'s state image is drawn, and its index in the
+    /// state list (#1219): at the state images' left, in version 6's
+    /// small icons after the Explorer theme's 4 ("Vsmall E S16 X16 I1"
+    /// drawn at 6 and the small image at 25, of an icon rectangle 2 2 41
+    /// 21); nothing for state image index 0.
+    pub(super) fn state_image_at(&self, rects: &ItemRects, state: u32) -> Option<(i32, i32, i32)> {
+        let index = ((state & LVIS_STATEIMAGEMASK) >> 12) as i32;
+        let (at, (_, height)) = (rects.state?, self.state?);
+        if index == 0 {
+            return None;
+        }
+        let x = at.left + if matches!(self.v6, Some((true, _))) { 4 } else { 0 };
+        Some((x, rects.icon.top + (rects.icon.height() - height).max(0) / 2, index - 1))
     }
 
     /// The room item `index` at `point` takes among the cells, for where
@@ -1376,7 +1462,9 @@ impl IconLayout {
     /// 50547136013: rows of 19 whose bounds are 19 high from 2, one item
     /// to a row).
     fn place_bounds(&self, index: usize, point: (i32, i32), text_width: i32) -> crate::win32::gfx::Rect {
-        let bounds = self.item_at(index, point, text_width).bounds;
+        // (Not version 5's state image left of a small icon, #1219: the
+        // items stay where they are, lv1219 "Vsmall C1" at 0,0 0,16.)
+        let bounds = self.item_at(index, point, text_width).select;
         if self.v6.is_some() { bounds.offset(0, -2) } else { bounds }
     }
 
@@ -1385,15 +1473,27 @@ impl IconLayout {
     /// without it, and down to the next row (#1066; lv1066.c, run
     /// 50547136013: Segoe UI 9, images of 16, the image 0..16 and the
     /// label 16..42 across, 2..22 down where the bounds are 0 2 46 21).
+    /// The state images are hit before them (#1219, lv1219, run
+    /// 50844082241: "Vsmall E S16 X16" 2..21 the state image, 21..37 the
+    /// image, 37..74 the label, as without the theme); version 6's list
+    /// view hits its items' images and labels 3 left of their rectangles,
+    /// right after the state images ("Vlist S16 X16": the state image
+    /// 0..16, the image 16..32, the label 32..69, where the icon
+    /// rectangle is 19 0 35 17).
     fn hit_item(&self, index: usize, text_width: i32) -> ItemRects {
-        let rects = self.item(index, text_width);
-        let Some((true, _)) = self.v6 else { return rects };
         use crate::win32::gfx::Rect;
+        let rects = self.item(index, text_width);
+        if self.view == LVS_LIST && self.themed && self.state.is_some() {
+            return ItemRects { icon: rects.icon.offset(-3, 0), text: rects.text.offset(-3, 0), ..rects };
+        }
+        let Some((true, _)) = self.v6 else { return rects };
         let iw = self.image.map_or(0, |i| i.0);
         let (top, bottom) = (rects.bounds.top, rects.bounds.top + self.cell.1);
-        let icon = Rect::new(rects.icon.left, top, rects.icon.left + iw, bottom);
+        let left = rects.icon.left + self.state_room();
+        let icon = Rect::new(left, top, left + iw, bottom);
         let text = Rect::new(icon.right, top, icon.right + rects.label.width(), bottom);
-        ItemRects { icon, text, ..rects }
+        let state = rects.state.map(|s| Rect::new(s.left, top, s.right, bottom));
+        ItemRects { icon, text, state, ..rects }
     }
 
     /// Item `index`'s parts in the items' coordinates.
@@ -1417,7 +1517,9 @@ impl IconLayout {
         let past = if self.v6.is_some() { 4 } else { 2 };
         let mut extent: Option<(i32, i32, i32, i32)> = None;
         for (index, &width) in widths.iter().enumerate() {
-            let b = self.content_item(index, width).bounds;
+            // (Without version 5's state image left of a small icon,
+            // #1219: its bar stays, lv1219 "Vsmall C1" SB_VERT 0..481.)
+            let b = self.content_item(index, width).select;
             extent = Some(match extent {
                 None => (b.left, b.top, b.right + past, b.bottom + past),
                 Some(e) => (e.0.min(b.left), e.1.min(b.top), e.2.max(b.right + past), e.3.max(b.bottom + past)),
@@ -1463,14 +1565,27 @@ impl IconLayout {
     }
 
     /// Where item `index`'s image is drawn: inside its icon rectangle
-    /// (large icons: at the item's point, 2 under the rectangle's top).
+    /// (large icons: at the item's point, 2 under the rectangle's top;
+    /// version 6's small icons at its right, after the Explorer theme's 4
+    /// and the state images, #1219: "Vsmall E S16" drawn at 6 of an icon
+    /// rectangle 2 2 22 21, "Vsmall S16 X16" at 21 of 2 2 37 21; lv1219,
+    /// run 50844082241).
     pub(super) fn image_at(&self, rects: &ItemRects) -> (i32, i32) {
+        let iw = self.image.map_or(0, |i| i.0);
         if self.view == LVS_ICON {
-            let iw = self.image.map_or(0, |i| i.0);
             (rects.icon.left + (rects.icon.width() - iw) / 2, rects.icon.top + 2)
         } else {
-            (rects.icon.left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
+            let left = if self.v6.is_some() { rects.icon.right - iw } else { rects.icon.left };
+            (left, rects.icon.top + (rects.icon.height() - self.image.map_or(0, |i| i.1)).max(0) / 2)
         }
+    }
+
+    /// Whether the state list is the check boxes' own (drawn as check
+    /// boxes, not as the list's images): version 5's are drawn 2 into
+    /// their images ("Vlist C1" ink at 2..14 of 0..16), version 6's at
+    /// their left (1..11 of 0..13, the theme's box; lv1219).
+    pub(super) fn check_box_left(&self, x: i32) -> Option<i32> {
+        self.check_boxes.then_some(x + if self.themed { 0 } else { 2 })
     }
 }
 

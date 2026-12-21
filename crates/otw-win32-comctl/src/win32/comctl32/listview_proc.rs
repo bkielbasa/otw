@@ -982,8 +982,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // LVM_GETITEMPOSITION(index, POINT*): where the item is (#977;
         // Windows, lv977.c, run 50496805347): a large or small icon's
         // point (`ListItem::place`, a large icon's image's corner: 21,2
-        // in a cell of 43 at 0,0), a list-mode item's cell's corner, a
-        // report row's image's (2 and the row's top).
+        // in a cell of 43 at 0,0), a list-mode item's image's (its cell's
+        // corner without state images), a report row's image's (2 and
+        // the row's top).
         0x1010 => {
             let total = count();
             if wparam as usize >= total || lparam == 0 {
@@ -997,12 +998,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 let widths = icon_widths(ctx, hwnd, &font);
                 IconLayout::of(ctx, hwnd, view, &font, &widths).point(index)
             } else {
+                // (A list view's item's image's, after the state images:
+                // "Vlist X16" 16,0 in version 5 and 19,0 in version 6,
+                // #1219.)
                 let Some(rects) = item_rects(ctx, memory, hwnd, index) else { return 0 };
-                if view == LVS_REPORT {
-                    (rects.icon.left, rects.bounds.top)
-                } else {
-                    (rects.bounds.left, rects.bounds.top)
-                }
+                (rects.icon.left, rects.bounds.top)
             };
             let _ = memory.write_u32(lparam, point.0 as u32);
             let _ = memory.write_u32(lparam + 4, point.1 as u32);
