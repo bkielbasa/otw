@@ -1,0 +1,588 @@
+comctl32 6, 32-bit: V1 40, V2 44, V3 48
+W size 0
+  ADDTOOL -> 1 wrote nothing; tool 5 gone; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579152) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 gone; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 gone; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 gone; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 2
+W size 12
+  ADDTOOL -> 1 wrote nothing; tool 5 gone; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579152) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 gone; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 gone; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 gone; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 2
+W size 36
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579880) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 39
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579048) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 40
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 41
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578528) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 44
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578320) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other lParam=0
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 43
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578320) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 44
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578320) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other lParam=0
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 45
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579256) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 48
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579464) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other lParam=0 lpReserved
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 47
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578528) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 48
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0xe0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0xe0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578320) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other lParam=0 lpReserved
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+W size 49
+  ADDTOOL -> 0 wrote nothing; tool 5 gone; count 1
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579256) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+W size 52
+  ADDTOOL -> 0 wrote nothing; tool 5 gone; count 1
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18578528) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+W size 56
+  ADDTOOL -> 0 wrote nothing; tool 5 gone; count 1
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579048) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+W size 112
+  ADDTOOL -> 0 wrote nothing; tool 5 gone; count 1
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18578320) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+W size 4096
+  ADDTOOL -> 0 wrote nothing; tool 5 gone; count 1
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579568) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=44 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lpszText=other
+  GETTEXT -> 0 wrote nothing text ''
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 flags 0xe0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+A size 0
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579464) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 12
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579880) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 36
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18579048) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 39
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote nothing
+  ENUMTOOLS 1 -> 1 wrote nothing
+  GETCURRENTTOOL (without 18578320) -> 1 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 40
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst text 'bee'
+  GETCURRENTTOOL (without 18579880) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 41
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579152) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 44
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 43
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 44
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 45
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 48
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 47
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18579048) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 48
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 1 wrote uFlags=0x2e0 rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  ENUMTOOLS 1 -> 1 wrote uFlags=0x2e0 hwnd uId rect=(10,10,30,30) hinst lParam=0x77 text 'bee'
+  GETCURRENTTOOL (without 18578528) -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  HITTEST -> 1 wrote uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip shown; wrote nothing
+  (on with V2: tip shown) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 49
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579048) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 52
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579672) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 56
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18578320) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 112
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18578528) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+A size 4096
+  ADDTOOL -> 1 wrote nothing; tool 5 flags 0x2e0 rect (10,10,30,30) text 'bee' lParam 0x77; count 2
+  GETTOOLINFO -> 0 wrote nothing
+  ENUMTOOLS 1 -> 0 wrote nothing
+  GETCURRENTTOOL (without 18579048) -> 0 wrote nothing
+  HITTEST -> 1 wrote cbSize=48 uFlags=0x51 hwnd uId rect=(0,0,0,0) hinst lParam=0 text 'pane'
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0 wrote nothing; tool 5 flags 0x2e0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0 wrote nothing; tool 5 flags 0x2a0 rect (21,22,41,42) text 'set' lParam 0x99; count 2
+  TRACKACTIVATE on -> 1, tip hidden; wrote nothing
+  (on with V2: tip hidden) TRACKACTIVATE off -> 1, tip hidden; off with NULL: tip hidden
+  DELTOOL -> 0 wrote nothing; tool 5 gone; count 1
+part 3: small W sizes
+W size 0: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0 hwnd 0 id 0 rect (0,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 4: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0 hwnd 0 id 0 rect (0,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 8: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xa0 hwnd 0 id 0 rect (0,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (11,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 12: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0 rect (0,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (11,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 16: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (0,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (11,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 20: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,0,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,12,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 24: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,10,0,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,22,13,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 28: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,10,30,0) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,22,41,14) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 32: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,10,30,30) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 36: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,10,30,30) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W size 39: ADDTOOL -> 1
+   2 tools: {flags 0x51 hwnd parent id pane rect (0,0,0,0) text 'pane' lParam 0} {flags 0xe0 hwnd parent id 0x5 rect (10,10,30,30) text 'bee' lParam 0}
+  GETTOOLINFO -> 1 wrote nothing
+  GETTEXT -> 0 wrote nothing text 'bee'
+  NEWTOOLRECT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'bee' lParam 0x77; count 2
+  UPDATETIPTEXT -> 0; tool 5 flags 0xe0 rect (11,12,13,14) text 'upd' lParam 0x77; count 2
+  SETTOOLINFO -> 0; tool 5 flags 0xa0 rect (21,22,41,42) text 'set' lParam 0x77; count 2
+  DELTOOL -> 0; tool 5 gone; count 1
+W GETTEXT of no tool -> 0 wrote nothing text ''
+A GETTEXT of no tool -> 0 wrote nothing text ''
+part 2: the controls' own
+toolbar
+  TTM_ADDTOOLW cbSize 48
+  TTM_ADDTOOLW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+status bar
+  TTM_ADDTOOLW cbSize 48
+  TTM_ADDTOOLW cbSize 48
+  TTM_ADDTOOLW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+tab
+  TTM_ADDTOOLW cbSize 48
+  TTM_ADDTOOLW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+  TTM_ADDTOOLW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+list view
+  TTM_ADDTOOLW cbSize 48
+  TTM_NEWTOOLRECTW cbSize 48
+tree view
+  TTM_ADDTOOLW cbSize 48
+trackbar
+  TTM_ADDTOOLW cbSize 48
+done
+exit 0

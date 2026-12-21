@@ -69,10 +69,10 @@ fn tools_are_kept_and_given_back() {
     }
 }
 
-/// #729: the structure sizes taken (Wine's test_ttm_gettoolinfo): any
-/// A size adds; a W one past the V3 size does not; TTM_DELTOOLW with a
-/// size between V2 and V3 deletes nothing. The ANSI text given back
-/// is 80 bytes at most (test_longtextA), the W one whole.
+/// #729, #1292: the structure sizes taken: any A size adds; a W one past
+/// the V2 size does not in version 5, past V3 in version 6 (tip1292.c),
+/// TTM_DELTOOLW the same. The ANSI text given back is 80 bytes at most
+/// (Wine's test_longtextA), the W one whole.
 #[test]
 fn tool_info_sizes_and_long_text_are_windows() {
     let (ctx, mut p) = program(4, false);
@@ -84,9 +84,12 @@ fn tool_info_sizes_and_long_text_are_windows() {
     info(&mut p, v3_size(false) + 1, 0, 0, 0x1234_ABCD, TOOL, 0, 0);
     assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 0, "past V3");
     info(&mut p, v2_size(false) + 1, 0, 0, 0x1234_ABCD, TOOL, 0, 0);
-    assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 1);
+    assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 0, "version 5: past V2");
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    assert_eq!(send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 1, "version 6");
+    ctx.shared.borrow_mut().uxtheme.themed = false;
     send(&ctx, &mut p, tip, TTM_DELTOOLW, 0, TI);
-    assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 1, "TTM_DELTOOLW with a size past V2");
+    assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 1, "version 5's TTM_DELTOOLW with a size past V2");
     info(&mut p, v2_size(false), 0, 0, 0x1234_ABCD, TOOL, 0, 0);
     send(&ctx, &mut p, tip, TTM_DELTOOLW, 0, TI);
     assert_eq!(send(&ctx, &mut p, tip, TTM_GETTOOLCOUNT, 0, 0), 0);

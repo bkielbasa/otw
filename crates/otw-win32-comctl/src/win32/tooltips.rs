@@ -65,6 +65,8 @@ mod status_tip_tests;
 mod current_tool_tests;
 #[cfg(test)]
 mod leave_tests;
+#[cfg(test)]
+mod size_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -228,7 +230,6 @@ const TI_RECT: usize = 4;
 const TI_HINST: usize = 5;
 const TI_TEXT: usize = 6;
 const TI_LPARAM: usize = 7;
-#[cfg(test)]
 const TI_RESERVED: usize = 8;
 
 /// TTTOOLINFO_V1_SIZE (to lpszText), _V2_SIZE (lParam), _V3_SIZE (all).
@@ -287,6 +288,9 @@ pub struct Tool {
     pub hinst: u32,
     pub text: TipText,
     pub lparam: u64,
+    /// lpReserved as a W TTTOOLINFO's bytes gave it: version 6's
+    /// TTM_HITTESTW gives it back to a whole one (#1292).
+    pub reserved: u64,
 }
 
 impl Tool {
@@ -528,43 +532,102 @@ fn text_of(memory: &mut dyn GuestMemory, raw: u64, wide: bool) -> TipText {
     }
 }
 
-/// A TTTOOLINFO's size and the tool it describes (the text read only
-/// when its size has lpszText, lParam when it has that).
-fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (u32, Tool) {
+/// The largest TTTOOLINFO a W message takes: TTTOOLINFOW_V2_SIZE in
+/// comctl32 version 5, the whole (V3) one in version 6, 64-bit and
+/// 32-bit; the controls' own tooltips get their tools in that size
+/// (tip1292.c, run 50901900965, #1292).
+pub fn max_size(ctx: &ApiContext, x64: bool) -> u32 {
+    if ctx.shared.borrow().uxtheme.themed { v3_size(x64) } else { v2_size(x64) }
+}
+
+/// A TTTOOLINFO's cbSize.
+fn size_of(memory: &mut dyn GuestMemory, va: u32) -> u32 {
+    memory.read_u32(va).unwrap_or(0)
+}
+
+/// `width` bytes at `at`, the `offset`th of a TTTOOLINFO of which the
+/// program gave `given`: those past it as `base` has them.
+fn bytes_given(memory: &mut dyn GuestMemory, at: u32, offset: u32, width: u32, given: u32, base: u64) -> u64 {
+    let mut bytes = base.to_le_bytes();
+    if let Some(read) = memory.read_bytes(at, width as usize) {
+        for (i, byte) in read.iter().enumerate() {
+            if offset + (i as u32) < given {
+                bytes[i] = *byte;
+            }
+        }
+    }
+    u64::from_le_bytes(bytes)
+}
+
+/// A TTTOOLINFO's size and the tool it describes. With no `base`, every
+/// field whole (the tool a message names, its rect, its text). With one
+/// (TTM_ADDTOOL: none yet; TTM_SETTOOLINFO: the tool as it is), as the
+/// tooltip copies it in (tip1292.c, run 50901900965, #1292): a W one only
+/// the bytes its cbSize covers, the rest as `base` has them (so a
+/// cbSize of 0 adds a tool of window 0 and id 0, 12 of 64-bit hwnd's low
+/// half); an A one whole but for lParam, taken past the V1 size. Either
+/// way lpszText is read whole, whatever the size.
+fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool, base: Option<&Tool>) -> (u32, Tool) {
     let x64 = memory.ptr_size() == 8;
     let view = View::new(memory, &TOOLINFO, va);
     let size = view.get32(memory, TI_SIZE);
-    let rect = crate::win32::gdi::read_rect(memory, view.at(TI_RECT)).unwrap_or_default();
-    let mut tool = Tool {
-        flags: view.get32(memory, TI_FLAGS),
-        hwnd: view.get32(memory, TI_HWND),
-        id: view.get(memory, TI_ID),
-        rect,
-        hinst: view.get32(memory, TI_HINST),
-        ..Tool::default()
+    let raw = view.get(memory, TI_TEXT);
+    let text = text_of(memory, raw, wide);
+    let Some(base) = base else {
+        let rect = crate::win32::gdi::read_rect(memory, view.at(TI_RECT)).unwrap_or_default();
+        let tool = Tool {
+            flags: view.get32(memory, TI_FLAGS),
+            hwnd: view.get32(memory, TI_HWND),
+            id: view.get(memory, TI_ID),
+            rect,
+            hinst: view.get32(memory, TI_HINST),
+            text,
+            lparam: view.get(memory, TI_LPARAM),
+            reserved: view.get(memory, TI_RESERVED),
+            ..Tool::default()
+        };
+        return (size, tool);
     };
-    if size >= v1_size(x64) {
-        let raw = view.get(memory, TI_TEXT);
-        tool.text = text_of(memory, raw, wide);
+    let given = if wide { size } else { u32::MAX };
+    let ptr = if x64 { 8 } else { 4 };
+    let field = |memory: &mut dyn GuestMemory, index: usize, width: u32, base: u64| bytes_given(memory, view.at(index), view.at(index) - va, width, given, base);
+    let flags = field(memory, TI_FLAGS, 4, u64::from(base.flags)) as u32;
+    let hwnd = field(memory, TI_HWND, ptr, u64::from(base.hwnd)) as u32;
+    let id = field(memory, TI_ID, ptr, base.id);
+    let hinst = field(memory, TI_HINST, ptr, u64::from(base.hinst)) as u32;
+    let lparam = if wide {
+        field(memory, TI_LPARAM, ptr, base.lparam)
+    } else if size > v1_size(x64) {
+        view.get(memory, TI_LPARAM)
+    } else {
+        base.lparam
+    };
+    let reserved = if wide { field(memory, TI_RESERVED, ptr, base.reserved) } else { base.reserved };
+    let edges = [base.rect.left, base.rect.top, base.rect.right, base.rect.bottom];
+    let at = view.at(TI_RECT);
+    let mut rect = [0i32; 4];
+    for (k, edge) in edges.into_iter().enumerate() {
+        let k32 = k as u32 * 4;
+        rect[k] = bytes_given(memory, at + k32, at - va + k32, 4, given, u64::from(edge as u32)) as u32 as i32;
     }
-    if size >= v2_size(x64) {
-        tool.lparam = view.get(memory, TI_LPARAM);
-    }
+    let tool = Tool { flags, hwnd, id, rect: Rect::new(rect[0], rect[1], rect[2], rect[3]), hinst, text, lparam, reserved, ..base.clone() };
     (size, tool)
 }
 
 /// The tool given back in a TTTOOLINFO (Wine's TOOLTIPS_CopyInfoT): its
-/// text copied into lpszText's buffer if there is one (an ANSI one 80
-/// bytes at most), a callback (with or without a buffer), resource id or
-/// none given as that;
-/// lParam with a size that has it; lpReserved left alone.
-fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool) {
+/// flags, window and id (`ids`; TTM_GETTOOLINFO leaves those), rect and
+/// hinst; its text copied into lpszText's buffer if there is one (an
+/// ANSI one 80 bytes at most), a callback (with or without a buffer),
+/// resource id or none given as that; lParam with `lparam`; lpReserved
+/// left alone.
+fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool, lparam: bool) {
     let x64 = memory.ptr_size() == 8;
     let view = View::new(memory, &TOOLINFO, va);
-    let size = view.get32(memory, TI_SIZE);
     view.set(memory, TI_FLAGS, tool.flags);
-    view.set(memory, TI_HWND, tool.hwnd);
-    view.set_wide(memory, TI_ID, tool.id);
+    if ids {
+        view.set(memory, TI_HWND, tool.hwnd);
+        view.set_wide(memory, TI_ID, tool.id);
+    }
     let _ = crate::win32::gdi::write_rect(memory, view.at(TI_RECT), tool.rect);
     view.set(memory, TI_HINST, tool.hinst);
     let buffer = view.get(memory, TI_TEXT);
@@ -581,9 +644,27 @@ fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool) {
             TipText::Units(units) => write_text(memory, buffer as u32, units, wide),
         }
     }
-    if size >= v2_size(x64) {
+    if lparam {
         view.set_wide(memory, TI_LPARAM, tool.lparam);
     }
+}
+
+/// A tool given back by TTM_GETTOOLINFO (not its window and id),
+/// TTM_ENUMTOOLS or TTM_GETCURRENTTOOL (tip1292.c, run 50901900965,
+/// #1292): a TTTOOLINFO past the largest size refused (0), but version
+/// 5's A messages fill it in anyway; one below the V1 size taken (1)
+/// and left alone; lParam given past the V1 size.
+fn give_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool, ids: bool) -> u32 {
+    let x64 = memory.ptr_size() == 8;
+    let size = size_of(memory, va);
+    let over = size > max_size(ctx, x64);
+    if over && (wide || ctx.shared.borrow().uxtheme.themed) {
+        return 0;
+    }
+    if size >= v1_size(x64) {
+        write_tool(memory, va, tool, wide, ids, size > v1_size(x64));
+    }
+    u32::from(!over)
 }
 
 /// Text into a TTTOOLINFO's buffer: a W one whole, an A one through the
@@ -1081,7 +1162,8 @@ fn unsubclass(ctx: &ApiContext, tool: &Tool) {
     }
 }
 
-/// TTM_ADDTOOLA/W: a W TTTOOLINFO past the V3 size refused; its window
+/// TTM_ADDTOOLA/W: a W TTTOOLINFO past the largest size refused (an A
+/// one of any size taken; tip1292.c, run 50901900965, #1292); its window
 /// subclassed with TTF_SUBCLASS; asked WM_NOTIFYFORMAT for the character
 /// set of its TTN_GETDISPINFO (no answer: as the window takes its text),
 /// TTF_UNICODE in its flags for W.
@@ -1090,10 +1172,10 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
         return 0;
     }
     let x64 = memory.ptr_size() == 8;
-    let (size, mut tool) = read_tool(memory, va, wide);
-    if wide && size > v3_size(x64) {
+    if wide && size_of(memory, va) > max_size(ctx, x64) {
         return 0;
     }
+    let (size, mut tool) = read_tool(memory, va, wide, Some(&Tool::default()));
     tool.size = size;
     tool.internal = tool.flags & (TTF_SUBCLASS | TTF_IDISHWND);
     if tool.internal & TTF_SUBCLASS != 0 {
@@ -1115,35 +1197,30 @@ pub fn add_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u
     1
 }
 
-/// TTM_DELTOOLA/W: the tip hidden first, the subclass undone.
+/// TTM_DELTOOLA/W: the tip hidden first, the subclass undone; a W
+/// TTTOOLINFO past the largest size refused.
 fn del_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> u32 {
-    if va == 0 {
-        return 0;
-    }
-    let x64 = memory.ptr_size() == 8;
-    let (size, info) = read_tool(memory, va, wide);
-    if wide && size > v2_size(x64) && size != v3_size(x64) {
-        return 0;
-    }
-    let Some(index) = with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)) else { return 0 };
+    let Some((index, _)) = named(ctx, memory, hwnd, va, wide, wide) else { return 0 };
     hide(ctx, memory, hwnd);
     let tool = with_tip(ctx, hwnd, |t| t.remove(index));
     unsubclass(ctx, &tool);
     0
 }
 
-/// A TTTOOLINFO's tool: the index of the one it names (size checked),
-/// what it says, and whether its size has lParam.
-fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool) -> Option<(usize, Tool, bool)> {
+/// The tool a TTTOOLINFO (W with `wide`) names (its window and id read
+/// whole, whatever its size) and what it says; with `checked`, none past
+/// the largest size (the W messages and TTM_TRACKACTIVATE, tip1292.c,
+/// #1292).
+fn named(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, va: u32, wide: bool, checked: bool) -> Option<(usize, Tool)> {
     if va == 0 {
         return None;
     }
     let x64 = memory.ptr_size() == 8;
-    let (size, info) = read_tool(memory, va, wide);
-    if size < v1_size(x64) {
+    let (size, info) = read_tool(memory, va, wide, None);
+    if checked && size > max_size(ctx, x64) {
         return None;
     }
-    with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)).map(|i| (i, info, size >= v2_size(x64)))
+    with_tip(ctx, hwnd, |t| t.find(info.hwnd, info.id)).map(|i| (i, info))
 }
 
 /// The tooltip's procedure.
@@ -1249,14 +1326,11 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         TTM_ADDTOOLA | TTM_ADDTOOLW => add_tool(ctx, memory, hwnd, lparam, wide),
         TTM_DELTOOLA | TTM_DELTOOLW => del_tool(ctx, memory, hwnd, lparam, wide),
         TTM_ENUMTOOLSA | TTM_ENUMTOOLSW => {
-            if lparam == 0 || memory.read_u32(lparam).unwrap_or(0) < v1_size(memory.ptr_size() == 8) {
+            if lparam == 0 {
                 return 0;
             }
             match with_tip(ctx, hwnd, |t| t.tools.get(wparam as usize).cloned()) {
-                Some(tool) => {
-                    write_tool(memory, lparam, &tool, wide);
-                    1
-                }
+                Some(tool) => give_tool(ctx, memory, lparam, &tool, wide, true),
                 None => 0,
             }
         }
@@ -1266,39 +1340,26 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         // tooltip was made inactive (tip1266.c, tip1280.c, #1280).
         TTM_GETCURRENTTOOLA | TTM_GETCURRENTTOOLW => {
             let current = with_tip(ctx, hwnd, |t| t.tool.and_then(|i| t.tools.get(i).cloned()));
-            if lparam != 0 {
-                if memory.read_u32(lparam).unwrap_or(0) < v1_size(memory.ptr_size() == 8) {
-                    return 0;
-                }
-                if let Some(tool) = &current {
-                    write_tool(memory, lparam, tool, wide);
-                }
+            match &current {
+                Some(tool) if lparam != 0 => give_tool(ctx, memory, lparam, tool, wide, true),
+                _ => u32::from(current.is_some()),
             }
-            u32::from(current.is_some())
         }
-        TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, lparam, wide) {
-            Some((index, info, _)) => {
+        TTM_GETTOOLINFOA | TTM_GETTOOLINFOW => match named(ctx, memory, hwnd, lparam, wide, wide) {
+            Some((index, _)) => {
                 let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
-                write_tool(memory, lparam, &tool, wide);
-                // (The hwnd asked with stays.)
-                View::new(memory, &TOOLINFO, lparam).set(memory, TI_HWND, info.hwnd);
-                1
+                give_tool(ctx, memory, lparam, &tool, wide, false)
             }
             None => 0,
         },
+        // TTM_SETTOOLINFO: a W TTTOOLINFO's bytes past its cbSize leave
+        // the tool's as they are; an A one's lParam taken past V1.
         TTM_SETTOOLINFOA | TTM_SETTOOLINFOW => {
-            let Some((index, info, has_lparam)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
+            let Some((index, _)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
+            let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
+            let (_, info) = read_tool(memory, lparam, wide, Some(&tool));
             let current = with_tip(ctx, hwnd, |t| {
-                let tool = &mut t.tools[index];
-                tool.flags = info.flags;
-                tool.hwnd = info.hwnd;
-                tool.id = info.id;
-                tool.rect = info.rect;
-                tool.hinst = info.hinst;
-                tool.text = info.text.clone();
-                if has_lparam {
-                    tool.lparam = info.lparam;
-                }
+                t.tools[index] = info;
                 t.current
             });
             if current == Some(index) {
@@ -1311,13 +1372,20 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             0
         }
+        // TTM_GETTEXT: no tool (or a W TTTOOLINFO past the largest size)
+        // gives an empty text (tip1292.c, #1292).
         TTM_GETTEXTA | TTM_GETTEXTW => {
-            let Some((index, _, _)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
-            if with_tip(ctx, hwnd, |t| t.tools[index].text == TipText::None) {
+            if lparam == 0 {
                 return 0;
             }
             let buffer = View::new(memory, &TOOLINFO, lparam).get32(memory, TI_TEXT);
-            if buffer == 0 {
+            let Some((index, _)) = named(ctx, memory, hwnd, lparam, wide, wide) else {
+                if buffer != 0 {
+                    write_text(memory, buffer, &[], wide);
+                }
+                return 0;
+            };
+            if buffer == 0 || with_tip(ctx, hwnd, |t| t.tools[index].text == TipText::None) {
                 return 0;
             }
             let text = tip_text(ctx, memory, hwnd, index);
@@ -1325,7 +1393,7 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         TTM_UPDATETIPTEXTA | TTM_UPDATETIPTEXTW => {
-            let Some((index, info, _)) = named(ctx, memory, hwnd, lparam, wide) else { return 0 };
+            let Some((index, info)) = named(ctx, memory, hwnd, lparam, wide, wide) else { return 0 };
             let (current, active, tracking) = with_tip(ctx, hwnd, |t| {
                 let tool = &mut t.tools[index];
                 tool.hinst = info.hinst;
@@ -1342,12 +1410,18 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         TTM_NEWTOOLRECTA | TTM_NEWTOOLRECTW => {
-            if let Some((index, info, _)) = named(ctx, memory, hwnd, lparam, wide) {
+            if let Some((index, info)) = named(ctx, memory, hwnd, lparam, wide, wide) {
                 with_tip(ctx, hwnd, |t| t.tools[index].rect = info.rect);
             }
             0
         }
         TTM_GETTOOLCOUNT => with_tip(ctx, hwnd, |t| t.tools.len() as u32),
+        // TTM_HITTEST: its TTTOOLINFO's size not checked (tip1292.c, run
+        // 50901900965, #1292). The tool is given back whatever the size,
+        // with the tool's own cbSize (a control's own tool the largest
+        // size); lParam only with a size of exactly V2 (or, in version
+        // 6, V3). Version 6's A message gives the whole TTTOOLINFOA,
+        // cbSize V3; version 5's never lParam.
         TTM_HITTESTA | TTM_HITTESTW => {
             if lparam == 0 {
                 return 0;
@@ -1356,15 +1430,20 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let (target, x, y, ti) = (view.get32(memory, 0), view.get32(memory, 1) as i32, view.get32(memory, 2) as i32, view.at(4));
             let Some(index) = hit_test(ctx, memory, hwnd, target, x, y) else { return 0 };
             let x64 = memory.ptr_size() == 8;
-            if memory.read_u32(ti).unwrap_or(0) >= v1_size(x64) {
-                let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
-                write_tool(memory, ti, &tool, wide);
-                // Version 6 gives the tool's own cbSize back (a
-                // toolbar's tools the whole TTTOOLINFOW's).
-                if ctx.shared.borrow().uxtheme.themed {
-                    let size = if tool.size == 0 { v3_size(x64) } else { tool.size };
-                    View::new(memory, &TOOLINFO, ti).set(memory, TI_SIZE, size);
-                }
+            let themed = ctx.shared.borrow().uxtheme.themed;
+            let given = size_of(memory, ti);
+            let tool = with_tip(ctx, hwnd, |t| t.tools[index].clone());
+            let own = if tool.size == 0 { max_size(ctx, x64) } else { tool.size };
+            let (size, lparam_too) = match (wide, themed) {
+                (true, _) => (own, given == v2_size(x64) || (themed && given == v3_size(x64))),
+                (false, false) => (own, false),
+                (false, true) => (v3_size(x64), true),
+            };
+            write_tool(memory, ti, &tool, wide, true, lparam_too);
+            let view = View::new(memory, &TOOLINFO, ti);
+            view.set(memory, TI_SIZE, size);
+            if wide && themed && given == v3_size(x64) {
+                view.set_wide(memory, TI_RESERVED, tool.reserved);
             }
             1
         }
@@ -1383,9 +1462,11 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
             window_from_point(ctx, x, y)
         }
+        // TTM_TRACKACTIVATE: 1 whatever it did; a TTTOOLINFO past the
+        // largest size shows nothing (tip1292.c, #1292).
         TTM_TRACKACTIVATE => {
             if wparam != 0 {
-                let Some((index, _, _)) = named(ctx, memory, hwnd, lparam, false) else { return 0 };
+                let Some((index, _)) = named(ctx, memory, hwnd, lparam, false, true) else { return 1 };
                 with_tip(ctx, hwnd, |t| {
                     t.track_tool = Some(index);
                     t.tracking = true;
@@ -1398,7 +1479,7 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     t.track_tool = None;
                 });
             }
-            0
+            1
         }
         TTM_TRACKPOSITION => {
             let tracking = with_tip(ctx, hwnd, |t| {
@@ -1460,7 +1541,7 @@ pub fn tooltip_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             0
         }
         TTM_GETBUBBLESIZE => {
-            if named(ctx, memory, hwnd, lparam, false).is_none() {
+            if lparam == 0 || size_of(memory, lparam) < v1_size(memory.ptr_size() == 8) || named(ctx, memory, hwnd, lparam, false, false).is_none() {
                 return 0;
             }
             // The tip's window (Windows, LABELS guests, run 50394543470:

@@ -234,13 +234,14 @@ pub(super) const TI: u32 = 0x2_0000;
 pub(super) const BUF: u32 = 0x2_1000;
 pub(super) const TEXT: u32 = 0x2_2000;
 
-/// A TTTOOLINFO at `TI` of `size` bytes (0: the whole V3).
+/// A TTTOOLINFO at `TI` of `size` bytes (0: TTTOOLINFO_V2_SIZE, the
+/// largest version 5 takes as well as 6, #1292).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn info(p: &mut Program, size: u32, flags: u32, hwnd: u32, id: u64, rect: Rect, text: u64, lparam: u32) {
     let x64 = p.ptr_size() == 8;
     let _ = p.write_bytes(TI, &[0u8; 80]);
     let view = View::new(p, &TOOLINFO, TI);
-    view.set(p, TI_SIZE, if size == 0 { v3_size(x64) } else { size });
+    view.set(p, TI_SIZE, if size == 0 { v2_size(x64) } else { size });
     view.set(p, TI_FLAGS, flags);
     view.set(p, TI_HWND, hwnd);
     view.set_wide(p, TI_ID, id);

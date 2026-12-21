@@ -373,15 +373,12 @@ fn replay_plain(section: &[&str], themed: bool, variant: u32) -> (Vec<String>, V
     }
     // Windows' answers to the adds: version 5 takes no whole TTTOOLINFOW
     // (#1292).
-    let added: Vec<bool> = section.iter().filter_map(|l| l.strip_prefix("  TTM_ADDTOOLW -> ")).map(|a| a == "1").collect();
+    let added: Vec<u32> = section.iter().filter_map(|l| l.strip_prefix("  TTM_ADDTOOLW -> ")).map(|a| a.parse().unwrap()).collect();
     assert_eq!(added.len(), tools.len());
-    for (i, ((flags, owner, id, r, text, size), ok)) in tools.into_iter().zip(added).enumerate() {
-        if !ok {
-            continue;
-        }
+    for (i, ((flags, owner, id, r, text, size), answer)) in tools.into_iter().zip(added).enumerate() {
         let words = if callback && id != u64::from(PANE) { u64::MAX } else { text_at(&mut p, TEXT + 0x40 * i as u32, text, true) };
         info(&mut p, size, flags, owner, id, r, words, 0);
-        assert_eq!(user::send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), 1);
+        assert_eq!(user::send(&ctx, &mut p, tip, TTM_ADDTOOLW, 0, TI), answer, "TTM_ADDTOOLW of tool {id} with {size} bytes, themed {themed}");
     }
     if variant == 5 {
         for (id, r) in [(1, r1), (2, r2), (3, r3)] {

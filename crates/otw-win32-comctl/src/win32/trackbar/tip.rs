@@ -17,7 +17,7 @@ const TI_TEXT: usize = 6;
 /// position and puts the tip itself when it is shown (TTN_SHOW).
 pub const TIP_FLAGS: u32 = 0x1 | 0x2 | 0x20 | 0x40;
 
-/// A TOOLINFO of the trackbar's tool (its text LPSTR_TEXTCALLBACK), for
+/// A TTTOOLINFOW of the trackbar's tool (its text LPSTR_TEXTCALLBACK), for
 /// `f`; the block is the program's memory for the call.
 fn with_tool<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, f: impl FnOnce(&mut dyn GuestMemory, u32) -> R) -> Option<R> {
     use crate::win32::tooltips::TOOLINFO;
@@ -29,7 +29,11 @@ fn with_tool<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, f: im
     }
     let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
     let view = View::new(memory, &TOOLINFO, block);
-    for (field, value) in [(0, size), (TI_FLAGS, TIP_FLAGS), (TI_HWND, hwnd), (TI_ID, hwnd)] {
+    // cbSize the largest the version takes: TTTOOLINFOW_V2_SIZE in
+    // version 5, the whole one in 6, as the controls' own tools are sent
+    // (tip1292.c, run 50901900965, #1292).
+    let given = crate::win32::tooltips::max_size(ctx, x64);
+    for (field, value) in [(0, given), (TI_FLAGS, TIP_FLAGS), (TI_HWND, hwnd), (TI_ID, hwnd)] {
         view.set(memory, field, value);
     }
     view.set_wide(memory, TI_TEXT, if x64 { u64::MAX } else { u64::from(u32::MAX) });
