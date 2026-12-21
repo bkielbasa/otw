@@ -2140,7 +2140,7 @@ pub fn dispatch(
                     .get(&args[0])
                     .map(|dc| dc.attrs.clone())
                     .unwrap_or_default();
-                shared.gdi.font(attrs.font)
+                shared.gdi.dc_font(&attrs)
             };
             let metrics = textmetric_bytes(&font);
             if std::env::var_os("OTW_TRACE_GDI").is_some() {
@@ -2177,7 +2177,7 @@ pub fn dispatch(
                     .get(&args[0])
                     .map(|dc| dc.attrs.clone())
                     .unwrap_or_default();
-                shared.gdi.font(attrs.font).face()
+                shared.gdi.dc_font(&attrs).face()
             };
             let mut bytes = Vec::new();
             for code in args[1]..=args[2].min(args[1] + 1024) {

@@ -1279,7 +1279,7 @@ pub fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
         // (The width it is mirrored in now, #805.)
         attrs.layout_width = gdi::mirror::width(&shared, dc);
     }
-    let font = Font::realize(&shared.ttfont, &shared.gdi.font(attrs.font))?;
+    let font = Font::realize(&shared.ttfont, &shared.gdi.dc_font(&attrs))?;
     Some((font, attrs))
 }
 
@@ -1420,7 +1420,7 @@ pub fn link_text_as(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font
 /// needs are read and parsed first (once, for every process) without the
 /// process's lock: Droid Sans Fallback is megabytes.
 pub fn link_on_dc(ctx: &ApiContext, attrs: &DcAttrs, base: &Font, units: &[u16]) -> Linked {
-    let lf = ctx.shared.borrow().gdi.font(attrs.font);
+    let lf = ctx.shared.borrow().gdi.dc_font(attrs);
     link_with(ctx, &lf, base, units, false)
 }
 

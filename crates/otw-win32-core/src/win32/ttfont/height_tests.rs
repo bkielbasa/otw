@@ -13,6 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::nt6::testing::Sparse;
 
 const WINDOWS: &str = include_str!("testdata/hfont1181-windows.txt");
 
@@ -255,14 +256,244 @@ fn a_width_without_a_height_stretches_the_16_pixel_em() {
 }
 
 /// The default is in device units: where two device units are a logical
-/// one, TEXTMETRIC (in logical units) is half the 16 pixel em's, to a
-/// unit. (OTW realizes a font in logical units, so this is Windows' side
-/// only.)
+/// one, TEXTMETRIC (in logical units) is that of an em of 8 (hfont1181's
+/// `h0x2`: its height less its internal leading), and OTW makes the font
+/// so (`gdi::LogFont::on_dc`, #1228).
 #[test]
-fn windows_default_em_is_16_device_pixels_in_any_mapping_mode() {
-    for face in measured().iter().filter(|f| f.truetype()) {
-        let (whole, half) = (face.at(0)[0], face.doubled[0]);
-        assert!((whole - 2 * half).abs() <= 2, "{}: {whole} and {half}", face.face);
+fn the_default_em_is_16_device_pixels_in_a_doubling_mode() {
+    let doubling = Mode { name: "x2", map: MM_ANISOTROPIC, window: (1, 1), viewport: (2, 2), world: None };
+    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    for face in measured().iter().filter(|f| !f.raster()) {
+        assert_eq!(face.doubled[0] - face.doubled[3], 8, "Windows: {}", face.face);
+        let hdc = scaled_dc(&ctx, &mut memory, &doubling, &face.face, 0, 0, face.weight);
+        assert_eq!(dc_logfont(&ctx, hdc).height, -8, "{}", face.face);
+    }
+    for face in measured().iter().filter(|f| f.raster() && f.face != "Fixedsys") {
+        assert_eq!(face.doubled[0], 8, "Windows: {}", face.face);
+        let hdc = scaled_dc(&ctx, &mut memory, &doubling, &face.face, 0, 0, face.weight);
+        assert_eq!(dc_logfont(&ctx, hdc).height, 8, "{}", face.face);
+    }
+}
+
+// ── No height on a scaled DC (#1228) ─────────────────────────────────────
+
+/// `testdata/hfont1228-windows.txt`: what scripts/windows-oracle/hfont1228.c
+/// printed on Windows Server 2025 (run 50866546863; Server 2022 the same,
+/// line for line): TEXTMETRIC and the extent of "Hello, World" at
+/// lfHeight 0, -16 and 16 and at 0 with lfWidth 10, in mapping modes and
+/// world transforms, for 26 faces.
+const SCALED: &str = include_str!("testdata/hfont1228-windows.txt");
+
+const MM_TEXT: u32 = 1;
+const MM_ANISOTROPIC: u32 = 8;
+
+/// A mode of the probe: the mapping mode, the window and viewport extents
+/// (MM_ANISOTROPIC) and the world transform's linear part (GM_ADVANCED).
+struct Mode {
+    name: &'static str,
+    map: u32,
+    window: (i32, i32),
+    viewport: (i32, i32),
+    world: Option<[f32; 4]>,
+}
+
+const fn mode(name: &'static str, map: u32, window: (i32, i32), viewport: (i32, i32), world: Option<[f32; 4]>) -> Mode {
+    Mode { name, map, window, viewport, world }
+}
+
+const C30: f32 = 0.866_025_4;
+/// hfont1228.c's modes, in its order.
+const MODES: [Mode; 27] = [
+    mode("text", MM_TEXT, (1, 1), (1, 1), None),
+    mode("x2", MM_ANISOTROPIC, (1, 1), (2, 2), None),
+    mode("x2y3", MM_ANISOTROPIC, (1, 1), (2, 3), None),
+    mode("x3y2", MM_ANISOTROPIC, (1, 1), (3, 2), None),
+    mode("x1y2", MM_ANISOTROPIC, (1, 1), (1, 2), None),
+    mode("x2y1", MM_ANISOTROPIC, (1, 1), (2, 1), None),
+    mode("x2yneg2", MM_ANISOTROPIC, (1, 1), (2, -2), None),
+    mode("x3", MM_ANISOTROPIC, (1, 1), (3, 3), None),
+    mode("d3", MM_ANISOTROPIC, (3, 3), (2, 2), None),
+    mode("half", MM_ANISOTROPIC, (2, 2), (1, 1), None),
+    mode("x3by2", MM_ANISOTROPIC, (2, 2), (3, 3), None),
+    mode("lometric", 2, (1, 1), (1, 1), None),
+    mode("himetric", 3, (1, 1), (1, 1), None),
+    mode("loenglish", 4, (1, 1), (1, 1), None),
+    mode("hienglish", 5, (1, 1), (1, 1), None),
+    mode("twips", 6, (1, 1), (1, 1), None),
+    mode("w2", MM_TEXT, (1, 1), (1, 1), Some([2.0, 0.0, 0.0, 2.0])),
+    mode("w2y1", MM_TEXT, (1, 1), (1, 1), Some([2.0, 0.0, 0.0, 1.0])),
+    mode("w1y3", MM_TEXT, (1, 1), (1, 1), Some([1.0, 0.0, 0.0, 3.0])),
+    mode("whalf", MM_TEXT, (1, 1), (1, 1), Some([0.5, 0.0, 0.0, 0.5])),
+    mode("w1.5", MM_TEXT, (1, 1), (1, 1), Some([1.5, 0.0, 0.0, 1.5])),
+    mode("rot30", MM_TEXT, (1, 1), (1, 1), Some([C30, 0.5, -0.5, C30])),
+    mode("rot30x2", MM_TEXT, (1, 1), (1, 1), Some([2.0 * C30, 1.0, -1.0, 2.0 * C30])),
+    mode("rot90", MM_TEXT, (1, 1), (1, 1), Some([0.0, 1.0, -1.0, 0.0])),
+    mode("rot90x2y3", MM_TEXT, (1, 1), (1, 1), Some([0.0, 2.0, -3.0, 0.0])),
+    mode("shear", MM_TEXT, (1, 1), (1, 1), Some([1.0, 0.0, 0.5, 1.0])),
+    mode("w2+x2", MM_ANISOTROPIC, (1, 1), (2, 2), Some([2.0, 0.0, 0.0, 2.0])),
+];
+
+/// A face of hfont1228's: per mode, per (height, width), TEXTMETRIC's
+/// eight values then the extent's two.
+struct ScaledFace {
+    face: String,
+    weight: i32,
+    lines: Vec<(String, i32, i32, Vec<i32>)>,
+}
+
+impl ScaledFace {
+    fn at(&self, mode: &str, height: i32, width: i32) -> &[i32] {
+        &self.lines.iter().find(|l| l.0 == mode && l.1 == height && l.2 == width).unwrap_or_else(|| panic!("{} {mode} {height} {width}", self.face)).3
+    }
+
+    fn pitch(&self) -> i32 {
+        self.at("text", 0, 0)[7]
+    }
+}
+
+fn scaled_measured() -> Vec<ScaledFace> {
+    let mut faces: Vec<ScaledFace> = Vec::new();
+    for line in SCALED.lines() {
+        if let Some(rest) = line.strip_prefix("font \"") {
+            let (face, rest) = rest.split_once("\" weight ").unwrap();
+            let (weight, _) = rest.split_once(':').unwrap();
+            faces.push(ScaledFace { face: face.to_string(), weight: weight.parse().unwrap(), lines: Vec::new() });
+        } else if let Some((mode, rest)) = line.split_once(" h ").filter(|_| !line.starts_with("file") && !line.starts_with("dpi")) {
+            let (height, rest) = rest.split_once(" w ").unwrap();
+            let (width, rest) = rest.split_once(" tm ").unwrap();
+            let values = numbers(&rest.replace(" ext ", " "));
+            faces.last_mut().unwrap().lines.push((mode.to_string(), height.parse().unwrap(), width.parse().unwrap(), values));
+        }
+    }
+    faces
+}
+
+/// A memory DC in `mode` with a font of this height, width, weight and
+/// face selected.
+#[allow(clippy::too_many_arguments)]
+fn scaled_dc(ctx: &ApiContext, memory: &mut Sparse, mode: &Mode, face: &str, height: i32, width: i32, weight: i32) -> u32 {
+    let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value;
+    let hdc = call(memory, "CreateCompatibleDC", &[0]);
+    call(memory, "SetMapMode", &[hdc, mode.map]);
+    if mode.map == MM_ANISOTROPIC {
+        call(memory, "SetWindowExtEx", &[hdc, mode.window.0 as u32, mode.window.1 as u32, 0]);
+        call(memory, "SetViewportExtEx", &[hdc, mode.viewport.0 as u32, mode.viewport.1 as u32, 0]);
+    }
+    if let Some(world) = mode.world {
+        call(memory, "SetGraphicsMode", &[hdc, 2]);
+        let xform: Vec<u8> = [world[0], world[1], world[2], world[3], 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes(0x600, &xform);
+        assert_eq!(call(memory, "SetWorldTransform", &[hdc, 0x600]), 1, "{}", mode.name);
+    }
+    let mut logfont = vec![0u8; 60];
+    logfont[..4].copy_from_slice(&height.to_le_bytes());
+    logfont[4..8].copy_from_slice(&width.to_le_bytes());
+    logfont[16..20].copy_from_slice(&weight.to_le_bytes());
+    logfont[23] = 1;
+    logfont[28..28 + face.len()].copy_from_slice(face.as_bytes());
+    let _ = memory.write_bytes(0x200, &logfont);
+    let font = call(memory, "CreateFontIndirectA", &[0x200]);
+    call(memory, "SelectObject", &[hdc, font]);
+    hdc
+}
+
+/// The LOGFONT the DC makes its font of.
+fn dc_logfont(ctx: &ApiContext, hdc: u32) -> LogFont {
+    let shared = ctx.shared.borrow();
+    shared.gdi.dc_font(&shared.gdi.dcs[&hdc].attrs)
+}
+
+/// The em Windows made a font of: TEXTMETRIC's height less its internal
+/// leading.
+fn em(tm: &[i32]) -> i32 {
+    tm[0] - tm[3]
+}
+
+/// No height is 16 device pixels in whole logical units, by the length of
+/// a logical unit up the page: in every mode Windows' em (a TrueType or
+/// vector font's) and cell (a raster font's) is the height OTW gives the
+/// font there; the TrueType and vector fonts' that of -16 in MM_TEXT, the
+/// raster fonts' that of 16. (Turned or sheared, a raster font is a
+/// TrueType one on Windows, and Fixedsys' cell of 16 is 15 high.)
+#[test]
+fn no_height_on_a_scaled_dc_is_16_device_pixels_in_whole_logical_units() {
+    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let faces = scaled_measured();
+    assert_eq!((faces.len(), faces.iter().map(|f| f.lines.len()).sum::<usize>()), (26, 26 * MODES.len() * 4));
+    let mut checked = 0;
+    for face in &faces {
+        let raster = face.pitch() & (TRUETYPE | VECTOR) == 0;
+        for mode in &MODES {
+            let lf = dc_logfont(&ctx, scaled_dc(&ctx, &mut memory, mode, &face.face, 0, 0, face.weight));
+            // (Where a logical unit is a pixel high the font keeps no
+            // height, which is that same 16 pixels.)
+            let height = if lf.height == 0 { if raster { 16 } else { -16 } } else { lf.height };
+            let tm = face.at(mode.name, 0, 0);
+            if !raster {
+                assert_eq!(-em(tm), height, "{} in {}", face.face, mode.name);
+            } else if tm[7] & TRUETYPE == 0 && face.face != "Fixedsys" {
+                assert_eq!(tm[0], height, "{} in {}", face.face, mode.name);
+            } else {
+                continue;
+            }
+            // A width given as well is the same em. (A raster font's
+            // width picks its size too: Terminal's of 10 is 6 high.)
+            let wide = face.at(mode.name, 0, 10);
+            if raster {
+                checked += 1;
+                continue;
+            }
+            assert_eq!((wide[0], em(wide)), (tm[0], em(tm)), "Windows: {} in {}", face.face, mode.name);
+            assert_eq!(dc_logfont(&ctx, scaled_dc(&ctx, &mut memory, mode, &face.face, 0, 10, face.weight)).height, lf.height);
+            checked += 1;
+        }
+        // Explicit heights are not the default's.
+        let lf = dc_logfont(&ctx, scaled_dc(&ctx, &mut memory, &MODES[1], &face.face, -16, 0, face.weight));
+        assert_eq!(lf.height, -16);
+    }
+    assert_eq!(checked, 26 * MODES.len() - MODES.len() - 6 * 3);
+    // In MM_TEXT the font keeps lfHeight 0.
+    assert_eq!(dc_logfont(&ctx, scaled_dc(&ctx, &mut memory, &MODES[0], "DejaVu Sans", 0, 0, 400)).height, 0);
+}
+
+/// The modes that scale x and y alike and do not turn.
+const ISOTROPIC: [&str; 14] = ["text", "x2", "x2yneg2", "x3", "d3", "half", "x3by2", "lometric", "himetric", "loenglish", "hienglish", "twips", "w2", "whalf"];
+
+/// OTW's fonts by their own names on a scaled DC are made at the em
+/// Windows makes them at, and where x and y scale alike their external
+/// leading and average width (the design's at that em) are Windows'. The
+/// cell is not always: Windows makes a font on the device (square there)
+/// and scales its cell back, OTW makes every font, of an explicit height
+/// too, in logical units (#1228 leaves that: Liberation Sans in
+/// MM_HIMETRIC is 450 high on Windows, its 16 pixel cell of 17 scaled,
+/// and 473 in OTW, the design cell of the 423 unit em).
+#[test]
+fn ours_without_a_height_on_a_scaled_dc_have_windows_em() {
+    let (ctx, mut memory) = (ApiContext::default(), Sparse::new(4));
+    let mut checked = 0;
+    for face in scaled_measured() {
+        if !OURS.contains(&face.face.as_str()) {
+            continue;
+        }
+        for mode in MODES.iter().filter(|m| !m.name.starts_with("rot30") && m.name != "shear") {
+            let hdc = scaled_dc(&ctx, &mut memory, mode, &face.face, 0, 0, face.weight);
+            let Some((font, _)) = dc_font(&ctx, hdc).filter(|(f, _)| f.face.family == face.face || f.face.win_family == face.face) else { continue };
+            let tm = face.at(mode.name, 0, 0);
+            let m = font.text_metrics();
+            let ours = [m.height, m.ascent, m.descent, m.internal_leading, m.external_leading, m.average_width, m.max_width];
+            assert_eq!(font.ppem, em(tm) as f32, "{} in {}", face.face, mode.name);
+            if ISOTROPIC.contains(&mode.name) {
+                // From the design at the logical em on Windows too (the
+                // average a unit more at times: DejaVu Sans in
+                // MM_HIMETRIC 215, 214.4 at the em of 423).
+                assert_eq!(ours[4], tm[4], "{} in {}: external leading", face.face, mode.name);
+                assert!((ours[5] - tm[5]).abs() <= 1, "{} in {}: average width {} and {}", face.face, mode.name, ours[5], tm[5]);
+            }
+            checked += 1;
+        }
+    }
+    if Font::realize(&State::default(), &logfont("DejaVu Sans", 0, 0, 400)).is_some_and(|f| f.face.family == "DejaVu Sans") {
+        assert_eq!(checked, 13 * (MODES.len() - 3));
     }
 }
 

@@ -103,7 +103,7 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
         .get(&hdc)
         .map(|dc| dc.attrs.clone())
         .unwrap_or_default();
-    let face = shared.gdi.font(attrs.font).face();
+    let face = shared.gdi.dc_font(&attrs).face();
     (
         face.text_width(text) + attrs.char_extra * text.len() as i32,
         face.height,
@@ -179,7 +179,7 @@ impl LineFont {
         }
         let shared = ctx.shared.borrow();
         let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
-        LineFont::Bitmap(shared.gdi.font(attrs.font).face(), hdc)
+        LineFont::Bitmap(shared.gdi.dc_font(&attrs).face(), hdc)
     }
 
     /// Each code unit's advance.

@@ -12,7 +12,7 @@ use super::*;
 /// The DC's font and LOGFONT.
 pub(super) fn dc_font(ctx: &ApiContext, hdc: u32) -> Option<(Font, LogFont)> {
     let (font, attrs) = ttfont::dc_font(ctx, hdc)?;
-    let lf = ctx.shared.borrow().gdi.font(attrs.font);
+    let lf = ctx.shared.borrow().gdi.dc_font(&attrs);
     Some((font, lf))
 }
 

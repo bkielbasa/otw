@@ -262,7 +262,7 @@ pub fn mirror_of(code: u32) -> Option<u32> {
 fn dc_face(ctx: &ApiContext, hdc: u32) -> Option<(&'static FontFace, LogFont, DcAttrs)> {
     let shared = ctx.shared.borrow();
     let attrs = shared.gdi.dcs.get(&hdc)?.attrs.clone();
-    let lf = shared.gdi.font(attrs.font);
+    let lf = shared.gdi.dc_font(&attrs);
     Some((lf.face(), lf, attrs))
 }
 

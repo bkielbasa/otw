@@ -186,6 +186,28 @@ impl LogFont {
         }
     }
 
+    /// The LOGFONT as a DC realizes it. No height is 16 device pixels
+    /// (the em of a TrueType or vector font, a raster font's cell), so
+    /// where a logical unit is not a pixel high it is that many logical
+    /// units, rounded to a whole height, which the font is then made at
+    /// as if asked for (measured: scripts/windows-oracle/hfont1228.c,
+    /// #1228: two device units a logical one are an em of 8, three of 5,
+    /// MM_LOMETRIC's 0.378 of 42; by the length of a logical unit up the
+    /// page on the device, so a world transform's scale counts, a turn
+    /// does not, and x alone does not). Explicit heights are left alone.
+    pub fn on_dc(mut self, attrs: &DcAttrs) -> LogFont {
+        if self.height == 0 {
+            let [_, _, xy, yy] = crate::win32::gdipath::linear(attrs);
+            let up = f64::from(xy).hypot(f64::from(yy));
+            if up.is_finite() && up > 0.0 && (up - 1.0).abs() > 1e-6 {
+                let default = if self.raster() { DEFAULT_RASTER_CELL } else { crate::win32::ttfont::DEFAULT_EM };
+                let units = (f64::from(default) / up).round().clamp(1.0, f64::from(i32::MAX / 2)) as i32;
+                self.height = if self.raster() { units } else { -units };
+            }
+        }
+        self
+    }
+
     /// The cell of an em `em` pixels high in OTW's bitmap faces.
     fn em_cell(em: i32) -> i32 {
         (em as f32 * 1.2).round() as i32
@@ -703,6 +725,13 @@ impl GdiState {
         }
     }
 
+    /// The font selected into a DC with these attributes, as the DC
+    /// realizes it (`LogFont::on_dc`): what its text is measured and
+    /// drawn in.
+    pub fn dc_font(&self, attrs: &DcAttrs) -> LogFont {
+        self.font(attrs.font).on_dc(attrs)
+    }
+
     fn palette_of(&self, dc: &DcAttrs) -> Vec<Rgb> {
         match self.objects.get(&dc.palette) {
             Some(GdiObject::Palette(entries)) => entries.clone(),
@@ -998,7 +1027,7 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
         },
         _ => None,
     };
-    let font = gdi.font(dc.attrs.font);
+    let font = gdi.dc_font(&dc.attrs);
     let mut attrs = dc.attrs.clone();
     if attrs.mirrored() {
         attrs.layout_width = mirror::width(shared, dc);
