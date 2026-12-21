@@ -1193,6 +1193,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             shared.files.remove(&p(1))
                         };
                         crate::win32::shares::with(|s| s.release(me, Some(p(1))));
+                        // (A lock stays with the process that took it:
+                        // closed here, it goes, #1128.)
+                        crate::win32::locks::with(|locks| locks.release(me, Some(p(1))));
                         if let Some(file) = &closed {
                             crate::win32::kernel32::release_kept_times(ctx, p(1), file);
                         }

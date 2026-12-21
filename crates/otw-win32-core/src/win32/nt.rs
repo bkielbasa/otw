@@ -142,19 +142,26 @@ pub fn declared_delay_import(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll
 }
 
 /// Lock (`Some(exclusive)`) or unlock (`None`) a range of an open file
-/// (see `locks`): the file is named by [`locked_file`], the owner by the
-/// process and handle.
+/// (see `locks`), named and owned as [`lock_party`] says.
 pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Option<bool>) -> Result<(), u32> {
+    let Some((key, owner)) = lock_party(ctx, file) else { return Err(6) }; // ERROR_INVALID_HANDLE
+    crate::win32::locks::with(|locks| match lock {
+        Some(exclusive) => locks.lock(&key, owner, start, length, exclusive),
+        None => locks.unlock(&key, owner, start, length),
+    })
+}
+
+/// The file a handle's locks are on ([`locked_file`]) and who it is to
+/// the lock table: the process and handle, of which the table knows the
+/// open file (a duplicate in the process is the same one, #1128). None
+/// for a handle that is no file. LockFile, UnlockFile and the check of
+/// ReadFile and WriteFile all ask here, so they agree.
+fn lock_party(ctx: &ApiContext, file: u32) -> Option<(String, crate::win32::locks::Owner)> {
     let (path, pid) = {
         let shared = ctx.shared.borrow();
-        (shared.file_paths.get(&file).cloned(), shared.pid)
+        (shared.file_paths.get(&file).cloned()?, shared.pid)
     };
-    let Some(path) = path else { return Err(6) }; // ERROR_INVALID_HANDLE
-    let key = locked_file(ctx, pid, file, &path);
-    crate::win32::locks::with(|locks| match lock {
-        Some(exclusive) => locks.lock(&key, (pid, file), start, length, exclusive),
-        None => locks.unlock(&key, (pid, file), start, length),
-    })
+    Some((locked_file(ctx, pid, file, &path), (pid, file)))
 }
 
 /// Whether a byte-range lock keeps this handle from reading (`write`
@@ -166,14 +173,9 @@ pub fn io_blocked(ctx: &ApiContext, file: u32, length: u64, write: bool) -> bool
     if length == 0 || crate::win32::locks::with(|locks| locks.is_empty()) {
         return false;
     }
-    let (path, pid) = {
-        let shared = ctx.shared.borrow();
-        (shared.file_paths.get(&file).cloned(), shared.pid)
-    };
-    let Some(path) = path else { return false };
+    let Some((key, owner)) = lock_party(ctx, file) else { return false };
     let Some(start) = crate::win32::crt::seek_file(ctx, file, 0, 1) else { return false };
-    let key = locked_file(ctx, pid, file, &path);
-    crate::win32::locks::with(|locks| locks.blocks(&key, (pid, file), start, length, write))
+    crate::win32::locks::with(|locks| locks.blocks(&key, owner, start, length, write))
 }
 
 /// The file whose locks a handle meets: the host file the share-mode

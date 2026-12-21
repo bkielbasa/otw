@@ -1,11 +1,17 @@
 //! Byte-range locks on files (LockFile, LockFileEx, UnlockFile,
-//! UnlockFileEx), as Windows keeps them: per file, owned by the handle
+//! UnlockFileEx), as Windows keeps them: per file, owned by the open file
 //! (and process) that took them, shared or exclusive.
 //!
 //! An exclusive lock may not overlap any other lock on the file; a shared
 //! lock may overlap only shared ones (whoever holds them, the same handle
-//! included). An unlock names exactly the range a lock of that handle
-//! covers. Closing a handle gives up its locks.
+//! included). An unlock names exactly the range a lock of that open file
+//! covers.
+//!
+//! The owner is the open file, not the handle (#1128): a duplicate of the
+//! locking handle in the same process reads and writes in the range and
+//! may unlock it, and the lock stays until the process's last handle of
+//! that open file is closed (or the process ends). The same open file in
+//! another process (DuplicateHandle into it) is a stranger to the lock.
 //!
 //! The locks are mandatory: ReadFile and WriteFile fail with
 //! ERROR_LOCK_VIOLATION in a range an exclusive lock of another owner
@@ -38,12 +44,17 @@ pub const ERROR_LOCK_VIOLATION: u32 = 33;
 /// ERROR_NOT_LOCKED.
 pub const ERROR_NOT_LOCKED: u32 = 158;
 
-/// Who holds a lock: a process and its handle.
+/// Who asks: a process and its handle. The table finds the open file the
+/// handle is of.
 pub type Owner = (u32, u32);
+
+/// Who holds a lock: a process and one of its open files (the open file
+/// all of the process's duplicates of a handle name).
+type Holder = (u32, u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Lock {
-    owner: Owner,
+    holder: Holder,
     start: u64,
     length: u64,
     exclusive: bool,
@@ -61,33 +72,58 @@ impl Lock {
 #[derive(Debug, Default)]
 pub struct FileLocks {
     files: BTreeMap<String, Vec<Lock>>,
+    /// The open file of each handle that locked something or was
+    /// duplicated in its process (any other handle is an open file of its
+    /// own, with no locks).
+    opens: BTreeMap<Owner, u64>,
+    /// The last open file numbered.
+    last_open: u64,
 }
 
 impl FileLocks {
     pub const fn new() -> Self {
-        Self { files: BTreeMap::new() }
+        Self { files: BTreeMap::new(), opens: BTreeMap::new(), last_open: 0 }
+    }
+
+    /// The open file `owner`'s handle is of, numbered now if it had no
+    /// number.
+    fn open_of(&mut self, owner: Owner) -> Holder {
+        let last = &mut self.last_open;
+        let open = *self.opens.entry(owner).or_insert_with(|| {
+            *last += 1;
+            *last
+        });
+        (owner.0, open)
+    }
+
+    /// The open file `owner`'s handle is of, if it could hold a lock.
+    fn holder(&self, owner: Owner) -> Option<Holder> {
+        self.opens.get(&owner).map(|&open| (owner.0, open))
     }
 
     /// Lock `length` bytes from `start` of `file` for `owner`: granted, or
     /// ERROR_LOCK_VIOLATION when another lock is in the way.
     pub fn lock(&mut self, file: &str, owner: Owner, start: u64, length: u64, exclusive: bool) -> Result<(), u32> {
-        let locks = self.files.entry(crate::win32::shares::key(file)).or_default();
-        let blocked = locks.iter().any(|held| held.overlaps(start, length) && (exclusive || held.exclusive));
+        let key = crate::win32::shares::key(file);
+        let blocked = self.files.get(&key).is_some_and(|locks| locks.iter().any(|held| held.overlaps(start, length) && (exclusive || held.exclusive)));
         if blocked {
             return Err(ERROR_LOCK_VIOLATION);
         }
-        locks.push(Lock { owner, start, length, exclusive });
+        let holder = self.open_of(owner);
+        self.files.entry(key).or_default().push(Lock { holder, start, length, exclusive });
         Ok(())
     }
 
-    /// Give up the lock of `owner` on exactly that range: ERROR_NOT_LOCKED
-    /// when it holds none.
+    /// Give up the lock of `owner`'s open file on exactly that range
+    /// (through the handle that took it or a duplicate of it):
+    /// ERROR_NOT_LOCKED when it holds none.
     pub fn unlock(&mut self, file: &str, owner: Owner, start: u64, length: u64) -> Result<(), u32> {
         let key = crate::win32::shares::key(file);
+        let holder = self.holder(owner).ok_or(ERROR_NOT_LOCKED)?;
         let locks = self.files.get_mut(&key).ok_or(ERROR_NOT_LOCKED)?;
         let at = locks
             .iter()
-            .position(|l| l.owner == owner && l.start == start && l.length == length)
+            .position(|l| l.holder == holder && l.start == start && l.length == length)
             .ok_or(ERROR_NOT_LOCKED)?;
         locks.remove(at);
         if locks.is_empty() {
@@ -98,16 +134,29 @@ impl FileLocks {
 
     /// Whether a lock keeps `owner` from reading (`write` false) or
     /// writing `length` bytes from `start` of `file`: an exclusive lock of
-    /// another owner keeps it from both, a shared lock keeps everyone, its
-    /// own owner too, from writing (#1126).
+    /// another open file (or of the same one in another process) keeps it
+    /// from both, a shared lock keeps everyone, its own holder too, from
+    /// writing (#1126).
     pub fn blocks(&self, file: &str, owner: Owner, start: u64, length: u64, write: bool) -> bool {
         let Some(locks) = self.files.get(&crate::win32::shares::key(file)) else { return false };
-        locks.iter().any(|held| held.overlaps(start, length) && if held.exclusive { held.owner != owner } else { write })
+        let holder = self.holder(owner);
+        locks.iter().any(|held| held.overlaps(start, length) && if held.exclusive { Some(held.holder) != holder } else { write })
     }
 
     /// No file has a lock.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
+    }
+
+    /// `owner`'s handle was duplicated as `copy` in the same process: the
+    /// same open file, so the same locks (#1128). A copy in another
+    /// process is not told here: Windows keeps a lock for the process
+    /// that took it, and the copy there meets it as any stranger does.
+    pub fn duplicate(&mut self, owner: Owner, copy: Owner) {
+        if owner.0 == copy.0 && owner != copy {
+            let open = self.open_of(owner).1;
+            self.opens.insert(copy, open);
+        }
     }
 
     /// `from` was renamed `to`: its locks are now on `to` (Windows keeps
@@ -122,11 +171,28 @@ impl FileLocks {
         }
     }
 
-    /// The handle is closed (or its process ended, `handle` None): its
-    /// locks go.
+    /// The handle is closed (or its process ended, `handle` None): the
+    /// locks of its open file go when that was the process's last handle
+    /// of it.
     pub fn release(&mut self, process: u32, handle: Option<u32>) {
+        let gone = match handle {
+            Some(handle) => {
+                let Some(open) = self.opens.remove(&(process, handle)) else { return };
+                if self.opens.range((process, 0)..=(process, u32::MAX)).any(|(_, &other)| other == open) {
+                    return;
+                }
+                Some(open)
+            }
+            None => {
+                self.opens.retain(|owner, _| owner.0 != process);
+                None
+            }
+        };
+        if self.files.is_empty() {
+            return;
+        }
         for locks in self.files.values_mut() {
-            locks.retain(|l| l.owner.0 != process || handle.is_some_and(|h| l.owner.1 != h));
+            locks.retain(|l| l.holder.0 != process || gone.is_some_and(|open| l.holder.1 != open));
         }
         self.files.retain(|_, locks| !locks.is_empty());
     }
@@ -253,6 +319,7 @@ mod tests {
         /// KERNEL32's `name` with `strings` first (each written out),
         /// then `rest`: its value and last error.
         fn call(&mut self, name: &str, strings: &[&str], rest: &[u32]) -> (u32, u32) {
+            use crate::kernel::syscall::{Args, SystemCalls};
             use crate::win32::GuestMemory;
             let mut args = Vec::new();
             for (i, text) in strings.iter().enumerate() {
@@ -263,8 +330,30 @@ mod tests {
             args.extend_from_slice(rest);
             self.ctx.shared.borrow_mut().last_error = 0;
             let name_ = crate::win32::ImportName::ByName(name.into());
-            let value = crate::win32::dispatch_with_memory(&self.ctx, &mut self.m, "KERNEL32.dll", &name_, &args, 0).unwrap_or_else(|| panic!("{name}")).value;
+            // (As a program's call comes in: a handle another process
+            // passed here is found.)
+            let value = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &name_, &Args::narrow(&args), 0).unwrap_or_else(|| panic!("{name}")).value;
             (value, self.ctx.shared.borrow().last_error)
+        }
+
+        /// "ok" or "err N", as `lock1110.c`'s res prints a BOOL.
+        fn res(&mut self, name: &str, args: &[u32]) -> String {
+            match self.call(name, &[], args) {
+                (0, code) => format!("err {code}"),
+                _ => "ok".to_string(),
+            }
+        }
+
+        /// DuplicateHandle of `handle` into the process `into` is a
+        /// handle of here (this one: GetCurrentProcess's), with the same
+        /// access: the copy.
+        fn duplicate(&mut self, handle: u32, into: u32) -> u32 {
+            use crate::win32::GuestMemory;
+            let out = 0x2C00;
+            assert_eq!(self.call("DuplicateHandle", &[], &[u32::MAX, handle, into, out, 0, 0, 2]).0, 1);
+            let copy = self.m.read_u32(out).unwrap();
+            assert_ne!(copy, handle);
+            copy
         }
 
         /// Opened to read and write, sharing everything (as `lock1110.c`).
@@ -422,6 +511,170 @@ mod tests {
         let section = "process end";
         assert_eq!(me.try_lock(FILE), windows(section, "same-process after-the-holder-ended"));
         assert_eq!(me.try_io(FILE), windows_io(section, "same-process after-the-holder-ended"));
+    }
+
+    #[test]
+    fn a_lock_is_its_open_files_whichever_handle_of_the_process_names_it() {
+        let mut locks = FileLocks::new();
+        let (first, copy, other, child) = ((1, 0x10), (1, 0x20), (1, 0x30), (2, 0x10));
+        assert_eq!(locks.lock("f", first, 0, 16, true), Ok(()));
+        locks.duplicate(first, copy);
+        // Another process's copy is no part of it.
+        locks.duplicate(first, child);
+        for write in [false, true] {
+            assert!(!locks.blocks("f", copy, 4, 4, write), "the duplicate");
+            assert!(locks.blocks("f", other, 4, 4, write), "another open of the file");
+            assert!(locks.blocks("f", child, 4, 4, write), "the copy in another process");
+        }
+        assert_eq!(locks.lock("f", copy, 0, 16, true), Err(ERROR_LOCK_VIOLATION), "locked is locked");
+        assert_eq!(locks.unlock("f", child, 0, 16), Err(ERROR_NOT_LOCKED));
+        assert_eq!(locks.unlock("f", other, 0, 16), Err(ERROR_NOT_LOCKED));
+        // Closing either handle keeps the lock; the last one gives it up.
+        locks.release(1, Some(first.1));
+        assert!(locks.blocks("f", other, 4, 4, false), "the duplicate is open");
+        assert_eq!(locks.unlock("f", copy, 0, 16), Ok(()), "the duplicate unlocks");
+        assert!(locks.is_empty());
+        // Taken through the duplicate, with a duplicate of the duplicate.
+        let third = (1, 0x40);
+        locks.duplicate(copy, third);
+        assert_eq!(locks.lock("f", third, 0, 16, true), Ok(()));
+        locks.release(1, Some(third.1));
+        assert!(locks.blocks("f", other, 4, 4, false) && !locks.blocks("f", copy, 4, 4, true));
+        // A handle that names nothing here changes nothing.
+        locks.release(1, Some(0x99));
+        locks.release(2, Some(child.1));
+        assert!(!locks.is_empty());
+        locks.release(1, Some(copy.1));
+        assert!(locks.is_empty(), "the last handle of the open file");
+        // The handle's number, used again, is a new open file.
+        assert_eq!(locks.lock("f", other, 0, 16, true), Ok(()));
+        assert!(locks.blocks("f", first, 4, 4, false) && locks.blocks("f", copy, 4, 4, false));
+        // A process that ends takes its locks and its handles with it.
+        locks.duplicate(other, first);
+        locks.release(1, None);
+        assert!(locks.is_empty());
+        assert_eq!(locks.lock("f", other, 0, 16, true), Ok(()));
+        assert!(locks.blocks("f", first, 4, 4, false), "no duplicate any more");
+    }
+
+    #[test]
+    fn a_duplicate_of_the_locking_handle_shares_its_lock_as_on_windows() {
+        let _drive = lock1110_drive();
+        let section = "close: a duplicate of the locking handle";
+        let mut me = Process::new();
+        let lock = [0, 0, 16, 0];
+        let args = |handle: u32| [&[handle][..], &lock[..]].concat();
+        let after = |me: &mut Process, what: &str| {
+            let who_what = format!("same-process {what}");
+            assert_eq!(me.try_lock(FILE), windows(section, &who_what), "{who_what}");
+            assert_eq!(me.try_io(FILE), windows_io(section, &who_what), "{who_what}");
+        };
+        // The locking handle is closed first, then the duplicate unlocks.
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &args(holder)), windows_rest(section, "lock "));
+        let copy = me.duplicate(holder, u32::MAX);
+        let io = format!("read {}, write {}", me.io("ReadFile", copy, 4), me.io("WriteFile", copy, 4));
+        assert_eq!(io, windows_rest(section, "duplicate: "));
+        assert_eq!(me.res("LockFile", &args(copy)), windows_rest(section, "duplicate: lock again "));
+        assert_eq!(me.res("CloseHandle", &[holder]), windows_rest(section, "close the locking handle "));
+        after(&mut me, "after-close-with-duplicate-open");
+        assert_eq!(me.res("UnlockFile", &args(copy)), windows_rest(section, "unlock through the duplicate "));
+        after(&mut me, "after-unlock-through-duplicate");
+        assert_eq!(me.res("CloseHandle", &[copy]), "ok");
+        // The duplicate unlocks while the locking handle is open.
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &args(holder)), "ok");
+        let copy = me.duplicate(holder, u32::MAX);
+        assert_eq!(me.res("UnlockFile", &args(copy)), windows_rest(section, "unlock through the duplicate (locking handle open) "));
+        after(&mut me, "after-unlock-through-duplicate-first");
+        assert_eq!(me.res("UnlockFile", &args(holder)), "err 158", "unlocked once");
+        for handle in [copy, holder] {
+            assert_eq!(me.res("CloseHandle", &[handle]), "ok");
+        }
+        // The duplicate is closed: the lock stays until the other is.
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &args(holder)), "ok");
+        let copy = me.duplicate(holder, u32::MAX);
+        assert_eq!(me.res("CloseHandle", &[copy]), windows_rest(section, "close the duplicate "));
+        after(&mut me, "after-closing-the-duplicate");
+        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+        after(&mut me, "after-closing-both");
+        // DUPLICATE_CLOSE_SOURCE: the copy is all that is left of the
+        // open file, and has its lock.
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &args(holder)), "ok");
+        assert_eq!(me.call("DuplicateHandle", &[], &[u32::MAX, holder, u32::MAX, 0x2C00, 0, 0, 3]).0, 1);
+        let copy = crate::win32::GuestMemory::read_u32(&mut me.m, 0x2C00).unwrap();
+        assert_eq!(me.try_lock(FILE), "err 33");
+        assert_eq!(me.io("WriteFile", copy, 4), "ok");
+        assert_eq!(me.res("UnlockFile", &args(copy)), "ok");
+        assert_eq!(me.res("CloseHandle", &[copy]), "ok");
+        assert!(with(|locks| locks.opens.keys().all(|owner| owner.0 != me.ctx.shared.borrow().pid)), "nothing kept of closed handles");
+    }
+
+    #[test]
+    fn a_handle_duplicated_into_another_process_is_a_stranger_to_the_lock_as_on_windows() {
+        let _drive = lock1110_drive();
+        let section = "a handle duplicated into another process";
+        let mut me = Process::new();
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &[holder, 0, 0, 16, 0]), windows_rest(section, "lock "));
+        // The child closes its copy, or ends with it open.
+        for (closes, what) in [(true, "after-the-child-closed-the-duplicate"), (false, "after-the-child-ended-holding-the-duplicate")] {
+            {
+                let mut child = Process::new();
+                let process = crate::win32::sync::open_process(&me.ctx, child.ctx.shared.borrow().pid);
+                let copy = me.duplicate(holder, process);
+                let prefix = "duplicated-into-child: ";
+                let io = format!("read {}, write {}, read-beside {}", child.io("ReadFile", copy, 4), child.io("WriteFile", copy, 4), child.io("ReadFile", copy, 100));
+                assert_eq!(io, windows_rest(section, prefix), "{what}");
+                assert_eq!(child.res("LockFile", &[copy, 0, 0, 16, 0]), windows_rest(section, &format!("{prefix}lock again ")), "{what}");
+                assert_eq!(child.res("UnlockFile", &[copy, 0, 0, 16, 0]), windows_rest(section, &format!("{prefix}unlock ")), "{what}");
+                assert_eq!(child.res("LockFile", &[copy, 32, 0, 16, 0]), windows_rest(section, &format!("{prefix}lock beside ")), "{what}");
+                if closes {
+                    assert_eq!(child.res("CloseHandle", &[copy]), windows_rest(section, &format!("{prefix}close ")));
+                }
+                assert_eq!(me.res("CloseHandle", &[process]), "ok");
+            }
+            let who_what = format!("same-process {what}");
+            assert_eq!(me.try_lock(FILE), windows(section, &who_what), "{what}");
+            assert_eq!(me.try_io(FILE), windows_io(section, &who_what), "{what}");
+            // The child's own lock beside went with its handle or with it.
+            let beside = me.open(FILE);
+            assert_eq!(me.res("LockFile", &[beside, 32, 0, 16, 0]), windows_rest(section, "same-process: lock beside (bytes 32-47) "), "{what}");
+            assert_eq!(me.res("CloseHandle", &[beside]), "ok");
+        }
+        assert_eq!(me.res("UnlockFile", &[holder, 0, 0, 16, 0]), windows_rest(section, "holder unlock "));
+        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
+    }
+
+    /// The C runtime's rename is a move as MoveFile's is: the locks of
+    /// the open file are on its new name (and its share modes: the lock
+    /// is found through them).
+    #[test]
+    fn the_c_runtimes_rename_takes_the_locks_along() {
+        let _drive = lock1110_drive();
+        let (mut me, mut other) = (Process::new(), Process::new());
+        let renamed = "C:\\Lock1110Dir\\crt-renamed.data";
+        let holder = me.open(FILE);
+        assert_eq!(me.res("LockFile", &[holder, 0, 0, 16, 0]), "ok");
+        for (at, path) in [(0x1_0000, FILE), (0x1_4000, renamed)] {
+            crate::win32::GuestMemory::write_bytes(&mut me.m, at, &[path.as_bytes(), &[0]].concat()).unwrap();
+        }
+        assert_eq!(crate::win32::ucrt::call(&me.ctx, &mut me.m, "rename", &[0x1_0000, 0x1_4000]).unwrap().wide, Some(0));
+        for process in [&mut me, &mut other] {
+            assert_eq!(process.try_lock(renamed), "err 33");
+            assert_eq!(process.try_io(renamed), "read err 33, write err 33, read-beside ok, write-beside ok");
+        }
+        // A new file under the old name (CREATE_NEW) has no locks.
+        let new = me.call("CreateFileA", &[FILE], &[0x4000_0000, 7, 0, 1, 0, 0]).0;
+        assert_ne!(new, u32::MAX);
+        assert_eq!(me.res("CloseHandle", &[new]), "ok");
+        assert_eq!(me.try_lock(FILE), "ok");
+        assert_eq!(me.io("WriteFile", holder, 4), "ok");
+        assert_eq!(me.res("UnlockFile", &[holder, 0, 0, 16, 0]), "ok");
+        assert_eq!(other.try_lock(renamed), "ok");
+        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
     }
 
     #[test]

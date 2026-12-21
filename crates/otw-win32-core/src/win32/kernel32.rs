@@ -1012,6 +1012,9 @@ pub fn dispatch(
                             shared.file_paths.insert(handle, path);
                         }
                         crate::win32::shares::with(|shares| shares.duplicate((me, args[1]), (me, handle)));
+                        // The same open file: its locks are the copy's
+                        // too (#1128).
+                        crate::win32::locks::with(|locks| locks.duplicate((me, args[1]), (me, handle)));
                         handle
                     }
                     // (Objects of other kinds: the same handle, as before.)

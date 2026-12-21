@@ -324,6 +324,11 @@ pub(super) fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32
     let from = crt::resolve(ctx, from, FileOp::Delete)?;
     let to = crt::replacing_whole(|| crt::resolve(ctx, to, FileOp::Write))?;
     crt::move_host(&from, &to).map_err(|error| win32_error_of(&error))?;
+    // The handles open on the file, and their byte-range locks, are now
+    // on the new name, as after MoveFile (#1128).
+    let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+    crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+    crate::win32::locks::with(|l| l.rename(&from_key, &to_key));
     crt::note_moved(&from, &to);
     Ok(())
 }
