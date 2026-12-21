@@ -509,6 +509,21 @@ fn fill(ctx: &ApiContext, program: &mut Program, list: u32, columns: &[(&str, i3
     }
 }
 
+/// The list (and its header) in OTW's bitmap face, as a list with no
+/// font set was before it had a font of its own (#1123): for the tests
+/// whose numbers were made in that face, replays of Windows among them
+/// (labels given Windows' widths in it, and a cell that Selawik, a pixel
+/// taller than Segoe UI 9, does not give until #1083).
+fn faced(ctx: &ApiContext, list: u32) -> u32 {
+    drop_own_font(ctx, list);
+    for hwnd in [list, header_of(ctx, list)] {
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            window.font = 0;
+        }
+    }
+    list
+}
+
 fn send(ctx: &ApiContext, program: &mut Program, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     user::send(ctx, program, hwnd, msg, wparam, lparam)
 }

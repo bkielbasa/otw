@@ -73,7 +73,7 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
         assert!(ORACLE.contains(line), "{line}");
     }
     let (ctx, mut program, _) = program_list(4, LVS_LIST);
-    let list = sized_list(&ctx, &mut program, LVS_LIST | 0x8, 190, 50);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST | 0x8, 190, 50));
     for index in 0..6 {
         insert_item(&ctx, &mut program, list, Some(&format!("Item {index}")), index, 0, 0);
     }
@@ -105,14 +105,14 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
     }
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x101D, 0, 0), 20);
     // Set before the items: the same.
-    let first = sized_list(&ctx, &mut program, LVS_LIST, 190, 50);
+    let first = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST, 190, 50));
     assert_eq!(listview_proc(&ctx, &mut program, first, 0x101E, 0, 70), 1);
     for index in 0..6 {
         insert_item(&ctx, &mut program, first, Some(&format!("Item {index}")), index, 0, 0);
     }
     assert_eq!((lv_rect(&ctx, &mut program, first, 5, 0), list_bar(&ctx, first, 0)), ((350, 0, 420, 16), (0, 5, 0, 2)));
     // LVS_NOSCROLL: one item in each column, no bar.
-    let plain = sized_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL, 150, 100);
+    let plain = faced(&ctx, sized_list(&ctx, &mut program, LVS_LIST | LVS_NOSCROLL, 150, 100));
     for index in 0..30 {
         insert_item(&ctx, &mut program, plain, Some(&format!("item {index}")), index, 0, 0);
     }
@@ -121,7 +121,7 @@ fn a_list_views_columns_are_as_wide_as_lvm_setcolumnwidth_says() {
     assert_eq!(listview_proc(&ctx, &mut program, plain, 0x101E, 0, 40), 1);
     assert_eq!(lv_rect(&ctx, &mut program, plain, 29, 0), (1160, 0, 1200, 16));
     // Small icons have no column to set.
-    let small = sized_list(&ctx, &mut program, LVS_SMALLICON, 190, 50);
+    let small = faced(&ctx, sized_list(&ctx, &mut program, LVS_SMALLICON, 190, 50));
     insert_item(&ctx, &mut program, small, Some("Item 0"), 0, 0, 0);
     assert_eq!((listview_proc(&ctx, &mut program, small, 0x101E, 0, 70), listview_proc(&ctx, &mut program, small, 0x101D, 0, 0)), (0, 0));
 }
@@ -185,7 +185,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
         let left = x + spacing / 2 - width / 2;
         (left, y + icon + 2, left + width, y + icon + 2 + 17)
     };
-    let list = sized_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE | 0x8, 190, 50);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE | 0x8, 190, 50));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(43, 43), "LVM_GETITEMSPACING");
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(43, 43), "LVM_SETICONSPACING");
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1033, 0, 0), pair(60, 40));
@@ -211,7 +211,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, 0xFFFF_FFFF), pair(60, 0xFFFF));
     // By the image list: the spacing, an item's parts, a line.
     for (n, (size, spacing, icon)) in [(0, 43, (13, 0, 29, 4)), (16, 59, (13, 0, 45, 20)), (32, 75, (13, 0, 61, 36)), (48, 91, (13, 0, 77, 52))].into_iter().enumerate() {
-        let list = sized_list(&ctx, &mut program, LVS_ICON, 150, 100);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 150, 100));
         if size != 0 {
             let images = image_list_of(&ctx, 0x00A1_0010 + n as u32, size);
             listview_proc(&ctx, &mut program, list, 0x1003, 0, images);
@@ -230,7 +230,7 @@ fn large_icons_are_as_far_apart_as_their_images_or_lvm_seticonspacing_say() {
         assert_eq!((list_bar(&ctx, list, 1).2, lv_origin(&ctx, &mut program, list)), (spacing / 2, (0, spacing / 2)), "images of {size}: SB_LINEDOWN");
     }
     // LVM_SETICONSPACING with an image list answers its spacing.
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 190, 100);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 190, 100));
     listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A1_0020, 32));
     assert_eq!(listview_proc(&ctx, &mut program, list, 0x1035, 0, pair(60, 40)), pair(75, 75));
 }
@@ -306,7 +306,7 @@ fn lvm_getitemposition_is_an_items_point_in_each_view() {
     }
     let (ctx, mut program, _) = program_list(4, 0);
     for (view, size, [one, three]) in cases {
-        let list = sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 150, 100);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 150, 100));
         if size > 0 {
             let images = image_list_of(&ctx, 0x00A9_0000 + size as u32, size);
             listview_proc(&ctx, &mut program, list, 0x1003, 0, images);
@@ -574,10 +574,10 @@ fn version_6s_small_icons_sit_2_down_in_rows_of_the_text_and_4_as_on_windows() {
 /// the list has the theme (the bounds a pixel less than the rows) and
 /// whether the rows were measured with it; ours, after the same steps,
 /// are the rule's for the same with our font's cell (Segoe UI 9's is 15
-/// there and Selawik's 16 here, #1083; the list's own font 15 there,
-/// OTW's face 14 here). Left out: WM_SETFONT of the handle WM_GETFONT
-/// gave for the list's own font, which the list deletes as it takes
-/// another (the system font's metrics then).
+/// there and Selawik's 16 here, #1083; the list's own font the same,
+/// Selawik 16 here; the system font, which WM_SETFONT of the handle
+/// WM_GETFONT gave for the list's own font leaves, 16 there and OTW's
+/// face 14 here: #1123).
 #[test]
 fn small_icon_rows_are_measured_again_where_windows_measures_them() {
     use crate::win32::nt6::testing::wide;
@@ -703,7 +703,8 @@ fn small_icon_rows_are_measured_again_where_windows_measures_them() {
     let lines: Vec<&str> = ORACLE.lines().collect();
     // Round lv1087: WM_SETFONT after WM_SETFONT; each font's cell
     // there from the rows of the list without theme or images.
-    let fonts = [("as made", None), ("WM_SETFONT icon title font", Some(segoe)), ("WM_SETFONT 0", Some(0)), ("WM_SETFONT DEFAULT_GUI_FONT", Some(font_handle(&ctx, "MS Shell Dlg", -11))), ("WM_SETFONT message font", Some(segoe)), ("WM_SETFONT Tahoma -11", Some(font_handle(&ctx, "Tahoma", -11))), ("WM_SETFONT Arial -13", Some(font_handle(&ctx, "Arial", -13))), ("WM_SETFONT Arial -20", Some(font_handle(&ctx, "Arial", -20))), ("WM_SETFONT Segoe UI -12", Some(segoe)), ("WM_SETFONT 0 again", Some(0))];
+    const ITS_OWN: u32 = u32::MAX;
+    let fonts = [("as made", None), ("WM_SETFONT of WM_GETFONT's", Some(ITS_OWN)), ("WM_SETFONT icon title font", Some(segoe)), ("WM_SETFONT 0", Some(0)), ("WM_SETFONT DEFAULT_GUI_FONT", Some(font_handle(&ctx, "MS Shell Dlg", -11))), ("WM_SETFONT message font", Some(segoe)), ("WM_SETFONT Tahoma -11", Some(font_handle(&ctx, "Tahoma", -11))), ("WM_SETFONT Arial -13", Some(font_handle(&ctx, "Arial", -13))), ("WM_SETFONT Arial -20", Some(font_handle(&ctx, "Arial", -20))), ("WM_SETFONT Segoe UI -12", Some(segoe)), ("WM_SETFONT 0 again", Some(0))];
     let block = |head: &str| -> Vec<&str> { lines.iter().skip_while(|l| **l != head).skip(1).take_while(|l| l.starts_with("    ")).copied().collect() };
     let plain = block("lv1087 LVS_SMALLICON, images 0");
     let cell_of = |step: &str| windows(plain.iter().find(|l| l.trim_start().starts_with(&format!("{step}:"))).unwrap()).0 - 4;
@@ -716,6 +717,7 @@ fn small_icon_rows_are_measured_again_where_windows_measures_them() {
             for (step, font) in fonts {
                 let line = steps.iter().find(|l| l.trim_start().starts_with(&format!("{step}:"))).unwrap();
                 if let Some(font) = font {
+                    let font = if font == ITS_OWN { send(&ctx, &mut program, lv, user::WM_GETFONT, 0, 0) } else { font };
                     send(&ctx, &mut program, lv, user::WM_SETFONT, font, 1);
                 }
                 compare(&ctx, &mut program, lv, line, cell_of(step), explorer);
@@ -757,10 +759,130 @@ fn small_icon_rows_are_measured_again_where_windows_measures_them() {
             compare(&ctx, &mut program, lv, lines[at + 3], 15, up);
         }
     }
-    // (Four lists of ten steps; 140 cases before and after; 52 before
+    // (Four lists of eleven steps; 140 cases before and after; 52 before
     // the theme, after it and after the message, but where the first
     // step leaves a list view.)
-    assert_eq!(checked, 4 * 10 + 140 * 2 + 52 * 3 - 8 * 2);
+    assert_eq!(checked, 4 * 11 + 140 * 2 + 52 * 3 - 8 * 2);
+}
+
+/// #1123: a list with no font set makes itself one, the icon title
+/// font, and WM_GETFONT answers its handle; WM_SETFONT of 0 goes back to
+/// it; the list deletes it as it takes another, so WM_SETFONT of the
+/// handle WM_GETFONT gave leaves a handle that names no font, and the
+/// system font. Replayed from the same run's round lv1087: after each
+/// step, GetObject of WM_GETFONT's handle (the face and height, '' 0
+/// where it fails) and LVM_GETSTRINGWIDTH, which there is the extent of
+/// the same text in the icon title font (91) or the system font (115)
+/// and here that of ours in Segoe UI -12 or OTW's face.
+#[test]
+fn a_list_with_no_font_set_has_the_icon_title_font_of_its_own() {
+    const ORACLE: &str = include_str!("../../testdata/lv1087v6-windows.txt");
+    let lines: Vec<&str> = ORACLE.lines().collect();
+    let extent = |font: &str| -> i32 {
+        let line = lines.iter().find(|l| l.starts_with(&format!("  font {font}:"))).unwrap();
+        line.split_once("extent ").unwrap().1.split(',').next().unwrap().parse().unwrap()
+    };
+    assert!(lines.iter().any(|l| l.starts_with("  font SPI_GETICONTITLELOGFONT: handle set, logfont 92 'Segoe UI' -12,")));
+    let (title, system) = (extent("SPI_GETICONTITLELOGFONT"), extent("SYSTEM_FONT"));
+    assert_eq!((title, system), (91, 115));
+    // Windows' answer in a step's line: the font's face and height, and
+    // the string's width.
+    let windows = |line: &str| -> (String, i32, i32) {
+        let font = line.split_once(": font ").unwrap().1;
+        let mut quoted = font.split('\'');
+        let face = quoted.nth(1).unwrap().to_string();
+        let rest = quoted.next().unwrap();
+        let (height, rest) = rest.trim_start().split_once(", string ").unwrap();
+        (face, height.parse().unwrap(), rest.split(',').next().unwrap().parse().unwrap())
+    };
+    let (ctx, mut program, _) = program_list(4, 0);
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    let text = 0x7_3000;
+    program.write_bytes(text, b"Mmm list\0").unwrap();
+    let segoe = font_handle(&ctx, "Segoe UI", -12);
+    let object = |ctx: &ApiContext, handle: u32| -> Option<(String, i32)> {
+        match ctx.shared.borrow().gdi.objects.get(&handle) {
+            Some(crate::win32::gdi::GdiObject::Font(lf)) => Some((String::from_utf8_lossy(&lf.face).into_owned(), lf.height)),
+            _ => None,
+        }
+    };
+    // The same text's width in Segoe UI -12 and in OTW's face.
+    let (in_title, in_system) = {
+        let lv = sized_list(&ctx, &mut program, LVS_SMALLICON, 300, 200);
+        send(&ctx, &mut program, lv, user::WM_SETFONT, segoe, 1);
+        let title = listview_proc(&ctx, &mut program, lv, 0x1011, 0, text) as i32;
+        let system = listview_proc(&ctx, &mut program, faced(&ctx, lv), 0x1011, 0, text) as i32;
+        (title, system)
+    };
+    assert_eq!(in_system, user::text_width(b"Mmm list"));
+    assert_ne!(in_title, in_system);
+    const ITS_OWN: u32 = u32::MAX;
+    let steps = [("as made", None), ("WM_SETFONT of WM_GETFONT's", Some(ITS_OWN)), ("WM_SETFONT icon title font", Some(segoe)), ("WM_SETFONT 0", Some(0)), ("WM_SETFONT DEFAULT_GUI_FONT", Some(font_handle(&ctx, "MS Shell Dlg", -11))), ("WM_SETFONT message font", Some(segoe)), ("WM_SETFONT Tahoma -11", Some(font_handle(&ctx, "Tahoma", -11))), ("WM_SETFONT Arial -13", Some(font_handle(&ctx, "Arial", -13))), ("WM_SETFONT Arial -20", Some(font_handle(&ctx, "Arial", -20))), ("WM_SETFONT Segoe UI -12", Some(segoe)), ("WM_SETFONT 0 again", Some(0))];
+    let mut checked = 0;
+    for head in ["lv1087 LVS_SMALLICON, images 0", "lv1087 LVS_SMALLICON, images 16", "lv1087 LVS_SMALLICON, Explorer, images 0", "lv1087 LVS_SMALLICON, Explorer, images 16"] {
+        let block: Vec<&str> = lines.iter().skip_while(|l| **l != head).skip(1).take_while(|l| l.starts_with("    ")).copied().collect();
+        assert_eq!(block.len(), steps.len(), "{head}");
+        let lv = sized_list(&ctx, &mut program, LVS_SMALLICON | LVS_AUTOARRANGE | 0x40, 300, 200);
+        for ((step, font), line) in steps.iter().zip(&block) {
+            assert!(line.trim_start().starts_with(&format!("{step}:")), "{line}");
+            let before = send(&ctx, &mut program, lv, user::WM_GETFONT, 0, 0);
+            let own = with_list(&ctx, lv, |list| list.own_font);
+            if let Some(font) = *font {
+                let font = if font == ITS_OWN { before } else { font };
+                send(&ctx, &mut program, lv, user::WM_SETFONT, font, 1);
+                // The list's own font is deleted as it takes another (or
+                // makes its own again); a program's font is left alone.
+                if own != 0 {
+                    assert_eq!((before, object(&ctx, own)), (own, None), "{line}: its own font deleted");
+                } else {
+                    assert!(object(&ctx, before).is_some() || *step == "WM_SETFONT icon title font", "{line}: the program's font kept");
+                }
+            }
+            let handle = send(&ctx, &mut program, lv, user::WM_GETFONT, 0, 0);
+            assert_ne!(handle, 0, "{line}: Windows' 'font set'");
+            let ours = object(&ctx, handle).unwrap_or_default();
+            let (face, height, string) = windows(line);
+            assert_eq!(ours, (face.clone(), height), "{line}");
+            let width = listview_proc(&ctx, &mut program, lv, 0x1011, 0, text) as i32;
+            let truetype = ListFont::of(&ctx, lv).truetype.is_some();
+            if face.is_empty() {
+                // The handle names no font: the system font.
+                assert_eq!((string, width, truetype), (system, in_system, false), "{line}");
+            } else if face == "Segoe UI" {
+                assert_eq!((string, width, truetype), (title, in_title, true), "{line}");
+                // Its own font when none was set, else the program's.
+                let own = with_list(&ctx, lv, |list| list.own_font);
+                assert_eq!(own, if matches!(*font, None | Some(0)) { handle } else { 0 }, "{line}");
+                assert_eq!(handle == segoe, matches!(*font, Some(f) if f == segoe), "{line}");
+            }
+            checked += 1;
+        }
+        // Destroyed with its own font, the list deletes it.
+        let own = with_list(&ctx, lv, |list| list.own_font);
+        assert!(object(&ctx, own).is_some());
+        user::destroy_window(&ctx, &mut program, lv);
+        assert_eq!(object(&ctx, own), None);
+        assert!(object(&ctx, segoe).is_some());
+    }
+    assert_eq!(checked, 4 * 11);
+    // A report view's header is made in the list's own font and follows
+    // it; a label's edit too.
+    let (ctx, mut program, list) = program_list(4, LVS_REPORT);
+    let own = send(&ctx, &mut program, list, user::WM_GETFONT, 0, 0);
+    let header = header_of(&ctx, list);
+    assert_eq!((object(&ctx, own), ctx.shared.borrow().gui.window(header).unwrap().font), (Some(("Segoe UI".to_string(), -12)), own));
+    send(&ctx, &mut program, list, user::WM_SETFONT, 0, 1);
+    let again = send(&ctx, &mut program, list, user::WM_GETFONT, 0, 0);
+    assert_eq!((object(&ctx, again), ctx.shared.borrow().gui.window(header).unwrap().font), (Some(("Segoe UI".to_string(), -12)), again));
+    // WM_SETTINGCHANGE of the icon title font measures the small icons'
+    // rows again only while the list has its own font (#1087).
+    let lv = sized_list(&ctx, &mut program, LVS_SMALLICON | 0x40, 300, 200);
+    for (font, measured) in [(0, true), (font_handle(&ctx, "Segoe UI", -12), false), (0, true)] {
+        send(&ctx, &mut program, lv, user::WM_SETFONT, font, 1);
+        with_list(&ctx, lv, |list| list.small_rows.0 = true);
+        send(&ctx, &mut program, lv, 0x001A, 0x22, 0);
+        assert_eq!(with_list(&ctx, lv, |list| list.small_rows.0), !measured, "font {font:#x}");
+    }
 }
 
 /// #1058 (the same run): Shift with an arrow, End, Home or a click
@@ -913,7 +1035,7 @@ fn lvm_setitemposition_moves_an_item_and_arranging_goes_by_the_points() {
     }
     let (ctx, mut program, _) = program_list(4, 0);
     for (style, added, arranged) in cases {
-        let list = sized_list(&ctx, &mut program, style | LVS_NOCOLUMNHEADER, 190, 150);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, style | LVS_NOCOLUMNHEADER, 190, 150));
         if style & LVS_SMALLICON == 0 {
             listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A9_0020, 32));
         }
@@ -942,7 +1064,7 @@ fn lvm_setitemposition_moves_an_item_and_arranging_goes_by_the_points() {
     // A list moves nothing; report view answers TRUE and moves
     // nothing; LVM_ARRANGE answers FALSE in both.
     for (view, answer) in [(LVS_LIST, 0), (LVS_REPORT, 1)] {
-        let list = sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 190, 150);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, view | LVS_NOCOLUMNHEADER, 190, 150));
         if view == LVS_REPORT {
             fill(&ctx, &mut program, list, &[("", 80)], &[]);
         }

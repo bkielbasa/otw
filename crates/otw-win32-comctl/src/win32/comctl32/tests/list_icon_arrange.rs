@@ -100,7 +100,7 @@ fn icons_left_of_or_above_0_move_the_origin_there() {
         let section = lv989_section("an item left of 0 and back");
         let start = section.iter().position(|line| line == title).unwrap();
         windows.extend(section[start + 1..].iter().take_while(|line| line.starts_with("  ")).cloned());
-        let list = sized_list(&ctx, &mut program, style, width, height);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, style, width, height));
         if style == LVS_ICON {
             listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A9_0020, 32));
         }
@@ -127,7 +127,7 @@ fn icons_left_of_or_above_0_move_the_origin_there() {
     // starts at -34, and the origin with it; arranged, "x" goes under
     // it, the cells beside it overlapping it.
     windows.extend(lv989_section("LVS_NOLABELWRAP"));
-    let list = sized_list(&ctx, &mut program, LVS_ICON | LVS_NOLABELWRAP, 150, 100);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON | LVS_NOLABELWRAP, 150, 100));
     insert_item(&ctx, &mut program, list, Some("wide label number 0"), 0, 0, 0);
     windows_labels(&ctx, &mut program, list, &[107]);
     otw.extend(lv989_lines(&ctx, &mut program, list, "one", 1));
@@ -161,7 +161,7 @@ fn arranging_skips_the_cells_the_item_before_shows_on() {
         let numbers: Vec<i32> = title.trim().trim_end_matches(':').replace(" x ", " ").replace(", item 3 at ", " ").replace(',', " ").split(' ').map(|n| n.parse().unwrap()).collect();
         let [width, height, x, y] = numbers[..] else { panic!("{title}") };
         windows.extend(section[at + 1..].iter().take_while(|line| line.starts_with("  ")).cloned());
-        let list = sized_list(&ctx, &mut program, LVS_ICON, width, height);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, width, height));
         listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A9_0020, 32));
         for index in 0..6 {
             insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
@@ -215,7 +215,7 @@ fn lva_snaptogrid_moves_each_item_to_its_nearest_cell() {
             })
             .collect();
         windows.extend(section[at + 1..].iter().take_while(|line| line.starts_with("  ")).filter(|line| !line.contains(" answers ")).cloned());
-        let list = sized_list(&ctx, &mut program, style, 150, 100);
+        let list = faced(&ctx, sized_list(&ctx, &mut program, style, 150, 100));
         for index in 0..6 {
             insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
         }
@@ -253,7 +253,7 @@ fn small_icons_are_measured_when_the_view_leaves_large_icons() {
     }
     let (ctx, mut program, _) = program_list(4, 0);
     let pair = |x: i32, y: i32| (x as u32) | (y as u32) << 16;
-    let list = small_list(&ctx, &mut program, LVS_ICON);
+    let list = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON));
     listview_proc(&ctx, &mut program, list, 0x1003, 0, image_list_of(&ctx, 0x00A9_0120, 32));
     listview_proc(&ctx, &mut program, list, 0x1003, 1, image_list_of(&ctx, 0x00A9_0110, 16));
     for index in 0..12 {
@@ -274,7 +274,7 @@ fn small_icons_are_measured_when_the_view_leaves_large_icons() {
     assert_eq!(lv_position(&ctx, &mut program, list, 1).1, (21, 77));
     // Report view and back: the places stay; no small images: the
     // widest label and 12.
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 300, 100);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 300, 100));
     for index in 0..30 {
         insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
     }
@@ -318,7 +318,7 @@ fn large_icons_labels_break_into_lines() {
     // Each label's rectangle (left, top, width, height) at a spacing,
     // the first focused or not, with or without LVS_NOLABELWRAP.
     let measure = |program: &mut Program, spacing: i32, focused: Option<u32>, style: u32| -> Vec<(i32, i32, i32, i32)> {
-        let list = sized_list(&ctx, program, LVS_ICON | style, 400, 300);
+        let list = faced(&ctx, sized_list(&ctx, program, LVS_ICON | style, 400, 300));
         listview_proc(&ctx, program, list, 0x1035, 0, (spacing as u32) | (spacing as u32) << 16);
         for (index, label) in labels.iter().enumerate() {
             let state = if focused == Some(index as u32) { LVIS_FOCUSED } else { 0 };
@@ -353,7 +353,7 @@ fn large_icons_labels_break_into_lines() {
         assert_eq!(measure(&mut program, 43, Some(index as u32), 0)[index].3, lines * 15 + 2, "{}", labels[index]);
     }
     // Not focused while the list has no focus.
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 400, 300);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 400, 300));
     insert_item(&ctx, &mut program, list, Some(labels[2]), 0, 0, LVIS_FOCUSED);
     ctx.shared.borrow_mut().gui.focus_hwnd = 0;
     assert_eq!(lv_rect(&ctx, &mut program, list, 0, 2).3 - lv_rect(&ctx, &mut program, list, 0, 2).1, 32);
@@ -374,7 +374,7 @@ fn large_icons_labels_break_into_lines() {
 fn a_broken_label_is_drawn_line_by_line() {
     let (ctx, mut program, _) = program_list(4, 0);
     let text = "one two three four five six seven";
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 400, 300);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 400, 300));
     insert_item(&ctx, &mut program, list, Some(text), 0, 0, LVIS_FOCUSED);
     let font = ListFont::of(&ctx, list);
     let lines_of = |focused: bool| {
@@ -425,7 +425,7 @@ fn icons_scroll_by_a_bar_not_shown_and_lvm_scroll_stops_at_the_last_position() {
     }
     assert!(LV977.contains("  LVM_ENSUREVISIBLE 29: [style 50300000 client 129 x 79; H 1: 0..130 page 129 pos 0; V 1: 0..411 page 79 pos 331; origin 0,331]\n"));
     let (ctx, mut program, _) = program_list(4, 0);
-    let list = small_list(&ctx, &mut program, LVS_SMALLICON);
+    let list = faced(&ctx, small_list(&ctx, &mut program, LVS_SMALLICON));
     for index in 0..12 {
         insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
     }
@@ -437,7 +437,7 @@ fn icons_scroll_by_a_bar_not_shown_and_lvm_scroll_stops_at_the_last_position() {
     }
     // A bar that was shown and is no longer: 0..0 with a page of 1,
     // which goes nowhere.
-    let large = small_list(&ctx, &mut program, LVS_ICON);
+    let large = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON));
     for index in 0..30 {
         insert_item(&ctx, &mut program, large, Some(if index == 29 { "item 29x" } else { "i" }), index, 0, 0);
     }
@@ -449,7 +449,7 @@ fn icons_scroll_by_a_bar_not_shown_and_lvm_scroll_stops_at_the_last_position() {
     // LVM_SCROLL: 29 above the items with the bar at 21 (the
     // program's own SetScrollInfo to 50, then up and down), back as
     // far as the bar goes, then down to its last position.
-    let list = small_list(&ctx, &mut program, LVS_ICON);
+    let list = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON));
     for index in 0..30 {
         insert_item(&ctx, &mut program, list, Some(if index == 29 { "item 29x" } else { "i" }), index, 0, 0);
     }
@@ -486,13 +486,13 @@ fn a_moved_item_keeps_its_point_and_is_arranged_by_it() {
         assert!(ORACLE.contains(line), "{line}");
     }
     let (ctx, mut program, _) = program_list(4, 0);
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 190, 150);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 190, 150));
     for index in 0..3 {
         insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
     }
     assert_eq!(set_position(&ctx, &mut program, list, 0, (100, 50)), 1);
     assert_eq!([0, 1, 2].map(|index| lv_position(&ctx, &mut program, list, index).1), [(100, 50), (21, 2), (64, 2)]);
-    let list = sized_list(&ctx, &mut program, LVS_ICON, 150, 100);
+    let list = faced(&ctx, sized_list(&ctx, &mut program, LVS_ICON, 150, 100));
     for index in 0..6 {
         insert_item(&ctx, &mut program, list, Some(&format!("item {index}")), index, 0, 0);
     }
@@ -590,7 +590,7 @@ fn large_icons_scroll_both_ways_and_keep_their_places() {
             insert_item(&ctx, program, list, Some(if index == 29 { WIDE } else { "i" }), index, 0, 0);
         }
     };
-    let list = small_list(&ctx, &mut program, LVS_ICON);
+    let list = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON));
     for index in 0..6 {
         insert_item(&ctx, &mut program, list, Some("i"), index, 0, 0);
     }
@@ -656,7 +656,7 @@ fn large_icons_scroll_both_ways_and_keep_their_places() {
     assert_eq!((pos(1), lv_origin(&ctx, &mut program, list)), (29, (0, -50 - 21)), "SB_LINEUP");
 
     // The icons keep their places when the view's size changes.
-    let kept = small_list(&ctx, &mut program, LVS_ICON);
+    let kept = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON));
     fill(&mut program, kept, 0);
     assert_eq!(lv_rect(&ctx, &mut program, kept, 29, 0), (86, 387, 129, 410));
     user::set_window_pos(&ctx, &mut program, kept, 0, 10, 10, 300, 100, 0x14);
@@ -666,7 +666,7 @@ fn large_icons_scroll_both_ways_and_keep_their_places() {
     assert_eq!(listview_proc(&ctx, &mut program, kept, 0x1016, 0, 0), 1);
     assert_eq!((lv_rect(&ctx, &mut program, kept, 29, 0), list_bar(&ctx, kept, 1)), ((215, 172, 258, 195), (0, 196, 0, 96)));
     // LVS_AUTOARRANGE: at once, each time.
-    let auto = small_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE);
+    let auto = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON | LVS_AUTOARRANGE));
     fill(&mut program, auto, 0);
     assert_eq!((lv_rect(&ctx, &mut program, auto, 29, 0), list_bar(&ctx, auto, 0), list_bar(&ctx, auto, 1)), ((86, 387, 129, 410), (0, 130, 0, 129), (0, 411, 0, 79)));
     user::set_window_pos(&ctx, &mut program, auto, 0, 10, 10, 300, 100, 0x14);
@@ -677,7 +677,7 @@ fn large_icons_scroll_both_ways_and_keep_their_places() {
     assert_eq!([0, 1, 2].map(|part| lv_rect(&ctx, &mut program, auto, 29, part)), [(43, 602, 86, 625), (56, 602, 72, 606), (43, 608, 86, 625)]);
 
     // LVS_ALIGNLEFT: down, then across.
-    let left = small_list(&ctx, &mut program, LVS_ICON | LVS_ALIGNLEFT);
+    let left = faced(&ctx, small_list(&ctx, &mut program, LVS_ICON | LVS_ALIGNLEFT));
     fill(&mut program, left, 0);
     assert_eq!((list_bars(&ctx, left), client_size(&ctx, left), list_bar(&ctx, left, 0)), (user::WS_HSCROLL, (146, 79), (0, 646, 0, 146)));
     assert_eq!([0, 1, 4, 29].map(|index| lv_rect(&ctx, &mut program, left, index, 1)), [(13, 0, 29, 4), (13, 43, 29, 47), (99, 0, 115, 4), (615, 43, 631, 47)]);

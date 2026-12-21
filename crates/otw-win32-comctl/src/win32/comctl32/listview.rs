@@ -436,6 +436,9 @@ pub struct ListView {
     /// then, and the small images' height (0 for none; a list taken away
     /// leaves it).
     pub(super) small_rows: (bool, i32),
+    /// The font the list made for itself, the icon title font, while no
+    /// other is set (#1123; `own_font`); 0 once a program's font is.
+    pub(super) own_font: u32,
 }
 
 /// A large or small icons' scroll bar's way (#989; `ListView::view_rect`).

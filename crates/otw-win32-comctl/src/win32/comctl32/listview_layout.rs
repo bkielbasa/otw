@@ -91,7 +91,10 @@ impl ListFont {
     /// The font `handle` names (a DC's, after custom drawing changed it).
     pub(crate) fn of_handle(ctx: &ApiContext, handle: u32) -> Self {
         let shared = ctx.shared.borrow();
-        let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
+        // (A handle that names no font, as the list's own once deleted,
+        // is the system font: #1123.)
+        let named = matches!(shared.gdi.objects.get(&handle), Some(crate::win32::gdi::GdiObject::Font(_)));
+        let truetype = if named { crate::win32::ttfont::handle_font(&shared, handle) } else { None };
         Self { ctx: ctx.clone(), handle, truetype, lines: false }
     }
 
@@ -715,6 +718,38 @@ pub(super) fn small_icon_rows_now(text: i32, image: i32, measured: bool, explore
 pub(super) fn measure_small_rows(ctx: &ApiContext, hwnd: u32) {
     let explorer = explorer_themed(ctx, hwnd);
     with_list(ctx, hwnd, |list| list.small_rows.0 = explorer);
+}
+
+/// Make the list's own font, the icon title font (Segoe UI 9), and set
+/// it as the window's: what a list with no font set measures and draws
+/// in, and what WM_GETFONT answers.
+///
+/// Windows (#1123; `scripts/windows-oracle/lv1066.c` round lv1087,
+/// `testdata/lv1087v6-windows.txt`): a list as made answers WM_GETFONT
+/// with a font of 'Segoe UI' -12, SPI_GETICONTITLELOGFONT's, and
+/// measures in it (string 91, rows of 19); so again after WM_SETFONT of
+/// 0. After WM_SETFONT of the handle WM_GETFONT gave, GetObject of
+/// WM_GETFONT's handle fails and the list measures in the system font
+/// (string 115, rows of 20): the list deleted its own font as it took
+/// another (`drop_own_font`).
+pub(super) fn own_font(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let (face, height) = user::MESSAGE_FONT;
+    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        window.font = font;
+    }
+    with_list(ctx, hwnd, |list| list.own_font = font);
+    font
+}
+
+/// Delete the list's own font, if it has one still: as it takes another
+/// font and as it is destroyed.
+pub(super) fn drop_own_font(ctx: &ApiContext, hwnd: u32) {
+    let font = with_list(ctx, hwnd, |list| core::mem::take(&mut list.own_font));
+    if font != 0 {
+        ctx.shared.borrow_mut().gdi.objects.remove(&font);
+    }
 }
 
 /// SystemParametersInfo's action for the icon title font, as

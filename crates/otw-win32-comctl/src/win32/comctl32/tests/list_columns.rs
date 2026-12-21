@@ -769,6 +769,7 @@ fn custom_drawn_cells_take_the_parents_colours() {
     let sub = CDDS_ITEMPREPAINT | CDDS_SUBITEM;
     for ptr_size in [4, 8] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+        faced(&ctx, list);
         fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60), ("Kind", 60)], &["One", "Two"]);
         for (row, texts) in [["One", "12", "Text"], ["Two", "34", "Image"]].iter().enumerate() {
             with_list(&ctx, list, |l| {
@@ -873,6 +874,7 @@ fn a_full_row_select_list_highlights_the_whole_row() {
     use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
     for ptr_size in [4, 8] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+        faced(&ctx, list);
         fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
         with_list(&ctx, list, |l| {
             let mut item = l.items.get(1).unwrap();

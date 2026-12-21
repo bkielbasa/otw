@@ -112,6 +112,7 @@ fn a_click_on_a_title_is_a_column_click() {
 fn dragging_a_divider_resizes_its_column() {
     for ptr_size in [4, 8] {
         let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+        faced(&ctx, list);
         fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
         let header = header_of(&ctx, list);
         program.take();

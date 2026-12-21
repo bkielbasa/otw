@@ -1139,11 +1139,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         0x0002 => {
             edit_timer(ctx, memory, hwnd, false);
+            drop_own_font(ctx, hwnd);
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
             0
         }
         // WM_CREATE: a report view makes its header (#534).
         0x0001 => {
+            // (The list's own font, before the header takes it; #1123.)
+            own_font(ctx, hwnd);
             if view_of(ctx, hwnd) == LVS_REPORT {
                 ensure_header(ctx, memory, hwnd);
             }
@@ -1163,7 +1166,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x031A | 0x001A => {
             let measure = match msg {
                 0x031A => with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0),
-                _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.font == 0),
+                _ => (wparam == SPI_SETICONTITLELOGFONT || (wparam == 0 && lparam == 0)) && with_list(ctx, hwnd, |list| list.own_font != 0),
             };
             if measure {
                 measure_small_rows(ctx, hwnd);
@@ -1172,8 +1175,13 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         }
         // WM_SETFONT: the header and an open edit take it too; version
         // 6's small icons' rows are measured again (#1087).
+        // The list deletes its own font as it takes another, and makes
+        // it again for none (#1123): the handle WM_GETFONT gave for the
+        // list's own font names no font once it is set.
         0x0030 => {
+            drop_own_font(ctx, hwnd);
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let wparam = if wparam == 0 { own_font(ctx, hwnd) } else { wparam };
             measure_small_rows(ctx, hwnd);
             let header = header_of(ctx, hwnd);
             let edit = with_list(ctx, hwnd, |list| list.edit.map_or(0, |e| e.hwnd));
