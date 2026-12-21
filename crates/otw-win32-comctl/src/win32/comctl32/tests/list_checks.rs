@@ -7,6 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::list_icon_line::{hit_at, Bench};
+use super::list_columns::list_pixel;
 use super::list_icons::lv_rect;
 use super::*;
 
@@ -158,9 +159,7 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
                 program.seen.clear();
                 // (Version 6's large icons with a state list are laid out
                 // otherwise: #1245.)
-                // (Nor are a report view's state images without check
-                // boxes: #1236.)
-                if v6 && run.starts_with("Vicon") || run.starts_with("Vreport") && !run.contains("C1") {
+                if v6 && run.starts_with("Vicon") {
                     (lv, skipped) = (0, skipped + 1);
                 }
                 continue;
@@ -316,7 +315,227 @@ fn a_click_on_a_state_image_and_space_toggle_check_boxes_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Clicks replayed, keys, lines of items compared, rows of hits,
     // runs left out.)
-    assert_eq!(counts, [(58, 21, 251, 0, 1), (73, 20, 227, 0, 6), (2, 0, 62, 509, 0), (0, 0, 21, 123, 9)]);
+    assert_eq!(counts, [(59, 21, 256, 0, 0), (74, 20, 232, 0, 5), (2, 0, 62, 509, 0), (0, 0, 21, 123, 9)]);
+}
+
+/// "a b c d" of a line after `key`.
+fn four_after(line: &str, key: &str) -> Option<[i32; 4]> {
+    let rest = &line[line.find(key)? + key.len()..];
+    let n: Vec<i32> = rest.split(' ').take(4).map(|n| n.parse().unwrap()).collect();
+    Some([n[0], n[1], n[2], n[3]])
+}
+
+/// LVM_GETSUBITEMRECT of item 0's column 0, part `code`.
+fn sub0_rect(ctx: &ApiContext, program: &mut Program, lv: u32, code: u32) -> [i32; 4] {
+    for (offset, value) in [(0, code), (4, 0), (8, 0), (12, 0)] {
+        program.write_u32(0x7_2000 + offset, value).unwrap();
+    }
+    assert_eq!(listview_proc(ctx, program, lv, 0x1038, 0, 0x7_2000), 1);
+    [0, 4, 8, 12].map(|offset| program.read_u32(0x7_2000 + offset).unwrap() as i32)
+}
+
+/// lv1066.c's `parts_of1219` ink of OTW's list: the client's columns
+/// from x `from` to `to` with at least 12 dark pixels (the images'
+/// black, the boxes' edges) between rows `top` and `bottom`.
+fn ink_runs(ctx: &ApiContext, lv: u32, (from, to): (i32, i32), (top, bottom): (i32, i32)) -> Vec<(i32, i32)> {
+    let mut runs: Vec<(i32, i32)> = Vec::new();
+    for x in from..=to {
+        let count = (top..bottom).filter(|&y| (0..3).all(|i| list_pixel(ctx, lv, x, y) >> (8 * i) & 0xFF < 0x80)).count();
+        if count >= 12 {
+            match runs.last_mut() {
+                Some(last) if last.1 + 1 == x => last.1 = x,
+                _ => runs.push((x, x)),
+            }
+        }
+    }
+    runs
+}
+
+/// #1236: the state images and check boxes of a report view's rows,
+/// replayed from Windows Server 2025 (Server 2022 the same but for the
+/// ink of the theme's check boxes; `scripts/windows-oracle/lv1066.c`
+/// round lv1236, run 50856691219, `testdata/lv1236-windows.txt` and
+/// `lv1236v6-windows.txt`), a column of 100 at the client's left. After
+/// each step, from item 0's bounds' top left: its bounds, icon
+/// rectangle, label and select bounds (LVM_GETITEMRECT) and column 0's
+/// LVM_GETSUBITEMRECT; what LVM_HITTEST finds across its row (each run's
+/// first and last pixel of the state image and the image, the first of
+/// the label and of nothing after the state images); and where the paint
+/// puts ink in the row (the state list's and the small images as black
+/// squares; of a check box its first column, the classic box's edge, the
+/// theme's a pixel in). Nothing before the column is added. (After a
+/// small image OTW's label starts 2 further right than Windows', and its
+/// text ends short of Windows' select bounds: the label's left and where
+/// it is hit after an image are compared without small images, and not
+/// the select bounds' right, #1249.)
+#[test]
+fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
+    use crate::win32::{commctrl::ImageLists, icon::IconImage};
+    let mut wrong = Vec::new();
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1236-windows.txt"), false), (include_str!("../../testdata/lv1236v6-windows.txt"), true)] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        // (The list program_list makes hidden: it is over the ones painted.)
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let (mut lv, mut name, mut step) = (0, "", "");
+        // Windows' item 0's bounds at the last step.
+        let mut theirs = [0; 4];
+        let (mut steps, mut hits, mut inks) = (0, 0, 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                // (Each run's list shown alone, to be painted.)
+                if lv != 0 {
+                    ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+                }
+                (name, lv) = (run, bench.start(program, run));
+                // (The probe's items' images: the first, second, third.)
+                with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
+                continue;
+            }
+            let Some(rest) = line.strip_prefix("  ") else { continue };
+            if lv == 0 || rest.starts_with("system") || rest.contains(" answers ") || rest.starts_with("g: bounds") {
+                continue;
+            }
+            // (Before the column, nothing compared: no room in the rows.)
+            let bare = with_list(&ctx, lv, |list| list.columns.is_empty());
+            if bare && !rest.contains(": report ") {
+                continue;
+            }
+            let ours = lv_rect(&ctx, program, lv, 0, 0);
+            let small = with_list(&ctx, lv, |list| list.image_rooms[1] != (0, 0));
+            // Theirs and ours from the bounds' top left.
+            let mut check = |what: &str, ours: i32, theirs: i32| {
+                if ours != theirs {
+                    wrong.push(format!("version 6 {v6}, {name}: {step}: {what} {ours} for {theirs}"));
+                }
+            };
+            if let Some(along) = rest.strip_prefix("hits at y ") {
+                let (y, list) = along.split_once(": ").unwrap();
+                let y = y.parse::<i32>().unwrap() - theirs[1] + ours.1;
+                let points: Vec<(i32, i32, u32)> = list
+                    .split(' ')
+                    .map(|p| {
+                        let (x, what) = p.split_once(':').unwrap();
+                        let (item, flags) = what.split_once('/').unwrap();
+                        (x.parse().unwrap(), item.parse().unwrap(), u32::from_str_radix(flags, 16).unwrap())
+                    })
+                    .collect();
+                for (i, &(x, item, flags)) in points.iter().enumerate() {
+                    let after = |flags: u32| i > 0 && points[i - 1].2 == flags;
+                    if x < 0 || item == -1 && after(4) || flags == 4 && after(2) {
+                        continue;
+                    }
+                    let end = points.get(i + 1).map_or(x, |next| next.0 - 1);
+                    let ends = if matches!(flags, 2 | 8) { vec![x, end] } else { vec![x] };
+                    for at in ends {
+                        let got = hit_at(&ctx, program, lv, at - theirs[0] + ours.0, y);
+                        let want = if item == -1 { -1 } else { 0 };
+                        if got.0 != want || item == 0 && got.1 != flags {
+                            wrong.push(format!("version 6 {v6}, {name}: {step}: the hit at {at} found {got:?} for {item}/{flags:x}"));
+                        }
+                    }
+                    hits += 1;
+                }
+            } else if let Some(select) = rest.strip_prefix("select ") {
+                let n = four_after(select, "").unwrap();
+                let rect = lv_rect(&ctx, program, lv, 0, 3);
+                check("select's left", rect.0 - ours.0, n[0] - theirs[0]);
+            } else if let Some(ink) = rest.strip_prefix("ink:") {
+                let mut runs: Vec<(i32, i32)> = ink
+                    .split(' ')
+                    .filter(|r| !r.is_empty())
+                    .map(|r| {
+                        let (a, b) = r.split_once('-').unwrap();
+                        (a.parse::<i32>().unwrap() - theirs[0], b.parse::<i32>().unwrap() - theirs[0])
+                    })
+                    .collect();
+                // (Shown: the view steps' SetWindowLong of the style
+                // here leaves WS_VISIBLE out.)
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+                user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+                listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+                let mut got: Vec<(i32, i32)> = ink_runs(&ctx, lv, (ours.0.max(0), ours.2 + 4), (ours.1, ours.3)).into_iter().map(|(a, b)| (a - ours.0, b - ours.0)).collect();
+                let columns = [("Name".encode_utf16().collect(), 100)];
+                let layout = report_layout(&ctx, lv, &columns);
+                let index = listview_proc(&ctx, program, lv, 0x102C, 0, 0xF000) >> 12;
+                if let (true, Some((width, _)), true) = (layout.check_boxes, layout.state, index != 0) {
+                    // The box's first column of ink; the rest of the box
+                    // left out.
+                    let boxed = report_check_box(layout.state_left(), ours.1, ours.3 - ours.1, width, v6);
+                    let (left, right) = (boxed.left - ours.0, boxed.right - ours.0);
+                    check("check box", left + i32::from(v6), runs.first().map_or(i32::MIN, |r| r.0));
+                    check("check box's ink", got.first().map_or(i32::MIN, |r| r.0), left);
+                    runs.retain(|r| r.0 > right);
+                    got.retain(|r| r.0 >= right);
+                }
+                if got != runs {
+                    wrong.push(format!("version 6 {v6}, {name}: {step}: ink {got:?} for {runs:?}"));
+                }
+                inks += 1;
+            } else if let Some(sub) = rest.strip_prefix("sub0 ") {
+                for (key, code) in [("bounds ", 0), ("icon ", 1), ("label ", 2)] {
+                    let n = four_after(sub, key).unwrap();
+                    let r = sub0_rect(&ctx, program, lv, code);
+                    if code == 2 && small {
+                        continue;
+                    }
+                    for (k, what) in ["left", "top", "right", "bottom"].iter().enumerate() {
+                        let (o, t) = if k % 2 == 0 { (ours.0, theirs[0]) } else { (ours.1, theirs[1]) };
+                        check(&format!("column 0's {key}{what}"), r[k] - o, n[k] - t);
+                    }
+                }
+            } else {
+                let (named, line) = rest.split_once(": ").unwrap();
+                step = named;
+                match step.split_at(1) {
+                    ("g", _) => {}
+                    ("O", _) => fill(&ctx, program, lv, &[("Name", 100)], &[]),
+                    // (The probe's images: three black squares.)
+                    ("X" | "S", size) if size != "0" => {
+                        bench.step(program, lv, step, fonts);
+                        let size: i32 = size.parse().unwrap();
+                        let image = IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
+                        ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+                    }
+                    _ => bench.step(program, lv, step, fonts),
+                }
+                theirs = four_after(line, " bounds ").unwrap();
+                if with_list(&ctx, lv, |list| list.columns.is_empty()) {
+                    continue;
+                }
+                let ours = lv_rect(&ctx, program, lv, 0, 0);
+                let small = with_list(&ctx, lv, |list| list.image_rooms[1] != (0, 0));
+                let mut check = |what: &str, ours: i32, theirs: i32| {
+                    if ours != theirs {
+                        wrong.push(format!("version 6 {v6}, {name}: {step}: {what} {ours} for {theirs}"));
+                    }
+                };
+                check("bounds' width", ours.2 - ours.0, theirs[2] - theirs[0]);
+                check("bounds' height", ours.3 - ours.1, theirs[3] - theirs[1]);
+                let icon = four_after(line, " icon ").unwrap();
+                let our_icon = lv_rect(&ctx, program, lv, 0, 1);
+                check("icon's left", our_icon.0 - ours.0, icon[0] - theirs[0]);
+                check("icon's right", our_icon.2 - ours.0, icon[2] - theirs[0]);
+                check("icon's top", our_icon.1 - ours.1, icon[1] - theirs[1]);
+                check("icon's bottom", our_icon.3 - ours.1, icon[3] - theirs[1]);
+                let label = four_after(line, " label ").unwrap();
+                let our_label = lv_rect(&ctx, program, lv, 0, 2);
+                if !small {
+                    check("label's left", our_label.0 - ours.0, label[0] - theirs[0]);
+                }
+                check("label's right", our_label.2 - ours.0, label[2] - theirs[0]);
+                steps += 1;
+            }
+        }
+        counts.push((steps, hits, inks));
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    // (Steps; parts of item 0 hit; rows of ink compared.)
+    assert_eq!(counts, [(80, 508, 80), (80, 357, 80)]);
 }
 
 /// The state image index a click on a check box or Space gives: the

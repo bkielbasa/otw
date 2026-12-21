@@ -44,6 +44,8 @@
  * parent's notifications, on its state image, image and label, in each
  * view, with check boxes and with a state list the program gave;
  * `lv1237 b`: what LVM_HITTEST finds on each row of an item's bounds.
+ * `lv1236` (#1236, both versions): lv1219's lines for report views with
+ * a column, and item 0's LVM_GETSUBITEMRECT of column 0.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -949,6 +951,7 @@ static int parts1205;
 static int parts1201;
 static int parts1187;
 static int parts1219;
+static int parts1236;
 static HIMAGELIST given1201;
 
 /* (lv1219: item 0's LVIR_SELECTBOUNDS; what LVM_HITTEST finds across
@@ -1413,6 +1416,20 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     printf("\n");
     if (parts1219)
         parts_of1219(lv);
+    /* (lv1236: item 0's LVM_GETSUBITEMRECT of column 0, its bounds, icon
+     * and label.) */
+    if (parts1236) {
+        RECT r[3];
+        static const int codes[] = {LVIR_BOUNDS, LVIR_ICON, LVIR_LABEL};
+        for (int k = 0; k < 3; k++) {
+            memset(&r[k], 0, sizeof r[k]);
+            r[k].left = codes[k];
+            r[k].top = 0;
+            if (!SendMessageW(lv, LVM_GETSUBITEMRECT, 0, (LPARAM)&r[k]))
+                r[k].left = r[k].top = r[k].right = r[k].bottom = -7777;
+        }
+        printf("  sub0 bounds %ld %ld %ld %ld icon %ld %ld %ld %ld label %ld %ld %ld %ld\n", r[0].left, r[0].top, r[0].right, r[0].bottom, r[1].left, r[1].top, r[1].right, r[1].bottom, r[2].left, r[2].top, r[2].right, r[2].bottom);
+    }
     /* (lv1237: items 0 to 2's state image index and selection, "s"
      * selected, "f" focused; and the row's hit tests after a change of
      * the list.) */
@@ -1627,6 +1644,18 @@ static const char *const runs1219[] = {
     "Vsmall C1", "Vsmall S16 C1", "Vsmall S16 C1 I2", "Vsmall C1 I0", "Vsmall C1 X0", "Vsmall S16 X16 I1 X0", "Vsmall L32 C1",
     "Vlist X16", "Vlist X16 I1", "Vlist S16 X16 I1", "Vlist S16 X32 I1", "Vlist C1", "Vlist S16 C1", "Vlist S16 C1 I0",
     "Vreport X16", "Vreport X16 I1", "Vreport S16 X16 I1", "Vreport C1", "Vreport S16 C1", "Vreport S16 C1 I2", "Vreport S16 C1 I0",
+};
+
+/* lv1236 (#1236, both versions): state images and check boxes in a
+ * report view's rows, with a column of 100 (O) so that the rows have
+ * room: lv1219's lines (select bounds, hits across the row, ink) and
+ * item 0's LVM_GETSUBITEMRECT of column 0; g LVM_HITTEST on each row of
+ * its bounds. */
+static const char *const runs1236[] = {
+    "Vreport O X16 I1 g", "Vreport O X32 I1", "Vreport O X48 I1", "Vreport O S16 X16 I1", "Vreport O S16 X32 I1", "Vreport O S32 X16 I1",
+    "Vreport O X16 I0", "Vreport O X16 I2", "Vreport O S16 X16 X0", "Vreport O C1 g", "Vreport O S16 C1", "Vreport O S16 C1 I2", "Vreport O C1 I0",
+    "Vreport O L32 C1", "Vreport O L32 S16 C1", "Vreport O S32 C1", "Vreport O C1 X16 I1", "Vreport O X16 C1 C0", "Vreport O E S16 X16 I1",
+    "Vreport O E S16 C1", "Vreport O E C1 I2", "Vreport O L32 C1 g",
 };
 
 /* lv1237 (#1237, both versions): what a real click (B), a double click
@@ -2059,6 +2088,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1219")) {
         parts1124 = parts1205 = parts1201 = parts1219 = 1;
         lv1125(runs1219, (int)(sizeof runs1219 / sizeof runs1219[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1236")) {
+        parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = 1;
+        lv1125(runs1236, (int)(sizeof runs1236 / sizeof runs1236[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

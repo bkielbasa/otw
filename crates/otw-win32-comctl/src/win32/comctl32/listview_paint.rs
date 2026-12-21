@@ -8,13 +8,14 @@ use crate::platform::prelude::*;
 use super::*;
 
 
-/// Draw a checkbox in `check` (13 pixels square), ticked or not: a list
-/// item's (LVS_EX_CHECKBOXES), a header item's (HDF_CHECKBOX, #608).
+/// Draw a checkbox in `check` (13 pixels square, or larger: the tick in
+/// its middle), ticked or not: a list item's (LVS_EX_CHECKBOXES), a
+/// header item's (HDF_CHECKBOX, #608).
 pub(crate) fn paint_checkbox(p: &mut user::Painter<'_>, check: crate::win32::gfx::Rect, ticked: bool) {
     p.fill(check, 0xFFFFFF);
     p.sunken(check);
     if ticked {
-        let (cx, cy) = (check.left + 3, check.top + 5);
+        let (cx, cy) = (check.left + 3 + (check.width() - 13).max(0) / 2, check.top + 5 + (check.height() - 13).max(0) / 2);
         for i in 0..3 {
             p.vline(cx + i, cy + i, cy + 3 + i, 0x000000);
         }
@@ -22,6 +23,20 @@ pub(crate) fn paint_checkbox(p: &mut user::Painter<'_>, check: crate::win32::gfx
             p.vline(cx + 3 + i, cy + 1 - i, cy + 4 - i, 0x000000);
         }
     }
+}
+
+/// Where a report row's check box is drawn (#1236), its state images
+/// starting at `x` in a row at `y` `row_height` high, the check boxes'
+/// images `width` wide: version 5's box is 2 into its image and 3 less
+/// than it wide (Windows Server 2025 and 2022, `scripts/windows-oracle/
+/// lv1066.c` round lv1236, run 50856691219: "Vreport O C1" ink of the
+/// box's edges at 4..5 and 15..16 where the state images start at 2,
+/// with boxes of 32 "L32 C1" 4..7 and 29..32); version 6's the theme's
+/// 13 at the state images' left ("C1" ink 5..15 from 4 on Server 2025,
+/// its edges 4 and 16 on Server 2022). In the middle of the row.
+pub(super) fn report_check_box(x: i32, y: i32, row_height: i32, width: i32, v6: bool) -> crate::win32::gfx::Rect {
+    let (left, size) = if v6 { (x, 13) } else { (x + 2, (width - 3).max(1)) };
+    crate::win32::gfx::Rect::sized(left, y + (row_height - size) / 2, size, size)
 }
 
 /// Draw an image list's image with its top left at (x, y).
@@ -461,7 +476,16 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let layout = report_layout(ctx, hwnd, &columns_kept);
     // Each row's small image, when the list has a small image list.
     let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
+    // And its state image (a program's state list's, by its index).
+    let state_images: Vec<Option<crate::win32::icon::IconImage>> = shown
+        .iter()
+        .map(|item| {
+            let index = ((item.state & LVIS_STATEIMAGEMASK) >> 12) as i32;
+            (index > 0 && !layout.check_boxes).then(|| list_image(ctx, layout.state_list, index - 1).1).flatten()
+        })
+        .collect();
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let themed = ctx.shared.borrow().uxtheme.themed;
     let (header, row_height, list_width) = (layout.header, layout.row_height, layout.list_width);
     let client = Rect::new(0, 0, width, height);
     {
@@ -567,8 +591,17 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                             return;
                         }
                         let y = rects.bounds.top;
-                        if let Some(check) = rects.state {
-                            paint_checkbox(p, check, (item.state & LVIS_STATEIMAGEMASK) >> 12 == 2);
+                        // The state image (#1236): a program's list's at
+                        // `state_left`; the check boxes as boxes, unticked
+                        // at index 1 and ticked at 2.
+                        if let (Some((width, height)), index) = (layout.state, (item.state & LVIS_STATEIMAGEMASK) >> 12) {
+                            let x = layout.state_left();
+                            if layout.check_boxes && index != 0 {
+                                let check = report_check_box(x, y, row_height, width, themed);
+                                paint_checkbox(p, check, index == 2);
+                            } else if let Some(Some(image)) = state_images.get(row) {
+                                paint_image(p, x, y + (row_height - height) / 2, image);
+                            }
                         }
                         if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
                             paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);

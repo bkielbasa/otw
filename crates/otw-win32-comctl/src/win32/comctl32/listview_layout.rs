@@ -376,7 +376,14 @@ pub(super) struct ReportLayout<'a> {
     /// Each column's format (LVCFMT_LEFT, LVCFMT_RIGHT, LVCFMT_CENTER,
     /// #606).
     pub(super) formats: Vec<u32>,
-    checkboxes: bool,
+    /// The state list's images' size while the list has one, the
+    /// program's or the check boxes' (#1236), the list and whether it is
+    /// the check boxes' own.
+    pub(super) state: Option<(i32, i32)>,
+    pub(super) state_list: u32,
+    pub(super) check_boxes: bool,
+    /// Version 6 (the list themed).
+    v6: bool,
     pub(super) image: Option<(i32, i32)>,
     /// The client's width (its scroll bars are the window's own, outside
     /// it: #881).
@@ -400,7 +407,7 @@ impl ReportLayout<'_> {
     /// The layout of `columns` in order and left-aligned.
     #[cfg(test)]
     pub(super) fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
-        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], checkboxes: false, image: None, list_width, left: 0 }
+        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], state: None, state_list: 0, check_boxes: false, v6: false, image: None, list_width, left: 0 }
     }
 
     /// Where column `sub` starts: the widths of those left of it.
@@ -413,18 +420,51 @@ impl ReportLayout<'_> {
         self.columns.first().map_or(self.list_width, |c| self.left_of(0) + c.1)
     }
 
+    /// Where the first column's cell starts, wherever it is (#605).
+    fn first_cell(&self) -> i32 {
+        if self.columns.is_empty() {
+            -self.left
+        } else {
+            self.left_of(0)
+        }
+    }
+
+    /// Where a row's state image and then its image start: 2 into the
+    /// first column's cell in version 5, 4 in version 6 (#1236; Windows
+    /// Server 2025 and 2022, `scripts/windows-oracle/lv1066.c` round
+    /// lv1236, run 50856691219, `testdata/lv1236*-windows.txt`: "Vreport
+    /// O" icon 2 19 2 35 and 4 24 4 43 in a column at 0).
+    pub(super) fn state_left(&self) -> i32 {
+        self.first_cell() + if self.v6 { 4 } else { 2 }
+    }
+
     /// Row `row` (from the top one shown) whose label is `text_width`
-    /// wide: a checkbox, the small image, then the label to the first
-    /// column's end, highlighted as wide as its text and 4.
+    /// wide: the state image, the small image, then the label to the
+    /// first column's end, highlighted as wide as its text and 4.
+    ///
+    /// The state images (#1236; lv1236, run 50856691219, and lv1219 and
+    /// lv1237): while the list has a state list, the program's or the
+    /// check boxes', whatever the row's state image index, the image is
+    /// that list's width further right in version 5 ("Vreport O X16"
+    /// icon at 18, "X32" 34, "X48" 50, "C1" 18 with boxes of 16, "L32
+    /// C1" 34 with boxes of 32) and the width and 3 in version 6 (23, 39,
+    /// 55; "C1" 20 with boxes of 13). LVM_HITTEST finds the state image
+    /// over the row's height, in version 5 from 1 into it to 2 short of
+    /// its end ("X16" 3..15, "X32" 3..31, nothing at 0..2 nor 16 and 17),
+    /// in version 6 across it ("X16" 4..19, "C1" 4..16). Version 6 finds
+    /// the label from the cell's left up to its text's end where the
+    /// state image and the image are not ("X16" 0..3 and 20..63, "S16
+    /// C1" 17..19 between the box and the image); version 5 only from
+    /// the label's left.
     pub(super) fn item(&self, row: i32, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
         let (y, height) = (self.header + row * self.row_height, self.row_height);
-        // In the first column's cell, wherever it is (#605).
-        let mut x = if self.columns.is_empty() { -self.left } else { self.left_of(0) } + 2;
-        let state = self.checkboxes.then(|| Rect::sized(x, y + (height - 13) / 2, 13, 13));
-        if self.checkboxes {
-            x += 17;
-        }
+        let mut x = self.state_left();
+        let state = self.state.map(|(width, _)| {
+            let hit = if self.v6 { Rect::new(x, y, x + width, y + height) } else { Rect::new(x + 1, y, x + width - 2, y + height) };
+            x += width + if self.v6 { 3 } else { 0 };
+            hit
+        });
         let icon = match self.image {
             Some((width, _)) => {
                 let icon = Rect::new(x, y, x + width, y + height);
@@ -439,6 +479,16 @@ impl ReportLayout<'_> {
         let select = Rect::new(icon.left, y, text.right, y + height);
         let right = if self.columns.is_empty() { self.list_width } else { self.columns.iter().map(|c| c.1).sum() };
         ItemRects { bounds: Rect::new(-self.left, y, right - self.left, y + height), icon, label, select, state, text }
+    }
+
+    /// What of a row laid out as `rects` (x, y) is on (LVHT_*): its
+    /// state image, image or label's text; in version 6 the label also
+    /// from the first column's cell's left (`item`).
+    pub(super) fn hit(&self, rects: &ItemRects, x: i32, y: i32) -> Option<u32> {
+        rects.hit(x, y).or_else(|| {
+            let left = crate::win32::gfx::Rect::new(self.first_cell(), rects.text.top, rects.text.right, rects.text.bottom);
+            (self.v6 && left.contains(x, y)).then_some(LVHT_ONITEMLABEL)
+        })
     }
 
     /// Column `sub`'s cell on row `row` (LVM_GETSUBITEMRECT).
@@ -564,9 +614,18 @@ pub(super) fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
 }
 
 /// A row's height in report view: the font's, or the small or state
-/// images' (`row_images`).
+/// images' (`row_images`). Version 6's rows in a TrueType font are the
+/// text and 4, or the images and 1 (#1236; lv1066.c round lv1236, run
+/// 50856691219: "Vreport O" in Segoe UI 9, cells of 15, rows of 19 at
+/// 24, 43; "X32" 33; version 5 16 and 33), as LVM_GETITEMSPACING answers
+/// them there (`small_answer`).
 pub(super) fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    ListFont::of(ctx, hwnd).row_height(row_images(ctx, hwnd))
+    let font = ListFont::of(ctx, hwnd);
+    let images = row_images(ctx, hwnd);
+    if ctx.shared.borrow().uxtheme.themed && font.truetype.is_some() {
+        return small_icon_rows_v6(font.text_height(), images.map_or(0, |i| i.1), false).1;
+    }
+    font.row_height(images)
 }
 
 /// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
@@ -1940,16 +1999,21 @@ pub(super) fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 
 /// A report view's layout, its columns `columns`.
 pub(super) fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u16>, i32)]) -> ReportLayout<'a> {
-    let (ex_style, left) = with_list(ctx, hwnd, |list| (list.ex_style, list.left));
+    let (left, state_list, box_images) = with_list(ctx, hwnd, |list| (list.left, list.images[2], list.box_images));
     let (list_width, _) = client_size(ctx, hwnd);
     let (order, formats) = column_order(ctx, hwnd, columns.len());
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    let state = list_image(ctx, state_list, -1).0;
     ReportLayout {
         header: header_height(ctx, hwnd),
         row_height: row_height(ctx, hwnd),
         columns,
         order,
         formats,
-        checkboxes: ex_style & LVS_EX_CHECKBOXES != 0,
+        state,
+        state_list,
+        check_boxes: state_list != 0 && state_list == box_images,
+        v6,
         // (The small images' room, which a list taken away leaves,
         // #1124.)
         image: small_room(ctx, hwnd),
@@ -2010,7 +2074,7 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
     let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
     let column = layout.column_at(x);
-    let flags = match (rects.hit(x, y), subitems) {
+    let flags = match (layout.hit(&rects, x, y), subitems) {
         (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
         _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
         _ if full_row && in_row => Some(LVHT_ONITEMLABEL),
