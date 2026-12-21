@@ -39,11 +39,70 @@ pub(super) struct Program {
     pub(super) put_red: bool,
     pub(super) red_always: bool,
     pub(super) ctx: Option<ApiContext>,
+    /// #1211: the reply put in a string of the program's own (at
+    /// `OWN_REPLY`, "W" or "A" after it as asked), lpszText pointed at
+    /// it, as `tip1211.c`'s parent does.
+    pub(super) reply_own: Option<String>,
+    /// #1211: the notifications as `tip1211.c`'s parent prints them.
+    pub(super) log: String,
 }
+
+/// UTF-16 in quotes as `tip1211.c` prints it: ASCII as is, the rest
+/// `\uXXXX`.
+pub(super) fn quoted(units: &[u16]) -> String {
+    let mut out = String::from("\"");
+    for &unit in units.iter().take_while(|&&u| u != 0) {
+        if unit < 0x80 {
+            out.push(unit as u8 as char);
+        } else {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Where the program keeps its own reply (`reply_own`).
+pub(super) const OWN_REPLY: u32 = 0x2_F000;
 
 impl Program {
     pub(super) fn new(ptr_size: u32) -> Self {
-        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None }
+        Self { memory: Sparse::new(ptr_size), seen: Vec::new(), format: 0, reply: None, reply_flags: 0, info_tip: None, drawn: Vec::new(), draw_answers: (0, 0), put_font: None, put_red: false, red_always: false, ctx: None, reply_own: None, log: String::new() }
+    }
+
+    /// A notification written down as `tip1211.c`'s parent prints it.
+    fn log_notification(&mut self, code: u32, id: u32, lparam: u32) {
+        let quoted = |units: Vec<u16>| quoted(&units);
+        let entry = match code {
+            NM_TOOLTIPSCREATED => " NM_TOOLTIPSCREATED".to_string(),
+            TBN_GETINFOTIPA | TBN_GETINFOTIPW => {
+                let d = View::new(&self.memory, &GETINFOTIP, lparam);
+                let (at, cch, item) = (d.get32(self, 3), d.get32(self, 4), d.get32(self, 5));
+                let wide = code == TBN_GETINFOTIPW;
+                let text = if at == 0 { Vec::new() } else { crate::win32::nt6::read_text(self, at, wide).encode_utf16().collect() };
+                format!(" TBN_GETINFOTIP{}({item}, {cch}, {})", if wide { "W" } else { "A" }, quoted(text))
+            }
+            TTN_GETDISPINFOW | TTN_GETDISPINFOA => {
+                let wide = code == TTN_GETDISPINFOW;
+                let d = View::new(&self.memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, lparam);
+                let (raw, flags, sz) = (d.get32(self, DI_TEXT), d.get32(self, DI_FLAGS), d.at(DI_SZTEXT));
+                let text = if raw < 0x10000 || raw == u32::MAX { Vec::new() } else { crate::win32::nt6::read_text(self, raw, wide).encode_utf16().collect() };
+                if wide {
+                    let kind = match raw {
+                        0 => "null",
+                        u32::MAX => "callback",
+                        r if r < 0x10000 => "id",
+                        r if r == sz => "szText",
+                        _ => "other",
+                    };
+                    format!(" TTN_GETDISPINFOW({id}, {kind}, flags {flags:x}, {})", quoted(text))
+                } else {
+                    format!(" TTN_GETDISPINFOA({id}, flags {flags:x}, {})", quoted(text))
+                }
+            }
+            other => format!(" notify {}", other as i32),
+        };
+        self.log += &entry;
     }
 
     /// NM_CUSTOMDRAW from a tip, written down and answered (#1013).
@@ -107,13 +166,18 @@ impl GuestMemory for Program {
             return Some(self.custom_draw(hwnd, lparam));
         }
         self.seen.push((hwnd, code, id));
+        self.log_notification(code, id, lparam);
         if !matches!(code, TTN_GETDISPINFOA | TTN_GETDISPINFOW) {
             self.drawn.push(format!("{}: WM_NOTIFY {} from the tooltip", if hwnd == PARENT { "the parent" } else { "the child" }, code as i32));
         }
         match code {
             TTN_GETDISPINFOA | TTN_GETDISPINFOW => {
                 let wide = code == TTN_GETDISPINFOW;
-                if let Some(text) = self.reply.clone() {
+                if let Some(text) = self.reply_own.clone() {
+                    let at = OWN_REPLY + if wide { 0 } else { 0x200 };
+                    crate::win32::nt6::write_text(self, at, &format!("{text}{}", if wide { "W" } else { "A" }), wide);
+                    View::new(&self.memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, lparam).set(self, DI_TEXT, at);
+                } else if let Some(text) = self.reply.clone() {
                     let d = View::new(&self.memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, lparam);
                     let at = d.get32(self, DI_TEXT);
                     crate::win32::nt6::write_text(self, at, &text, wide);

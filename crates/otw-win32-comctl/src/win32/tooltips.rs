@@ -55,6 +55,8 @@ mod layout_tests;
 mod paint_tests;
 #[cfg(test)]
 mod control_tips_tests;
+#[cfg(test)]
+mod toolbar_tip_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -138,6 +140,7 @@ pub const SB_GETTIPTEXTW: u32 = 0x413;
 /// SB_GETTOOLTIPS? No such message: a status bar's tooltip is its own.
 pub const SBT_TOOLTIPS: u32 = 0x800;
 pub const TBSTYLE_TOOLTIPS: u32 = 0x100;
+const TBSTYLE_LIST: u32 = 0x1000;
 const TB_GETTOOLTIPS: u32 = 0x423;
 const TB_SETTOOLTIPS: u32 = 0x424;
 const TBSTYLE_EX_MIXEDBUTTONS: u32 = 0x8;
@@ -506,7 +509,8 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (u32, Tool) {
 
 /// The tool given back in a TTTOOLINFO (Wine's TOOLTIPS_CopyInfoT): its
 /// text copied into lpszText's buffer if there is one (an ANSI one 80
-/// bytes at most), a callback, resource id or none given as that;
+/// bytes at most), a callback (with or without a buffer), resource id or
+/// none given as that;
 /// lParam with a size that has it; lpReserved left alone.
 fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool) {
     let x64 = memory.ptr_size() == 8;
@@ -518,7 +522,12 @@ fn write_tool(memory: &mut dyn GuestMemory, va: u32, tool: &Tool, wide: bool) {
     let _ = crate::win32::gdi::write_rect(memory, view.at(TI_RECT), tool.rect);
     view.set(memory, TI_HINST, tool.hinst);
     let buffer = view.get(memory, TI_TEXT);
-    if buffer != 0 {
+    // A callback given as one with lpszText NULL too: a toolbar's own
+    // tooltip's tools, comctl32 versions 5 and 6 (#1211; tip1211.c, run
+    // 50837291482).
+    if buffer == 0 && tool.text == TipText::Callback {
+        view.set_wide(memory, TI_TEXT, callback_ptr(x64));
+    } else if buffer != 0 {
         match &tool.text {
             TipText::None => view.set(memory, TI_TEXT, 0),
             TipText::Callback => view.set_wide(memory, TI_TEXT, callback_ptr(x64)),
@@ -631,7 +640,24 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
             }
         });
     }
-    if text.is_empty() {
+    if text.is_empty() && control_tips::is_toolbars_own(ctx, hwnd, tool.hwnd) {
+        // A toolbar's own tool: the toolbar has asked its parent already.
+        // Version 5 asks the toolbar TTN_GETDISPINFOA too, which the
+        // toolbar passes on; version 6 nothing more (#1211; tip1211.c,
+        // run 50837291482, Windows Server 2022 and 2025).
+        // (A themed program is a version 6 one.)
+        if !ctx.shared.borrow().uxtheme.themed && wide {
+            user::free_scratch(ctx, block);
+            let a = new_dispinfo(ctx, memory, hwnd, tool.id, TTN_GETDISPINFOA, tool.flags, tool.lparam, false);
+            if a == 0 {
+                return text;
+            }
+            user::send(ctx, memory, tool.hwnd, WM_NOTIFY, tool.id as u32, a);
+            text = dispinfo_text(ctx, memory, a, false).1;
+            user::free_scratch(ctx, a);
+            return text;
+        }
+    } else if text.is_empty() {
         let parent = {
             let shared = ctx.shared.borrow();
             shared.gui.window(tool.hwnd).map_or(0, |w| if w.parent != 0 { w.parent } else { w.owner })

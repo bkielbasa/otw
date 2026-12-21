@@ -67,11 +67,12 @@ fn relay_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tip: u32, control: u
 }
 
 /// TTN_GETDISPINFOW from a control's tooltip, forwarded to the control's
-/// parent (Wine's TOOLBAR_TTGetDispInfo's last resort): TTN_GETDISPINFOW
-/// to a Unicode parent and, if it gave no text, TTN_GETDISPINFOA; to an
-/// ANSI parent only the A one, its text brought back as UTF-16. Returns
-/// the parent's answer.
-fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, block: u32) -> u32 {
+/// parent: TTN_GETDISPINFOW to a Unicode parent and, if it gave no text
+/// and `then_ansi`, TTN_GETDISPINFOA; to an ANSI parent only the A one,
+/// its text brought back as UTF-16. Returns the parent's answer. A
+/// toolbar asks a Unicode parent the W one alone (#1211; tip1211.c, run
+/// 50837291482, comctl32 versions 5 and 6).
+fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, block: u32, then_ansi: bool) -> u32 {
     let x64 = memory.ptr_size() == 8;
     let view = View::new(memory, &DISPINFO_W, block);
     let id = view.get(memory, 1);
@@ -79,7 +80,7 @@ fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32,
     if crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent) {
         answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
         let raw = view.get(memory, DI_TEXT);
-        if raw != 0 && (raw < 0x10000 || memory.read_bytes(raw as u32, 2).is_some_and(|b| b != [0, 0])) {
+        if !then_ansi || (raw != 0 && (raw < 0x10000 || memory.read_bytes(raw as u32, 2).is_some_and(|b| b != [0, 0]))) {
             return answer;
         }
     }
@@ -118,6 +119,13 @@ fn set_dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32,
         view.set(memory, DI_TEXT, at);
         return;
     }
+    set_dispinfo_block(ctx, memory, block, units);
+}
+
+/// Text into a block of the control's (kept until the next), lpszText
+/// pointing at it.
+fn set_dispinfo_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, units: &[u16]) {
+    let view = View::new(memory, &DISPINFO_W, block);
     let long = user::scratch(ctx, (units.len() as u32 + 1) * 2);
     if long != 0 {
         unicode::write_wide(memory, long, units, true);
@@ -133,8 +141,8 @@ fn set_dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32,
 /// What a toolbar does about its tooltip (TBSTYLE_TOOLTIPS), before its
 /// own procedure: made at the first mouse move over it (or TB_GETTOOLTIPS)
 /// with a tool for each button, the mouse messages relayed to it, its
-/// TTN_GETDISPINFO answered (Wine's TOOLBAR_TTGetDispInfo: TBN_GETINFOTIP,
-/// a hidden label with TBSTYLE_EX_MIXEDBUTTONS, else the parent asked);
+/// TTN_GETDISPINFO answered (TBN_GETINFOTIP, else the parent asked, else
+/// a label TBSTYLE_EX_MIXEDBUTTONS hides);
 /// WM_NOTIFYFORMAT from it answered Unicode. Some(answer) when the
 /// message is taken.
 pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
@@ -159,7 +167,13 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             match code {
                 TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, lparam)),
-                TTN_GETDISPINFOA | TTN_SHOW | TTN_POP => Some(0),
+                // Passed to the parent as it came, nothing asked before it
+                // (#1211; tip1211.c, run 50837291482).
+                TTN_GETDISPINFOA => {
+                    let (parent, _) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
+                    Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam) } else { 0 })
+                }
+                TTN_SHOW | TTN_POP => Some(0),
                 _ => None,
             }
         }
@@ -200,9 +214,9 @@ fn sync_toolbar(ctx: &ApiContext, tip: u32, hwnd: u32) {
 }
 
 /// A toolbar's answer to its tooltip's TTN_GETDISPINFOW for button
-/// `idFrom`: the parent's TBN_GETINFOTIP, else a label not shown
-/// (TBSTYLE_EX_MIXEDBUTTONS without BTNS_SHOWTEXT), else the parent's
-/// TTN_GETDISPINFO.
+/// `idFrom`: the parent's TBN_GETINFOTIP, else the parent's
+/// TTN_GETDISPINFO, else a label TBSTYLE_EX_MIXEDBUTTONS hides in a
+/// TBSTYLE_LIST toolbar.
 fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
     let view = View::new(memory, &DISPINFO_W, block);
     let command = view.get32(memory, 1);
@@ -240,11 +254,25 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
             return 0;
         }
     }
-    if button.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0 && !button.label.is_empty() {
-        set_dispinfo_text(ctx, memory, block, &button.label);
-        return 0;
+    let answer = forward_dispinfo(ctx, memory, parent, block, false);
+    // A label TBSTYLE_EX_MIXEDBUTTONS hides in a TBSTYLE_LIST toolbar,
+    // where the parent left lpszText at an empty text; a toolbar without
+    // TBSTYLE_LIST shows every label and gives none (#1211; tip1211.c,
+    // run 50837291482, comctl32 versions 5 and 6, I_IMAGENONE buttons
+    // too). lpszText then points at the toolbar's own copy.
+    let raw = view.get(memory, DI_TEXT);
+    let left_empty = raw >= 0x10000 && memory.read_bytes(raw as u32, 2).is_some_and(|b| b == [0, 0]);
+    let hidden = style_of(ctx, hwnd) & TBSTYLE_LIST != 0 && button.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0;
+    if left_empty && hidden && !button.label.is_empty() {
+        set_dispinfo_block(ctx, memory, block, &button.label);
     }
-    forward_dispinfo(ctx, memory, parent, block)
+    answer
+}
+
+/// Whether `tool_window` is a toolbar whose own tooltip `tip` is.
+pub(super) fn is_toolbars_own(ctx: &ApiContext, tip: u32, tool_window: u32) -> bool {
+    let toolbar = ctx.shared.borrow().gui.window(tool_window).is_some_and(|w| w.class.eq_ignore_ascii_case("ToolbarWindow32"));
+    toolbar && control_tip(ctx, tool_window).is_some_and(|c| c.tip == tip)
 }
 
 /// A toolbar button as its tooltip sees it.
@@ -350,5 +378,5 @@ fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bl
     if !exists(ctx, parent) {
         return 0;
     }
-    forward_dispinfo(ctx, memory, parent, block)
+    forward_dispinfo(ctx, memory, parent, block, true)
 }
