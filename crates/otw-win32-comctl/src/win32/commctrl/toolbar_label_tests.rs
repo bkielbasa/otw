@@ -161,6 +161,25 @@ fn mixed_buttons_show_only_showtext_labels() {
     assert!(labels[0].is_none() && labels[1].is_some(), "only BTNS_SHOWTEXT's is drawn");
 }
 
+/// #1185: without TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS hides no label
+/// (tb1086.c, run 50801590477, comctl32 versions 5 and 6: the buttons
+/// keep their sizes and their BTNS_AUTOSIZE widths).
+#[test]
+fn mixed_buttons_hide_no_label_without_list_style() {
+    let (ctx, mut memory, hwnd) = labelled_toolbar(4, 0);
+    add_buttons(&ctx, &mut memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, "Hidden label"), (1, 2, BTNS_AUTOSIZE | BTNS_SHOWTEXT, "Shown")]);
+    let before = size_of_buttons(&ctx, &mut memory, hwnd);
+    let widths = [0, 1].map(|i| item_rect(&ctx, &mut memory, hwnd, i).width());
+    assert_eq!(widths[0], PAD.0 + 2 * EDGE + width_of(&ctx, "Hidden label"));
+    toolbar_proc(&ctx, &mut memory, hwnd, 0x454, 0, TBSTYLE_EX_MIXEDBUTTONS);
+    assert_eq!(size_of_buttons(&ctx, &mut memory, hwnd), before);
+    assert_eq!([0, 1].map(|i| item_rect(&ctx, &mut memory, hwnd, i).width()), widths);
+    let toolbar = with_toolbar(&ctx, hwnd, |t| t.clone());
+    let m = metrics(&ctx, hwnd);
+    let labels = labels(&ctx, &toolbar, &m, &rects(&ctx, hwnd));
+    assert!(labels[0].is_some() && labels[1].is_some(), "both are drawn");
+}
+
 /// #730: TB_SETMAXTEXTROWS(0) hides the labels and sizes the buttons
 /// to their images; TB_GETTEXTROWS gives it back. TB_SETBUTTONWIDTH's
 /// limits bound the width.

@@ -144,16 +144,8 @@ fn act(ctx: &ApiContext, memory: &mut Memory, hwnd: u32, f: &Fonts, action: &str
 /// step is not compared; version 5 measures everything again at
 /// WM_SETFONT, and version 6, which does not, is compared with itself:
 /// WM_SETFONT changes nothing, as on Windows.
-///
-/// Left out (`UNLIKE`, #1185): TBSTYLE_EX_MIXEDBUTTONS hides no label
-/// without TBSTYLE_LIST.
 #[test]
 fn a_toolbars_autosize_buttons_keep_their_widths_as_on_windows() {
-    // (version 6 or both, what the case's name holds, why.)
-    const UNLIKE: [(Option<bool>, &str, &str); 2] = [
-        (None, "not TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS", "#1185: TBSTYLE_EX_MIXEDBUTTONS without TBSTYLE_LIST"),
-        (None, "then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS", "#1185: TBSTYLE_EX_MIXEDBUTTONS without TBSTYLE_LIST"),
-    ];
     let mut checked = 0;
     let mut wrong: Vec<String> = Vec::new();
     for (oracle, v6) in [(include_str!("../testdata/tb1086-windows.txt"), false), (include_str!("../testdata/tb1086v6-windows.txt"), true)] {
@@ -202,9 +194,6 @@ fn a_toolbars_autosize_buttons_keep_their_widths_as_on_windows() {
                     let (text, width) = part.rsplit_once(' ').unwrap();
                     assert_eq!(label.width(&ctx, &text.encode_utf16().collect::<Vec<u16>>()), width.parse::<i32>().unwrap(), "{what}: {text}");
                 }
-                continue;
-            }
-            if UNLIKE.iter().any(|(version, part, _)| version.is_none_or(|v| v == v6) && name.contains(part)) {
                 continue;
             }
             let parts: Vec<&str> = name.split(", ").collect();

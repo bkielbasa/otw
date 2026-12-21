@@ -444,16 +444,21 @@ pub(super) fn label_width(ctx: &ApiContext, font: &LabelFont, text: &[u16], no_p
     font.width(ctx, &shown_label(text, no_prefix))
 }
 
-/// Whether a button shows its label (Wine's TOOLBAR_MeasureString): text
-/// rows allowed, not hidden, and under TBSTYLE_EX_MIXEDBUTTONS only a
-/// BTNS_SHOWTEXT button's.
-pub(super) fn shows_label(toolbar: &Toolbar, button: &Button) -> bool {
-    button.state & TBSTATE_HIDDEN == 0 && may_show_label(toolbar, button)
+/// Whether a button shows its label: text rows allowed, not hidden, and
+/// in a TBSTYLE_LIST toolbar under TBSTYLE_EX_MIXEDBUTTONS only a
+/// BTNS_SHOWTEXT button's. A toolbar without TBSTYLE_LIST shows every
+/// label with the style too: Windows Server 2022 and 2025, comctl32
+/// versions 5 and 6 (#1185; tb1086.c, run 50801590477: its buttons stay
+/// 65 x 42, the BTNS_AUTOSIZE ones 44, 69 and 32 wide, where a
+/// TBSTYLE_LIST toolbar's are 85 x 22 and 24 wide).
+pub(super) fn shows_label(toolbar: &Toolbar, m: &Metrics, button: &Button) -> bool {
+    button.state & TBSTATE_HIDDEN == 0 && may_show_label(toolbar, m, button)
 }
 
 /// `shows_label` whether or not the button is hidden.
-fn may_show_label(toolbar: &Toolbar, button: &Button) -> bool {
-    toolbar.max_text_rows > 0 && (toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS == 0 || button.style & BTNS_SHOWTEXT != 0) && !button.text.is_empty()
+fn may_show_label(toolbar: &Toolbar, m: &Metrics, button: &Button) -> bool {
+    let hidden_by_style = m.list && toolbar.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0;
+    toolbar.max_text_rows > 0 && !hidden_by_style && !button.text.is_empty()
 }
 
 /// Whether the toolbar has text at all: its buttons are then sized by
@@ -464,7 +469,7 @@ pub(super) fn has_labels(toolbar: &Toolbar) -> bool {
 
 /// A button's label size as measured, (0, 0) when it shows none.
 fn string_size(toolbar: &Toolbar, button: &Button, m: &Metrics) -> (i32, i32) {
-    if shows_label(toolbar, button) { (button.label_width, m.text_height) } else { (0, 0) }
+    if shows_label(toolbar, m, button) { (button.label_width, m.text_height) } else { (0, 0) }
 }
 
 /// The widest and tallest label (TOOLBAR_CalcStrings): a toolbar with
@@ -480,7 +485,7 @@ fn calc_strings(toolbar: &Toolbar, m: &Metrics) -> (i32, i32) {
         // Windows Server 2022 and 2025, comctl32 versions 5 and 6
         // (#1086; tb1086.c, run 50801590477): a TBSTYLE_LIST toolbar's
         // buttons, 85 x 25 for "Second", are 85 x 22 with the style.
-        let hidden_by_style = button.state & TBSTATE_HIDDEN == 0 && !button.text.is_empty() && !shows_label(toolbar, button);
+        let hidden_by_style = button.state & TBSTATE_HIDDEN == 0 && !button.text.is_empty() && !shows_label(toolbar, m, button);
         size = (size.0.max(if hidden_by_style { button.label_width } else { w }), size.1.max(h));
     }
     size
@@ -553,7 +558,7 @@ pub(super) fn text_rows(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics) -> i32
     toolbar
         .buttons
         .iter()
-        .filter(|b| shows_label(toolbar, b))
+        .filter(|b| shows_label(toolbar, m, b))
         .map(|b| wrap_label(ctx, &m.font, &shown_label(&b.text, b.style & BTNS_NOPREFIX != 0), room, toolbar.max_text_rows).len() as i32)
         .max()
         .unwrap_or(1)
@@ -606,7 +611,7 @@ pub(super) fn has_arrow(toolbar: &Toolbar, button: &Button) -> bool {
 /// through TB_ADDSTRING, TB_SETBUTTONINFO's width of 0 and TB_AUTOSIZE;
 /// version 5's are 34 and 54).
 fn autosize_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
-    let label = (may_show_label(toolbar, button) && !button.late).then_some(2 * EDGE + button.label_width);
+    let label = (may_show_label(toolbar, m, button) && !button.late).then_some(2 * EDGE + button.label_width);
     let image = button.image != I_IMAGENONE;
     if m.list {
         m.pad.0 + if image { m.bitmap.0 + LIST_GAP } else { 0 } + label.unwrap_or(0)
@@ -1001,7 +1006,7 @@ pub(super) fn image_origin(toolbar: &Toolbar, m: &Metrics, button: &Button, rect
         return (rect.left + (rect.width() - arrow - image.0) / 2 + shift, rect.top + (rect.height() - image.1) / 2 + shift);
     }
     let x = if m.list {
-        rect.left + EDGE + if shows_label(toolbar, button) { m.pad.0 / 2 } else { LIST_GAP / 2 }
+        rect.left + EDGE + if shows_label(toolbar, m, button) { m.pad.0 / 2 } else { LIST_GAP / 2 }
     } else {
         rect.left + (rect.width() - arrow - m.bitmap.0) / 2
     };

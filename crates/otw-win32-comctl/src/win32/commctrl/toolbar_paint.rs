@@ -96,7 +96,7 @@ pub(super) fn wrap_label(ctx: &ApiContext, font: &LabelFont, text: &[u16], room:
 /// up to TB_SETMAXTEXTROWS lines under the image (one beside it), in the
 /// toolbar's font.
 fn label_for(ctx: &ApiContext, toolbar: &Toolbar, m: &Metrics, button: &Button, rect: Rect) -> Option<Label> {
-    if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, button) {
+    if rect.is_empty() || button.style & BTNS_SEP != 0 || !shows_label(toolbar, m, button) {
         return None;
     }
     let rows = if m.list { 1 } else { toolbar.max_text_rows };
