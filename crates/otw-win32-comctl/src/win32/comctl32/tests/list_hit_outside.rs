@@ -82,7 +82,7 @@ fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str, top: i3
 #[test]
 fn hits_outside_the_client_as_on_windows() {
     let mut wrong = Vec::new();
-    let (mut checked, mut aside) = (0, 0);
+    let (mut checked, mut aside, mut rows_aside) = (0, 0, 0);
     for (oracle, v6) in [(include_str!("../../testdata/lv1260-windows.txt"), false), (include_str!("../../testdata/lv1260v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
@@ -101,9 +101,8 @@ fn hits_outside_the_client_as_on_windows() {
                 lv = make(&ctx, program, view, case, top);
                 (name, theirs, ours) = (what, (size[0], size[1]), client_size(&ctx, lv));
                 // Item 0's top on Windows and in OTW, and the rows'
-                // height, in the report view: version 6's rows start 5
-                // lower than OTW's (#1278), version 5's 2 lower after
-                // LVS_EX_FULLROWSELECT (#1276).
+                // height, in the report view: version 5's rows start 2
+                // lower than OTW's after LVS_EX_FULLROWSELECT (#1276).
                 let (first, second) = (lv_rect(&ctx, program, lv, 0, 0).1, lv_rect(&ctx, program, lv, 1, 0).1);
                 tops = (view == "report").then_some((top, first, second - first));
                 // A list scrolled down finds the row under its header:
@@ -143,10 +142,10 @@ fn hits_outside_the_client_as_on_windows() {
                 let at = |p: i32, theirs: i32, ours: i32| if p >= theirs { p - theirs + ours } else { p };
                 let (ox, oy) = (at(x, theirs.0, ours.0), at(y, theirs.1, ours.1));
                 // (Aside: a row that is another where Windows' rows are
-                // not OTW's, #1278 and #1276.)
+                // not OTW's, #1276.)
                 if let Some((top, first, height)) = tops.filter(|t| t.0 != t.1) {
                     if (y - top) / height != (oy - first) / height || (y - top).div_euclid(height) != (oy - first).div_euclid(height) {
-                        aside += 1;
+                        rows_aside += 1;
                         continue;
                     }
                 }
@@ -170,7 +169,7 @@ fn hits_outside_the_client_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 3749 && aside <= 92, "{checked} checked, {aside} aside");
+    assert!(checked >= 3897 && rows_aside <= 9 && aside <= 9, "{checked} checked, {rows_aside} rows and {aside} labels aside");
 }
 
 /// #1265: LVM_SUBITEMHITTEST in lv1260's report list of 3 items (no
@@ -240,9 +239,10 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
                 let theirs: Vec<i32> = rest.split(" item 0 ").nth(1).unwrap().split(' ').take(4).map(|n| n.parse().unwrap()).collect();
                 let ours = lv_rect(&ctx, program, lv, 0, 0);
                 assert_eq!((ours.0, ours.2, ours.3 - ours.1), (theirs[0], theirs[2], theirs[3] - theirs[1]), "version 6 {v6}, {name}: item 0's bounds");
-                // (Windows' rows start lower than OTW's, in version 6 by 5
-                // (#1278) and in version 5 by 2 after an extended style is
-                // set (#1276): the points asked as far from OTW's rows.)
+                // (Windows' rows start lower than OTW's in version 5 by 2
+                // after an extended style is set (#1276): the points asked
+                // as far from OTW's rows. Version 6's start where Windows'
+                // do, under a header of 24, #1278.)
                 lower = ours.1 - theirs[1];
                 // Where the first column's label stops being hit, Windows'
                 // and OTW's ("Item 0" 33 wide in Segoe UI 9, narrower in
@@ -250,7 +250,7 @@ fn subitem_hits_far_above_and_with_images_as_on_windows() {
                 let label: i32 = rest.split(" label ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
                 ends = (label + WINDOWS_ITEM_0 + 8, lv_rect(&ctx, program, lv, 0, 2).0 + text_width(&ctx, lv, "Item 0") + 8);
                 let set = matches!(name, "check boxes" | "subitem images");
-                assert_eq!(lower, if v6 { -5 } else if set { -2 } else { 0 }, "version 6 {v6}, {name}");
+                assert_eq!(lower, if set && !v6 { -2 } else { 0 }, "version 6 {v6}, {name}");
                 continue;
             }
             let Some(row) = line.strip_prefix("  y ") else { continue };

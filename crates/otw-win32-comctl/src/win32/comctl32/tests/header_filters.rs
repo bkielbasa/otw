@@ -57,14 +57,16 @@ fn a_filter_row_lies_under_the_titles() {
         view.set(&mut program, 1, pos);
         assert_eq!(send(&ctx, &mut program, header, HDM_LAYOUT, 0, layout), 1);
         let wp = crate::win32::x64::View::new(&program, &crate::win32::x64::WINDOWPOS, pos);
-        assert_eq!(wp.get32(&mut program, 5), 2 * h as u32, "{ptr_size}: twice as high");
+        // Twice as high and a pixel, as Windows' in every font
+        // (lv1278-windows.txt, "HDS_FILTERBAR": 39 for titles of 19).
+        assert_eq!(wp.get32(&mut program, 5), 2 * h as u32 + 1, "{ptr_size}: twice as high and a pixel");
         for (x, y, expected) in [(50, h + 3, (HHT_ONFILTER, 0)), (95, h + 3, (HHT_ONFILTERBUTTON, 0)), (130, h + 3, (HHT_ONFILTER, 1)), (150, 2 * h - 1, (HHT_ONFILTERBUTTON, 1)), (50, 3, (HHT_ONHEADER, 0)), (98, 3, (HHT_ONDIVIDER, 0)), (200, h + 3, (HHT_NOWHERE, -1))] {
             assert_eq!(hit_header(&ctx, &mut program, header, x, y), expected, "{ptr_size}: ({x}, {y})");
         }
-        assert_eq!(header_height(&ctx, list), 2 * h, "the list's rows under it");
+        assert_eq!(header_height(&ctx, list), 2 * h + 1, "the list's rows under it");
         let _ = program.write_u32(0x7_5000, LVIR_BOUNDS);
         listview_proc(&ctx, &mut program, list, 0x100E, 0, 0x7_5000);
-        assert_eq!(crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap().top, 2 * h);
+        assert_eq!(crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap().top, 2 * h + 1);
         // Drawn: a filter's text in its field, the funnel.
         with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: units("abc"), ..Filter::default() });
         header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
@@ -367,10 +369,12 @@ fn a_filter_button_click_may_change_the_filter() {
         let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
         let h = ListFont::of(&ctx, list).header_height();
         send(&ctx, &mut program, header, 0x0201, 0, at(95, h + 3));
-        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 0, 84, Some(format!("84 {h} 100 {}", 2 * h)))], "{ptr_size}");
+        // (The button down to the header's bottom: twice the titles and
+        // a pixel, lv1278-windows.txt.)
+        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 0, 84, Some(format!("84 {h} 100 {}", 2 * h + 1)))], "{ptr_size}");
         program.answers.insert(N_FILTERBTNCLICK, 1);
         send(&ctx, &mut program, header, 0x0201, 0, at(150, h + 3));
-        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 1, 144, Some(format!("144 {h} 160 {}", 2 * h))), Seen(N_FILTERCHANGE, 1, -1, None)]);
+        assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 1, 144, Some(format!("144 {h} 160 {}", 2 * h + 1))), Seen(N_FILTERCHANGE, 1, -1, None)]);
     }
 }
 

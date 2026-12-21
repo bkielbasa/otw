@@ -1,0 +1,439 @@
+lv1066: comctl32 version 5
+lv1278 font none: tmHeight 16 ascent 13 descent 3 internal 3 external 0 avg 7, Name 38 x 16
+lv1278 font Segoe UI -12: tmHeight 15 ascent 12 descent 3 internal 3 external 0 avg 6, Name 32 x 15
+lv1278 font Tahoma -11: tmHeight 13 ascent 11 descent 2 internal 2 external 0 avg 5, Name 27 x 13
+lv1278 font Arial -20: tmHeight 23 ascent 19 descent 4 internal 3 external 1 avg 9, Name 51 x 23
+lv1278 font DEFAULT_GUI_FONT: tmHeight 13 ascent 11 descent 2 internal 2 external 0 avg 5, Name 28 x 13
+lv1278 header, none, theme default, images 0, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, plain, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, plain, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 20 flags 14 rest 0 20 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, none, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 41 flags 14 rest 0 41 300 200, window 300 x 30 client 300 x 30, theme 0, font (none) 0
+lv1278 header, Segoe UI -12, theme default, images 0, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, plain, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, plain, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 19 flags 14 rest 0 19 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Segoe UI -12, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 39 flags 14 rest 0 39 300 200, window 300 x 30 client 300 x 30, theme 0, font Segoe UI -12
+lv1278 header, Tahoma -11, theme default, images 0, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, plain, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, plain, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 17 flags 14 rest 0 17 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Tahoma -11, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 35 flags 14 rest 0 35 300 200, window 300 x 30 client 300 x 30, theme 0, font Tahoma -11
+lv1278 header, Arial -20, theme default, images 0, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme default, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme off, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 0, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 16, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, plain, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, plain, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_BUTTONS, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_BUTTONS, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_FLAT, empty: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_FLAT, an item: layout 1 0,0 300 x 27 flags 14 rest 0 27 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, empty: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 header, Arial -20, theme Explorer, images 32, HDS_BUTTONS|HDS_FILTERBAR, an item: layout 1 0,0 300 x 55 flags 14 rest 0 55 300 200, window 300 x 30 client 300 x 30, theme 0, font Arial -20
+lv1278 list, none, theme default, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme default, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme default, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme default, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme default, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme default, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme off, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme off, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme off, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme off, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme off, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme off, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme Explorer, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme Explorer, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme Explorer, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme Explorer, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none, theme Explorer, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, none late, theme Explorer, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme default, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme default, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme default, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme default, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme default, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme default, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme off, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme off, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme off, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme off, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme off, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme off, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme Explorer, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme Explorer, images 0: header at 0,0 296 x 19, item 0 0 19 200 35, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme Explorer, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme Explorer, images 16: header at 0,0 296 x 19, item 0 0 19 200 36, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12, theme Explorer, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Segoe UI -12 late, theme Explorer, images 32: header at 0,0 296 x 19, item 0 0 19 200 52, list theme 0, header: layout 1 0,0 296 x 19 flags 14 rest 0 19 296 196, window 296 x 19 client 296 x 19, theme 0, font Segoe UI -12
+lv1278 list, Tahoma -11, theme default, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme default, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme default, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme default, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme default, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme default, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme off, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme off, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme off, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme off, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme off, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme off, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme Explorer, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme Explorer, images 0: header at 0,0 296 x 17, item 0 0 17 200 31, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme Explorer, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme Explorer, images 16: header at 0,0 296 x 17, item 0 0 17 200 34, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11, theme Explorer, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Tahoma -11 late, theme Explorer, images 32: header at 0,0 296 x 17, item 0 0 17 200 50, list theme 0, header: layout 1 0,0 296 x 17 flags 14 rest 0 17 296 196, window 296 x 17 client 296 x 17, theme 0, font Tahoma -11
+lv1278 list, Arial -20, theme default, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme default, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme default, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme default, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme default, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme default, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme off, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme off, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme off, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme off, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme off, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme off, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme Explorer, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme Explorer, images 0: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme Explorer, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme Explorer, images 16: header at 0,0 296 x 27, item 0 0 27 200 51, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20, theme Explorer, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+lv1278 list, Arial -20 late, theme Explorer, images 32: header at 0,0 296 x 27, item 0 0 27 200 60, list theme 0, header: layout 1 0,0 296 x 27 flags 14 rest 0 27 296 196, window 296 x 27 client 296 x 27, theme 0, font Arial -20
+done

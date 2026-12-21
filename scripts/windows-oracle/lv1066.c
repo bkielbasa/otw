@@ -62,6 +62,8 @@
  * `lv1273` (#1273, both versions): lv1263's picture in the list, small
  * icon and large icon views, with the Explorer theme, other labels,
  * images and state images.
+ * `lv1278` (#1278, both versions): a header's height by font, theme,
+ * images and style, alone and in a report list, with item 0's top.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -2449,6 +2451,134 @@ static void lv1265(void) {
     }
 }
 
+/* lv1278 (#1278, both versions): a header control's height. Each font's
+ * metrics; a header of its own (300 wide) in each font, theme, image list
+ * and style, empty and with an item: HDM_LAYOUT's answer for 0,0,300,200
+ * and the window after SetWindowPos to it; a report list (300 x 200, a 3D
+ * border, two columns, three items) in each font, theme and small image
+ * list: its header's window in the list's client, its font, HDM_LAYOUT's
+ * answer for the list's client and item 0's LVIR_BOUNDS. */
+static void metrics1278(const char *what, HFONT font) {
+    HDC dc = GetDC(0);
+    HGDIOBJ old = SelectObject(dc, font ? font : GetStockObject(SYSTEM_FONT));
+    TEXTMETRICW tm;
+    GetTextMetricsW(dc, &tm);
+    SIZE s;
+    GetTextExtentPoint32W(dc, L"Name", 4, &s);
+    SelectObject(dc, old);
+    ReleaseDC(0, dc);
+    printf("lv1278 font %s: tmHeight %ld ascent %ld descent %ld internal %ld external %ld avg %ld, Name %d x %d\n", what, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading, tm.tmExternalLeading, tm.tmAveCharWidth, s.cx, s.cy);
+}
+
+static void header1278(const char *what, HWND hdr, int w, int h) {
+    RECT rc = {0, 0, w, h};
+    WINDOWPOS wp;
+    memset(&wp, 0, sizeof wp);
+    HDLAYOUT hl = {&rc, &wp};
+    int ok = (int)SendMessageW(hdr, HDM_LAYOUT, 0, (LPARAM)&hl);
+    RECT wr, cr;
+    GetWindowRect(hdr, &wr);
+    GetClientRect(hdr, &cr);
+    HFONT font = (HFONT)SendMessageW(hdr, WM_GETFONT, 0, 0);
+    LOGFONTW lf;
+    memset(&lf, 0, sizeof lf);
+    if (font)
+        GetObjectW(font, sizeof lf, &lf);
+    printf("%s: layout %d %d,%d %d x %d flags %x rest %ld %ld %ld %ld, window %ld x %ld client %ld x %ld, theme %d, font %ls %ld\n", what, ok, wp.x, wp.y, wp.cx, wp.cy, wp.flags, rc.left, rc.top, rc.right, rc.bottom, wr.right - wr.left, wr.bottom - wr.top, cr.right, cr.bottom, GetWindowTheme(hdr) != 0, font ? lf.lfFaceName : L"(none)", lf.lfHeight);
+}
+
+static void lv1278(void) {
+    static const struct {
+        const WCHAR *face;
+        int height;
+        const char *name;
+    } fonts[] = {{0, 0, "none"}, {L"Segoe UI", -12, "Segoe UI -12"}, {L"Tahoma", -11, "Tahoma -11"}, {L"Arial", -20, "Arial -20"}};
+    static const char *const themes[] = {"default", "off", "Explorer"};
+    static const struct {
+        DWORD style;
+        const char *name;
+    } styles[] = {{0, "plain"}, {HDS_BUTTONS, "HDS_BUTTONS"}, {HDS_FLAT, "HDS_FLAT"}, {HDS_FILTERBAR, "HDS_FILTERBAR"}, {HDS_BUTTONS | HDS_FILTERBAR, "HDS_BUTTONS|HDS_FILTERBAR"}};
+    static const int sizes[] = {0, 16, 32};
+    HFONT made[4];
+    for (int f = 0; f < 4; f++) {
+        made[f] = fonts[f].face ? CreateFontW(fonts[f].height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fonts[f].face) : 0;
+        metrics1278(fonts[f].name, made[f]);
+    }
+    metrics1278("DEFAULT_GUI_FONT", (HFONT)GetStockObject(DEFAULT_GUI_FONT));
+    char what[200];
+    for (int f = 0; f < 4; f++)
+        for (int t = 0; t < 3; t++)
+            for (int i = 0; i < 3; i++)
+                for (int s = 0; s < 5; s++) {
+                    HWND hdr = CreateWindowExW(0, WC_HEADERW, L"", WS_CHILD | WS_VISIBLE | HDS_HORZ | styles[s].style, 0, 0, 300, 30, top, 0, GetModuleHandleW(0), 0);
+                    if (t == 1)
+                        SetWindowTheme(hdr, L"", L"");
+                    if (t == 2)
+                        SetWindowTheme(hdr, L"Explorer", 0);
+                    if (made[f])
+                        SendMessageW(hdr, WM_SETFONT, (WPARAM)made[f], TRUE);
+                    if (sizes[i])
+                        SendMessageW(hdr, HDM_SETIMAGELIST, 0, (LPARAM)images(sizes[i]));
+                    sprintf(what, "lv1278 header, %s, theme %s, images %d, %s, empty", fonts[f].name, themes[t], sizes[i], styles[s].name);
+                    header1278(what, hdr, 300, 200);
+                    HDITEMW it;
+                    memset(&it, 0, sizeof it);
+                    it.mask = HDI_TEXT | HDI_WIDTH | HDI_FORMAT | (sizes[i] ? HDI_IMAGE : 0);
+                    it.cxy = 100;
+                    it.pszText = L"Name";
+                    it.fmt = HDF_LEFT | HDF_STRING | (sizes[i] ? HDF_IMAGE : 0);
+                    it.iImage = 0;
+                    SendMessageW(hdr, HDM_INSERTITEMW, 0, (LPARAM)&it);
+                    sprintf(what, "lv1278 header, %s, theme %s, images %d, %s, an item", fonts[f].name, themes[t], sizes[i], styles[s].name);
+                    header1278(what, hdr, 300, 200);
+                    DestroyWindow(hdr);
+                }
+    for (int f = 0; f < 4; f++)
+        for (int t = 0; t < 3; t++)
+            for (int i = 0; i < 3; i++)
+                for (int late = 0; late < 2; late++) {
+                    HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_REPORT, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+                    if (t == 1)
+                        SetWindowTheme(lv, L"", L"");
+                    if (t == 2)
+                        SetWindowTheme(lv, L"Explorer", 0);
+                    if (made[f] && !late)
+                        SendMessageW(lv, WM_SETFONT, (WPARAM)made[f], TRUE);
+                    if (sizes[i])
+                        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images(sizes[i]));
+                    LVCOLUMNW c;
+                    memset(&c, 0, sizeof c);
+                    c.mask = LVCF_WIDTH | LVCF_TEXT;
+                    c.cx = 100;
+                    c.pszText = L"Name";
+                    SendMessageW(lv, LVM_INSERTCOLUMNW, 0, (LPARAM)&c);
+                    c.pszText = L"Size";
+                    c.mask |= LVCF_SUBITEM;
+                    c.iSubItem = 1;
+                    SendMessageW(lv, LVM_INSERTCOLUMNW, 1, (LPARAM)&c);
+                    for (int k = 0; k < 3; k++) {
+                        LVITEMW it;
+                        memset(&it, 0, sizeof it);
+                        it.mask = LVIF_TEXT;
+                        it.iItem = k;
+                        it.pszText = (WCHAR *)names[k];
+                        SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+                    }
+                    if (made[f] && late)
+                        SendMessageW(lv, WM_SETFONT, (WPARAM)made[f], TRUE);
+                    spin(20);
+                    HWND hdr = (HWND)SendMessageW(lv, LVM_GETHEADER, 0, 0);
+                    RECT wr, client, b;
+                    GetWindowRect(hdr, &wr);
+                    MapWindowPoints(0, lv, (POINT *)&wr, 2);
+                    GetClientRect(lv, &client);
+                    rect_of(lv, 0, LVIR_BOUNDS, &b);
+                    sprintf(what, "lv1278 list, %s%s, theme %s, images %d: header at %ld,%ld %ld x %ld, item 0 %ld %ld %ld %ld, list theme %d, header", fonts[f].name, late ? " late" : "", themes[t], sizes[i], wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top, b.left, b.top, b.right, b.bottom, GetWindowTheme(lv) != 0);
+                    header1278(what, hdr, client.right, client.bottom);
+                    DestroyWindow(lv);
+                }
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     /* (lv1237's clicks wait out the double-click time.) */
@@ -2560,6 +2690,14 @@ int main(int argc, char **argv) {
         spin(100);
         printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
         lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1278")) {
+        INITCOMMONCONTROLSEX hicc = {sizeof hicc, ICC_LISTVIEW_CLASSES | ICC_WIN95_CLASSES};
+        InitCommonControlsEx(&hicc);
+        lv1278();
         DestroyWindow(top);
         printf("done\n");
         return 0;

@@ -641,9 +641,14 @@ pub(super) fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     if !header_shown(ctx, hwnd) {
         return 0;
     }
-    // Its header's: taller with a filter row (HDS_FILTERBAR, #608).
+    // Its header's: taller with a filter row (HDS_FILTERBAR, #608), and
+    // version 6's themed (#1278; a list's header stays themed when the
+    // list's theme is taken off, lv1278v6-windows.txt).
     match header_of(ctx, hwnd) {
-        0 => ListFont::of(ctx, hwnd).header_height(),
+        0 => {
+            let themed = ctx.shared.borrow().uxtheme.themed;
+            crate::win32::header::height_of(ListFont::of(ctx, hwnd).header_height(), themed, false)
+        }
         header => crate::win32::header::layout_height(ctx, header),
     }
 }

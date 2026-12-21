@@ -675,12 +675,29 @@ fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style)
 }
 
-/// The height a header is laid out at (HDM_LAYOUT): its font's and a
-/// border, as the list view's rows are below it; twice that with a
-/// filter row (HDS_FILTERBAR, #608).
+/// The height a header is laid out at (HDM_LAYOUT) and a list view's
+/// rows start at: see [`height_of`]; drawn themed in comctl32 version 6
+/// unless SetWindowTheme(L"", L"") took its theme off (#1278).
 pub fn layout_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    let titles = ListFont::of(ctx, hwnd).header_height();
-    if style_of(ctx, hwnd) & HDS_FILTERBAR != 0 { 2 * titles } else { titles }
+    let text = ListFont::of(ctx, hwnd).header_height();
+    height_of(text, crate::win32::uxtheme::draws_themed(ctx, hwnd), style_of(ctx, hwnd) & HDS_FILTERBAR != 0)
+}
+
+/// A themed header's titles are at least this high (#1278).
+pub const THEMED_HEIGHT: i32 = 24;
+
+/// A header's height from its font's (`text`, the font's height and 4),
+/// as Windows makes it (#1278, `scripts/windows-oracle/lv1066.c` round
+/// lv1278, run 50886428204, `testdata/lv1278-windows.txt` and
+/// `lv1278v6-windows.txt`): the titles are `text` high, in a themed
+/// version 6 header at least [`THEMED_HEIGHT`] (system font 24, Segoe UI
+/// 9 24, Tahoma 8 24, Arial -20 27; themed off 20, 19, 17, 27 as in
+/// version 5); a filter row (HDS_FILTERBAR, #608) adds `text` and a
+/// pixel (39, 45 themed, for Segoe UI 9). Image lists, HDS_BUTTONS,
+/// HDS_FLAT and items do not change it.
+pub fn height_of(text: i32, themed: bool, filter_bar: bool) -> i32 {
+    let titles = if themed { text.max(THEMED_HEIGHT) } else { text };
+    if filter_bar { titles + text + 1 } else { titles }
 }
 
 /// Where the filter row starts (HDS_FILTERBAR, #608): the lower half of

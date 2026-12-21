@@ -289,7 +289,10 @@ fn headers_guests_header_tells_its_parent_what_windows_does() {
         assert_eq!(send(&ctx, &mut program, header, HDM_LAYOUT, 0, layout), 1);
         let wp = crate::win32::x64::View::new(&program, &crate::win32::x64::WINDOWPOS, pos);
         let placed: Vec<i32> = (2..6).map(|field| wp.get32(&mut program, field) as i32).collect();
-        assert_eq!(placed, [0, 0, 360, 36], "{ptr_size}: twice the titles' 18");
+        // (Twice the titles' 18 and a pixel, as Windows lays out a
+        // filter row in every font, lv1278-windows.txt; the guest's
+        // window is put at 36 as before.)
+        assert_eq!(placed, [0, 0, 360, 37], "{ptr_size}: twice the titles' 18 and a pixel");
         user::set_window_pos(&ctx, &mut program, header, 0, 0, 0, 360, 36, 0x4 | 0x40);
         // The items, as HDM_INSERTITEM takes them with their filters.
         let (item, filter, text, date) = (0x7_1000, 0x7_1100, 0x7_1200, 0x7_1400);
