@@ -449,6 +449,9 @@ pub struct ListView {
     /// `measure_small_rows`): whether the list had the Explorer theme
     /// then.
     pub(super) small_rows: bool,
+    /// Version 6's small icons start at their points across (LVM_GETORIGIN's
+    /// x 0), not 2 right of them (-2; #1213, `retake_small_left`).
+    pub(super) small_flush: bool,
     /// What the large icons' spacing was last taken from (#1084, #1125;
     /// `measure_icon_spacing`): the size it is `ICON_SPACING` more than,
     /// None for none. Not the large image list's as it is now: one taken

@@ -153,6 +153,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 }
                 at
             });
+            // (Version 6's small icons take where they start across again,
+            // #1213.)
+            retake_small_left(ctx, hwnd, Retake::Added);
             invalidate_control(ctx, hwnd);
             at as u32
         }
@@ -487,6 +490,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 snap_icons(ctx, hwnd);
                 place_icons(ctx, hwnd);
             } else {
+                retake_small_left(ctx, hwnd, Retake::Again);
                 arrange_icons(ctx, hwnd);
             }
             invalidate_control(ctx, hwnd);
@@ -559,6 +563,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if again {
                 measure_icon_spacing(ctx, hwnd, false, true);
             }
+            retake_small_left(ctx, hwnd, Retake::Again);
             invalidate_control(ctx, hwnd);
             was
         }
@@ -816,6 +821,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 (true, _) => measure_small_rows(ctx, hwnd),
                 _ => {}
             }
+            // (A state list taken away, #1213: "Vsmall X16 Vlist Vsmall X0"
+            // 2 right of the points again.)
+            if wparam == 2 && lparam == 0 {
+                retake_small_left(ctx, hwnd, Retake::Back);
+            }
             if wparam == 0 && lparam != 0 && (view_of(ctx, hwnd) == LVS_ICON || !ctx.shared.borrow().uxtheme.themed) {
                 measure_icon_spacing(ctx, hwnd, false, false);
             }
@@ -1047,12 +1057,14 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             if matches!(view_of(ctx, hwnd), LVS_REPORT | LVS_LIST) || lparam == 0 {
                 return 0;
             }
-            let (across, scrolled) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled));
+            let (across, scrolled, flush) = with_list(ctx, hwnd, |list| (list.scrolled_across, list.scrolled, list.small_flush));
             // (Version 6's small icons: 2 above, where their bounds are 2
             // under their points; #1066, lv1066.c, run 50547136013:
-            // "origin 0,-2" as made, 0,19 at SB_VERT's 21.)
+            // "origin 0,-2" as made, 0,19 at SB_VERT's 21. And 2 left
+            // where they are 2 right of them, #1213.)
             let above = if view_of(ctx, hwnd) == LVS_SMALLICON && ctx.shared.borrow().uxtheme.themed { 2 } else { 0 };
-            let _ = memory.write_u32(lparam, across as u32);
+            let left = if above != 0 && !flush { 2 } else { 0 };
+            let _ = memory.write_u32(lparam, (across - left) as u32);
             let _ = memory.write_u32(lparam + 4, (scrolled - above) as u32);
             1
         }
@@ -1375,6 +1387,11 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             };
             if measure {
                 measure_small_rows(ctx, hwnd);
+            }
+            // (Any setting: version 6's small icons take where they start
+            // across again, #1213; "Vsmall S16 Tw" 0.)
+            if msg == 0x001A {
+                retake_small_left(ctx, hwnd, Retake::Again);
             }
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }

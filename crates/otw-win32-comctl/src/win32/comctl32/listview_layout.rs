@@ -946,6 +946,7 @@ pub(super) fn note_no_check_boxes(ctx: &ApiContext, hwnd: u32) {
     });
     if state != 0 {
         ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().remove(&state);
+        retake_small_left(ctx, hwnd, Retake::Back);
     }
 }
 
@@ -1124,6 +1125,9 @@ pub(super) struct IconLayout {
     /// The items that show a state image (an index other than 0):
     /// version 5's small icons have one left of them.
     stated: Vec<bool>,
+    /// Version 6's small icons start at their points across, not 2
+    /// right of them (`retake_small_left`, #1213).
+    pub(super) flush: bool,
 }
 
 /// Version 6's small icons (#1066): an item's bounds' height and the
@@ -1315,6 +1319,43 @@ fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
     ctx.shared.borrow().uxtheme.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref()).is_some_and(|app| app.eq_ignore_ascii_case("Explorer"))
 }
 
+/// When version 6's small icons take where they start across again
+/// (`retake_small_left`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Retake {
+    /// An item is added: the Explorer theme holds them at their points
+    /// as the list has it.
+    Added,
+    /// A change of view, WM_SETTINGCHANGE, LVM_SETICONSPACING,
+    /// LVM_ARRANGE: the Explorer theme only where the rows were measured
+    /// with it.
+    Again,
+    /// The state list is taken away: 2 right again where nothing else
+    /// holds them, never back to their points.
+    Back,
+}
+
+/// Version 6's small icons take where they start across again (#1213):
+/// at their points (LVM_GETORIGIN's x 0) while the list has the small
+/// images' room, a state list or the Explorer theme (`Retake`), else 2
+/// right of them (-2). Windows does as items are added, at a change of
+/// view, WM_SETTINGCHANGE of any setting, LVM_SETICONSPACING and
+/// LVM_ARRANGE; not as small or state images are given, nor at
+/// WM_SETFONT, WM_THEMECHANGED, SetWindowTheme or WM_SYSCOLORCHANGE.
+/// Windows Server 2025 (`scripts/windows-oracle/lv1066.c` rounds lv1066,
+/// lv1124, lv1125, lv1186, lv1201, lv1205 and lv1219: "Vsmall S16" -2
+/// until "T", "P", "A" or "Vlist Vsmall" make it 0; "Vsmall E T" 0, "Vsmall
+/// F E T" and "Vsmall E Tw" -2; "Vsmall X16 Vlist Vsmall X0" 0, then -2;
+/// a list given the theme and then its items 0).
+pub(super) fn retake_small_left(ctx: &ApiContext, hwnd: u32, how: Retake) {
+    let explorer = explorer_themed(ctx, hwnd);
+    with_list(ctx, hwnd, |list| {
+        let themed = explorer && (how == Retake::Added || list.small_rows);
+        let flush = list.image_rooms[1] != (0, 0) || list.images[2] != 0 || themed;
+        list.small_flush = flush && (list.small_flush || how != Retake::Back);
+    });
+}
+
 impl IconLayout {
     /// The layout of a view whose labels are `widths` wide in its font.
     ///
@@ -1323,10 +1364,10 @@ impl IconLayout {
     /// (bounds 96 0 192 16 for the second of 30). Large and small icons
     /// are each at a place of their own (`place_icons`).
     pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
-        let (lists, scrolled, scrolled_across, spacing, column, places, stated, box_images) = with_list(ctx, hwnd, |list| {
+        let (lists, scrolled, scrolled_across, spacing, column, places, stated, box_images, flush) = with_list(ctx, hwnd, |list| {
             let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
             let stated = list.items.kept.iter().map(|item| item.state & LVIS_STATEIMAGEMASK != 0).collect();
-            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places, stated, list.box_images)
+            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places, stated, list.box_images, list.small_flush)
         });
         let themed = ctx.shared.borrow().uxtheme.themed;
         let state = if view == LVS_ICON { None } else { list_image(ctx, lists[2], -1).0 };
@@ -1377,7 +1418,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, stated };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, stated, flush };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = room_without_bars(ctx, hwnd);
@@ -1388,7 +1429,7 @@ impl IconLayout {
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, stated }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, stated, flush }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -1474,14 +1515,16 @@ impl IconLayout {
         // Version 6's small icons (#1066; lv1066.c, run 50547136013): the
         // bounds 2 under the point, `small_icon_rows_v6` high; with the
         // Explorer theme the image's rectangle is 4 wider (20 for images
-        // of 16, 4 with none), the label after it; without a list (and
-        // not Explorer) all 2 right of the point. "One" in Segoe UI 9
-        // with images of 16: bounds 0 2 42 21 (Explorer 0 2 46 21), icon 0
-        // 2 16 21 (0 2 20 21); without images 2 2 28 21 (0 2 30 21).
+        // of 16, 4 with none), the label after it; all 2 right of the
+        // point where the list last took its place across with nothing
+        // that holds it there (`retake_small_left`, #1213). "One" in
+        // Segoe UI 9 with images of 16: bounds 0 2 42 21 (Explorer 0 2
+        // 46 21), icon 0 2 16 21 (0 2 20 21); without images 2 2 28 21
+        // (0 2 30 21, the theme given before the items).
         use crate::win32::gfx::Rect;
         let top = point.1 + 2;
         let iw = self.image.map_or(0, |i| i.0);
-        let x = point.0 + if !explorer && self.image.is_none() { 2 } else { 0 };
+        let x = point.0 + if self.flush { 0 } else { 2 };
         // (#1219: the state images and 3 at the icon rectangle's left,
         // after the Explorer theme's 4, `state_room`.)
         let room = self.state_room();
@@ -1868,6 +1911,7 @@ pub(super) fn note_view(ctx: &ApiContext, hwnd: u32) {
         }
     }
     measure_small_rows(ctx, hwnd);
+    retake_small_left(ctx, hwnd, Retake::Again);
     if !v6 {
         let placed = with_list(ctx, hwnd, |list| {
             let placed = list.small_placed;

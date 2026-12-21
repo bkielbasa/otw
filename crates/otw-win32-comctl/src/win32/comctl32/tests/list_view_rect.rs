@@ -234,11 +234,12 @@ fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
 #[test]
 fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     let (same, elsewhere) = replay_icons(V6, true);
-    // (The 262 steps whose origin or items are not Windows': version
-    // 6's large icons' rectangles, its small icons' origin (at the
+    // (The 258 steps whose origin or items are not Windows': version
+    // 6's large icons' rectangles, its small icons' origin down (at the
     // view's corner, following the items) and columns, and the bars
-    // that never were. The rule holds in each.)
-    assert_eq!((same, elsewhere.len()), (46, 262), "{}", elsewhere.join("\n"));
+    // that never were. The rule holds in each. Its small icons' origin
+    // across is Windows', #1213.)
+    assert_eq!((same, elsewhere.len()), (50, 258), "{}", elsewhere.join("\n"));
 }
 
 /// #1085, the same run's "lv1085 rows": version 5's list and report
