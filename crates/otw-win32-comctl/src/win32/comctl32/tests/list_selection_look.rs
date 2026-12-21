@@ -161,7 +161,7 @@ fn a_selected_items_colours_as_on_windows() {
     let wrong = wrong.into_inner();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Pictures compared; pixels.)
-    assert_eq!(counts, [(17, 2178), (17, 7255), (21, 12491), (21, 18820), (79, 44083), (79, 75953)]);
+    assert_eq!(counts, [(17, 2178), (17, 7414), (21, 12491), (21, 24737), (79, 44083), (79, 103916)]);
 }
 
 /// #1284: the Explorer theme's selection is its colours over what is
