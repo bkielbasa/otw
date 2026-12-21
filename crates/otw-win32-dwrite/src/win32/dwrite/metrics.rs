@@ -218,26 +218,22 @@ pub(super) fn gdi_advance_pixels(data: &fonts::FaceData, glyph: u16, design: i32
 /// GetGdiCompatibleGlyphMetrics' side bearings and heights: left, top,
 /// right and bottom, in design units of the whole number of pixels per
 /// em `whole` (#967; scripts/windows-oracle/dwgdi.cpp `boxes`, run
-/// 50496470681, `dwrite/testdata/dwgdi-boxes-windows.txt`). Across,
-/// Windows measures in sixths of a pixel: the glyph's points at the
-/// whole em, each to the nearest 64th as GDI scales them but not fitted,
-/// from the first sixth whose middle is at or right of the leftmost
-/// point to one past the last whose middle is at or left of the
-/// rightmost (the advance's `advance` pixels the other end); down, in
-/// whole pixels: the rows of GDI's black-and-white pixels of the glyph
-/// (fitted where the font's instructions fit it), from a vertical
-/// origin at OS/2's typographic ascent to a bottom at its descent, in
-/// whole pixels as below. A glyph without an outline is a point at its
-/// origin. Across, this is the rule of fonts whose instructions leave x
-/// alone (Caladea all of it; Carlito, Gelasio, Inconsolata and Selawik
-/// all but a sixth here and there); DejaVu's and Liberation's are
-/// fitted across in a way ClearType has and OTW does not. Down, the
-/// rows are those of every font but where Carlito, Caladea, Gelasio and
-/// Inconsolata draw a pixel higher or lower than GDI's black and white
-/// (Carlito's `[` at 9 pixels a row lower, its `,` at 14 a row lower):
-/// pinned in the tests, with 100130 boxes 12477, 714, 25025 and 496
-/// sides wrong for the design's 92484, 99974, 98074 and 98294.
-pub(super) fn gdi_box(data: &fonts::FaceData, glyph: u16, whole: i32, advance: i32) -> Option<[i32; 4]> {
+/// 50496470681, `dwrite/testdata/dwgdi-boxes-windows.txt`). Windows
+/// measures the outline the font's instructions fit for ClearType
+/// (`tthint::Mode::ClearType`, #1113; `natural`: GDI_NATURAL, without
+/// the black-and-white widths), the unfitted one of a font without
+/// instructions. Across, in sixths of a pixel: from the first sixth
+/// whose middle is at or right of the leftmost point to one past the
+/// last whose middle is at or left of the rightmost (the advance's
+/// `advance` pixels the other end); down, in whole pixels: the rows of
+/// that outline's black-and-white pixels, from a vertical origin at
+/// OS/2's typographic ascent to a bottom at its descent, in whole
+/// pixels as below. A glyph without an outline is a point at its
+/// origin. What is still off is pinned in the tests
+/// (`gdi_boxes_are_windows`): Liberation's GDI_CLASSIC boxes across,
+/// which Windows fits into the black-and-white advance, some of
+/// DejaVu's, and a sixth here and there.
+pub(super) fn gdi_box(data: &fonts::FaceData, glyph: u16, whole: i32, advance: i32, natural: bool) -> Option<[i32; 4]> {
     let units = i64::from(data.units_per_em);
     if !(1..=4096).contains(&whole) || units == 0 {
         return None;
@@ -263,8 +259,14 @@ pub(super) fn gdi_box(data: &fonts::FaceData, glyph: u16, whole: i32, advance: i
     let (Some(min), Some(max)) = (xs.clone().min(), xs.max()) else {
         return Some([0, pixels(origin), pixels(advance), pixels(bottom)]);
     };
+    let mode = crate::win32::tthint::Mode::ClearType { widths: !natural, gdi: false };
+    let clear = data.hinted_outline(whole, glyph, mode).filter(|o| !o.points.is_empty());
+    let (min, max) = match &clear {
+        Some(o) => (o.points.iter().map(|p| i64::from(p.0)).min().unwrap_or(min), o.points.iter().map(|p| i64::from(p.0)).max().unwrap_or(max)),
+        None => (min, max),
+    };
     let (first, end) = ((min * 6 - 32 + 63).div_euclid(64), (max * 6 - 32).div_euclid(64) + 1);
-    let (contours, rule) = match data.hinted_outline(whole, glyph, false).filter(|o| !o.points.is_empty()) {
+    let (contours, rule) = match clear {
         Some(outline) => (outline.contours(), outline.dropout),
         None => (points.iter().map(|c| c.iter().map(|&(x, y, on)| (x as i32, y as i32, on)).collect()).collect(), Some(0)),
     };

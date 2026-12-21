@@ -427,7 +427,7 @@ impl Font {
         // (Every size is fitted, smoothed or not, whatever the `gasp`
         // table says of grid-fitting: DejaVu Sans at 8 pixels has
         // Windows' boxes so, as the widths are the fitted ones, #888.)
-        self.data.hinted_outline(self.ppem as i32, glyph, gray).filter(|outline| glyph != 0 || !outline.points.is_empty())
+        self.data.hinted_outline(self.ppem as i32, glyph, if gray { crate::win32::tthint::Mode::Gray } else { crate::win32::tthint::Mode::BlackAndWhite }).filter(|outline| glyph != 0 || !outline.points.is_empty())
     }
 
     /// An upright, unstretched glyph the font's instructions do not fit (a

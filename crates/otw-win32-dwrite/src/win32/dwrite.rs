@@ -807,7 +807,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         // The side bearings and heights as Windows
                         // measures them at that size (#967), at the
                         // font's own instance.
-                        let gdi_box = gdi_advance_pixels(&data, glyph, design, ppem, natural, fitted).filter(|_| fitted).and_then(|(pixels, whole)| gdi_box(&data, glyph, whole, pixels));
+                        let gdi_box = gdi_advance_pixels(&data, glyph, design, ppem, natural, fitted).filter(|_| fitted).and_then(|(pixels, whole)| gdi_box(&data, glyph, whole, pixels, natural));
                         if let Some([left, top, right, bottom]) = gdi_box {
                             (metrics[0], metrics[2], metrics[3], metrics[5]) = (left, right, top, bottom);
                         }

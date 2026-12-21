@@ -133,7 +133,7 @@ fn a_faces_design_and_gdi_advances_are_its_glyphs() {
         let got: Vec<i32> = (0..7).map(|k| m.read_u32(0x800 + i as u32 * 28 + k * 4).unwrap() as i32).collect();
         let mut design = data.glyph_metrics(g);
         design[1] = [1418, 1733, 1260][i];
-        let [left, top, right, bottom] = gdi_box(&data, g, 13, [9, 11, 8][i]).unwrap();
+        let [left, top, right, bottom] = gdi_box(&data, g, 13, [9, 11, 8][i], false).unwrap();
         (design[0], design[2], design[3], design[5]) = (left, right, top, bottom);
         assert_eq!(got, design);
     }
@@ -241,11 +241,14 @@ fn gdi_natural_advances_are_windows() {
 /// Windows Server 2025's for U+0020 to U+007E of each of OTW's fonts at
 /// 31 sizes, GDI_CLASSIC (`C`) and GDI_NATURAL (`N`)
 /// (scripts/windows-oracle/dwgdi.cpp `boxes`, run 50496470681), against
-/// `gdi_box`. Its rule is the whole of Caladea's; the fonts whose
-/// instructions fit them across (DejaVu, Liberation) are fitted on a
-/// grid of their own OTW does not have, and the others' remaining
-/// glyphs are mostly a sixth off at the edges: what each font still
-/// has wrong, left, top, right, bottom, out of its 5890 boxes.
+/// `gdi_box`: the outline fitted for ClearType (#1113). Its rule is
+/// the whole of Caladea's, and every font's rows but two of Gelasio's.
+/// Across, DejaVu's GDI_NATURAL boxes are Windows' (all but one) and
+/// most of its GDI_CLASSIC ones; Liberation's GDI_CLASSIC boxes are
+/// not: with the black-and-white widths Windows fits the glyph into
+/// that advance in a way that is not measured through yet (#1203). The others' remaining glyphs are a sixth off at the
+/// edges. What each font still has wrong, left, top, right, bottom,
+/// out of its 5890 boxes.
 #[test]
 fn gdi_boxes_are_windows() {
     let (mut data, mut ppem) = (None, 0.0f32);
@@ -266,7 +269,7 @@ fn gdi_boxes_are_windows() {
                     let windows: Vec<i32> = word.split(',').map(|v| v.parse().unwrap()).collect();
                     let glyph = data.glyph_index(code);
                     let (pixels, whole) = gdi_advance_pixels(data, glyph, data.glyph_metrics(glyph)[1], ppem, natural, true).unwrap();
-                    let ours = gdi_box(data, glyph, whole, pixels).unwrap();
+                    let ours = gdi_box(data, glyph, whole, pixels, natural).unwrap();
                     let counts = &mut wrong.last_mut().unwrap().1;
                     for side in 0..4 {
                         counts[side] += usize::from(ours[side] != windows[side]);
@@ -280,23 +283,23 @@ fn gdi_boxes_are_windows() {
     assert_eq!(
         wrong,
         [
-            "DejaVuSans.ttf 1725 0 2497 0",
-            "DejaVuSans-Bold.ttf 1284 4 2285 0",
-            "DejaVuSans-Oblique.ttf 2018 0 2379 12",
-            "DejaVuSerif.ttf 2207 0 2801 0",
-            "DejaVuSansMono.ttf 2279 0 3279 0",
-            "LiberationSans-Regular.ttf 541 0 2377 0",
-            "LiberationSans-Bold.ttf 432 0 2416 0",
-            "LiberationSans-Italic.ttf 380 0 2124 0",
-            "LiberationSerif-Regular.ttf 742 0 2095 0",
-            "LiberationMono-Regular.ttf 705 0 2519 0",
-            "Carlito-Regular.ttf 36 182 46 52",
-            "Carlito-Bold.ttf 18 90 31 34",
-            "Carlito-Italic.ttf 38 178 45 62",
-            "Caladea-Regular.ttf 0 84 0 80",
-            "Gelasio-Regular.ttf 60 110 82 206",
+            "DejaVuSans.ttf 301 0 381 0",
+            "DejaVuSans-Bold.ttf 333 0 369 0",
+            "DejaVuSans-Oblique.ttf 42 0 84 0",
+            "DejaVuSerif.ttf 41 0 146 0",
+            "DejaVuSansMono.ttf 238 0 345 0",
+            "LiberationSans-Regular.ttf 547 0 2383 0",
+            "LiberationSans-Bold.ttf 431 0 2422 0",
+            "LiberationSans-Italic.ttf 399 0 2157 0",
+            "LiberationSerif-Regular.ttf 732 0 2092 0",
+            "LiberationMono-Regular.ttf 721 0 2498 0",
+            "Carlito-Regular.ttf 36 0 46 0",
+            "Carlito-Bold.ttf 18 0 31 0",
+            "Carlito-Italic.ttf 38 0 45 0",
+            "Caladea-Regular.ttf 0 0 0 0",
+            "Gelasio-Regular.ttf 60 0 82 2",
             "selawk.ttf 8 0 41 0",
-            "Inconsolata-SemiExpanded.ttf 4 66 8 50",
+            "Inconsolata-SemiExpanded.ttf 4 0 8 0",
         ]
     );
 }

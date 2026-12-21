@@ -104,6 +104,24 @@ jobs:
           python -m pip install fonttools
           python -X utf8 tthint966.py out/tthint966.txt
           python -X utf8 selawik966.py ..\..\fonts out/selawik966.txt
+      - name: The TrueType interpreter under ClearType (#1113)
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          python -m pip install fonttools
+          python -X utf8 tthint1113.py --list > out\probes1113.txt
+          python -X utf8 tthint1113.py --font out\probe1113.ttf
+          python -X utf8 tthint1113.py --font out\native1113.ttf native
+          python -X utf8 tthint1113.py --font out\widths1113.ttf widths
+          cl /nologo /EHsc ct1113.cpp dwrite.lib gdi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          $dir = (Resolve-Path out).Path
+          cmd /c "ct1113.exe $dir\probe1113.ttf OTWProbe1113 $dir\probes1113.txt > out\ct1113.txt 2>&1"
+          cmd /c "ct1113.exe $dir\native1113.ttf OTWProbe1113N $dir\probes1113.txt > out\ct1113-native.txt 2>&1"
+          cmd /c "ct1113.exe $dir\widths1113.ttf OTWProbe1113W $dir\probes1113.txt > out\ct1113-widths.txt 2>&1"
       - name: OTW's guest programs (#781)
         continue-on-error: true
         shell: pwsh

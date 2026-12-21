@@ -94,7 +94,7 @@ fn ours(cvt: &[i16], probe: &Probe) -> Vec<(i32, i32)> {
     let prep = [0x41, 1, 0, 0, 0x21];
     let x_min = probe.points.iter().map(|p| p.0).min().unwrap();
     let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[x_min], cvt: &cvt, fpgm: &prep, prep: &prep, maxp: &maxp, typo: (1800, -500) };
-    Size::new(&source, probe.ppem, false).outline(&source, 0).map(|o| o.points).unwrap_or_default()
+    Size::new(&source, probe.ppem, Mode::BlackAndWhite).outline(&source, 0).map(|o| o.points).unwrap_or_default()
 }
 
 #[test]

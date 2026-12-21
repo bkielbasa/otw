@@ -15,9 +15,9 @@
 //! lfQuality but CLEARTYPE_NATURAL_QUALITY this way, ClearType included
 //! (its "compatible widths"), and ignores `gasp` for it.
 //!
-//! This is the interpreter as Windows' black-and-white rasteriser runs it
-//! (version 42 to GETINFO, moves along both axes, no ClearType
-//! exceptions), with the undocumented behaviour FreeType's authors
+//! This is the interpreter as Windows' rasteriser runs it (version 42 to
+//! GETINFO), for black and white, for standard smoothing and for
+//! ClearType (`Mode`, below), with the undocumented behaviour FreeType's authors
 //! recorded from Microsoft's (twilight points in MIRP, MSIRP and MIAP,
 //! IP with equal reference points, the cut-in only within a zone, ...).
 //! Numbers are 26.6 fixed point, unit vectors 2.14. A program that goes
@@ -50,6 +50,32 @@
 //! 2.14 pixels (not 0x2D41, the nearest to half the square root of two)
 //! kept to 256ths of a 64th, and the reserved period is 999 (64ths for
 //! SROUND, 256ths of one for S45ROUND) (#1034).
+//!
+//! Under ClearType (`Mode::ClearType`; #1113,
+//! `tthint/testdata/tthint1113-windows.txt`: probes that report what
+//! their program sees as the heights of boxes, read from GDI's
+//! CLEARTYPE_QUALITY and CLEARTYPE_NATURAL_QUALITY pixels and
+//! DirectWrite's GDI_CLASSIC and GDI_NATURAL textures, which agree)
+//! the program sees the same coordinates and the same size, but where
+//! the projection vector is not along y: RTG, RTHG, RTDG, RDTG and
+//! RUTG round to sixteenths of a pixel (SROUND keeps the pixel); the
+//! minimum distance is half of SMD's; MIRP's cut-in is a sixteenth of
+//! SCVTCI's and, in a font made for black and white, holds without
+//! rounding too; MSIRP keeps the point's unfitted distance instead of
+//! the one given. DELTAP is taken only along y, for a point touched
+//! along y, before IUP along y; DELTAC always. A font whose `prep`
+//! says it knows ClearType (INSTCTRL 3) keeps the black-and-white
+//! MSIRP, DELTAP and unrounded MIRP. The origin and the advance do not
+//! start on whole pixels, and a component's offset is not rounded
+//! across. GETINFO answers bit 13 (ClearType), bit 14 (the
+//! black-and-white widths) and bit 18 (GDI draws). Not here yet (#1203): how
+//! Windows fits a glyph into its black-and-white advance where the
+//! two widths differ (the `X.p` and `Yf` probes, Liberation's
+//! GDI_CLASSIC boxes).
+//!
+//! Whatever the mode (the same probes): MPS is the size in points at
+//! 96 dpi, and SHC touches the points it moves (SHZ does not).
+//!
 //! A twilight point that MIAP, MIRP or MSIRP makes is put along the
 //! projection vector, whatever the freedom vector, and MIRP's cut-in
 //! holds between zones too (#1034). ISECT's crossing is not the exact
@@ -331,8 +357,8 @@ use Halt::{Skip, Stop};
 
 struct Exec<'a> {
     ppem: i32,
-    /// The outline is for standard smoothing (GETINFO says so).
-    gray: bool,
+    /// What the outline is fitted for (GETINFO says so).
+    mode: Mode,
     /// Font units to 26.6 for the control values (16.16).
     font_scale: i32,
     /// The same for the glyph's points: 1 for a composite, whose
@@ -358,6 +384,8 @@ struct Exec<'a> {
     threshold: i32,
     f_dot_p: i32,
     steps: u32,
+    /// IUP along y ran in this glyph's program.
+    iup_y: bool,
 }
 
 impl<'a> Exec<'a> {
@@ -484,20 +512,41 @@ impl<'a> Exec<'a> {
         Ok(())
     }
 
+    /// ClearType's rules for a rounding or a distance hold: the mode is
+    /// ClearType and the projection vector is not along y (along x,
+    /// slanted, whatever the freedom vector: #1113's `M`, `S` and `N`
+    /// probes).
+    fn across(&self) -> bool {
+        matches!(self.mode, Mode::ClearType { .. }) && self.gs.proj.0 != 0
+    }
+
+    /// ClearType fits a font made for black and white: the font's
+    /// `prep` did not say it knows ClearType (INSTCTRL 3, value 4).
+    /// Such a font's MSIRP, DELTAP and unrounded MIRP are the
+    /// black-and-white ones (the probes in the font made `native`).
+    fn backward(&self) -> bool {
+        matches!(self.mode, Mode::ClearType { .. }) && self.gs.instruct_control & 4 == 0
+    }
+
     fn round_with(&self, state: u8, distance: i32) -> i32 {
         let positive = distance >= 0;
         let d = distance.wrapping_abs();
+        // Across, ClearType's grid is a sixteenth of a pixel (#1113's
+        // `r` probes: RTG to the nearest 4 64ths, halves up, RTHG to 2
+        // more than a multiple, RTDG to the nearest 2); the super
+        // roundings keep the pixel.
+        let grid = if self.across() { 4 } else { 64 };
         let value = match state {
             // To half grid.
-            0 => (d & -64) + 32,
+            0 => (d & -grid) + grid / 2,
             // To grid.
-            1 => d.wrapping_add(32) & -64,
+            1 => d.wrapping_add(grid / 2) & -grid,
             // To double grid.
-            2 => d.wrapping_add(16) & -32,
+            2 => d.wrapping_add(grid / 4) & -(grid / 2),
             // Down to grid.
-            3 => d & -64,
+            3 => d & -grid,
             // Up to grid.
-            4 => d.wrapping_add(63) & -64,
+            4 => d.wrapping_add(grid - 1) & -grid,
             // Super rounding: SROUND's period is whole 64ths, a power of
             // two or the reserved one, and the distance is masked with
             // it; S45ROUND's is in 256ths of a 64th and divides. A
@@ -527,6 +576,19 @@ impl<'a> Exec<'a> {
         } else {
             (-value).min(0)
         }
+    }
+
+    /// SMD's distance; across, ClearType keeps half of it (#1113's `N`
+    /// probes: 32 for the default pixel, 64 for 128, 15 for 30).
+    fn minimum_distance(&self) -> i32 {
+        if self.across() { self.gs.minimum_distance >> 1 } else { self.gs.minimum_distance }
+    }
+
+    /// The distance between two points of the unfitted outline, given
+    /// in font units, along the dual projection vector.
+    fn unfitted(&self, a: Point, b: Point) -> i32 {
+        let (dx, dy) = (a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1));
+        mul_fix(self.dual_project(dx, dy), self.scale)
     }
 
     fn round(&self, distance: i32) -> i32 {
@@ -908,7 +970,10 @@ impl<'a> Exec<'a> {
                     self.gs.rp1 = point;
                 }
                 // IUP
-                0x30 | 0x31 => self.interpolate_untouched(op & 1 != 0),
+                0x30 | 0x31 => {
+                    self.iup_y |= op & 1 == 0;
+                    self.interpolate_untouched(op & 1 != 0)
+                }
                 // SHP
                 0x32 | 0x33 => {
                     self.loop_arguments(0)?;
@@ -944,7 +1009,10 @@ impl<'a> Exec<'a> {
                     };
                     for point in start..limit.min(points) {
                         if zone != z2 || reference != point {
-                            self.move_zp2(point, dx, dy, false)?;
+                            // SHC's points are touched, SHZ's are
+                            // not (#1113's `Eshc` and `Eshz` probes:
+                            // IUP then leaves a contour SHC moved).
+                            self.move_zp2(point, dx, dy, op < 0x36)?;
                         }
                     }
                 }
@@ -1017,6 +1085,16 @@ impl<'a> Exec<'a> {
                     }
                     let (p, r) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
                     let current = self.project(p.0.wrapping_sub(r.0), p.1.wrapping_sub(r.1));
+                    // Across, ClearType does not take the distance given:
+                    // the point keeps the distance it had from the
+                    // reference point in the unfitted outline, and is
+                    // touched (#1113's `M` probes: a point 23 64ths from
+                    // one that moved 40 follows it, and IUP leaves both).
+                    let distance = if self.across() && self.backward() && z0 != 0 && z1 != 0 {
+                        self.unfitted(self.orus(z1, point)?, self.orus(z0, rp0)?)
+                    } else {
+                        distance
+                    };
                     self.move_point(z1, point, distance.wrapping_sub(current))?;
                     self.gs.rp1 = self.gs.rp0;
                     self.gs.rp2 = point;
@@ -1145,13 +1223,16 @@ impl<'a> Exec<'a> {
                         let (a, b) = (self.org(z0, l)?, self.org(z1, k)?);
                         self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1))
                     } else {
-                        let (a, b) = (self.orus(z0, l)?, self.orus(z1, k)?);
-                        mul_fix(self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)), self.scale)
+                        self.unfitted(self.orus(z0, l)?, self.orus(z1, k)?)
                     };
                     self.push(distance)?;
                 }
-                // MPPEM, MPS
-                0x4B | 0x4C => self.push(self.ppem)?,
+                // MPPEM
+                0x4B => self.push(self.ppem)?,
+                // MPS: the size in points of a 96 dpi device, whatever
+                // the mode (#1113's `m` probes: 24 at 32 pixels per em,
+                // 10 at 13).
+                0x4C => self.push((self.ppem * 72 + 48) / 96)?,
                 // FLIPON, FLIPOFF
                 0x4D => self.gs.auto_flip = true,
                 0x4E => self.gs.auto_flip = false,
@@ -1210,8 +1291,16 @@ impl<'a> Exec<'a> {
                 }
                 // DELTAP1, DELTAP2, DELTAP3
                 0x5D | 0x71 | 0x72 => {
+                    // ClearType takes a point's exception only along y
+                    // (the projection vector; the freedom vector may
+                    // slant), for a point a move along y touched, and
+                    // before IUP along y (#1113's `vdeltap` and `D`
+                    // probes). DELTAC's are taken as they are.
+                    let clear = self.backward();
+                    let refused = clear && (self.across() || self.iup_y);
                     for (point, amount) in self.deltas(if op == 0x5D { 0 } else if op == 0x71 { 16 } else { 32 }) {
-                        if self.has(self.gs.gep0, point) {
+                        let touched = self.zones[self.gs.gep0 & 1].flags.get(point).is_some_and(|f| f & TOUCH_Y != 0);
+                        if self.has(self.gs.gep0, point) && !refused && (touched || !clear) {
                             self.move_point(self.gs.gep0, point, amount)?;
                         }
                     }
@@ -1382,8 +1471,26 @@ impl<'a> Exec<'a> {
                         info |= 0x800;
                     }
                     // Asked whether the glyph is smoothed: bit 12.
-                    if selector & 32 != 0 && self.gray {
+                    if selector & 32 != 0 && self.mode == Mode::Gray {
                         info |= 0x1000;
+                    }
+                    // ClearType (#1113's `i` probes, each of GDI's
+                    // qualities and DirectWrite's modes): bit 13 for
+                    // ClearType, bit 14 with the black-and-white
+                    // widths, bit 18 where GDI draws; selectors 256,
+                    // 512 and 4096 get nothing (bit 17, selector 1024,
+                    // is DirectWrite's natural modes', which are not
+                    // fitted here).
+                    if let Mode::ClearType { widths, gdi } = self.mode {
+                        if selector & 64 != 0 {
+                            info |= 0x2000;
+                        }
+                        if selector & 128 != 0 && widths {
+                            info |= 0x4000;
+                        }
+                        if selector & 2048 != 0 && gdi {
+                            info |= 0x40000;
+                        }
                     }
                     self.push(info)?;
                 }
@@ -1409,8 +1516,9 @@ impl<'a> Exec<'a> {
                     if value != 0 && value != flag {
                         return Err(Skip);
                     }
-                    // Only `prep` may set it.
-                    if self.started == PREP && selector < 3 {
+                    // Only `prep` may set it. Selector 3 (value 4): the
+                    // font knows ClearType (`backward`).
+                    if self.started == PREP {
                         self.gs.instruct_control = (self.gs.instruct_control & !(flag as u8)) | value as u8;
                     }
                 }
@@ -1431,15 +1539,14 @@ impl<'a> Exec<'a> {
                         let (a, b) = (self.org(z1, point)?, self.org(z0, rp0)?);
                         self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1))
                     } else {
-                        let (a, b) = (self.orus(z1, point)?, self.orus(z0, rp0)?);
-                        mul_fix(self.dual_project(a.0.wrapping_sub(b.0), a.1.wrapping_sub(b.1)), self.scale)
+                        self.unfitted(self.orus(z1, point)?, self.orus(z0, rp0)?)
                     };
                     if (org_dist.wrapping_sub(self.gs.single_width_value)).wrapping_abs() < self.gs.single_width_cutin {
                         org_dist = if org_dist >= 0 { self.gs.single_width_value } else { -self.gs.single_width_value };
                     }
                     let mut distance = if op & 4 != 0 { self.round(org_dist) } else { org_dist };
                     if op & 8 != 0 {
-                        let minimum = self.gs.minimum_distance;
+                        let minimum = self.minimum_distance();
                         if org_dist >= 0 {
                             distance = distance.max(minimum);
                         } else {
@@ -1483,12 +1590,21 @@ impl<'a> Exec<'a> {
                     if self.gs.auto_flip && (org_dist ^ cvt_dist) < 0 {
                         cvt_dist = cvt_dist.wrapping_neg();
                     }
+                    // Across, ClearType's cut-in is a sixteenth of SCVTCI's
+                    // (#1113's `C` probes: a control value 4 64ths off is
+                    // taken, one 6 off is not, one 10 off with a cut-in of
+                    // 200 is) and holds without rounding too, in a font
+                    // made for black and white.
+                    let across = self.across();
+                    if across && (op & 4 != 0 || self.backward()) && (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin >> 4 {
+                        cvt_dist = org_dist;
+                    }
                     let mut distance = if op & 4 != 0 {
                         // The cut-in between zones too: a glyph point placed
                         // from a twilight point keeps its own distance when
                         // the control value is too far from it (Windows,
                         // #1034's `t` probes).
-                        if (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin {
+                        if !across && (cvt_dist.wrapping_sub(org_dist)).wrapping_abs() > self.gs.control_value_cutin {
                             cvt_dist = org_dist;
                         }
                         self.round(cvt_dist)
@@ -1496,7 +1612,7 @@ impl<'a> Exec<'a> {
                         cvt_dist
                     };
                     if op & 8 != 0 {
-                        let minimum = self.gs.minimum_distance;
+                        let minimum = self.minimum_distance();
                         if org_dist >= 0 {
                             distance = distance.max(minimum);
                         } else {
@@ -1650,10 +1766,28 @@ fn interpolate(orgs: &[i32], orus: &[i32], curs: &mut [i32], first: usize, last:
     }
 }
 
+/// What an outline is fitted for: a font's programs may ask (GETINFO)
+/// and the interpreter itself treats moves across differently under
+/// ClearType.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Black-and-white pixels: the outline GDI's widths and
+    /// GetGlyphOutline are from.
+    BlackAndWhite,
+    /// Standard smoothing (ANTIALIASED_QUALITY's gray levels).
+    Gray,
+    /// ClearType. `widths`: with the black-and-white outline's widths
+    /// (GDI's CLEARTYPE_QUALITY, DirectWrite's GDI_CLASSIC; not
+    /// CLEARTYPE_NATURAL_QUALITY or GDI_NATURAL). `gdi`: drawn by GDI
+    /// (either quality), not measured by DirectWrite. GETINFO tells a
+    /// program each.
+    ClearType { widths: bool, gdi: bool },
+}
+
 /// A font's programs run for one size: what `fpgm` and `prep` left.
 pub struct Size {
     ppem: i32,
-    gray: bool,
+    mode: Mode,
     scale: i32,
     cvt: Vec<i32>,
     storage: Vec<i32>,
@@ -1699,6 +1833,9 @@ pub struct Outline {
     pub ends: Vec<u16>,
     /// The advance width in whole pixels.
     pub advance: i32,
+    /// The advance as the program left it, in 26.6 pixels (ClearType's
+    /// is not whole).
+    pub width: i32,
     /// The dropout rule the font's programs ask of the black-and-white
     /// scan converter (SCANTYPE's 0, 1, 4 or 5), where SCANCTRL turned
     /// dropout control on.
@@ -1728,12 +1865,12 @@ impl Size {
     /// (GETINFO) and fit the outline otherwise (Liberation Sans rounds
     /// its stems to quarters of a pixel then); Windows draws smoothed
     /// text from that outline and still measures with the other.
-    pub fn new(source: &Source, ppem: i32, gray: bool) -> Size {
+    pub fn new(source: &Source, ppem: i32, mode: Mode) -> Size {
         let scale = div_fix(ppem << 6, source.upem.max(1));
         let entries = source.cvt.len() / 2;
         let mut size = Size {
             ppem,
-            gray,
+            mode,
             scale,
             cvt: (0..entries).map(|i| mul_fix(be16(source.cvt, i * 2) as i16 as i32, scale)).collect(),
             storage: vec![0; be16(source.maxp, 18) as usize],
@@ -1781,7 +1918,7 @@ impl Size {
             scale,
             stack: Vec::new(),
             stack_limit: self.stack_limit,
-            gray: self.gray,
+            mode: self.mode,
             cvt: core::mem::take(&mut carry.cvt),
             storage: core::mem::take(&mut carry.storage),
             fdefs: self.fdefs.clone(),
@@ -1798,6 +1935,7 @@ impl Size {
             threshold: 0,
             f_dot_p: 0x4000,
             steps: 0,
+            iup_y: false,
         }
     }
 
@@ -1823,6 +1961,7 @@ impl Size {
             on: loaded.flags.iter().map(|f| f & ON_CURVE != 0).collect(),
             ends: loaded.ends,
             advance: (loaded.phantom[1].0.wrapping_sub(origin).wrapping_add(32)) >> 6,
+            width: loaded.phantom[1].0.wrapping_sub(origin),
             dropout: (control && matches!(kind, 0 | 1 | 4 | 5)).then_some(kind as u8),
         })
     }
@@ -1835,9 +1974,13 @@ impl Size {
         if composite {
             zone.orus = zone.cur.clone();
         }
-        // The origin and the advance start on whole pixels.
-        zone.cur[points - 4].0 = zone.cur[points - 4].0.wrapping_add(32) & -64;
-        zone.cur[points - 3].0 = zone.cur[points - 3].0.wrapping_add(32) & -64;
+        // The origin and the advance start on whole pixels, but under
+        // ClearType (#1113's `ph0` and `Q0`: an advance of 96.875 pixels
+        // is 97 to a black-and-white program and 96.875 to ClearType's).
+        if !matches!(self.mode, Mode::ClearType { .. }) {
+            zone.cur[points - 4].0 = zone.cur[points - 4].0.wrapping_add(32) & -64;
+            zone.cur[points - 3].0 = zone.cur[points - 3].0.wrapping_add(32) & -64;
+        }
         zone.cur[points - 2].1 = zone.cur[points - 2].1.wrapping_add(32) & -64;
         zone.cur[points - 1].1 = zone.cur[points - 1].1.wrapping_add(32) & -64;
         if code.is_empty() {
@@ -2002,7 +2145,11 @@ impl Size {
                     let (mut x, mut y) = (scale(x), scale(y));
                     // ROUND_XY_TO_GRID
                     if flags & 4 != 0 {
-                        x = x.wrapping_add(32) & -64;
+                        // (Not across under ClearType: #967's boxes of
+                        // Gelasio's and Inconsolata's `:`, `;` and `"`.)
+                        if !matches!(self.mode, Mode::ClearType { .. }) {
+                            x = x.wrapping_add(32) & -64;
+                        }
                         y = y.wrapping_add(32) & -64;
                     }
                     (x, y)
@@ -2042,6 +2189,8 @@ impl Size {
     }
 }
 
+#[cfg(test)]
+mod cleartype_tests;
 #[cfg(test)]
 mod windows_tests;
 
@@ -2089,7 +2238,7 @@ mod tests {
         let glyf = glyph(&TRIANGLE, code);
         let loca = [0, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[100], cvt: &[0, 100], fpgm, prep, maxp: &[], typo: (1500, -500) };
-        Size::new(&source, ppem, false).advance(&source, 0)
+        Size::new(&source, ppem, Mode::BlackAndWhite).advance(&source, 0)
     }
 
     fn advance(code: &[u8], ppem: i32) -> i32 {
@@ -2208,7 +2357,7 @@ mod tests {
         glyf.extend(&third);
         let loca = [0, first.len() as u32, (first.len() + second.len()) as u32, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024, 2048, 2048], bearings: &[100, 100, 100], cvt: &[], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
-        let size = Size::new(&source, 16, false);
+        let size = Size::new(&source, 16, Mode::BlackAndWhite);
         assert_eq!([0, 1, 2].map(|g| size.advance(&source, g)), [Some(9), Some(9), Some(16)]);
         // A glyph the font does not have.
         assert_eq!(size.advance(&source, 3), None);
@@ -2219,7 +2368,7 @@ mod tests {
         let glyf = glyph(&TRIANGLE, code);
         let loca = [0, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024], bearings: &[100], cvt: &[0, 100], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
-        Size::new(&source, ppem, gray).outline(&source, 0).unwrap()
+        Size::new(&source, ppem, if gray { Mode::Gray } else { Mode::BlackAndWhite }).outline(&source, 0).unwrap()
     }
 
     #[test]
@@ -2285,7 +2434,7 @@ mod tests {
         glyf.extend(&third);
         let loca = [0, first.len() as u32, (first.len() + second.len()) as u32, glyf.len() as u32];
         let source = Source { upem: 2048, glyf: &glyf, loca: &loca, advances: &[1024, 1024, 1024], bearings: &[100, 100, 100], cvt: &[0, 0], fpgm: &[], prep: &[], maxp: &[], typo: (1500, -500) };
-        let size = Size::new(&source, 16, false);
+        let size = Size::new(&source, 16, Mode::BlackAndWhite);
         assert_eq!(size.advance(&source, 1), Some(8), "alone, the control value is the font's 0");
         assert_eq!(size.advance(&source, 2), Some(9), "after glyph 0's program it is a pixel");
         assert_eq!(size.advance(&source, 1), Some(8), "and the font's again for the next glyph");

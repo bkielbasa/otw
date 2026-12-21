@@ -815,7 +815,7 @@ pub struct FaceData {
     pub coords: Vec<f32>,
     /// The font's programs run for a size, with the glyphs its glyph
     /// programs fitted so far (`hinted_outline`).
-    hints: Mutex<HashMap<(i32, bool), (Arc<crate::win32::tthint::Size>, HashMap<u16, Option<Arc<crate::win32::tthint::Outline>>>)>>,
+    hints: Mutex<HashMap<(i32, crate::win32::tthint::Mode), (Arc<crate::win32::tthint::Size>, HashMap<u16, Option<Arc<crate::win32::tthint::Outline>>>)>>,
 }
 
 impl FaceData {
@@ -963,7 +963,7 @@ impl FaceData {
     /// None for a font without programs, a variable font's instance, or
     /// a size at which the font turns its instructions off.
     pub fn hinted_advance(&self, ppem: i32, glyph: u16) -> Option<i32> {
-        self.hinted_outline(ppem, glyph, false).map(|outline| outline.advance)
+        self.hinted_outline(ppem, glyph, crate::win32::tthint::Mode::BlackAndWhite).map(|outline| outline.advance)
     }
 
     /// The device advance of the font's `hdmx` record for `ppem` pixels
@@ -1006,10 +1006,10 @@ impl FaceData {
     /// The glyph as the font's own instructions leave it at `ppem` pixels
     /// per em: its grid-fitted outline (what Windows' rasteriser draws),
     /// its advance and its dropout rule; None as for `hinted_advance`.
-    /// `gray`: fitted for standard smoothing (`tthint::Size::new`); GDI's
-    /// widths are those of the outline that is not. Each size's programs
+    /// `mode`: what it is fitted for (`tthint::Mode`); GDI's widths are
+    /// those of the black-and-white outline. Each size's programs
     /// run once and each glyph's once.
-    pub fn hinted_outline(&self, ppem: i32, glyph: u16, gray: bool) -> Option<Arc<crate::win32::tthint::Outline>> {
+    pub fn hinted_outline(&self, ppem: i32, glyph: u16, mode: crate::win32::tthint::Mode) -> Option<Arc<crate::win32::tthint::Outline>> {
         use crate::win32::tthint;
         let table = |tag: &[u8; 4]| self.table(tag).unwrap_or(&[]);
         let (fpgm, prep, glyf) = (table(b"fpgm"), table(b"prep"), table(b"glyf"));
@@ -1031,13 +1031,13 @@ impl FaceData {
         };
         // Nothing runs with the cache locked; of two threads at the same
         // size or glyph, the first to finish is kept.
-        let key = (ppem, gray);
+        let key = (ppem, mode);
         let cached = self.hints.lock().expect("hint cache").get(&key).map(|(size, outlines)| (size.clone(), outlines.get(&glyph).cloned()));
         let size = match cached {
             Some((_, Some(outline))) => return outline,
             Some((size, None)) => size,
             None => {
-                let size = Arc::new(tthint::Size::new(&source, ppem, gray));
+                let size = Arc::new(tthint::Size::new(&source, ppem, mode));
                 let mut cache = self.hints.lock().expect("hint cache");
                 // A program asking for many sizes (a zooming view) does not keep them all.
                 if cache.len() >= 64 {
@@ -1046,6 +1046,8 @@ impl FaceData {
                 cache.entry(key).or_insert((size, HashMap::new())).0.clone()
             }
         };
+        // ClearType with the black-and-white widths: as wide as that
+        // outline's advance.
         let outline = size.outline(&source, glyph).map(Arc::new);
         if let Some((_, outlines)) = self.hints.lock().expect("hint cache").get_mut(&key) {
             outlines.insert(glyph, outline.clone());
