@@ -1221,7 +1221,7 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
             }
         }
         write_placement(memory, results, &placement, flags, units.len(), count, wide);
-        return Some(((face.height as u32) << 16) | (placement.width as u32 & 0xFFFF));
+        return Some(((face.cell().0 as u32) << 16) | (placement.width as u32 & 0xFFFF));
     }
     if truetype.is_none() && !lpk::needs_shaping(units) && !preset.as_deref().is_some_and(lpk::classes_reorder) {
         return None;
@@ -1238,7 +1238,7 @@ fn complex_placement(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, u
     }
     let height = match &truetype {
         Some((font, _)) => font.text_metrics().height,
-        None => crate::win32::gdi::mixed::layout_on_dc_as(ctx, hdc, &[], false)?.1.height,
+        None => crate::win32::gdi::mixed::layout_on_dc_as(ctx, hdc, &[], false)?.1.cell().0,
     };
     // `text` (a piece of the caller's) shaped, its classes those of
     // `classes` (the caller's for the same units).

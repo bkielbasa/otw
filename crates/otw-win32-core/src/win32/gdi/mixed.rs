@@ -17,6 +17,14 @@
 //! take each character's advance from the font it is drawn in, and
 //! ExtTextOutW's lpDx places the characters of both kinds.
 //!
+//! On a DC that scales (a mapping mode or a world transform) the line is
+//! the raster font's on the device (#1255): laid out and drawn in the
+//! face MM_TEXT picks at the device height, the rest in TrueType at that
+//! face's cell, at device places; measured in logical units, the device
+//! places scaled back. Windows' linked run scales with the mode so too:
+//! its ink is about MM_TEXT's at the device height, its extents logical
+//! (scripts/windows-oracle/hfont1270.c, #1270).
+//!
 //! A line with a complex script (Arabic, Hebrew, combining marks: `lpk`)
 //! is shaped as the language pack shapes it, in the TrueType fonts: its
 //! runs in visual order, Arabic joined, marks on their bases. A character
@@ -30,7 +38,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{
     fontlink,
-    gdi::{self, DcAttrs, LogFont},
+    gdi::{self, DcAttrs, DeviceFont, LogFont},
     lpk,
     gfx::{self, FontFace, Rect, Target},
     ttfont::{self, Font},
@@ -258,35 +266,62 @@ pub fn mirror_of(code: u32) -> Option<u32> {
     PAIRS.iter().find_map(|&(a, b)| if code == a { Some(b) } else if code == b { Some(a) } else { None })
 }
 
-/// The DC's bitmap face, its LOGFONT and attributes.
-fn dc_face(ctx: &ApiContext, hdc: u32) -> Option<(&'static FontFace, LogFont, DcAttrs)> {
+/// The DC's raster font on the device (`LogFont::on_device`, #1255: its
+/// bitmap face the one MM_TEXT picks at the device height) and the DC's
+/// attributes. A line is laid out and drawn there in device pixels, the
+/// characters the face lacks in TrueType made at the face's device cell
+/// (`fallback_logfont`), and measured in logical units by scaling the
+/// device places back (`logical`). Where a logical unit is a pixel it
+/// is the DC's font as it was.
+fn dc_face(ctx: &ApiContext, hdc: u32) -> Option<(DeviceFont, DcAttrs)> {
     let shared = ctx.shared.borrow();
     let attrs = shared.gdi.dcs.get(&hdc)?.attrs.clone();
-    let lf = shared.gdi.dc_font(&attrs);
-    Some((lf.face(), lf, attrs))
+    Some((shared.gdi.dc_raster(&attrs), attrs))
 }
 
-/// `units` laid out in the DC's bitmap face.
-pub fn layout_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Mixed, &'static FontFace)> {
+/// SetTextCharacterExtra's logical space in device pixels.
+fn device_extra(raster: &DeviceFont, char_extra: i32) -> i32 {
+    raster.device_advances(&[char_extra])[0]
+}
+
+/// A line laid out on the device (`dc_face`) in logical units: each
+/// place along it the device place scaled back, halves up, so its width
+/// is the device width scaled back as a whole, as GetTextExtentPoint32
+/// gives a raster font's line (#1255) and Windows the line with a linked
+/// run (hfont1270.c, #1270: MS Sans Serif with no height where two
+/// device pixels are a logical unit, "Ab 漢字 cd" 34 of MM_TEXT's 68).
+fn logical(raster: &DeviceFont, mut mixed: Mixed) -> Mixed {
+    mixed.advances = raster.logical_advances(&mixed.advances);
+    if let Some((_, widths)) = &mut mixed.shaped {
+        *widths = raster.logical_advances(widths);
+    }
+    mixed
+}
+
+/// `units` laid out in the DC's bitmap face, in logical units, and the
+/// face on the device.
+pub fn layout_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Mixed, DeviceFont)> {
     layout_on_dc_as(ctx, hdc, units, true)
 }
 
 /// `layout_on_dc`, shaped or not (`layout_as`).
-pub fn layout_on_dc_as(ctx: &ApiContext, hdc: u32, units: &[u16], shape: bool) -> Option<(Mixed, &'static FontFace)> {
+pub fn layout_on_dc_as(ctx: &ApiContext, hdc: u32, units: &[u16], shape: bool) -> Option<(Mixed, DeviceFont)> {
     layout_on_dc_dir(ctx, hdc, units, shape.then_some(false))
 }
 
 /// `layout_on_dc` in a paragraph of this direction (`layout_dir`).
-pub fn layout_on_dc_dir(ctx: &ApiContext, hdc: u32, units: &[u16], dir: Option<bool>) -> Option<(Mixed, &'static FontFace)> {
-    let (face, lf, attrs) = dc_face(ctx, hdc)?;
-    Some((layout_dir(ctx, face, &lf, attrs.char_extra, units, dir), face))
+pub fn layout_on_dc_dir(ctx: &ApiContext, hdc: u32, units: &[u16], dir: Option<bool>) -> Option<(Mixed, DeviceFont)> {
+    let (raster, attrs) = dc_face(ctx, hdc)?;
+    let mixed = layout_dir(ctx, raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, dir);
+    Some((logical(&raster, mixed), raster))
 }
 
 /// The TrueType fonts a bitmap face's line is shaped in: DejaVu Sans
-/// (`fallback_logfont`) and the fonts linked to it, for `units`.
+/// (`fallback_logfont`, at the face's device cell) and the fonts linked
+/// to it, for `units`.
 pub fn fallback_linked(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<ttfont::Linked> {
-    let (face, lf, _) = dc_face(ctx, hdc)?;
-    let fallback = fallback_logfont(face, &lf);
+    let (raster, _) = dc_face(ctx, hdc)?;
+    let fallback = fallback_logfont(raster.face, &raster.font);
     let base = Font::realize(&ctx.shared.borrow().ttfont, &fallback)?;
     Some(ttfont::link_with(ctx, &fallback, &base, units, true))
 }
@@ -294,15 +329,15 @@ pub fn fallback_linked(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<ttfo
 /// A line with a complex script on a bitmap face's DC shaped as TextOutW
 /// draws it (`layout_dir`): the shaped line, the advances and logical
 /// widths those of what is drawn (a character the face keeps at the
-/// face's advance). None when it needs no shaping.
+/// face's advance), in logical units. None when it needs no shaping.
 pub fn line_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16], how: &lpk::Shaping) -> Option<lpk::Line> {
     if !lpk::needs_line(units, how) {
         return None;
     }
-    let (face, _, attrs) = dc_face(ctx, hdc)?;
+    let (raster, attrs) = dc_face(ctx, hdc)?;
     let linked = fallback_linked(ctx, hdc, units)?;
     let mut line = lpk::shape_with(&linked, units, how)?;
-    let mixed = shaped(face, attrs.char_extra, units, &linked, line.clone(), false);
+    let mixed = logical(&raster, shaped(raster.face, device_extra(&raster, attrs.char_extra), units, &linked, line.clone(), false));
     line.advances = mixed.advances;
     if let Some((_, widths)) = mixed.shaped {
         line.widths = widths;
@@ -317,10 +352,11 @@ pub fn kept_byte(code: u32, alone: bool, own: bool, offset: (i32, i32)) -> Optio
     if alone && own && offset == (0, 0) { bitmap_byte(code) } else { None }
 }
 
-/// Each code unit's advance in the DC's bitmap face and its cell height.
+/// Each code unit's advance in the DC's bitmap face and its cell height,
+/// in logical units.
 pub fn advances_on_dc(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
-    let (mixed, face) = layout_on_dc(ctx, hdc, units)?;
-    Some((mixed.unit_advances(), face.height))
+    let (mixed, raster) = layout_on_dc(ctx, hdc, units)?;
+    Some((mixed.unit_advances(), raster.cell().0))
 }
 
 /// Draw a laid out line, its cell's top left at device (x, y), each
@@ -392,13 +428,33 @@ pub fn line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32
 #[allow(clippy::too_many_arguments)]
 fn out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<Rect>, units: &[u16], dx: Option<&[i32]>, aligned: bool) -> u32 {
     // ETO_RTLREADING, or the DC's TA_RTLREADING where it is aligned.
-    let align = if aligned { dc_face(ctx, hdc).map_or(0, |(_, _, attrs)| attrs.text_align) } else { 0 };
-    let Some((face, lf, attrs)) = dc_face(ctx, hdc) else { return 0 };
+    let Some((raster, attrs)) = dc_face(ctx, hdc) else { return 0 };
+    let align = if aligned { attrs.text_align } else { 0 };
     // (Plain text on a mirrored DC is `rtlrun`'s, not ordered here too:
     // #843, #817.)
     let dir = lpk::direction(options, align).map(|rtl| super::rtlrun::reading(attrs.mirrored(), rtl, units));
-    let (mixed, steps) = laid_with_dx(ctx, face, &lf, attrs.char_extra, units, dir, dx, options & ttfont::ETO_PDY != 0);
-    draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, face, &steps, aligned)
+    let pdy = options & ttfont::ETO_PDY != 0;
+    // Laid out and drawn on the device (`dc_face`), lpDx's logical
+    // places there (as a raster font's own text, #1255; ETO_PDY's rises
+    // as they are).
+    let dx = dx.map(|dx| device_dx(&raster, dx, pdy));
+    let (mixed, steps) = laid_with_dx(ctx, raster.face, &raster.font, device_extra(&raster, attrs.char_extra), units, dir, dx.as_deref(), pdy);
+    draw_laid(ctx, memory, hdc, x, y, options, rect, &mixed, raster.face, &steps, aligned)
+}
+
+/// ExtTextOut's logical lpDx (ETO_PDY's pairs when `pdy`) with each x
+/// the character's logical place along the page in device pixels
+/// (`DeviceFont::device_advances`).
+fn device_dx(raster: &DeviceFont, dx: &[i32], pdy: bool) -> Vec<i32> {
+    if !pdy {
+        return raster.device_advances(dx);
+    }
+    let xs: Vec<i32> = dx.iter().step_by(2).copied().collect();
+    let mut out = dx.to_vec();
+    for (k, x) in raster.device_advances(&xs).into_iter().enumerate() {
+        out[2 * k] = x;
+    }
+    out
 }
 
 /// A line laid out for ExtTextOutW with lpDx (`pdy`: ETO_PDY's pairs, x
@@ -437,8 +493,9 @@ pub fn laid_with_dx(ctx: &ApiContext, face: &FontFace, lf: &LogFont, char_extra:
     }
 }
 
-/// A line laid out (`Mixed`, in the DC's bitmap face `face`) drawn as
-/// ExtTextOutW draws it, each piece `steps` after the one before:
+/// A line laid out (`Mixed`, in the DC's bitmap face on the device
+/// `face`) drawn as ExtTextOutW draws it, each piece `steps` (device
+/// pixels) after the one before:
 /// aligned by the DC's alignment unless `aligned` is false (USER's text
 /// is placed by its cell's top left), filled and clipped as ExtTextOut's
 /// options say. Uniscribe's ScriptStringOut draws a raster font's glyphs
@@ -484,7 +541,8 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
             }
         }
         if align & 1 != 0 {
-            new_pos = Some(gdi::updated_pos(align, (lx, ly), width));
+            // (The steps are device pixels: the logical width moves it.)
+            new_pos = Some(gdi::updated_pos(align, (lx, ly), dctx.raster.logical_x(width)));
         }
     });
     if let Some(pos) = new_pos {

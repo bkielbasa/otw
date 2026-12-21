@@ -1,0 +1,778 @@
+dpi 96 96
+font "MS Sans Serif"
+text h 0 s ascii tm 16 13 ext 35 16 exex 9 17 20 27 35 cw 9 8 3 7 8 ink 400 403 434 413
+text h 0 s greek tm 16 13 ext 50 16 exex 9 17 20 24 28 32 35 42 50 cw 9 8 3 4 4 4 3 7 8 ink 400 403 449 413
+text h 0 s cyrillic tm 16 13 ext 50 16 exex 9 17 20 24 28 32 35 42 50 cw 9 8 3 4 4 4 3 7 8 ink 400 403 449 413
+text h 0 s cjk tm 16 13 ext 68 16 exex 9 17 20 35 50 53 60 68 cw 9 8 3 4 4 3 7 8 ink 400 401 467 414
+text h 0 s symbol tm 16 13 ext 65 16 exex 9 17 20 33 47 50 57 65 cw 9 8 3 4 4 3 7 8 ink 400 403 464 414
+text h 0 s only tm 16 13 ext 48 16 exex 9 20 35 48 cw 4 4 4 4 ink 400 401 448 414
+text h -11 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -11 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -11 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -11 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -11 s symbol tm 13 11 ext 49 13 exex 7 13 16 25 34 37 43 49 cw 7 6 3 3 3 3 6 6 ink 400 402 449 411
+text h -11 s only tm 13 11 ext 34 13 exex 7 15 25 34 cw 3 3 3 3 ink 399 403 434 412
+text h -16 s ascii tm 20 16 ext 41 20 exex 11 20 24 32 41 cw 11 9 4 8 9 ink 400 404 440 416
+text h -16 s greek tm 20 16 ext 60 20 exex 11 20 24 29 34 39 43 51 60 cw 11 9 4 5 5 5 4 8 9 ink 400 404 459 416
+text h -16 s cyrillic tm 20 16 ext 60 20 exex 11 20 24 29 34 39 43 51 60 cw 11 9 4 5 5 5 4 8 9 ink 400 404 459 416
+text h -16 s cjk tm 20 16 ext 77 20 exex 11 20 24 40 56 60 68 77 cw 11 9 4 5 5 4 8 9 ink 400 402 476 417
+text h -16 s symbol tm 20 16 ext 65 20 exex 11 20 24 34 44 48 56 65 cw 11 9 4 5 5 4 8 9 ink 400 404 464 416
+text h -16 s only tm 20 16 ext 46 20 exex 9 20 36 46 cw 5 5 5 5 ink 400 402 446 417
+text h 13 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h 13 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 13 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 13 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h 13 s symbol tm 13 11 ext 49 13 exex 7 13 16 25 34 37 43 49 cw 7 6 3 3 3 3 6 6 ink 400 402 449 411
+text h 13 s only tm 13 11 ext 33 13 exex 6 14 24 33 cw 3 3 3 3 ink 400 403 433 412
+text h -4 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -4 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -4 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -4 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -4 s symbol tm 13 11 ext 48 13 exex 7 13 16 24 33 36 42 48 cw 7 6 3 3 3 3 6 6 ink 400 402 448 411
+text h -4 s only tm 13 11 ext 32 13 exex 6 14 24 32 cw 3 3 3 3 ink 400 403 432 412
+text h -5 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -5 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -5 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -5 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -5 s symbol tm 13 11 ext 48 13 exex 7 13 16 24 33 36 42 48 cw 7 6 3 3 3 3 6 6 ink 400 402 448 411
+text h -5 s only tm 13 11 ext 32 13 exex 6 14 24 32 cw 3 3 3 3 ink 400 403 432 412
+text h -6 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -6 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -6 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -6 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -6 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 402 447 411
+text h -6 s only tm 13 11 ext 25 13 exex 3 7 17 25 cw 3 3 3 3 ink 399 403 424 412
+text h -7 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -7 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -7 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -7 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -7 s symbol tm 13 11 ext 45 13 exex 7 13 16 23 30 33 39 45 cw 7 6 3 3 3 3 6 6 ink 400 402 445 411
+text h -7 s only tm 13 11 ext 26 13 exex 4 9 19 26 cw 3 3 3 3 ink 400 403 426 412
+text h -8 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h -8 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -8 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h -8 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h -8 s symbol tm 13 11 ext 45 13 exex 7 13 16 23 30 33 39 45 cw 7 6 3 3 3 3 6 6 ink 400 402 445 411
+text h -8 s only tm 13 11 ext 32 13 exex 7 15 25 32 cw 3 3 3 3 ink 399 403 432 412
+text h -22 s ascii tm 26 22 ext 56 26 exex 14 26 32 44 56 cw 14 12 6 12 12 ink 400 404 456 422
+text h -22 s greek tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 404 480 424
+text h -22 s cyrillic tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 404 480 424
+text h -22 s cjk tm 26 22 ext 106 26 exex 14 26 32 54 76 82 94 106 cw 14 12 6 6 6 6 12 12 ink 400 404 506 422
+text h -22 s symbol tm 26 22 ext 93 26 exex 14 26 32 47 63 69 81 93 cw 14 12 6 6 6 6 12 12 ink 400 404 493 422
+text h -22 s only tm 26 22 ext 66 26 exex 13 29 51 66 cw 6 6 6 6 ink 400 404 465 422
+text h -32 s ascii tm 37 29 ext 83 37 exex 22 40 49 65 83 cw 22 18 9 16 18 ink 401 406 481 429
+text h -32 s greek tm 37 29 ext 125 37 exex 22 40 49 60 71 82 91 107 125 cw 22 18 9 11 11 11 9 16 18 ink 401 406 523 429
+text h -32 s cyrillic tm 37 29 ext 125 37 exex 22 40 49 60 71 82 91 107 125 cw 22 18 9 11 11 11 9 16 18 ink 401 406 523 429
+text h -32 s cjk tm 37 29 ext 156 37 exex 22 40 49 81 113 122 138 156 cw 22 18 9 11 11 9 16 18 ink 401 403 554 432
+text h -32 s symbol tm 37 29 ext 133 37 exex 22 40 49 69 90 99 115 133 cw 22 18 9 11 11 9 16 18 ink 401 406 531 429
+text h -32 s only tm 37 29 ext 96 37 exex 22 44 76 96 cw 11 11 11 11 ink 401 403 495 432
+text h -33 s ascii tm 37 29 ext 83 37 exex 22 40 49 65 83 cw 22 18 9 16 18 ink 401 406 481 429
+text h -33 s greek tm 37 29 ext 125 37 exex 22 40 49 60 71 82 91 107 125 cw 22 18 9 11 11 11 9 16 18 ink 401 406 523 429
+text h -33 s cyrillic tm 37 29 ext 125 37 exex 22 40 49 60 71 82 91 107 125 cw 22 18 9 11 11 11 9 16 18 ink 401 406 523 429
+text h -33 s cjk tm 37 29 ext 156 37 exex 22 40 49 81 113 122 138 156 cw 22 18 9 11 11 9 16 18 ink 401 403 554 432
+text h -33 s symbol tm 37 29 ext 135 37 exex 22 40 49 70 92 101 117 135 cw 22 18 9 11 11 9 16 18 ink 401 406 533 429
+text h -33 s only tm 37 29 ext 93 37 exex 18 40 72 93 cw 11 11 11 11 ink 400 403 492 432
+text h -48 s ascii tm 58 46 ext 122 58 exex 30 58 70 94 122 cw 30 28 12 24 28 ink 400 412 518 446
+text h -48 s greek tm 58 46 ext 182 58 exex 30 58 70 86 102 118 130 154 182 cw 30 28 12 16 16 16 12 24 28 ink 400 412 578 446
+text h -48 s cyrillic tm 58 46 ext 182 58 exex 30 58 70 86 102 118 130 154 182 cw 30 28 12 16 16 16 12 24 28 ink 400 412 578 446
+text h -48 s cjk tm 58 46 ext 234 58 exex 30 58 70 120 170 182 206 234 cw 30 28 12 16 16 12 24 28 ink 400 406 630 452
+text h -48 s symbol tm 58 46 ext 202 58 exex 30 58 70 103 138 150 174 202 cw 30 28 12 16 16 12 24 28 ink 400 412 598 446
+text h -48 s only tm 58 46 ext 145 58 exex 28 62 112 145 cw 16 16 16 16 ink 401 406 544 452
+text h 5 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h 5 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 5 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 5 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h 5 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 402 447 411
+text h 5 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 3 3 3 3 ink 400 403 430 412
+text h 6 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h 6 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 6 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 6 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h 6 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 402 447 411
+text h 6 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 3 3 3 3 ink 400 403 430 412
+text h 7 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h 7 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 7 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 7 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h 7 s symbol tm 13 11 ext 39 13 exex 7 13 16 20 24 27 33 39 cw 7 6 3 3 3 3 6 6 ink 400 402 439 411
+text h 7 s only tm 13 11 ext 21 13 exex 3 7 17 21 cw 3 3 3 3 ink 399 403 421 412
+text h 9 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 402 428 411
+text h 9 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 9 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 402 440 412
+text h 9 s cjk tm 13 11 ext 51 13 exex 7 13 16 26 36 39 45 51 cw 7 6 3 3 3 3 6 6 ink 400 402 451 412
+text h 9 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 402 447 411
+text h 9 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 3 3 3 3 ink 400 403 430 412
+text h 26 s ascii tm 26 22 ext 56 26 exex 14 26 32 44 56 cw 14 12 6 12 12 ink 400 404 456 422
+text h 26 s greek tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 404 480 424
+text h 26 s cyrillic tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 404 480 424
+text h 26 s cjk tm 26 22 ext 106 26 exex 14 26 32 54 76 82 94 106 cw 14 12 6 6 6 6 12 12 ink 400 404 506 422
+text h 26 s symbol tm 26 22 ext 94 26 exex 14 26 32 48 64 70 82 94 cw 14 12 6 6 6 6 12 12 ink 400 404 494 422
+text h 26 s only tm 26 22 ext 67 26 exex 13 29 51 67 cw 6 6 6 6 ink 400 404 466 422
+text h 39 s ascii tm 39 33 ext 84 39 exex 21 39 48 66 84 cw 21 18 9 18 18 ink 400 406 484 433
+text h 39 s greek tm 39 33 ext 120 39 exex 21 39 48 57 66 75 84 102 120 cw 21 18 9 9 9 9 9 18 18 ink 400 406 520 436
+text h 39 s cyrillic tm 39 33 ext 120 39 exex 21 39 48 57 66 75 84 102 120 cw 21 18 9 9 9 9 9 18 18 ink 400 406 520 436
+text h 39 s cjk tm 39 33 ext 161 39 exex 21 39 48 82 116 125 143 161 cw 21 18 9 9 9 9 18 18 ink 400 404 561 435
+text h 39 s symbol tm 39 33 ext 140 39 exex 21 39 48 71 95 104 122 140 cw 21 18 9 9 9 9 18 18 ink 400 406 540 433
+text h 39 s only tm 39 33 ext 101 39 exex 20 44 78 101 cw 9 9 9 9 ink 401 404 500 435
+x2 h 0 s ascii tm 8 7 ext 18 8 exex 5 9 10 14 18 cw 5 4 2 4 4 ink 400 403 434 413
+x2 h 0 s greek tm 8 7 ext 25 8 exex 5 9 10 12 14 16 18 21 25 cw 5 4 2 2 2 2 2 4 4 ink 400 403 449 413
+x2 h 0 s cyrillic tm 8 7 ext 25 8 exex 5 9 10 12 14 16 18 21 25 cw 5 4 2 2 2 2 2 4 4 ink 400 403 449 413
+x2 h 0 s cjk tm 8 7 ext 34 8 exex 5 9 10 17 24 26 30 34 cw 5 4 2 2 2 2 4 4 ink 400 401 467 414
+x2 h 0 s symbol tm 8 7 ext 33 8 exex 5 9 10 16 23 25 29 33 cw 5 4 2 2 2 2 4 4 ink 400 403 465 415
+x2 h 0 s only tm 8 7 ext 23 8 exex 5 10 17 23 cw 2 2 2 2 ink 400 401 447 416
+x2 h -11 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 404 456 422
+x2 h -11 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+x2 h -11 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+x2 h -11 s cjk tm 13 11 ext 55 13 exex 7 13 16 28 40 43 49 55 cw 7 6 3 3 3 3 6 6 ink 400 401 510 423
+x2 h -11 s symbol tm 13 11 ext 46 13 exex 7 13 16 23 31 34 40 46 cw 7 6 3 3 3 3 6 6 ink 400 404 492 422
+x2 h -11 s only tm 13 11 ext 34 13 exex 7 15 27 34 cw 3 3 3 3 ink 400 401 468 423
+x2 h -16 s ascii tm 19 15 ext 42 19 exex 11 20 25 33 42 cw 11 9 5 8 9 ink 401 406 481 429
+x2 h -16 s greek tm 19 15 ext 63 19 exex 11 20 25 30 36 41 46 54 63 cw 11 9 5 6 6 6 5 8 9 ink 401 406 523 429
+x2 h -16 s cyrillic tm 19 15 ext 63 19 exex 11 20 25 30 36 41 46 54 63 cw 11 9 5 6 6 6 5 8 9 ink 401 406 523 429
+x2 h -16 s cjk tm 19 15 ext 81 19 exex 11 20 25 42 59 64 72 81 cw 11 9 5 6 6 5 8 9 ink 401 403 560 434
+x2 h -16 s symbol tm 19 15 ext 67 19 exex 11 20 25 35 45 50 58 67 cw 11 9 5 6 6 5 8 9 ink 401 406 532 429
+x2 h -16 s only tm 19 15 ext 49 19 exex 11 22 39 49 cw 6 6 6 6 ink 401 403 497 434
+x2 h 13 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 404 456 422
+x2 h 13 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+x2 h 13 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+x2 h 13 s cjk tm 13 11 ext 55 13 exex 7 13 16 28 40 43 49 55 cw 7 6 3 3 3 3 6 6 ink 400 401 510 423
+x2 h 13 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 404 494 422
+x2 h 13 s only tm 13 11 ext 35 13 exex 7 15 27 35 cw 3 3 3 3 ink 400 401 469 423
+x3 h 0 s ascii tm 5 4 ext 12 5 exex 3 6 7 9 12 cw 3 3 1 2 3 ink 400 403 434 413
+x3 h 0 s greek tm 5 4 ext 17 5 exex 3 6 7 8 9 11 12 14 17 cw 3 3 1 1 1 1 1 2 3 ink 400 403 449 413
+x3 h 0 s cyrillic tm 5 4 ext 17 5 exex 3 6 7 8 9 11 12 14 17 cw 3 3 1 1 1 1 1 2 3 ink 400 403 449 413
+x3 h 0 s cjk tm 5 4 ext 21 5 exex 3 6 7 11 15 16 18 21 cw 3 3 1 1 1 1 2 3 ink 400 403 461 414
+x3 h 0 s symbol tm 5 4 ext 21 5 exex 3 6 7 11 15 16 18 21 cw 3 3 1 1 1 1 2 3 ink 400 403 461 416
+x3 h 0 s only tm 5 4 ext 14 5 exex 3 6 10 14 cw 1 1 1 1 ink 400 403 442 416
+x3 h -11 s ascii tm 12 10 ext 28 12 exex 7 13 16 22 28 cw 7 6 3 5 6 ink 401 406 481 429
+x3 h -11 s greek tm 12 10 ext 42 12 exex 7 13 16 20 24 27 30 36 42 cw 7 6 3 4 4 4 3 5 6 ink 401 406 523 429
+x3 h -11 s cyrillic tm 12 10 ext 42 12 exex 7 13 16 20 24 27 30 36 42 cw 7 6 3 4 4 4 3 5 6 ink 401 406 523 429
+x3 h -11 s cjk tm 12 10 ext 50 12 exex 7 13 16 26 36 39 44 50 cw 7 6 3 4 4 3 5 6 ink 401 404 548 432
+x3 h -11 s symbol tm 12 10 ext 43 12 exex 7 13 16 22 29 32 37 43 cw 7 6 3 4 4 3 5 6 ink 401 406 527 429
+x3 h -11 s only tm 12 10 ext 27 12 exex 5 11 21 27 cw 4 4 4 4 ink 400 404 482 432
+x3 h -16 s ascii tm 19 15 ext 41 19 exex 10 19 23 31 41 cw 10 9 4 8 9 ink 400 412 518 446
+x3 h -16 s greek tm 19 15 ext 61 19 exex 10 19 23 29 34 39 43 51 61 cw 10 9 4 5 5 5 4 8 9 ink 400 412 578 446
+x3 h -16 s cyrillic tm 19 15 ext 61 19 exex 10 19 23 29 34 39 43 51 61 cw 10 9 4 5 5 5 4 8 9 ink 400 412 578 446
+x3 h -16 s cjk tm 19 15 ext 76 19 exex 10 19 23 39 55 59 67 76 cw 10 9 4 5 5 4 8 9 ink 400 407 625 450
+x3 h -16 s symbol tm 19 15 ext 65 19 exex 10 19 23 33 44 48 56 65 cw 10 9 4 5 5 4 8 9 ink 400 412 592 446
+x3 h -16 s only tm 19 15 ext 46 19 exex 9 20 36 46 cw 5 5 5 5 ink 401 407 539 450
+x3 h 13 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 406 484 433
+x3 h 13 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 406 520 436
+x3 h 13 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 406 520 436
+x3 h 13 s cjk tm 13 11 ext 55 13 exex 7 13 16 28 40 43 49 55 cw 7 6 3 3 3 3 6 6 ink 400 402 565 435
+x3 h 13 s symbol tm 13 11 ext 46 13 exex 7 13 16 23 31 34 40 46 cw 7 6 3 3 3 3 6 6 ink 400 406 538 433
+x3 h 13 s only tm 13 11 ext 34 13 exex 7 15 27 34 cw 3 3 3 3 ink 401 402 503 435
+half h 0 s ascii tm 32 26 ext 70 32 exex 18 34 40 54 70 cw 18 16 6 14 16 ink 400 403 434 413
+half h 0 s greek tm 32 26 ext 100 32 exex 18 34 40 48 56 64 70 84 100 cw 18 16 6 8 8 8 6 14 16 ink 400 403 449 413
+half h 0 s cyrillic tm 32 26 ext 100 32 exex 18 34 40 48 56 64 70 84 100 cw 18 16 6 8 8 8 6 14 16 ink 400 403 449 413
+half h 0 s cjk tm 32 26 ext 128 32 exex 18 34 40 66 92 98 112 128 cw 18 16 6 8 8 6 14 16 ink 400 402 463 414
+half h 0 s symbol tm 32 26 ext 130 32 exex 18 34 40 66 94 100 114 130 cw 18 16 6 8 8 6 14 16 ink 400 403 464 414
+half h 0 s only tm 32 26 ext 92 32 exex 18 40 66 92 cw 8 8 8 8 ink 400 402 446 414
+half h -11 s ascii tm 26 22 ext 56 26 exex 14 26 32 44 56 cw 14 12 6 12 12 ink 400 402 428 411
+half h -11 s greek tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h -11 s cyrillic tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h -11 s cjk tm 26 22 ext 102 26 exex 14 26 32 52 72 78 90 102 cw 14 12 6 6 6 6 12 12 ink 400 402 451 412
+half h -11 s symbol tm 26 22 ext 90 26 exex 14 26 32 46 60 66 78 90 cw 14 12 6 6 6 6 12 12 ink 400 402 445 411
+half h -11 s only tm 26 22 ext 66 26 exex 14 32 52 66 cw 6 6 6 6 ink 400 403 433 412
+half h -16 s ascii tm 26 22 ext 56 26 exex 14 26 32 44 56 cw 14 12 6 12 12 ink 400 402 428 411
+half h -16 s greek tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h -16 s cyrillic tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h -16 s cjk tm 26 22 ext 102 26 exex 14 26 32 52 72 78 90 102 cw 14 12 6 6 6 6 12 12 ink 400 402 451 412
+half h -16 s symbol tm 26 22 ext 94 26 exex 14 26 32 48 64 70 82 94 cw 14 12 6 6 6 6 12 12 ink 400 402 447 411
+half h -16 s only tm 26 22 ext 64 26 exex 12 28 48 64 cw 6 6 6 6 ink 400 403 431 412
+half h 13 s ascii tm 26 22 ext 56 26 exex 14 26 32 44 56 cw 14 12 6 12 12 ink 400 402 428 411
+half h 13 s greek tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h 13 s cyrillic tm 26 22 ext 80 26 exex 14 26 32 38 44 50 56 68 80 cw 14 12 6 6 6 6 6 12 12 ink 400 402 440 412
+half h 13 s cjk tm 26 22 ext 102 26 exex 14 26 32 52 72 78 90 102 cw 14 12 6 6 6 6 12 12 ink 400 402 451 412
+half h 13 s symbol tm 26 22 ext 98 26 exex 14 26 32 50 68 74 86 98 cw 14 12 6 6 6 6 12 12 ink 400 402 449 411
+half h 13 s only tm 26 22 ext 68 26 exex 14 30 50 68 cw 6 6 6 6 ink 399 403 434 412
+d3 h 0 s ascii tm 24 20 ext 53 24 exex 14 26 30 41 53 cw 14 12 5 11 12 ink 400 403 434 413
+d3 h 0 s greek tm 24 20 ext 75 24 exex 14 26 30 36 42 48 53 63 75 cw 14 12 5 6 6 6 5 11 12 ink 400 403 449 413
+d3 h 0 s cyrillic tm 24 20 ext 75 24 exex 14 26 30 36 42 48 53 63 75 cw 14 12 5 6 6 6 5 11 12 ink 400 403 449 413
+d3 h 0 s cjk tm 24 20 ext 97 24 exex 14 26 30 50 69 74 85 97 cw 14 12 5 6 6 5 11 12 ink 400 402 463 414
+d3 h 0 s symbol tm 24 20 ext 99 24 exex 14 26 30 50 71 76 87 99 cw 14 12 5 6 6 5 11 12 ink 400 403 465 414
+d3 h 0 s only tm 24 20 ext 71 24 exex 14 31 51 71 cw 6 6 6 6 ink 400 402 446 414
+d3 h -11 s ascii tm 20 17 ext 42 20 exex 11 20 24 33 42 cw 11 9 5 9 9 ink 400 402 428 411
+d3 h -11 s greek tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h -11 s cyrillic tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h -11 s cjk tm 20 17 ext 77 20 exex 11 20 24 39 54 59 68 77 cw 11 9 5 5 5 5 9 9 ink 400 402 451 412
+d3 h -11 s symbol tm 20 17 ext 71 20 exex 11 20 24 36 48 53 62 71 cw 11 9 5 5 5 5 9 9 ink 400 402 447 411
+d3 h -11 s only tm 20 17 ext 47 20 exex 8 20 35 47 cw 5 5 5 5 ink 400 403 430 412
+d3 h -16 s ascii tm 20 17 ext 42 20 exex 11 20 24 33 42 cw 11 9 5 9 9 ink 400 402 428 411
+d3 h -16 s greek tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h -16 s cyrillic tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h -16 s cjk tm 20 17 ext 77 20 exex 11 20 24 39 54 59 68 77 cw 11 9 5 5 5 5 9 9 ink 400 402 451 412
+d3 h -16 s symbol tm 20 17 ext 73 20 exex 11 20 24 38 50 55 64 73 cw 11 9 5 5 5 5 9 9 ink 400 402 448 411
+d3 h -16 s only tm 20 17 ext 52 20 exex 11 23 38 52 cw 5 5 5 5 ink 399 403 434 412
+d3 h 13 s ascii tm 20 17 ext 42 20 exex 11 20 24 33 42 cw 11 9 5 9 9 ink 400 402 428 411
+d3 h 13 s greek tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h 13 s cyrillic tm 20 17 ext 60 20 exex 11 20 24 29 33 38 42 51 60 cw 11 9 5 5 5 5 5 9 9 ink 400 402 440 412
+d3 h 13 s cjk tm 20 17 ext 77 20 exex 11 20 24 39 54 59 68 77 cw 11 9 5 5 5 5 9 9 ink 400 402 451 412
+d3 h 13 s symbol tm 20 17 ext 67 20 exex 11 20 24 35 44 49 58 67 cw 11 9 5 5 5 5 9 9 ink 400 402 444 411
+d3 h 13 s only tm 20 17 ext 43 20 exex 8 17 32 43 cw 5 5 5 5 ink 400 403 428 412
+lometric h 0 s ascii tm 42 34 ext 93 42 exex 24 45 53 71 93 cw 24 21 8 19 21 ink 400 403 434 413
+lometric h 0 s greek tm 42 34 ext 132 42 exex 24 45 53 63 74 85 93 111 132 cw 24 21 8 11 11 11 8 19 21 ink 400 403 449 413
+lometric h 0 s cyrillic tm 42 34 ext 132 42 exex 24 45 53 63 74 85 93 111 132 cw 24 21 8 11 11 11 8 19 21 ink 400 403 449 413
+lometric h 0 s cjk tm 42 34 ext 170 42 exex 24 45 53 87 122 130 149 170 cw 24 21 8 11 11 8 19 21 ink 400 402 463 414
+lometric h 0 s symbol tm 42 34 ext 172 42 exex 24 45 53 87 124 132 151 172 cw 24 21 8 11 11 8 19 21 ink 400 402 464 413
+lometric h 0 s only tm 42 34 ext 121 42 exex 24 53 87 121 cw 11 11 11 11 ink 400 402 446 414
+lometric h -11 s ascii tm 34 29 ext 74 34 exex 19 34 42 58 74 cw 19 16 8 16 16 ink 400 402 428 411
+lometric h -11 s greek tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h -11 s cyrillic tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h -11 s cjk tm 34 29 ext 135 34 exex 19 34 42 68 95 103 119 135 cw 19 16 8 8 8 8 16 16 ink 400 402 451 412
+lometric h -11 s symbol tm 34 29 ext 127 34 exex 19 34 42 63 87 95 111 127 cw 19 16 8 8 8 8 16 16 ink 400 402 448 411
+lometric h -11 s only tm 34 29 ext 84 34 exex 16 37 63 84 cw 8 8 8 8 ink 400 403 431 412
+lometric h -16 s ascii tm 34 29 ext 74 34 exex 19 34 42 58 74 cw 19 16 8 16 16 ink 400 402 428 411
+lometric h -16 s greek tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h -16 s cyrillic tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h -16 s cjk tm 34 29 ext 135 34 exex 19 34 42 68 95 103 119 135 cw 19 16 8 8 8 8 16 16 ink 400 402 451 412
+lometric h -16 s symbol tm 34 29 ext 111 34 exex 19 34 42 58 71 79 95 111 cw 19 16 8 8 8 8 16 16 ink 400 402 442 411
+lometric h -16 s only tm 34 29 ext 82 34 exex 19 40 66 82 cw 8 8 8 8 ink 399 403 431 412
+lometric h 13 s ascii tm 34 29 ext 74 34 exex 19 34 42 58 74 cw 19 16 8 16 16 ink 400 402 428 411
+lometric h 13 s greek tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h 13 s cyrillic tm 34 29 ext 106 34 exex 19 34 42 50 58 66 74 90 106 cw 19 16 8 8 8 8 8 16 16 ink 400 402 440 412
+lometric h 13 s cjk tm 34 29 ext 135 34 exex 19 34 42 68 95 103 119 135 cw 19 16 8 8 8 8 16 16 ink 400 402 451 412
+lometric h 13 s symbol tm 34 29 ext 124 34 exex 19 34 42 63 84 92 108 124 cw 19 16 8 8 8 8 16 16 ink 400 402 446 411
+lometric h 13 s only tm 34 29 ext 81 34 exex 13 34 60 81 cw 8 8 8 8 ink 400 403 429 412
+w2 h 0 s ascii tm 8 7 ext 18 8 exex 5 9 10 14 18 cw 5 4 2 4 4 ink 400 403 434 413
+w2 h 0 s greek tm 8 7 ext 25 8 exex 5 9 10 12 14 16 18 21 25 cw 5 4 2 2 2 2 2 4 4 ink 400 403 449 413
+w2 h 0 s cyrillic tm 8 7 ext 25 8 exex 5 9 10 12 14 16 18 21 25 cw 5 4 2 2 2 2 2 4 4 ink 400 403 449 413
+w2 h 0 s cjk tm 8 7 ext 34 8 exex 5 9 10 17 24 26 30 34 cw 5 4 2 2 2 2 4 4 ink 400 401 467 414
+w2 h 0 s symbol tm 8 7 ext 34 8 exex 5 9 10 17 24 26 30 34 cw 5 4 2 2 2 2 4 4 ink 400 403 467 415
+w2 h 0 s only tm 8 7 ext 24 8 exex 5 10 17 24 cw 2 2 2 2 ink 400 401 447 416
+w2 h -11 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 404 456 422
+w2 h -11 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+w2 h -11 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+w2 h -11 s cjk tm 13 11 ext 55 13 exex 7 13 16 28 40 43 49 55 cw 7 6 3 3 3 3 6 6 ink 400 401 510 423
+w2 h -11 s symbol tm 13 11 ext 46 13 exex 7 13 16 23 31 34 40 46 cw 7 6 3 3 3 3 6 6 ink 400 404 492 422
+w2 h -11 s only tm 13 11 ext 34 13 exex 7 15 27 34 cw 3 3 3 3 ink 400 401 468 423
+w2 h -16 s ascii tm 19 15 ext 42 19 exex 11 20 25 33 42 cw 11 9 5 8 9 ink 401 406 481 429
+w2 h -16 s greek tm 19 15 ext 63 19 exex 11 20 25 30 36 41 46 54 63 cw 11 9 5 6 6 6 5 8 9 ink 401 406 523 429
+w2 h -16 s cyrillic tm 19 15 ext 63 19 exex 11 20 25 30 36 41 46 54 63 cw 11 9 5 6 6 6 5 8 9 ink 401 406 523 429
+w2 h -16 s cjk tm 19 15 ext 81 19 exex 11 20 25 42 59 64 72 81 cw 11 9 5 6 6 5 8 9 ink 401 403 560 434
+w2 h -16 s symbol tm 19 15 ext 67 19 exex 11 20 25 35 45 50 58 67 cw 11 9 5 6 6 5 8 9 ink 401 406 532 429
+w2 h -16 s only tm 19 15 ext 49 19 exex 11 22 39 49 cw 6 6 6 6 ink 401 403 497 434
+w2 h 13 s ascii tm 13 11 ext 28 13 exex 7 13 16 22 28 cw 7 6 3 6 6 ink 400 404 456 422
+w2 h 13 s greek tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+w2 h 13 s cyrillic tm 13 11 ext 40 13 exex 7 13 16 19 22 25 28 34 40 cw 7 6 3 3 3 3 3 6 6 ink 400 404 480 424
+w2 h 13 s cjk tm 13 11 ext 55 13 exex 7 13 16 28 40 43 49 55 cw 7 6 3 3 3 3 6 6 ink 400 401 510 423
+w2 h 13 s symbol tm 13 11 ext 47 13 exex 7 13 16 24 32 35 41 47 cw 7 6 3 3 3 3 6 6 ink 400 404 494 422
+w2 h 13 s only tm 13 11 ext 35 13 exex 7 15 27 35 cw 3 3 3 3 ink 400 401 469 423
+font "System"
+text h 0 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 0 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 0 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 0 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 0 s symbol tm 16 13 ext 66 16 exex 8 16 20 33 47 51 58 66 cw 8 8 4 4 4 4 7 8 ink 400 403 465 414
+text h 0 s only tm 16 13 ext 48 16 exex 9 20 35 48 cw 4 4 4 4 ink 400 401 448 414
+text h -11 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -11 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -11 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -11 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -11 s symbol tm 16 13 ext 57 16 exex 8 16 20 29 38 42 49 57 cw 8 8 4 4 4 4 7 8 ink 400 403 456 413
+text h -11 s only tm 16 13 ext 39 16 exex 7 15 30 39 cw 4 4 4 4 ink 399 401 439 414
+text h -16 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -16 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -16 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -16 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -16 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 403 458 413
+text h -16 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 4 4 4 4 ink 400 401 441 414
+text h 13 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 13 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 13 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 13 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 13 s symbol tm 16 13 ext 57 16 exex 8 16 20 29 38 42 49 57 cw 8 8 4 4 4 4 7 8 ink 400 403 456 413
+text h 13 s only tm 16 13 ext 38 16 exex 6 14 29 38 cw 4 4 4 4 ink 400 401 438 414
+text h -4 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -4 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -4 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -4 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -4 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 403 458 413
+text h -4 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 4 4 4 4 ink 400 401 441 414
+text h -5 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -5 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -5 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -5 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -5 s symbol tm 16 13 ext 56 16 exex 8 16 20 28 37 41 48 56 cw 8 8 4 4 4 4 7 8 ink 400 403 455 413
+text h -5 s only tm 16 13 ext 37 16 exex 6 14 29 37 cw 4 4 4 4 ink 400 401 437 414
+text h -6 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -6 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -6 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -6 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -6 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 403 458 413
+text h -6 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 4 4 4 4 ink 400 401 441 414
+text h -7 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -7 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -7 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -7 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -7 s symbol tm 16 13 ext 56 16 exex 8 16 20 28 37 41 48 56 cw 8 8 4 4 4 4 7 8 ink 400 403 455 413
+text h -7 s only tm 16 13 ext 40 16 exex 8 17 32 40 cw 4 4 4 4 ink 400 401 440 414
+text h -8 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -8 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -8 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -8 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -8 s symbol tm 16 13 ext 53 16 exex 8 16 20 27 34 38 45 53 cw 8 8 4 4 4 4 7 8 ink 400 403 452 413
+text h -8 s only tm 16 13 ext 38 16 exex 7 16 31 38 cw 4 4 4 4 ink 400 401 438 414
+text h -22 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h -22 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -22 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h -22 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h -22 s symbol tm 16 13 ext 66 16 exex 8 16 20 33 47 51 58 66 cw 8 8 4 4 4 4 7 8 ink 400 403 465 414
+text h -22 s only tm 16 13 ext 48 16 exex 9 20 35 48 cw 4 4 4 4 ink 400 401 448 414
+text h -32 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 406 468 426
+text h -32 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h -32 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h -32 s cjk tm 32 26 ext 134 32 exex 16 32 40 68 96 104 118 134 cw 16 16 8 8 8 8 14 16 ink 400 403 532 429
+text h -32 s symbol tm 32 26 ext 119 32 exex 16 32 40 60 81 89 103 119 cw 16 16 8 8 8 8 14 16 ink 400 406 517 426
+text h -32 s only tm 32 26 ext 83 32 exex 16 35 63 83 cw 8 8 8 8 ink 400 403 482 429
+text h -33 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 406 468 426
+text h -33 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h -33 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h -33 s cjk tm 32 26 ext 134 32 exex 16 32 40 68 96 104 118 134 cw 16 16 8 8 8 8 14 16 ink 400 403 532 429
+text h -33 s symbol tm 32 26 ext 119 32 exex 16 32 40 60 81 89 103 119 cw 16 16 8 8 8 8 14 16 ink 400 406 517 426
+text h -33 s only tm 32 26 ext 81 32 exex 15 33 61 81 cw 8 8 8 8 ink 400 403 480 429
+text h -48 s ascii tm 48 39 ext 105 48 exex 24 48 60 81 105 cw 24 24 12 21 24 ink 400 409 502 439
+text h -48 s greek tm 48 39 ext 153 48 exex 24 48 60 72 84 96 108 129 153 cw 24 24 12 12 12 12 12 21 24 ink 400 409 550 439
+text h -48 s cyrillic tm 48 39 ext 153 48 exex 24 48 60 72 84 96 108 129 153 cw 24 24 12 12 12 12 12 21 24 ink 400 409 550 439
+text h -48 s cjk tm 48 39 ext 201 48 exex 24 48 60 102 144 156 177 201 cw 24 24 12 12 12 12 21 24 ink 400 405 598 443
+text h -48 s symbol tm 48 39 ext 178 48 exex 24 48 60 90 121 133 154 178 cw 24 24 12 12 12 12 21 24 ink 400 409 575 439
+text h -48 s only tm 48 39 ext 125 48 exex 24 53 95 125 cw 12 12 12 12 ink 401 405 524 443
+text h 5 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 5 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 5 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 5 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 5 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 403 458 413
+text h 5 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 4 4 4 4 ink 400 401 441 414
+text h 6 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 6 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 6 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 6 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 6 s symbol tm 16 13 ext 55 16 exex 8 16 20 28 36 40 47 55 cw 8 8 4 4 4 4 7 8 ink 400 403 454 413
+text h 6 s only tm 16 13 ext 36 16 exex 5 13 28 36 cw 4 4 4 4 ink 400 401 435 414
+text h 7 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 7 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 7 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 7 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 7 s symbol tm 16 13 ext 57 16 exex 8 16 20 29 38 42 49 57 cw 8 8 4 4 4 4 7 8 ink 400 403 456 413
+text h 7 s only tm 16 13 ext 39 16 exex 7 15 30 39 cw 4 4 4 4 ink 399 401 439 414
+text h 9 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 9 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 9 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 9 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 9 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 403 458 413
+text h 9 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 4 4 4 4 ink 400 401 441 414
+text h 26 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 403 434 413
+text h 26 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 26 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 403 450 413
+text h 26 s cjk tm 16 13 ext 69 16 exex 8 16 20 35 50 54 61 69 cw 8 8 4 4 4 4 7 8 ink 400 401 468 414
+text h 26 s symbol tm 16 13 ext 63 16 exex 8 16 20 32 44 48 55 63 cw 8 8 4 4 4 4 7 8 ink 400 403 462 414
+text h 26 s only tm 16 13 ext 47 16 exex 9 20 35 47 cw 4 4 4 4 ink 400 401 446 414
+text h 39 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 406 468 426
+text h 39 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h 39 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 406 500 426
+text h 39 s cjk tm 32 26 ext 134 32 exex 16 32 40 68 96 104 118 134 cw 16 16 8 8 8 8 14 16 ink 400 403 532 429
+text h 39 s symbol tm 32 26 ext 112 32 exex 16 32 40 57 74 82 96 112 cw 16 16 8 8 8 8 14 16 ink 400 406 510 426
+text h 39 s only tm 32 26 ext 80 32 exex 15 35 63 80 cw 8 8 8 8 ink 400 403 479 429
+x2 h 0 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+x2 h 0 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h 0 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h 0 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+x2 h 0 s symbol tm 8 7 ext 33 8 exex 4 8 10 16 23 25 29 33 cw 4 4 2 2 2 2 4 4 ink 400 403 465 415
+x2 h 0 s only tm 8 7 ext 23 8 exex 5 10 17 23 cw 2 2 2 2 ink 400 401 447 416
+x2 h -11 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+x2 h -11 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h -11 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h -11 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+x2 h -11 s symbol tm 8 7 ext 33 8 exex 4 8 10 16 23 25 29 33 cw 4 4 2 2 2 2 4 4 ink 400 403 465 415
+x2 h -11 s only tm 8 7 ext 23 8 exex 5 10 17 23 cw 2 2 2 2 ink 400 401 447 416
+x2 h -16 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 406 468 426
+x2 h -16 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 406 500 426
+x2 h -16 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 406 500 426
+x2 h -16 s cjk tm 16 13 ext 67 16 exex 8 16 20 34 48 52 59 67 cw 8 8 4 4 4 4 7 8 ink 400 403 532 429
+x2 h -16 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 406 516 426
+x2 h -16 s only tm 16 13 ext 41 16 exex 8 17 31 41 cw 4 4 4 4 ink 400 403 481 429
+x2 h 13 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+x2 h 13 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h 13 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+x2 h 13 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+x2 h 13 s symbol tm 8 7 ext 30 8 exex 4 8 10 15 20 22 26 30 cw 4 4 2 2 2 2 4 4 ink 400 403 459 414
+x2 h 13 s only tm 8 7 ext 22 8 exex 5 10 17 22 cw 2 2 2 2 ink 400 401 444 415
+x3 h 0 s ascii tm 5 4 ext 12 5 exex 3 5 7 9 12 cw 3 3 1 2 3 ink 400 403 434 413
+x3 h 0 s greek tm 5 4 ext 17 5 exex 3 5 7 8 9 11 12 14 17 cw 3 3 1 1 1 1 1 2 3 ink 400 403 450 413
+x3 h 0 s cyrillic tm 5 4 ext 17 5 exex 3 5 7 8 9 11 12 14 17 cw 3 3 1 1 1 1 1 2 3 ink 400 403 450 413
+x3 h 0 s cjk tm 5 4 ext 21 5 exex 3 5 7 11 15 16 18 21 cw 3 3 1 1 1 1 2 3 ink 400 403 461 414
+x3 h 0 s symbol tm 5 4 ext 21 5 exex 3 5 7 11 15 16 18 21 cw 3 3 1 1 1 1 2 3 ink 400 403 461 416
+x3 h 0 s only tm 5 4 ext 14 5 exex 3 6 10 14 cw 1 1 1 1 ink 400 403 442 416
+x3 h -11 s ascii tm 11 9 ext 23 11 exex 5 11 13 18 23 cw 5 5 3 5 5 ink 400 406 468 426
+x3 h -11 s greek tm 11 9 ext 34 11 exex 5 11 13 16 19 21 24 29 34 cw 5 5 3 3 3 3 3 5 5 ink 400 406 500 426
+x3 h -11 s cyrillic tm 11 9 ext 34 11 exex 5 11 13 16 19 21 24 29 34 cw 5 5 3 3 3 3 3 5 5 ink 400 406 500 426
+x3 h -11 s cjk tm 11 9 ext 46 11 exex 5 11 13 23 33 36 41 46 cw 5 5 3 3 3 3 5 5 ink 400 402 537 430
+x3 h -11 s symbol tm 11 9 ext 39 11 exex 5 11 13 19 26 29 34 39 cw 5 5 3 3 3 3 5 5 ink 400 406 516 426
+x3 h -11 s only tm 11 9 ext 27 11 exex 5 11 21 27 cw 3 3 3 3 ink 400 402 482 430
+x3 h -16 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 409 502 439
+x3 h -16 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 409 550 439
+x3 h -16 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 409 550 439
+x3 h -16 s cjk tm 16 13 ext 67 16 exex 8 16 20 34 48 52 59 67 cw 8 8 4 4 4 4 7 8 ink 400 405 598 443
+x3 h -16 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 409 574 439
+x3 h -16 s only tm 16 13 ext 39 16 exex 7 15 29 39 cw 4 4 4 4 ink 401 405 516 443
+x3 h 13 s ascii tm 11 9 ext 23 11 exex 5 11 13 18 23 cw 5 5 3 5 5 ink 400 406 468 426
+x3 h 13 s greek tm 11 9 ext 34 11 exex 5 11 13 16 19 21 24 29 34 cw 5 5 3 3 3 3 3 5 5 ink 400 406 500 426
+x3 h 13 s cyrillic tm 11 9 ext 34 11 exex 5 11 13 16 19 21 24 29 34 cw 5 5 3 3 3 3 3 5 5 ink 400 406 500 426
+x3 h 13 s cjk tm 11 9 ext 46 11 exex 5 11 13 23 33 36 41 46 cw 5 5 3 3 3 3 5 5 ink 400 402 537 430
+x3 h 13 s symbol tm 11 9 ext 38 11 exex 5 11 13 19 25 28 33 38 cw 5 5 3 3 3 3 5 5 ink 400 406 513 426
+x3 h 13 s only tm 11 9 ext 25 11 exex 4 9 19 25 cw 3 3 3 3 ink 400 402 474 430
+half h 0 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 403 434 413
+half h 0 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h 0 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h 0 s cjk tm 32 26 ext 130 32 exex 16 32 40 66 92 100 114 130 cw 16 16 8 8 8 8 14 16 ink 400 402 464 414
+half h 0 s symbol tm 32 26 ext 132 32 exex 16 32 40 66 94 102 116 132 cw 16 16 8 8 8 8 14 16 ink 400 403 465 414
+half h 0 s only tm 32 26 ext 92 32 exex 18 40 66 92 cw 8 8 8 8 ink 400 402 446 414
+half h -11 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 403 434 413
+half h -11 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h -11 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h -11 s cjk tm 32 26 ext 130 32 exex 16 32 40 66 92 100 114 130 cw 16 16 8 8 8 8 14 16 ink 400 402 464 414
+half h -11 s symbol tm 32 26 ext 118 32 exex 16 32 40 60 80 88 102 118 cw 16 16 8 8 8 8 14 16 ink 400 403 458 413
+half h -11 s only tm 32 26 ext 80 32 exex 16 34 60 80 cw 8 8 8 8 ink 400 402 440 414
+half h -16 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 403 434 413
+half h -16 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h -16 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h -16 s cjk tm 32 26 ext 130 32 exex 16 32 40 66 92 100 114 130 cw 16 16 8 8 8 8 14 16 ink 400 402 464 414
+half h -16 s symbol tm 32 26 ext 112 32 exex 16 32 40 56 74 82 96 112 cw 16 16 8 8 8 8 14 16 ink 400 403 455 413
+half h -16 s only tm 32 26 ext 76 32 exex 16 34 60 76 cw 8 8 8 8 ink 400 402 438 414
+half h 13 s ascii tm 32 26 ext 70 32 exex 16 32 40 54 70 cw 16 16 8 14 16 ink 400 403 434 413
+half h 13 s greek tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h 13 s cyrillic tm 32 26 ext 102 32 exex 16 32 40 48 56 64 72 86 102 cw 16 16 8 8 8 8 8 14 16 ink 400 403 450 413
+half h 13 s cjk tm 32 26 ext 130 32 exex 16 32 40 66 92 100 114 130 cw 16 16 8 8 8 8 14 16 ink 400 402 464 414
+half h 13 s symbol tm 32 26 ext 118 32 exex 16 32 40 60 80 88 102 118 cw 16 16 8 8 8 8 14 16 ink 400 403 458 413
+half h 13 s only tm 32 26 ext 78 32 exex 14 32 58 78 cw 8 8 8 8 ink 400 402 439 414
+d3 h 0 s ascii tm 24 20 ext 53 24 exex 12 24 30 41 53 cw 12 12 6 11 12 ink 400 403 434 413
+d3 h 0 s greek tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h 0 s cyrillic tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h 0 s cjk tm 24 20 ext 98 24 exex 12 24 30 50 69 75 86 98 cw 12 12 6 6 6 6 11 12 ink 400 402 464 414
+d3 h 0 s symbol tm 24 20 ext 100 24 exex 12 24 30 50 71 77 88 100 cw 12 12 6 6 6 6 11 12 ink 400 403 465 414
+d3 h 0 s only tm 24 20 ext 71 24 exex 14 31 51 71 cw 6 6 6 6 ink 400 402 446 414
+d3 h -11 s ascii tm 24 20 ext 53 24 exex 12 24 30 41 53 cw 12 12 6 11 12 ink 400 403 434 413
+d3 h -11 s greek tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h -11 s cyrillic tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h -11 s cjk tm 24 20 ext 98 24 exex 12 24 30 50 69 75 86 98 cw 12 12 6 6 6 6 11 12 ink 400 402 464 414
+d3 h -11 s symbol tm 24 20 ext 85 24 exex 12 24 30 44 56 62 73 85 cw 12 12 6 6 6 6 11 12 ink 400 403 455 413
+d3 h -11 s only tm 24 20 ext 59 24 exex 11 25 45 59 cw 6 6 6 6 ink 400 402 438 414
+d3 h -16 s ascii tm 24 20 ext 53 24 exex 12 24 30 41 53 cw 12 12 6 11 12 ink 400 403 434 413
+d3 h -16 s greek tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h -16 s cyrillic tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h -16 s cjk tm 24 20 ext 98 24 exex 12 24 30 50 69 75 86 98 cw 12 12 6 6 6 6 11 12 ink 400 402 464 414
+d3 h -16 s symbol tm 24 20 ext 85 24 exex 12 24 30 44 56 62 73 85 cw 12 12 6 6 6 6 11 12 ink 400 403 455 413
+d3 h -16 s only tm 24 20 ext 57 24 exex 11 23 43 57 cw 6 6 6 6 ink 399 402 438 414
+d3 h 13 s ascii tm 24 20 ext 53 24 exex 12 24 30 41 53 cw 12 12 6 11 12 ink 400 403 434 413
+d3 h 13 s greek tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h 13 s cyrillic tm 24 20 ext 77 24 exex 12 24 30 36 42 48 54 65 77 cw 12 12 6 6 6 6 6 11 12 ink 400 403 450 413
+d3 h 13 s cjk tm 24 20 ext 98 24 exex 12 24 30 50 69 75 86 98 cw 12 12 6 6 6 6 11 12 ink 400 402 464 414
+d3 h 13 s symbol tm 24 20 ext 85 24 exex 12 24 30 44 56 62 73 85 cw 12 12 6 6 6 6 11 12 ink 400 403 455 413
+d3 h 13 s only tm 24 20 ext 57 24 exex 11 23 43 57 cw 6 6 6 6 ink 399 402 438 414
+lometric h 0 s ascii tm 42 34 ext 93 42 exex 21 42 53 71 93 cw 21 21 11 19 21 ink 400 403 434 413
+lometric h 0 s greek tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h 0 s cyrillic tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h 0 s cjk tm 42 34 ext 173 42 exex 21 42 53 87 122 133 152 173 cw 21 21 11 11 11 11 19 21 ink 400 402 464 414
+lometric h 0 s symbol tm 42 34 ext 175 42 exex 21 42 53 87 124 135 154 175 cw 21 21 11 11 11 11 19 21 ink 400 402 465 413
+lometric h 0 s only tm 42 34 ext 121 42 exex 24 53 87 121 cw 11 11 11 11 ink 400 402 446 414
+lometric h -11 s ascii tm 42 34 ext 93 42 exex 21 42 53 71 93 cw 21 21 11 19 21 ink 400 403 434 413
+lometric h -11 s greek tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h -11 s cyrillic tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h -11 s cjk tm 42 34 ext 173 42 exex 21 42 53 87 122 133 152 173 cw 21 21 11 11 11 11 19 21 ink 400 402 464 414
+lometric h -11 s symbol tm 42 34 ext 162 42 exex 21 42 53 82 111 122 141 162 cw 21 21 11 11 11 11 19 21 ink 400 403 460 413
+lometric h -11 s only tm 42 34 ext 106 42 exex 19 43 77 106 cw 11 11 11 11 ink 400 402 439 414
+lometric h -16 s ascii tm 42 34 ext 93 42 exex 21 42 53 71 93 cw 21 21 11 19 21 ink 400 403 434 413
+lometric h -16 s greek tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h -16 s cyrillic tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h -16 s cjk tm 42 34 ext 173 42 exex 21 42 53 87 122 133 152 173 cw 21 21 11 11 11 11 19 21 ink 400 402 464 414
+lometric h -16 s symbol tm 42 34 ext 149 42 exex 21 42 53 74 98 109 128 149 cw 21 21 11 11 11 11 19 21 ink 400 403 455 413
+lometric h -16 s only tm 42 34 ext 98 42 exex 19 43 77 98 cw 11 11 11 11 ink 400 402 437 414
+lometric h 13 s ascii tm 42 34 ext 93 42 exex 21 42 53 71 93 cw 21 21 11 19 21 ink 400 403 434 413
+lometric h 13 s greek tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h 13 s cyrillic tm 42 34 ext 135 42 exex 21 42 53 63 74 85 95 114 135 cw 21 21 11 11 11 11 11 19 21 ink 400 403 450 413
+lometric h 13 s cjk tm 42 34 ext 173 42 exex 21 42 53 87 122 133 152 173 cw 21 21 11 11 11 11 19 21 ink 400 402 464 414
+lometric h 13 s symbol tm 42 34 ext 157 42 exex 21 42 53 79 106 117 136 157 cw 21 21 11 11 11 11 19 21 ink 400 403 458 413
+lometric h 13 s only tm 42 34 ext 103 42 exex 19 43 77 103 cw 11 11 11 11 ink 400 402 439 414
+w2 h 0 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+w2 h 0 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h 0 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h 0 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+w2 h 0 s symbol tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 403 467 415
+w2 h 0 s only tm 8 7 ext 24 8 exex 5 10 17 24 cw 2 2 2 2 ink 400 401 447 416
+w2 h -11 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+w2 h -11 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h -11 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h -11 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+w2 h -11 s symbol tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 403 467 415
+w2 h -11 s only tm 8 7 ext 24 8 exex 5 10 17 24 cw 2 2 2 2 ink 400 401 447 416
+w2 h -16 s ascii tm 16 13 ext 35 16 exex 8 16 20 27 35 cw 8 8 4 7 8 ink 400 406 468 426
+w2 h -16 s greek tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 406 500 426
+w2 h -16 s cyrillic tm 16 13 ext 51 16 exex 8 16 20 24 28 32 36 43 51 cw 8 8 4 4 4 4 4 7 8 ink 400 406 500 426
+w2 h -16 s cjk tm 16 13 ext 67 16 exex 8 16 20 34 48 52 59 67 cw 8 8 4 4 4 4 7 8 ink 400 403 532 429
+w2 h -16 s symbol tm 16 13 ext 59 16 exex 8 16 20 30 40 44 51 59 cw 8 8 4 4 4 4 7 8 ink 400 406 516 426
+w2 h -16 s only tm 16 13 ext 41 16 exex 8 17 31 41 cw 4 4 4 4 ink 400 403 481 429
+w2 h 13 s ascii tm 8 7 ext 18 8 exex 4 8 10 14 18 cw 4 4 2 4 4 ink 400 403 434 413
+w2 h 13 s greek tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h 13 s cyrillic tm 8 7 ext 26 8 exex 4 8 10 12 14 16 18 22 26 cw 4 4 2 2 2 2 2 4 4 ink 400 403 450 413
+w2 h 13 s cjk tm 8 7 ext 34 8 exex 4 8 10 17 24 26 30 34 cw 4 4 2 2 2 2 4 4 ink 400 401 467 414
+w2 h 13 s symbol tm 8 7 ext 30 8 exex 4 8 10 15 20 22 26 30 cw 4 4 2 2 2 2 4 4 ink 400 403 459 414
+w2 h 13 s only tm 8 7 ext 22 8 exex 5 10 17 22 cw 2 2 2 2 ink 400 401 444 415
+font "Courier"
+text h 0 s ascii tm 16 13 ext 45 16 exex 9 18 27 36 45 cw 9 9 9 9 9 ink 400 403 444 413
+text h 0 s greek tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 403 480 413
+text h 0 s cyrillic tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 403 480 413
+text h 0 s cjk tm 16 13 ext 84 16 exex 9 18 27 42 57 66 75 84 cw 9 9 9 9 9 9 9 9 ink 400 401 483 414
+text h 0 s symbol tm 16 13 ext 81 16 exex 9 18 27 40 54 63 72 81 cw 9 9 9 9 9 9 9 9 ink 400 403 480 414
+text h 0 s only tm 16 13 ext 48 16 exex 9 20 35 48 cw 9 9 9 9 ink 400 401 448 414
+text h -11 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -11 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -11 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -11 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -11 s symbol tm 13 11 ext 66 13 exex 8 16 24 33 42 50 58 66 cw 8 8 8 8 8 8 8 8 ink 401 402 466 411
+text h -11 s only tm 13 11 ext 34 13 exex 7 15 25 34 cw 8 8 8 8 ink 399 403 434 412
+text h -16 s ascii tm 16 13 ext 45 16 exex 9 18 27 36 45 cw 9 9 9 9 9 ink 400 403 444 413
+text h -16 s greek tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 403 480 413
+text h -16 s cyrillic tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 403 480 413
+text h -16 s cjk tm 16 13 ext 84 16 exex 9 18 27 42 57 66 75 84 cw 9 9 9 9 9 9 9 9 ink 400 401 483 414
+text h -16 s symbol tm 16 13 ext 74 16 exex 9 18 27 37 47 56 65 74 cw 9 9 9 9 9 9 9 9 ink 400 403 473 413
+text h -16 s only tm 16 13 ext 41 16 exex 7 16 31 41 cw 9 9 9 9 ink 400 401 441 414
+text h 13 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h 13 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 13 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 13 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h 13 s symbol tm 13 11 ext 66 13 exex 8 16 24 33 42 50 58 66 cw 8 8 8 8 8 8 8 8 ink 401 402 466 411
+text h 13 s only tm 13 11 ext 33 13 exex 6 14 24 33 cw 8 8 8 8 ink 400 403 433 412
+text h -4 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -4 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -4 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -4 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -4 s symbol tm 13 11 ext 65 13 exex 8 16 24 32 41 49 57 65 cw 8 8 8 8 8 8 8 8 ink 401 402 465 411
+text h -4 s only tm 13 11 ext 32 13 exex 6 14 24 32 cw 8 8 8 8 ink 400 403 432 412
+text h -5 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -5 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -5 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -5 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -5 s symbol tm 13 11 ext 65 13 exex 8 16 24 32 41 49 57 65 cw 8 8 8 8 8 8 8 8 ink 401 402 465 411
+text h -5 s only tm 13 11 ext 32 13 exex 6 14 24 32 cw 8 8 8 8 ink 400 403 432 412
+text h -6 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -6 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -6 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -6 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -6 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 401 402 464 411
+text h -6 s only tm 13 11 ext 25 13 exex 3 7 17 25 cw 8 8 8 8 ink 399 403 424 412
+text h -7 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -7 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -7 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -7 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -7 s symbol tm 13 11 ext 62 13 exex 8 16 24 31 38 46 54 62 cw 8 8 8 8 8 8 8 8 ink 401 402 462 411
+text h -7 s only tm 13 11 ext 26 13 exex 4 9 19 26 cw 8 8 8 8 ink 400 403 426 412
+text h -8 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h -8 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -8 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h -8 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h -8 s symbol tm 13 11 ext 62 13 exex 8 16 24 31 38 46 54 62 cw 8 8 8 8 8 8 8 8 ink 401 402 462 411
+text h -8 s only tm 13 11 ext 32 13 exex 7 15 25 32 cw 8 8 8 8 ink 399 403 432 412
+text h -22 s ascii tm 20 16 ext 60 20 exex 12 24 36 48 60 cw 12 12 12 12 12 ink 401 403 459 416
+text h -22 s greek tm 20 16 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 403 507 416
+text h -22 s cyrillic tm 20 16 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 403 507 416
+text h -22 s cjk tm 20 16 ext 104 20 exex 12 24 36 52 68 80 92 104 cw 12 12 12 12 12 12 12 12 ink 401 402 503 417
+text h -22 s symbol tm 20 16 ext 99 20 exex 12 24 36 49 63 75 87 99 cw 12 12 12 12 12 12 12 12 ink 401 403 498 417
+text h -22 s only tm 20 16 ext 49 20 exex 9 20 36 49 cw 12 12 12 12 ink 400 402 449 417
+text h -32 s ascii tm 32 26 ext 90 32 exex 18 36 54 72 90 cw 18 18 18 18 18 ink 400 406 488 426
+text h -32 s greek tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 406 560 426
+text h -32 s cyrillic tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 406 560 426
+text h -32 s cjk tm 32 26 ext 164 32 exex 18 36 54 82 110 128 146 164 cw 18 18 18 18 18 18 18 18 ink 400 403 562 429
+text h -32 s symbol tm 32 26 ext 149 32 exex 18 36 54 74 95 113 131 149 cw 18 18 18 18 18 18 18 18 ink 400 406 547 426
+text h -32 s only tm 32 26 ext 83 32 exex 16 35 63 83 cw 18 18 18 18 ink 400 403 482 429
+text h -33 s ascii tm 32 26 ext 90 32 exex 18 36 54 72 90 cw 18 18 18 18 18 ink 400 406 488 426
+text h -33 s greek tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 406 560 426
+text h -33 s cyrillic tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 406 560 426
+text h -33 s cjk tm 32 26 ext 164 32 exex 18 36 54 82 110 128 146 164 cw 18 18 18 18 18 18 18 18 ink 400 403 562 429
+text h -33 s symbol tm 32 26 ext 149 32 exex 18 36 54 74 95 113 131 149 cw 18 18 18 18 18 18 18 18 ink 400 406 547 426
+text h -33 s only tm 32 26 ext 81 32 exex 15 33 61 81 cw 18 18 18 18 ink 400 403 480 429
+text h -48 s ascii tm 48 39 ext 135 48 exex 27 54 81 108 135 cw 27 27 27 27 27 ink 400 409 532 439
+text h -48 s greek tm 48 39 ext 243 48 exex 27 54 81 108 135 162 189 216 243 cw 27 27 27 27 27 27 27 27 27 ink 400 409 640 439
+text h -48 s cyrillic tm 48 39 ext 243 48 exex 27 54 81 108 135 162 189 216 243 cw 27 27 27 27 27 27 27 27 27 ink 400 409 640 439
+text h -48 s cjk tm 48 39 ext 246 48 exex 27 54 81 123 165 192 219 246 cw 27 27 27 27 27 27 27 27 ink 400 405 643 443
+text h -48 s symbol tm 48 39 ext 223 48 exex 27 54 81 111 142 169 196 223 cw 27 27 27 27 27 27 27 27 ink 400 409 620 439
+text h -48 s only tm 48 39 ext 125 48 exex 24 53 95 125 cw 27 27 27 27 ink 401 405 524 443
+text h 5 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h 5 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 5 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 5 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h 5 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 401 402 464 411
+text h 5 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 8 8 8 8 ink 400 403 430 412
+text h 6 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h 6 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 6 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 6 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h 6 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 401 402 464 411
+text h 6 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 8 8 8 8 ink 400 403 430 412
+text h 7 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h 7 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 7 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 7 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h 7 s symbol tm 13 11 ext 56 13 exex 8 16 24 28 32 40 48 56 cw 8 8 8 8 8 8 8 8 ink 401 402 456 411
+text h 7 s only tm 13 11 ext 21 13 exex 3 7 17 21 cw 8 8 8 8 ink 399 403 421 412
+text h 9 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 401 402 440 411
+text h 9 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 9 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 401 402 472 412
+text h 9 s cjk tm 13 11 ext 68 13 exex 8 16 24 34 44 52 60 68 cw 8 8 8 8 8 8 8 8 ink 401 402 468 412
+text h 9 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 401 402 464 411
+text h 9 s only tm 13 11 ext 31 13 exex 5 13 23 31 cw 8 8 8 8 ink 400 403 430 412
+text h 26 s ascii tm 26 22 ext 80 26 exex 16 32 48 64 80 cw 16 16 16 16 16 ink 402 404 480 422
+text h 26 s greek tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 402 404 544 424
+text h 26 s cyrillic tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 402 404 544 424
+text h 26 s cjk tm 26 22 ext 140 26 exex 16 32 48 70 92 108 124 140 cw 16 16 16 16 16 16 16 16 ink 402 404 540 422
+text h 26 s symbol tm 26 22 ext 128 26 exex 16 32 48 64 80 96 112 128 cw 16 16 16 16 16 16 16 16 ink 402 404 528 422
+text h 26 s only tm 26 22 ext 67 26 exex 13 29 51 67 cw 16 16 16 16 ink 400 404 466 422
+text h 39 s ascii tm 39 33 ext 120 39 exex 24 48 72 96 120 cw 24 24 24 24 24 ink 403 406 520 433
+text h 39 s greek tm 39 33 ext 216 39 exex 24 48 72 96 120 144 168 192 216 cw 24 24 24 24 24 24 24 24 24 ink 403 406 616 436
+text h 39 s cyrillic tm 39 33 ext 216 39 exex 24 48 72 96 120 144 168 192 216 cw 24 24 24 24 24 24 24 24 24 ink 403 406 616 436
+text h 39 s cjk tm 39 33 ext 212 39 exex 24 48 72 106 140 164 188 212 cw 24 24 24 24 24 24 24 24 ink 403 404 612 435
+text h 39 s symbol tm 39 33 ext 191 39 exex 24 48 72 95 119 143 167 191 cw 24 24 24 24 24 24 24 24 ink 403 406 591 433
+text h 39 s only tm 39 33 ext 101 39 exex 20 44 78 101 cw 24 24 24 24 ink 401 404 500 435
+x2 h 0 s ascii tm 8 7 ext 23 8 exex 5 10 15 20 25 cw 5 5 5 5 5 ink 400 403 444 413
+x2 h 0 s greek tm 8 7 ext 41 8 exex 5 10 15 20 25 30 35 40 45 cw 5 5 5 5 5 5 5 5 5 ink 400 403 480 413
+x2 h 0 s cyrillic tm 8 7 ext 41 8 exex 5 10 15 20 25 30 35 40 45 cw 5 5 5 5 5 5 5 5 5 ink 400 403 480 413
+x2 h 0 s cjk tm 8 7 ext 42 8 exex 5 10 15 22 29 34 39 44 cw 5 5 5 5 5 5 5 5 ink 400 401 486 414
+x2 h 0 s symbol tm 8 7 ext 41 8 exex 5 10 15 21 28 33 38 43 cw 5 5 5 5 5 5 5 5 ink 400 403 484 415
+x2 h 0 s only tm 8 7 ext 23 8 exex 5 10 17 23 cw 5 5 5 5 ink 400 401 447 416
+x2 h -11 s ascii tm 10 8 ext 30 10 exex 6 12 18 24 30 cw 6 6 6 6 6 ink 401 403 459 416
+x2 h -11 s greek tm 10 8 ext 54 10 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 401 403 507 416
+x2 h -11 s cyrillic tm 10 8 ext 54 10 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 401 403 507 416
+x2 h -11 s cjk tm 10 8 ext 52 10 exex 6 12 18 26 34 40 46 52 cw 6 6 6 6 6 6 6 6 ink 401 402 503 417
+x2 h -11 s symbol tm 10 8 ext 49 10 exex 6 12 18 24 31 37 43 49 cw 6 6 6 6 6 6 6 6 ink 401 403 497 417
+x2 h -11 s only tm 10 8 ext 24 10 exex 5 10 18 24 cw 6 6 6 6 ink 400 402 449 417
+x2 h -16 s ascii tm 16 13 ext 45 16 exex 9 18 27 36 45 cw 9 9 9 9 9 ink 400 406 488 426
+x2 h -16 s greek tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 406 560 426
+x2 h -16 s cyrillic tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 406 560 426
+x2 h -16 s cjk tm 16 13 ext 82 16 exex 9 18 27 41 55 64 73 82 cw 9 9 9 9 9 9 9 9 ink 400 403 562 429
+x2 h -16 s symbol tm 16 13 ext 74 16 exex 9 18 27 37 47 56 65 74 cw 9 9 9 9 9 9 9 9 ink 400 406 546 426
+x2 h -16 s only tm 16 13 ext 41 16 exex 8 17 31 41 cw 9 9 9 9 ink 400 403 481 429
+x2 h 13 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 402 404 480 422
+x2 h 13 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 402 404 544 424
+x2 h 13 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 402 404 544 424
+x2 h 13 s cjk tm 13 11 ext 72 13 exex 8 16 24 36 48 56 64 72 cw 8 8 8 8 8 8 8 8 ink 402 401 544 423
+x2 h 13 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 402 404 528 422
+x2 h 13 s only tm 13 11 ext 35 13 exex 7 15 27 35 cw 8 8 8 8 ink 400 401 469 423
+x3 h 0 s ascii tm 5 4 ext 15 5 exex 3 6 9 12 15 cw 3 3 3 3 3 ink 400 403 444 413
+x3 h 0 s greek tm 5 4 ext 27 5 exex 3 6 9 12 15 18 21 24 27 cw 3 3 3 3 3 3 3 3 3 ink 400 403 480 413
+x3 h 0 s cyrillic tm 5 4 ext 27 5 exex 3 6 9 12 15 18 21 24 27 cw 3 3 3 3 3 3 3 3 3 ink 400 403 480 413
+x3 h 0 s cjk tm 5 4 ext 26 5 exex 3 6 9 13 17 20 23 26 cw 3 3 3 3 3 3 3 3 ink 400 403 477 414
+x3 h 0 s symbol tm 5 4 ext 26 5 exex 3 6 9 13 17 20 23 26 cw 3 3 3 3 3 3 3 3 ink 400 403 477 416
+x3 h 0 s only tm 5 4 ext 14 5 exex 3 6 10 14 cw 3 3 3 3 ink 400 403 442 416
+x3 h -11 s ascii tm 11 9 ext 30 11 exex 6 12 18 24 30 cw 6 6 6 6 6 ink 400 406 488 426
+x3 h -11 s greek tm 11 9 ext 54 11 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 400 406 560 426
+x3 h -11 s cyrillic tm 11 9 ext 54 11 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 400 406 560 426
+x3 h -11 s cjk tm 11 9 ext 56 11 exex 6 12 18 28 38 44 50 56 cw 6 6 6 6 6 6 6 6 ink 400 402 566 430
+x3 h -11 s symbol tm 11 9 ext 49 11 exex 6 12 18 24 31 37 43 49 cw 6 6 6 6 6 6 6 6 ink 400 406 545 426
+x3 h -11 s only tm 11 9 ext 27 11 exex 5 11 21 27 cw 6 6 6 6 ink 400 402 482 430
+x3 h -16 s ascii tm 16 13 ext 45 16 exex 9 18 27 36 45 cw 9 9 9 9 9 ink 400 409 532 439
+x3 h -16 s greek tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 409 640 439
+x3 h -16 s cyrillic tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 409 640 439
+x3 h -16 s cjk tm 16 13 ext 82 16 exex 9 18 27 41 55 64 73 82 cw 9 9 9 9 9 9 9 9 ink 400 405 643 443
+x3 h -16 s symbol tm 16 13 ext 74 16 exex 9 18 27 37 47 56 65 74 cw 9 9 9 9 9 9 9 9 ink 400 409 619 439
+x3 h -16 s only tm 16 13 ext 39 16 exex 7 15 29 39 cw 9 9 9 9 ink 401 405 516 443
+x3 h 13 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 403 406 520 433
+x3 h 13 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 403 406 616 436
+x3 h 13 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 403 406 616 436
+x3 h 13 s cjk tm 13 11 ext 72 13 exex 8 16 24 36 48 56 64 72 cw 8 8 8 8 8 8 8 8 ink 403 402 616 435
+x3 h 13 s symbol tm 13 11 ext 63 13 exex 8 16 24 31 39 47 55 63 cw 8 8 8 8 8 8 8 8 ink 403 406 589 433
+x3 h 13 s only tm 13 11 ext 34 13 exex 7 15 27 34 cw 8 8 8 8 ink 401 402 503 435
+half h 0 s ascii tm 32 26 ext 90 32 exex 18 36 54 72 90 cw 18 18 18 18 18 ink 400 403 444 413
+half h 0 s greek tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 403 480 413
+half h 0 s cyrillic tm 32 26 ext 162 32 exex 18 36 54 72 90 108 126 144 162 cw 18 18 18 18 18 18 18 18 18 ink 400 403 480 413
+half h 0 s cjk tm 32 26 ext 160 32 exex 18 36 54 80 106 124 142 160 cw 18 18 18 18 18 18 18 18 ink 400 402 479 414
+half h 0 s symbol tm 32 26 ext 162 32 exex 18 36 54 80 108 126 144 162 cw 18 18 18 18 18 18 18 18 ink 400 403 480 414
+half h 0 s only tm 32 26 ext 92 32 exex 18 40 66 92 cw 18 18 18 18 ink 400 402 446 414
+half h -11 s ascii tm 26 22 ext 80 26 exex 16 32 48 64 80 cw 16 16 16 16 16 ink 401 402 440 411
+half h -11 s greek tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h -11 s cyrillic tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h -11 s cjk tm 26 22 ext 136 26 exex 16 32 48 68 88 104 120 136 cw 16 16 16 16 16 16 16 16 ink 401 402 468 412
+half h -11 s symbol tm 26 22 ext 124 26 exex 16 32 48 62 76 92 108 124 cw 16 16 16 16 16 16 16 16 ink 401 402 462 411
+half h -11 s only tm 26 22 ext 66 26 exex 14 32 52 66 cw 16 16 16 16 ink 400 403 433 412
+half h -16 s ascii tm 26 22 ext 80 26 exex 16 32 48 64 80 cw 16 16 16 16 16 ink 401 402 440 411
+half h -16 s greek tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h -16 s cyrillic tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h -16 s cjk tm 26 22 ext 136 26 exex 16 32 48 68 88 104 120 136 cw 16 16 16 16 16 16 16 16 ink 401 402 468 412
+half h -16 s symbol tm 26 22 ext 128 26 exex 16 32 48 64 80 96 112 128 cw 16 16 16 16 16 16 16 16 ink 401 402 464 411
+half h -16 s only tm 26 22 ext 64 26 exex 12 28 48 64 cw 16 16 16 16 ink 400 403 431 412
+half h 13 s ascii tm 26 22 ext 80 26 exex 16 32 48 64 80 cw 16 16 16 16 16 ink 401 402 440 411
+half h 13 s greek tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h 13 s cyrillic tm 26 22 ext 144 26 exex 16 32 48 64 80 96 112 128 144 cw 16 16 16 16 16 16 16 16 16 ink 401 402 472 412
+half h 13 s cjk tm 26 22 ext 136 26 exex 16 32 48 68 88 104 120 136 cw 16 16 16 16 16 16 16 16 ink 401 402 468 412
+half h 13 s symbol tm 26 22 ext 132 26 exex 16 32 48 66 84 100 116 132 cw 16 16 16 16 16 16 16 16 ink 401 402 466 411
+half h 13 s only tm 26 22 ext 68 26 exex 14 30 50 68 cw 16 16 16 16 ink 399 403 434 412
+d3 h 0 s ascii tm 24 20 ext 68 24 exex 14 28 42 56 70 cw 14 14 14 14 14 ink 400 403 444 413
+d3 h 0 s greek tm 24 20 ext 122 24 exex 14 28 42 56 70 84 98 112 126 cw 14 14 14 14 14 14 14 14 14 ink 400 403 480 413
+d3 h 0 s cyrillic tm 24 20 ext 122 24 exex 14 28 42 56 70 84 98 112 126 cw 14 14 14 14 14 14 14 14 14 ink 400 403 480 413
+d3 h 0 s cjk tm 24 20 ext 121 24 exex 14 28 42 62 81 95 109 123 cw 14 14 14 14 14 14 14 14 ink 400 402 480 414
+d3 h 0 s symbol tm 24 20 ext 123 24 exex 14 28 42 62 83 97 111 125 cw 14 14 14 14 14 14 14 14 ink 400 403 482 414
+d3 h 0 s only tm 24 20 ext 71 24 exex 14 31 51 71 cw 14 14 14 14 ink 400 402 446 414
+d3 h -11 s ascii tm 20 17 ext 60 20 exex 12 24 36 48 60 cw 12 12 12 12 12 ink 401 402 440 411
+d3 h -11 s greek tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h -11 s cyrillic tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h -11 s cjk tm 20 17 ext 102 20 exex 12 24 36 51 66 78 90 102 cw 12 12 12 12 12 12 12 12 ink 401 402 468 412
+d3 h -11 s symbol tm 20 17 ext 96 20 exex 12 24 36 48 60 72 84 96 cw 12 12 12 12 12 12 12 12 ink 401 402 464 411
+d3 h -11 s only tm 20 17 ext 47 20 exex 8 20 35 47 cw 12 12 12 12 ink 400 403 430 412
+d3 h -16 s ascii tm 20 17 ext 60 20 exex 12 24 36 48 60 cw 12 12 12 12 12 ink 401 402 440 411
+d3 h -16 s greek tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h -16 s cyrillic tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h -16 s cjk tm 20 17 ext 102 20 exex 12 24 36 51 66 78 90 102 cw 12 12 12 12 12 12 12 12 ink 401 402 468 412
+d3 h -16 s symbol tm 20 17 ext 98 20 exex 12 24 36 50 62 74 86 98 cw 12 12 12 12 12 12 12 12 ink 401 402 465 411
+d3 h -16 s only tm 20 17 ext 52 20 exex 11 23 38 52 cw 12 12 12 12 ink 399 403 434 412
+d3 h 13 s ascii tm 20 17 ext 60 20 exex 12 24 36 48 60 cw 12 12 12 12 12 ink 401 402 440 411
+d3 h 13 s greek tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h 13 s cyrillic tm 20 17 ext 108 20 exex 12 24 36 48 60 72 84 96 108 cw 12 12 12 12 12 12 12 12 12 ink 401 402 472 412
+d3 h 13 s cjk tm 20 17 ext 102 20 exex 12 24 36 51 66 78 90 102 cw 12 12 12 12 12 12 12 12 ink 401 402 468 412
+d3 h 13 s symbol tm 20 17 ext 92 20 exex 12 24 36 47 56 68 80 92 cw 12 12 12 12 12 12 12 12 ink 401 402 461 411
+d3 h 13 s only tm 20 17 ext 43 20 exex 8 17 32 43 cw 12 12 12 12 ink 400 403 428 412
+lometric h 0 s ascii tm 42 34 ext 119 42 exex 24 48 71 95 119 cw 24 24 24 24 24 ink 400 403 444 413
+lometric h 0 s greek tm 42 34 ext 214 42 exex 24 48 71 95 119 143 167 190 214 cw 24 24 24 24 24 24 24 24 24 ink 400 403 480 413
+lometric h 0 s cyrillic tm 42 34 ext 214 42 exex 24 48 71 95 119 143 167 190 214 cw 24 24 24 24 24 24 24 24 24 ink 400 403 480 413
+lometric h 0 s cjk tm 42 34 ext 212 42 exex 24 48 71 105 140 164 188 212 cw 24 24 24 24 24 24 24 24 ink 400 402 479 414
+lometric h 0 s symbol tm 42 34 ext 214 42 exex 24 48 71 105 142 166 190 214 cw 24 24 24 24 24 24 24 24 ink 400 402 479 413
+lometric h 0 s only tm 42 34 ext 121 42 exex 24 53 87 121 cw 24 24 24 24 ink 400 402 446 414
+lometric h -11 s ascii tm 34 29 ext 106 34 exex 21 42 63 85 106 cw 21 21 21 21 21 ink 401 402 440 411
+lometric h -11 s greek tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h -11 s cyrillic tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h -11 s cjk tm 34 29 ext 179 34 exex 21 42 63 89 116 137 158 179 cw 21 21 21 21 21 21 21 21 ink 401 402 467 412
+lometric h -11 s symbol tm 34 29 ext 171 34 exex 21 42 63 84 108 129 150 171 cw 21 21 21 21 21 21 21 21 ink 401 402 464 411
+lometric h -11 s only tm 34 29 ext 84 34 exex 16 37 63 84 cw 21 21 21 21 ink 400 403 431 412
+lometric h -16 s ascii tm 34 29 ext 106 34 exex 21 42 63 85 106 cw 21 21 21 21 21 ink 401 402 440 411
+lometric h -16 s greek tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h -16 s cyrillic tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h -16 s cjk tm 34 29 ext 179 34 exex 21 42 63 89 116 137 158 179 cw 21 21 21 21 21 21 21 21 ink 401 402 467 412
+lometric h -16 s symbol tm 34 29 ext 155 34 exex 21 42 63 79 92 113 134 155 cw 21 21 21 21 21 21 21 21 ink 401 402 458 411
+lometric h -16 s only tm 34 29 ext 82 34 exex 19 40 66 82 cw 21 21 21 21 ink 399 403 431 412
+lometric h 13 s ascii tm 34 29 ext 106 34 exex 21 42 63 85 106 cw 21 21 21 21 21 ink 401 402 440 411
+lometric h 13 s greek tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h 13 s cyrillic tm 34 29 ext 190 34 exex 21 42 63 85 106 127 148 169 190 cw 21 21 21 21 21 21 21 21 21 ink 401 402 472 412
+lometric h 13 s cjk tm 34 29 ext 179 34 exex 21 42 63 89 116 137 158 179 cw 21 21 21 21 21 21 21 21 ink 401 402 467 412
+lometric h 13 s symbol tm 34 29 ext 168 34 exex 21 42 63 84 105 126 147 168 cw 21 21 21 21 21 21 21 21 ink 401 402 463 411
+lometric h 13 s only tm 34 29 ext 81 34 exex 13 34 60 81 cw 21 21 21 21 ink 400 403 429 412
+w2 h 0 s ascii tm 8 7 ext 23 8 exex 5 10 15 20 25 cw 5 5 5 5 5 ink 400 403 444 413
+w2 h 0 s greek tm 8 7 ext 41 8 exex 5 10 15 20 25 30 35 40 45 cw 5 5 5 5 5 5 5 5 5 ink 400 403 480 413
+w2 h 0 s cyrillic tm 8 7 ext 41 8 exex 5 10 15 20 25 30 35 40 45 cw 5 5 5 5 5 5 5 5 5 ink 400 403 480 413
+w2 h 0 s cjk tm 8 7 ext 42 8 exex 5 10 15 22 29 34 39 44 cw 5 5 5 5 5 5 5 5 ink 400 401 486 414
+w2 h 0 s symbol tm 8 7 ext 42 8 exex 5 10 15 22 29 34 39 44 cw 5 5 5 5 5 5 5 5 ink 400 403 486 415
+w2 h 0 s only tm 8 7 ext 24 8 exex 5 10 17 24 cw 5 5 5 5 ink 400 401 447 416
+w2 h -11 s ascii tm 10 8 ext 30 10 exex 6 12 18 24 30 cw 6 6 6 6 6 ink 401 403 459 416
+w2 h -11 s greek tm 10 8 ext 54 10 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 401 403 507 416
+w2 h -11 s cyrillic tm 10 8 ext 54 10 exex 6 12 18 24 30 36 42 48 54 cw 6 6 6 6 6 6 6 6 6 ink 401 403 507 416
+w2 h -11 s cjk tm 10 8 ext 52 10 exex 6 12 18 26 34 40 46 52 cw 6 6 6 6 6 6 6 6 ink 401 402 503 417
+w2 h -11 s symbol tm 10 8 ext 50 10 exex 6 12 18 25 32 38 44 50 cw 6 6 6 6 6 6 6 6 ink 401 403 499 417
+w2 h -11 s only tm 10 8 ext 25 10 exex 5 10 18 25 cw 6 6 6 6 ink 400 402 449 417
+w2 h -16 s ascii tm 16 13 ext 45 16 exex 9 18 27 36 45 cw 9 9 9 9 9 ink 400 406 488 426
+w2 h -16 s greek tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 406 560 426
+w2 h -16 s cyrillic tm 16 13 ext 81 16 exex 9 18 27 36 45 54 63 72 81 cw 9 9 9 9 9 9 9 9 9 ink 400 406 560 426
+w2 h -16 s cjk tm 16 13 ext 82 16 exex 9 18 27 41 55 64 73 82 cw 9 9 9 9 9 9 9 9 ink 400 403 562 429
+w2 h -16 s symbol tm 16 13 ext 74 16 exex 9 18 27 37 47 56 65 74 cw 9 9 9 9 9 9 9 9 ink 400 406 546 426
+w2 h -16 s only tm 16 13 ext 41 16 exex 8 17 31 41 cw 9 9 9 9 ink 400 403 481 429
+w2 h 13 s ascii tm 13 11 ext 40 13 exex 8 16 24 32 40 cw 8 8 8 8 8 ink 402 404 480 422
+w2 h 13 s greek tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 402 404 544 424
+w2 h 13 s cyrillic tm 13 11 ext 72 13 exex 8 16 24 32 40 48 56 64 72 cw 8 8 8 8 8 8 8 8 8 ink 402 404 544 424
+w2 h 13 s cjk tm 13 11 ext 72 13 exex 8 16 24 36 48 56 64 72 cw 8 8 8 8 8 8 8 8 ink 402 401 544 423
+w2 h 13 s symbol tm 13 11 ext 64 13 exex 8 16 24 32 40 48 56 64 cw 8 8 8 8 8 8 8 8 ink 402 404 528 422
+w2 h 13 s only tm 13 11 ext 35 13 exex 7 15 27 35 cw 8 8 8 8 ink 400 401 469 423

@@ -40,6 +40,8 @@ mod text_tests;
 #[cfg(test)]
 mod raster_tests;
 #[cfg(test)]
+mod mixed_scaled_tests;
+#[cfg(test)]
 mod truetype_scaled_tests;
 #[cfg(test)]
 mod compose_tests;
@@ -317,6 +319,27 @@ impl DeviceFont {
     /// The cell's height and ascent in logical units.
     pub fn cell(&self) -> (i32, i32) {
         (self.logical_y(self.face.height), self.logical_y(self.face.ascent))
+    }
+
+    /// Device advances as logical ones whose sums are the device sums
+    /// scaled back, halves up: each place along the line the device
+    /// place scaled back (a line's width the device width scaled back as
+    /// a whole, as `text_width`).
+    pub fn logical_advances(&self, pixels: &[i32]) -> Vec<i32> {
+        if self.across == 1.0 {
+            return pixels.to_vec();
+        }
+        let (mut place, mut before) = (0i64, 0);
+        pixels
+            .iter()
+            .map(|&p| {
+                place += i64::from(p);
+                let at = half_up(place as f64 / self.across);
+                let step = at - before;
+                before = at;
+                step
+            })
+            .collect()
     }
 
     /// Logical advances (ExtTextOut's lpDx) as device ones: each

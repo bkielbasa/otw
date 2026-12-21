@@ -571,7 +571,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             match cache_font(ctx, memory, a[0] as u32, a[1]) {
                 Ok(font) => {
                     // A raster font's: its bitmap face's cell.
-                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).and_then(|dc| gdi::mixed::layout_on_dc(ctx, dc, &[])).map(|(_, face)| face.height);
+                    let raster = raster_dc(ctx, memory, a[0] as u32, a[1]).and_then(|dc| gdi::mixed::layout_on_dc(ctx, dc, &[])).map(|(_, face)| face.cell().0);
                     write_u32(memory, a[2], raster.unwrap_or(font.text_metrics().height) as u32);
                     u64::from(S_OK)
                 }

@@ -168,8 +168,8 @@ pub(super) fn analyse(ctx: &ApiContext, hdc: u32, text: Vec<u16>, flags: u32, co
     analysis.size = (natural, base.text_metrics().height);
     if raster {
         if let Some((_, face)) = gdi::mixed::layout_on_dc(ctx, hdc, &[]) {
-            analysis.size.1 = face.height;
-            analysis.raster = Some(face.ascent);
+            analysis.size.1 = face.cell().0;
+            analysis.raster = Some(face.cell().1);
         }
     }
     Ok(analysis)
@@ -608,7 +608,8 @@ pub fn raster_mixed(ctx: &ApiContext, hdc: u32, laid: &RasterLine<'_>) -> Option
     use gdi::mixed::Piece;
     let shown: Vec<u32> = laid.codes.iter().copied().filter(|&c| c != 0).collect();
     let units: Vec<u16> = shown.iter().flat_map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}').encode_utf16(&mut [0; 2]).to_vec()).collect();
-    let (chars, face) = gdi::mixed::layout_on_dc_as(ctx, hdc, &units, false)?;
+    let (chars, raster) = gdi::mixed::layout_on_dc_as(ctx, hdc, &units, false)?;
+    let face = raster.face;
     let mut fonts = chars.fonts.clone();
     let first = fonts.len();
     if laid.outline {
