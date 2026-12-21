@@ -126,7 +126,7 @@ pub enum Brush {
     Pattern(Surface),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogFont {
     pub height: i32,
     pub width: i32,

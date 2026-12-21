@@ -37,6 +37,23 @@ impl Bench<'_> {
         sized_list(self.ctx, program, view | LVS_AUTOARRANGE | 0x40 | if across { LVS_ALIGNLEFT } else { 0 }, size.0, size.1)
     }
 
+    /// The list of one of lv1066.c's runs (`run1125`), made in the
+    /// view its first step names, of 30 items; G steps before that one
+    /// change the system's icon metrics before the list is made.
+    fn start(&self, program: &mut Program, run: &str) -> u32 {
+        let mut steps = run.split(' ');
+        let view = loop {
+            let step = steps.next().unwrap();
+            match step.strip_prefix('G') {
+                Some(kind) => self.system(program, kind),
+                None => break step,
+            }
+        };
+        let lv = self.make(program, view_named(&view[1..]), false, (150, 120));
+        self.fill(program, lv);
+        lv
+    }
+
     fn fill(&self, program: &mut Program, lv: u32) {
         for index in 0..30 {
             insert_item(self.ctx, program, lv, Some(&format!("Item {index}")), index, 0, 0);
@@ -67,13 +84,65 @@ impl Bench<'_> {
         (page, [a, b, c, wheel])
     }
 
+    /// One of lv1066.c's G steps: the system's icon metrics set and no
+    /// window told (SystemParametersInfoW; G0 as Windows has them, G1 a
+    /// spacing of 90 x 100, G2 the title font Arial -20, G3 a spacing
+    /// of 10 x 20, G4 90 x 100 by SPI_ICONHORIZONTALSPACING and
+    /// SPI_ICONVERTICALSPACING, G5 no title wrap).
+    fn system(&self, program: &mut Program, kind: &str) {
+        const AT: u32 = 0x7_1000;
+        let spi = |program: &mut Program, action: u32, value: u32, data: u32| {
+            let answer = crate::win32::unicode::dispatch(self.ctx, program, "USER32.dll", "SystemParametersInfoW", &[action, value, data, 0], 0);
+            assert_eq!(answer.map(|o| o.value), Some(1), "SystemParametersInfoW({action:#x})");
+        };
+        if kind == "4" {
+            spi(program, 0x0D, 90, 0);
+            spi(program, 0x18, 100, 0);
+            return;
+        }
+        let (spacing, wrap, face, height) = match kind {
+            "0" => ((75, 75), 1, "Segoe UI", -12),
+            "1" => ((90, 100), 1, "Segoe UI", -12),
+            "2" => ((75, 75), 1, "Arial", -20),
+            "3" => ((10, 20), 1, "Segoe UI", -12),
+            "5" => ((75, 75), 0, "Segoe UI", -12),
+            other => panic!("G{other}"),
+        };
+        let mut metrics = Vec::new();
+        for number in [108, spacing.0, spacing.1, wrap, height, 0, 0, 0, 400, 0, 0] {
+            metrics.extend_from_slice(&(number as i32).to_le_bytes());
+        }
+        for unit in face.encode_utf16().chain(core::iter::repeat(0)).take(32) {
+            metrics.extend_from_slice(&unit.to_le_bytes());
+        }
+        program.write_bytes(AT, &metrics).unwrap();
+        spi(program, 0x2E, 108, AT);
+    }
+
+    /// The system's icon metrics against a line of lv1066.c's
+    /// `system1125`: "SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON
+    /// 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font
+    /// 'Segoe UI' -12".
+    fn system_is(&self, line: &str) {
+        let n = numbers(line);
+        let gui = &self.ctx.shared.borrow().gui;
+        let metrics = user::icon_metrics(gui);
+        let font = user::icon_title_font(gui);
+        assert_eq!((metrics.spacing, user::ICON_SIZE, metrics.spacing, i32::from(metrics.wrap), font.height), ((n[0], n[1]), n[2], (n[5], n[6]), n[7], -n[8]), "{line}");
+        assert!(line.contains(&format!("font '{}' ", String::from_utf8_lossy(&font.face))), "{line}");
+    }
+
     /// One of lv1066.c's `step1125` steps: image lists (L large, S
     /// small, X state, of the size named, 0 for none), views (V by the
     /// style, M by LVM_SETVIEW), fonts (F Segoe UI 9, Fa Arial -20, F0
     /// none), check boxes (C1, C0), the Explorer theme (E, E0), a
     /// spacing set (P 60 x 40, R -1), WM_THEMECHANGED (H),
-    /// WM_SYSCOLORCHANGE (Y) and WM_SETTINGCHANGE (T and its kinds).
+    /// WM_SYSCOLORCHANGE (Y), WM_SETTINGCHANGE (T and its kinds) and
+    /// the system's icon metrics (G, `system`).
     fn step(&self, program: &mut Program, lv: u32, step: &str, (segoe, arial): (u32, u32)) {
+        if let Some(kind) = step.strip_prefix('G') {
+            return self.system(program, kind);
+        }
         let ctx = self.ctx;
         let mut send = |msg: u32, wparam: u32, lparam: u32| {
             listview_proc(ctx, program, lv, msg, wparam, lparam);
@@ -287,53 +356,87 @@ fn view_named(name: &str) -> u32 {
 /// `lv1125v6-windows.txt`; Server 2022 the same), for both versions:
 /// every run of steps (image lists given and taken away, views, fonts,
 /// check boxes, the theme, a spacing set and -1, WM_THEMECHANGED,
-/// WM_SYSCOLORCHANGE and WM_SETTINGCHANGE of eight kinds) but those
-/// that change the system's icon metrics (G), which OTW's are not.
+/// WM_SYSCOLORCHANGE and WM_SETTINGCHANGE of eight kinds), those that
+/// change the system's icon metrics (G) too: the 43 is what the system
+/// says when the list takes it (#1201, `take_icon_gap`), and rounds
+/// lv1201 and lv1201b (runs 50833985995 and 50836355499,
+/// `testdata/lv1201-windows.txt` and `lv1201v6-windows.txt`) have more
+/// of them, the system's metrics after each change
+/// (`Bench::system_is`), lists made after a change, and check boxes
+/// over a state list.
 /// Compared after each step: LVM_GETITEMSPACING's large spacing and, in
-/// the icon views, the line of the bar. Not compared: LVM_SETICONSPACING
-/// of -1 that Windows answers with 43 x 43 (OTW: 65535, #1187).
+/// the icon views, the line of the bar (but where the spacing is 0 x 0,
+/// after the system's of 32 x 32: Windows' line is then 0, OTW's 1). Not
+/// compared: LVM_SETICONSPACING of -1 where Windows answers the images'
+/// spacing and OTW 65535 (#1187), and the steps after it.
 #[test]
 fn wm_settingchange_takes_the_large_spacing_from_the_sizes_the_list_keeps_as_on_windows() {
-    for (oracle, v6) in [(include_str!("../../testdata/lv1125-windows.txt"), false), (include_str!("../../testdata/lv1125v6-windows.txt"), true)] {
+    let mut counts = Vec::new();
+    for (oracle, v6) in [
+        (include_str!("../../testdata/lv1125-windows.txt"), false),
+        (include_str!("../../testdata/lv1125v6-windows.txt"), true),
+        (include_str!("../../testdata/lv1201-windows.txt"), false),
+        (include_str!("../../testdata/lv1201v6-windows.txt"), true),
+    ] {
         let (ctx, mut program, _) = program_list(4, 0);
         let program = &mut program;
         ctx.shared.borrow_mut().uxtheme.themed = v6;
         let bench = Bench { ctx: &ctx, v6 };
         let segoe = font_handle(&ctx, "Segoe UI", -12);
         let arial = font_handle(&ctx, "Arial", -20);
-        let (mut lv, mut skip, mut steps, mut changed, mut name) = (0, false, 0, 0, "");
+        let (mut lv, mut steps, mut changed, mut systems, mut unanswered, mut name) = (0, 0, 0, 0, 0, "");
+        let (mut system, mut made) = (None, false);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
-                skip = run.split(' ').any(|step| step.starts_with('G'));
                 name = run;
-                if !skip {
-                    lv = bench.make(program, view_named(&run.split(' ').next().unwrap()[1..]), false, (150, 120));
-                    bench.fill(program, lv);
-                }
+                lv = bench.start(program, run);
+                made = false;
                 continue;
             }
             let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
-            if skip || step.starts_with("system") {
+            // (The probe prints the system's metrics after a G step
+            // before that step's line; a G step before the list is made
+            // has no line of its own.)
+            if let Some(what) = step.strip_prefix("system ") {
+                if what.starts_with('G') && made {
+                    system = Some(rest);
+                } else if what.starts_with('G') {
+                    assert!(name.starts_with(what), "{name}: {line}");
+                    bench.system_is(rest);
+                    systems += 1;
+                }
                 continue;
             }
+            made = true;
             let was = bench.large(program, lv);
             bench.step(program, lv, step, (segoe, arial));
+            if let (true, Some(system)) = (step.starts_with('G'), system.take()) {
+                bench.system_is(system);
+                systems += 1;
+            }
             let n = numbers(rest);
             steps += 1;
-            if step == "R" && (n[0], n[1]) == (43, 43) {
+            // (#1187: from that -1 on, until the spacing is set again.)
+            if bench.large(program, lv) == (65535, 65535) {
+                unanswered += 1;
                 continue;
             }
-            assert_eq!(bench.large(program, lv), (n[0], n[1]), "version 6 {v6}: {line}");
+            assert_eq!(bench.large(program, lv), (n[0], n[1]), "version 6 {v6}, {name}: {line}");
             changed += usize::from(step.starts_with('T') && was != (n[0], n[1]));
-            if let (true, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON), rest.find(" line ")) {
+            if let (true, Some(at)) = (matches!(view_of(&ctx, lv), LVS_ICON | LVS_SMALLICON) && n[1] != 0, rest.find(" line ")) {
                 let want = numbers(&rest[at..])[0];
                 assert_eq!(want, n[1] / 2, "{line}");
                 let ours = bench.lines(program, lv, false).1;
                 assert_eq!(ours[..3], [want, want * 2, want], "version 6 {v6}, {name}: {line}");
             }
         }
-        assert_eq!((steps, changed), if v6 { (617, 55) } else { (617, 0) }, "version 6 {v6}");
+        // (Each file ends with the system's metrics as it found them.)
+        assert_eq!(user::icon_metrics(&ctx.shared.borrow().gui), user::IconMetrics::default(), "version 6 {v6}");
+        counts.push((steps, changed, systems, unanswered));
     }
+    // (Steps; WM_SETTINGCHANGEs that changed the spacing; the system's
+    // metrics compared; steps not compared for #1187.)
+    assert_eq!(counts, [(787, 28, 0, 9), (787, 84, 0, 6), (382, 16, 84, 5), (382, 23, 84, 5)]);
 }
 
 /// #1125 itself: a version 6 small icon list with no images that has
@@ -367,19 +470,210 @@ fn check_boxes_make_the_large_spacing_higher_at_wm_settingchange_in_version_6() 
     }
 }
 
-/// Whether a run of lv1066.c's steps turns check boxes on over a state
-/// list the program gave: Windows' check boxes take that list's place
-/// (and destroy it), where OTW keeps it in its place (#1201).
-fn boxes_over_a_state_list(run: &str) -> bool {
-    let mut given = false;
-    for step in run.split(' ') {
-        match step.split_at(1) {
-            ("X", size) => given = size != "0",
-            ("C", "1") if given => return true,
-            _ => {}
+
+/// #1201: check boxes are a state image list of the list's own, in the
+/// place of one the program gave. Replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1201 and lv1201b, runs
+/// 50833985995 and 50836355499, kept as `testdata/lv1201-windows.txt`
+/// and `lv1201v6-windows.txt`; Server 2022 the same but for one line
+/// where a list made anew came to the destroyed one's address), every
+/// step of every run, for both
+/// versions: whether the list has LVS_EX_CHECKBOXES, item 0's state
+/// image, what LVM_GETIMAGELIST(LVSIL_STATE) answers (none, the list
+/// the program gave last, or another and its images' size and count:
+/// the check boxes', "13 x 13 of 2" in version 6 and as large as the
+/// list's images in version 5), whether the list the program gave last
+/// still is one (version 6 destroys it as check boxes are turned on;
+/// both destroy the state list they have as check boxes are turned
+/// off), and what LVM_SETIMAGELIST of a state list answers.
+#[test]
+fn check_boxes_are_a_state_list_in_the_place_of_the_programs_as_on_windows() {
+    let mut counts = Vec::new();
+    for (oracle, v6) in [(include_str!("../../testdata/lv1201-windows.txt"), false), (include_str!("../../testdata/lv1201v6-windows.txt"), true)] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let size_of = |list: u32| ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map(|l| (l.width, l.height, l.images.len()));
+        // (The list, the state list the program gave last, and what
+        // Windows' LVM_SETIMAGELIST answered for the step to come.)
+        let (mut lv, mut given, mut answer, mut name) = (0, 0, None, "");
+        // (Steps; those with check boxes' own list; those after which
+        // the list given is no list; LVM_SETIMAGELIST's answers.)
+        let (mut steps, mut own, mut destroyed, mut answers) = (0, 0, 0, 0);
+        for line in oracle.lines() {
+            if let Some(run) = line.strip_prefix("lv1125: ") {
+                name = run;
+                lv = bench.start(program, run);
+                given = 0;
+                continue;
+            }
+            if let Some((_, what)) = line.strip_prefix("  X").and_then(|l| l.split_once(" answers ")) {
+                answer = Some(what);
+                continue;
+            }
+            let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
+            if step.starts_with("system") {
+                continue;
+            }
+            let said = format!("version 6 {v6}, {name}: {line}");
+            match step.strip_prefix('X') {
+                Some(size) => {
+                    let list = bench.images(size.parse().unwrap());
+                    let old = listview_proc(&ctx, program, lv, 0x1003, 2, list);
+                    let ours = if old == 0 { "none" } else if old == given { "the list given before" } else { "another list" };
+                    assert_eq!(Some(ours), answer.take(), "LVM_SETIMAGELIST: {said}");
+                    answers += 1;
+                    if list != 0 {
+                        given = list;
+                    }
+                }
+                None => bench.step(program, lv, step, fonts),
+            }
+            let state = &rest[rest.find(" boxes ").unwrap()..];
+            let n = numbers(state);
+            let boxes = listview_proc(&ctx, program, lv, 0x1037, 0, 0) & 4 != 0;
+            let image = listview_proc(&ctx, program, lv, 0x102C, 0, 0xF000) >> 12;
+            assert_eq!((i32::from(boxes), image as i32), (n[0], n[1]), "{said}");
+            let list = listview_proc(&ctx, program, lv, 0x1002, 2, 0);
+            let rest = state.split_once(" state list ").unwrap().1;
+            // ("none", "given" or "another of 13 x 13 of 2", then for a
+            // run that gave a list " given 16 x 16 of 3" or " given no
+            // list (count 0)".)
+            let (which, alive) = match (rest.strip_prefix("given given "), rest.split_once(" given ")) {
+                (Some(alive), _) => ("given", Some(alive)),
+                (None, Some((which, alive))) => (which, Some(alive)),
+                (None, None) => (rest, None),
+            };
+            match which {
+                "none" => assert_eq!(list, 0, "{said}"),
+                "given" => assert_eq!(list, given, "{said}"),
+                another => {
+                    let n = numbers(another);
+                    assert!(another.starts_with("another of ") && list != 0 && list != given, "{said}");
+                    assert_eq!(size_of(list), Some((n[0], n[1], n[2] as usize)), "{said}");
+                    own += 1;
+                }
+            }
+            if let Some(alive) = alive {
+                let n = numbers(alive);
+                match alive.starts_with("no list") {
+                    true => {
+                        assert_eq!(size_of(given), None, "the list given is destroyed: {said}");
+                        destroyed += 1;
+                    }
+                    false => assert_eq!(size_of(given).map(|size| (size.0, size.1)), Some((n[0], n[1])), "the list given is one still: {said}"),
+                }
+            }
+            steps += 1;
         }
+        counts.push((steps, own, destroyed, answers));
     }
-    false
+    assert_eq!(counts, [(382, 48, 8, 38), (382, 48, 64, 38)]);
+}
+
+/// #1201 in a few lines of Windows' (lv1066.c rounds lv1125 and
+/// lv1201): the large icons' spacing is the images and what the
+/// system's icon spacing is more than its icons when the list takes it,
+/// and a list with no font set takes the system's icon title font.
+#[test]
+fn the_large_spacing_and_the_lists_own_font_follow_the_systems_icon_metrics() {
+    // (The run; version 5's and version 6's large spacing after it.)
+    let runs = [
+        // WM_SETTINGCHANGE takes it in both versions.
+        ("Vsmall G1 T", (58, 68), (58, 68)),
+        ("Vicon L32 G1 T", (90, 100), (90, 100)),
+        ("Vsmall L16 G1 T", (74, 84), (58, 68)),
+        ("Vsmall G1 Tn", (58, 68), (58, 68)),
+        ("Vsmall G1 Tw", (43, 43), (43, 43)),
+        ("Vsmall G1 Th", (43, 43), (43, 43)),
+        ("Vsmall G1 T G0", (58, 68), (58, 68)),
+        ("Vsmall G1 T G0 T", (43, 43), (43, 43)),
+        ("Vsmall G4 T", (58, 68), (58, 68)),
+        // A system's spacing of the icons' size: nothing between them.
+        ("Vsmall G3 T", (0, 0), (0, 0)),
+        ("Vicon L32 G3 T", (32, 32), (32, 32)),
+        // Version 6 takes it whenever it takes the spacing; version 5
+        // keeps what it took at the last WM_SETTINGCHANGE.
+        ("Vicon G1 Vsmall Vicon", (43, 43), (58, 68)),
+        ("Vsmall G1 Mlist", (43, 43), (58, 68)),
+        ("Vicon L32 G1 L16", (59, 59), (74, 84)),
+        ("Vicon G1 L32", (75, 75), (90, 100)),
+        ("Vsmall G1 L32", (75, 75), (43, 43)),
+        ("Vicon G1 T L16 G0 L32", (90, 100), (75, 75)),
+        // A list takes it as it is made.
+        ("G1 Vicon", (58, 68), (58, 68)),
+        ("G1 Vicon G0 L32", (90, 100), (75, 75)),
+        ("G1 Vsmall G0 Vicon", (58, 68), (43, 43)),
+        // Nothing else takes it.
+        ("Vicon G1 X32", (43, 43), (43, 43)),
+        ("Vicon G1 C1", (43, 43), (43, 43)),
+        ("Vicon G1 S16", (43, 43), (43, 43)),
+        ("Vicon L32 G1 L0", (75, 75), (75, 75)),
+        ("Vicon G1 Fa", (43, 43), (43, 43)),
+        ("Vicon G1 E", (43, 43), (43, 43)),
+        ("Vsmall G1 H", (43, 43), (43, 43)),
+        ("Vsmall G1 Y", (43, 43), (43, 43)),
+    ];
+    // (The run; whether the list's font is then the system's Arial
+    // -20: Windows' font is 23 high for it and 15 for Segoe UI 9.)
+    let fonts = [
+        ("Vsmall G2", false),
+        ("Vsmall G2 T", true),
+        ("Vsmall G2 Ti", true),
+        ("Vsmall G2 Tn", true),
+        ("Vsmall G2 Tx", true),
+        ("Vsmall G2 Tw", false),
+        ("Vsmall G2 Th", false),
+        ("Vsmall G2 Tc", false),
+        ("Vsmall G2 H", false),
+        ("Vsmall G2 Y", false),
+        ("Vsmall G2 Vlist Vsmall", false),
+        ("Vsmall G2 S16", false),
+        ("Vsmall G2 C1", false),
+        ("Vsmall G2 F0", true),
+        ("Vsmall G2 F F0", true),
+        ("Vsmall G2 T G0", true),
+        ("Vsmall G2 T G0 T", false),
+        // A list takes it as it is made.
+        ("G2 Vsmall G0", true),
+        ("G2 Vsmall G0 T", false),
+        ("G2 Vsmall G0 F0", false),
+    ];
+    for v6 in [false, true] {
+        let (ctx, mut program, _) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        let bench = Bench { ctx: &ctx, v6 };
+        let segoe = font_handle(&ctx, "Segoe UI", -12);
+        let arial = font_handle(&ctx, "Arial", -20);
+        let run_steps = |program: &mut Program, run: &str| {
+            bench.system(program, "0");
+            let lv = bench.start(program, run);
+            for step in run.split(' ').skip_while(|step| !step.starts_with('V')).skip(1) {
+                bench.step(program, lv, step, (segoe, arial));
+            }
+            lv
+        };
+        for (run, five, six) in runs {
+            let lv = run_steps(program, run);
+            assert_eq!(bench.large(program, lv), if v6 { six } else { five }, "version 6 {v6}: {run}");
+        }
+        for (run, systems) in fonts {
+            let lv = run_steps(program, run);
+            let font = listview_proc(&ctx, program, lv, 0x0031, 0, 0);
+            let face = match ctx.shared.borrow().gdi.objects.get(&font) {
+                Some(crate::win32::gdi::GdiObject::Font(font)) => (String::from_utf8_lossy(&font.face).into_owned(), font.height),
+                other => panic!("{run}: WM_GETFONT answers {other:?}"),
+            };
+            assert_eq!(face, if systems { ("Arial".to_string(), -20) } else { ("Segoe UI".to_string(), -12) }, "version 6 {v6}: {run}");
+        }
+        // A font the program set stays ("Vsmall F G2 T": 15 high).
+        let lv = run_steps(program, "Vsmall F G2 T");
+        assert_eq!(listview_proc(&ctx, program, lv, 0x0031, 0, 0), segoe, "version 6 {v6}");
+        bench.system(program, "0");
+    }
 }
 
 /// #1124: the small images' room stays when their list is taken away
@@ -398,9 +692,10 @@ fn boxes_over_a_state_list(run: &str) -> bool {
 /// lv1125, lv1125b, lv1124 and lv1205, runs 50810622124, 50814177245
 /// and 50827234073, kept as `testdata/lv1125*-windows.txt`,
 /// `lv1124*-windows.txt` and `lv1205*-windows.txt`; Server 2022 the
-/// same): every run of steps but those that change the system's icon
-/// metrics (G) and those that turn check boxes on over a state list
-/// (`boxes_over_a_state_list`, #1201). Compared after each step, in
+/// same), and #1201's round lv1201 (run 50833985995,
+/// `lv1201*-windows.txt`: check boxes over a state list the program
+/// gave, and the system's icon metrics changed): every run of steps.
+/// Compared after each step, in
 /// every view: LVM_GETITEMSPACING(TRUE)'s width, until the run sets a
 /// font other than Segoe UI 9 (the widths count the font's characters
 /// and labels, which are not Windows' in OTW's stand-ins for the other
@@ -422,6 +717,8 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
         (include_str!("../../testdata/lv1124v6-windows.txt"), true, true),
         (include_str!("../../testdata/lv1205-windows.txt"), false, true),
         (include_str!("../../testdata/lv1205v6-windows.txt"), true, true),
+        (include_str!("../../testdata/lv1201-windows.txt"), false, true),
+        (include_str!("../../testdata/lv1201v6-windows.txt"), true, true),
     ] {
         let (ctx, mut program, _) = program_list(4, 0);
         let program = &mut program;
@@ -430,34 +727,34 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
         let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
         let others = [("t", "Tahoma", -11), ("c", "Courier New", -16), ("s", "Segoe UI", -20), ("r", "Times New Roman", -24), ("b", "Segoe UI Bold", -12), ("m", "MS Sans Serif", -11), ("v", "Verdana", -13), ("g", "Georgia", -15), ("n", "Consolas", -13)]
             .map(|(letter, face, height)| (letter, font_handle(&ctx, face, height)));
-        let (mut lv, mut skip, mut name) = (0, false, "");
+        let (mut lv, mut name) = (0, "");
         // Whether the run has set another font, and has had state
         // images; how much narrower OTW's widest label is.
         let (mut fonted, mut stated, mut narrower) = (false, false, 0);
         let (mut steps, mut widths, mut labelled, mut heights, mut icons, mut columns) = (0, 0, 0, 0, 0, 0);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
-                skip = run.split(' ').any(|step| step.starts_with('G')) || boxes_over_a_state_list(run);
                 name = run;
-                if !skip {
-                    lv = bench.make(program, view_named(&run.split(' ').next().unwrap()[1..]), false, (150, 120));
-                    bench.fill(program, lv);
-                    (fonted, stated) = (false, false);
-                    let font = ListFont::of(&ctx, lv);
-                    let widest = (0..30).map(|index| font.width(&format!("Item {index}").encode_utf16().collect::<Vec<_>>())).max().unwrap();
-                    narrower = 39 - widest;
-                }
+                lv = bench.start(program, run);
+                // (A list made while the system's icon title font is
+                // Arial -20 has that font.)
+                (fonted, stated) = (run.starts_with("G2"), false);
+                let font = ListFont::of(&ctx, lv);
+                let widest = (0..30).map(|index| font.width(&format!("Item {index}").encode_utf16().collect::<Vec<_>>())).max().unwrap();
+                narrower = 39 - widest;
                 continue;
             }
             let Some((step, rest)) = line.strip_prefix("  ").and_then(|l| l.split_once(": ")) else { continue };
-            if skip || step.starts_with("system") {
+            if step.starts_with("system") {
                 continue;
             }
             match others.iter().find(|(letter, _)| step.strip_prefix('F') == Some(letter)) {
                 Some(&(_, font)) => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, font, 1)),
                 None => bench.step(program, lv, step, fonts),
             }
-            fonted |= step.starts_with('F') && !matches!(step, "F" | "F0");
+            // (G2 makes the system's icon title font Arial -20, which
+            // a list with no font set takes later.)
+            fonted |= (step.starts_with('F') && !matches!(step, "F" | "F0")) || step == "G2";
             stated |= step.starts_with(['X', 'C']);
             let view = view_of(&ctx, lv);
             let n = numbers(rest);
@@ -501,7 +798,10 @@ fn the_small_images_room_stays_when_their_list_is_taken_away_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; widths the same and a label's pixel under; heights, icon
     // rectangles and a list view's columns compared.)
-    assert_eq!(counts, [(608, 570, 27, 599, 0, 0), (608, 575, 22, 599, 0, 0), (255, 229, 23, 252, 127, 0), (255, 243, 9, 252, 128, 0), (724, 554, 57, 641, 478, 97), (724, 547, 64, 641, 480, 98)]);
+    assert_eq!(
+        counts,
+        [(787, 717, 30, 761, 0, 0), (787, 725, 22, 761, 0, 0), (255, 229, 23, 252, 127, 0), (255, 243, 9, 252, 128, 0), (743, 573, 57, 660, 482, 99), (743, 564, 66, 660, 484, 100), (382, 297, 17, 366, 149, 16), (382, 303, 11, 366, 149, 19)]
+    );
 }
 
 /// #1205 in a few lines of Windows' (lv1066.c rounds lv1125b and

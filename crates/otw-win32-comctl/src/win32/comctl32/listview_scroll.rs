@@ -394,8 +394,7 @@ pub(super) fn label_box(ctx: &ApiContext, hwnd: u32, font: &ListFont, text: &[u1
     if list_style(ctx, hwnd) & LVS_NOLABELWRAP != 0 {
         return LabelBox { width: single + 4, folded: 0, lines: 0 };
     }
-    let (spaced_by, spacing) = with_list(ctx, hwnd, |list| (list.spaced_by, list.icon_spacing));
-    let room = icon_cell_size(LVS_ICON, spaced_by, 0, 0, spacing, None).0 - 4;
+    let room = large_cell_of(ctx, hwnd).0 - 4;
     if single <= room {
         return LabelBox { width: single + 4, folded: 1, lines: 1 };
     }
@@ -460,8 +459,7 @@ pub(super) fn piece_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32
 /// not the large images': 21 there with images of 16 (#1084).
 pub(super) fn icon_line(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
     note_view(ctx, hwnd);
-    let (spaced_by, spacing) = with_list(ctx, hwnd, |list| (list.spaced_by, list.icon_spacing));
-    let cell = icon_cell_size(LVS_ICON, spaced_by, 0, 0, spacing, None);
+    let cell = large_cell_of(ctx, hwnd);
     ((cell.0 / 2).max(1), (cell.1 / 2).max(1))
 }
 

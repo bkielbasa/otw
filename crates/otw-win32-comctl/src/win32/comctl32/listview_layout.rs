@@ -651,12 +651,15 @@ pub(super) fn icon_spacing_answer(ctx: &ApiContext, hwnd: u32, view: u32, cell: 
 /// view set it without the state images ("Vicon X32 L16" 59 x 59).
 /// Version 5's changes at none of these but the large images.
 ///
-/// Not done: the 43 is SM_CXICONSPACING less SM_CXICON as the system
-/// has them at that moment (58 x 68 after SPI_SETICONMETRICS of 90 x
-/// 100, in both versions; the runs with G); OTW's are fixed.
+/// The 43 is SM_CXICONSPACING less SM_CXICON as the system has them at
+/// that moment (`take_icon_gap`, #1201): version 6 asks the system each
+/// time it takes the spacing, version 5 only at WM_SETTINGCHANGE.
 pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool, state: bool) {
     let v6 = ctx.shared.borrow().uxtheme.themed;
     let view = view_of(ctx, hwnd);
+    if v6 {
+        take_icon_gap(ctx, hwnd);
+    }
     if !v6 {
         let images = with_list(ctx, hwnd, |list| list.images[0]);
         let size = list_image(ctx, images, -1).0;
@@ -677,6 +680,56 @@ pub(super) fn measure_icon_spacing(ctx: &ApiContext, hwnd: u32, entering: bool, 
     });
 }
 
+/// Take what a large icon's cell is wider and higher than its images
+/// from the system as it is now (#1201): SM_CXICONSPACING less
+/// SM_CXICON, SM_CYICONSPACING less SM_CYICON. Windows Server 2025 and
+/// 2022 (`scripts/windows-oracle/lv1066.c` rounds lv1125, lv1201 and
+/// lv1201b, runs 50810622124, 50833985995 and 50836355499, the runs
+/// with G, which sets the system's icon metrics and tells no window;
+/// `testdata/lv1201*-windows.txt`): after SPI_SETICONMETRICS
+/// of 90 x 100 a list answers 58 x 68 with no images and 90 x 100 with
+/// images of 32, and after 10 x 20, which the system keeps as 32 x 32,
+/// 0 x 0 and 32 x 32.
+///
+/// A list takes it as it is made ("G1 Vicon" 58 x 68, the G before the
+/// list), and both versions at WM_SETTINGCHANGE
+/// of the fonts and metrics (`settings_measure_spacing`: "Vsmall G1 T"
+/// 58 x 68, and the same after Ti, Tn and Tx; not after Tw, Th, Ts or
+/// Tc, WM_THEMECHANGED or WM_SYSCOLORCHANGE). Version 6 takes it each
+/// time it takes the spacing (`measure_icon_spacing`): at a change of
+/// view ("Vicon G1 Vsmall" 58 x 68, "Vsmall G1 Mlist"), large images
+/// given in the large icon view ("Vicon L32 G1 L16" 74 x 84) and
+/// LVM_SETICONSPACING's -1 after a set spacing ("Vsmall G1 P R" 58 x
+/// 68). Version 5 keeps what it took at the last WM_SETTINGCHANGE over
+/// all of those ("Vicon G1 Vsmall Vicon" stays 43 x 43, "Vicon L32 G1
+/// L16" 59 x 59, and "Vicon G1 T L16 G0 L32" ends 90 x 100 where
+/// version 6's ends 75 x 75; "G1 Vicon G0 L32" 90 x 100 and 75 x 75).
+/// Small and state images, check boxes, fonts and themes take nothing
+/// in either.
+///
+/// Not followed: a list of large icons with no images while the
+/// system's spacing is the icons' size has cells of 0 x 0, and Windows'
+/// program ends there with an exception (lv1066.c, `runs1201b`); OTW
+/// lays such a list out in cells of a pixel.
+pub(super) fn take_icon_gap(ctx: &ApiContext, hwnd: u32) {
+    let spacing = user::icon_metrics(&ctx.shared.borrow().gui).spacing;
+    with_list(ctx, hwnd, |list| list.icon_gap = Some((spacing.0 - user::ICON_SIZE, spacing.1 - user::ICON_SIZE)));
+}
+
+/// A large icon's cell: LVM_SETICONSPACING's spacing each way, else the
+/// images the spacing was last taken from (`image`) and what the system
+/// said then (`gap`).
+pub(super) fn large_cell(image: Option<(i32, i32)>, gap: Option<(i32, i32)>, spacing: (Option<i32>, Option<i32>)) -> (i32, i32) {
+    let (iw, ih) = image.unwrap_or((0, 0));
+    let gap = gap.unwrap_or((ICON_SPACING, ICON_SPACING));
+    (set_spacing(spacing.0).unwrap_or(iw + gap.0), set_spacing(spacing.1).unwrap_or(ih + gap.1))
+}
+
+/// The list's large icons' cell as it keeps it (`large_cell`).
+pub(super) fn large_cell_of(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
+    with_list(ctx, hwnd, |list| large_cell(list.spaced_by, list.icon_gap, list.icon_spacing))
+}
+
 /// The side of version 6's check boxes' state images (Windows: a large
 /// spacing 43 x 56 once LVS_EX_CHECKBOXES was turned on, lv1125).
 const CHECK_BOX_ROOM: i32 = 13;
@@ -684,10 +737,11 @@ const CHECK_BOX_ROOM: i32 = 13;
 /// Keep image list `which`'s (LVSIL_NORMAL, LVSIL_SMALL, LVSIL_STATE)
 /// size for version 6's large spacing (`measure_icon_spacing`), when it
 /// is given; with none, 0 at a change of view (`anew`) and else what it
-/// was. While LVS_EX_CHECKBOXES is on the state images' size stays over
-/// a change of view: Windows' list then has a state list, the check
-/// boxes' or one given since ("Vsmall C1 X16 T" 43 x 59), where OTW
-/// draws its check boxes without one.
+/// was. While LVS_EX_CHECKBOXES is on the list has a state list, the
+/// check boxes' (`note_check_boxes`) or one given since ("Vsmall C1 X16
+/// T" 43 x 59), unless the program took it away ("Vsmall C1 X0 Vlist
+/// Vsmall" ends 96 x 19 in version 6, and version 5's rows go back to
+/// 16 at the X0; lv1201).
 ///
 /// The rows are as high as these (`row_images`, #1205), so: a state
 /// list given after a higher one leaves version 6's height ("Vsmall
@@ -699,10 +753,10 @@ const CHECK_BOX_ROOM: i32 = 13;
 /// looks at its state list as it is every time ("Vsmall X32 X16" 96 x
 /// 17, "Vsmall X32 X0" 96 x 16): its `anew` is always.
 pub(super) fn note_images(ctx: &ApiContext, hwnd: u32, which: usize, anew: bool) {
-    let (images, boxes) = with_list(ctx, hwnd, |list| (list.images[which], list.ex_style & LVS_EX_CHECKBOXES != 0));
+    let images = with_list(ctx, hwnd, |list| list.images[which]);
     let size = list_image(ctx, images, -1).0;
     let v6 = ctx.shared.borrow().uxtheme.themed;
-    if size.is_some() || (anew && !(which == 2 && boxes)) {
+    if size.is_some() || anew {
         with_list(ctx, hwnd, |list| {
             let was = list.image_rooms[which];
             list.image_rooms[which] = size.unwrap_or((0, 0));
@@ -734,31 +788,74 @@ pub(super) fn state_as_it_is(ctx: &ApiContext, hwnd: u32) {
 /// away no longer makes them high, though it keeps its room across
 /// ("Vsmall S32 S0 C1" 128 x 19 with the icon rectangle 48 wide, and 19
 /// still after WM_SETFONT).
+///
+/// The check boxes are a state image list of the list's own, of two
+/// images, in the place of any the program gave (#1201; Windows Server
+/// 2025 and 2022, lv1066.c round lv1201, run 50833985995: after "X16
+/// C1" LVM_GETIMAGELIST(LVSIL_STATE) answers another list than the
+/// program's, "13 x 13 of 2" in version 6 and "16 x 16 of 2" in version
+/// 5, 32 x 32 with large images of 32). Version 6 destroys the
+/// program's list as it does ("given no list"), LVS_SHAREIMAGELISTS or
+/// not; version 5 leaves it a list ("given 16 x 16 of 3"). So a change
+/// of view after the check boxes are turned off finds no state list
+/// ("Vsmall X32 C1 C0 Vlist" 43 x 43 and 51 x 16 in version 6).
 pub(super) fn note_check_boxes(ctx: &ApiContext, hwnd: u32) {
-    if ctx.shared.borrow().uxtheme.themed {
+    let v6 = ctx.shared.borrow().uxtheme.themed;
+    if v6 {
         with_list(ctx, hwnd, |list| {
             list.image_rooms[2] = (CHECK_BOX_ROOM, CHECK_BOX_ROOM);
             if list.images[1] == 0 {
                 list.image_rooms[1].1 = 0;
             }
         });
-        return;
+    } else {
+        let large = with_list(ctx, hwnd, |list| list.images[0]);
+        let large = list_image(ctx, large, -1).0;
+        with_list(ctx, hwnd, |list| {
+            let small = Some(list.image_rooms[1]).filter(|&size| size != (0, 0));
+            list.image_rooms[2] = small.or(large).unwrap_or((16, 16));
+        });
     }
-    let large = with_list(ctx, hwnd, |list| list.images[0]);
-    let large = list_image(ctx, large, -1).0;
-    with_list(ctx, hwnd, |list| {
-        let small = Some(list.image_rooms[1]).filter(|&size| size != (0, 0));
-        list.image_rooms[2] = small.or(large).unwrap_or((16, 16));
-    });
+    let (given, size) = with_list(ctx, hwnd, |list| (list.images[2], list.image_rooms[2]));
+    if v6 && given != 0 {
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().remove(&given);
+    }
+    let mut boxes = crate::win32::commctrl::ImageList::new(size.0, size.1, 0, 2, 1);
+    boxes.images = vec![boxes.blank(); 2];
+    let boxes = crate::win32::commctrl::add_image_list(ctx, boxes);
+    with_list(ctx, hwnd, |list| (list.images[2], list.box_images) = (boxes, boxes));
 }
 
 /// LVS_EX_CHECKBOXES was turned off: version 5's rows are no longer as
 /// high as the check boxes ("Vsmall C1 C0" 96 x 16, "Vicon L32 C1 C0"
 /// 96 x 16); version 6 keeps what it measured ("Vicon L32 C1 C0" 96 x
 /// 33).
+///
+/// The list destroys the state list it has then, the check boxes' or
+/// one the program gave over them, and has none (#1201, lv1201: after
+/// "C1 C0" and after "C1 X16 C0" LVM_GETIMAGELIST(LVSIL_STATE) answers
+/// none, and the list given is "no list", in both versions; the items
+/// keep their state image, 1). A state list given to a list that never
+/// had check boxes stays ("X16 C0").
 pub(super) fn note_no_check_boxes(ctx: &ApiContext, hwnd: u32) {
     if !ctx.shared.borrow().uxtheme.themed {
         with_list(ctx, hwnd, |list| list.image_rooms[2] = (0, 0));
+    }
+    let state = with_list(ctx, hwnd, |list| {
+        list.box_images = 0;
+        core::mem::take(&mut list.images[2])
+    });
+    if state != 0 {
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().remove(&state);
+    }
+}
+
+/// The list is destroyed: the check boxes' state list goes with it, if
+/// the list still has it.
+pub(super) fn drop_check_boxes(ctx: &ApiContext, hwnd: u32) {
+    let boxes = with_list(ctx, hwnd, |list| Some(list.box_images).filter(|&boxes| boxes != 0 && boxes == list.images[2]));
+    if let Some(boxes) = boxes {
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().remove(&boxes);
     }
 }
 
@@ -837,8 +934,8 @@ pub(super) fn settings_measure_spacing(wparam: u32, lparam: u32) -> bool {
 }
 
 /// The cell size of an icon view: a large icon's spacing
-/// (LVM_SETICONSPACING's, else the images it was last taken from,
-/// `measure_icon_spacing`, and `ICON_SPACING`); a list view's column (LVM_SETCOLUMNWIDTH's or the
+/// (`large_cell`, with `ICON_SPACING` for what the system says: a
+/// list's own is `large_cell_of`); a list view's column (LVM_SETCOLUMNWIDTH's or the
 /// measured `column`, else its image, the widest label and 12,
 /// `LIST_COLUMN` and the image at least); a small icon's the same
 /// column, else `LIST_COLUMN` and the image (#976: Windows' small icons
@@ -848,7 +945,7 @@ pub(super) fn settings_measure_spacing(wparam: u32, lparam: u32) -> bool {
 pub(super) fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32, spacing: (Option<i32>, Option<i32>), column: Option<i32>) -> (i32, i32) {
     let (iw, ih) = image.unwrap_or((0, 0));
     if view == LVS_ICON {
-        return (set_spacing(spacing.0).unwrap_or(iw + ICON_SPACING), set_spacing(spacing.1).unwrap_or(ih + ICON_SPACING));
+        return large_cell(image, None, spacing);
     }
     let height = if image.is_some() { row.max(ih + 1) } else { row };
     if view == LVS_LIST {
@@ -1042,9 +1139,10 @@ pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32)
     }
 }
 
-/// Make the list's own font, the icon title font (Segoe UI 9), and set
-/// it as the window's: what a list with no font set measures and draws
-/// in, and what WM_GETFONT answers.
+/// Make the list's own font, the icon title font as the system has it
+/// now (Segoe UI 9 until a program sets another, `user::IconMetrics`),
+/// and set it as the window's: what a list with no font set measures
+/// and draws in, and what WM_GETFONT answers.
 ///
 /// Windows (#1123; `scripts/windows-oracle/lv1066.c` round lv1087,
 /// `testdata/lv1087v6-windows.txt`): a list as made answers WM_GETFONT
@@ -1054,9 +1152,15 @@ pub(super) fn small_answer(ctx: &ApiContext, hwnd: u32, view: u32) -> (i32, i32)
 /// WM_GETFONT's handle fails and the list measures in the system font
 /// (string 115, rows of 20): the list deleted its own font as it took
 /// another (`drop_own_font`).
+///
+/// The system's font is taken when the list is made, at WM_SETFONT of 0
+/// and at WM_SETTINGCHANGE (`own_font_follows`), not at a change of
+/// view (#1201; lv1066.c rounds lv1125, lv1201 and lv1201b, where G2
+/// makes the system's icon title font Arial -20 and tells no window:
+/// "G2 Vsmall", "Vsmall G2 F0" and "Vsmall G2 F F0" then measure a font
+/// 23 high, "Vsmall G2 Vlist Vsmall" stays 15).
 pub(super) fn own_font(ctx: &ApiContext, hwnd: u32) -> u32 {
-    let (face, height) = user::MESSAGE_FONT;
-    let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+    let lf = user::icon_title_font(&ctx.shared.borrow().gui);
     let font = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf));
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
         window.font = font;
@@ -1071,6 +1175,21 @@ pub(super) fn drop_own_font(ctx: &ApiContext, hwnd: u32) {
     let font = with_list(ctx, hwnd, |list| core::mem::take(&mut list.own_font));
     if font != 0 {
         ctx.shared.borrow_mut().gdi.objects.remove(&font);
+    }
+}
+
+/// Whether the list's own font is no longer the system's icon title
+/// font: WM_SETTINGCHANGE of the fonts and metrics
+/// (`settings_measure_spacing`) then makes it again, in both versions
+/// (#1201: "Vsmall G2 T" a font 23 high, and after Ti, Tn and Tx; 15
+/// still after Tw, Th, Tc, WM_THEMECHANGED and WM_SYSCOLORCHANGE, and
+/// a list with a font set keeps it, "Vsmall F G2 T").
+pub(super) fn own_font_follows(ctx: &ApiContext, hwnd: u32) -> bool {
+    let own = with_list(ctx, hwnd, |list| list.own_font);
+    let shared = ctx.shared.borrow();
+    match shared.gdi.objects.get(&own) {
+        Some(crate::win32::gdi::GdiObject::Font(font)) => *font != user::icon_title_font(&shared.gui),
+        _ => false,
     }
 }
 
@@ -1092,9 +1211,9 @@ impl IconLayout {
     /// (bounds 96 0 192 16 for the second of 30). Large and small icons
     /// are each at a place of their own (`place_icons`).
     pub(super) fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
-        let (lists, scrolled, scrolled_across, spacing, column, places, spaced_by) = with_list(ctx, hwnd, |list| {
+        let (lists, scrolled, scrolled_across, spacing, column, places) = with_list(ctx, hwnd, |list| {
             let places = if matches!(view, LVS_ICON | LVS_SMALLICON) { list.items.kept.iter().map(|item| item.place).collect() } else { Vec::new() };
-            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places, list.spaced_by)
+            (list.images, list.scrolled, list.scrolled_across, list.icon_spacing, list.list_column.or(list.measured_column), places)
         });
         let list = lists[if view == LVS_ICON { 0 } else { 1 }];
         // (Version 6's small icons are the images and `LIST_COLUMN`
@@ -1120,7 +1239,7 @@ impl IconLayout {
         // (Large icons are as far apart as the images their spacing was
         // last taken from say, #1084.)
         let widest = widths.iter().copied().max().unwrap_or(0);
-        let mut cell = icon_cell_size(view, if view == LVS_ICON { spaced_by } else { image }, widest, row, spacing, column);
+        let mut cell = if view == LVS_ICON { large_cell_of(ctx, hwnd) } else { icon_cell_size(view, image, widest, row, spacing, column) };
         if view != LVS_ICON && column.is_none() {
             let (base, state) = with_list(ctx, hwnd, |list| (list.column_base, list.state_counted));
             cell.0 += counted_room(view, widest, base, state);

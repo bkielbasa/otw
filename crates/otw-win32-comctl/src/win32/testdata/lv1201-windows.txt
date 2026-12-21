@@ -1,0 +1,683 @@
+lv1066: comctl32 version 5
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vsmall X16
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+lv1125: Vsmall X16 C1
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vsmall X16 C1 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 16 x 16 of 3
+lv1125: Vsmall X32 C1 C0 Vlist
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall X32 C1 C0 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall X32 C1 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall X16 C1 C0 X16 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 16 x 16 of 3
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17 icon 16 0 16 17 label 16 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list given given 16 x 16 of 3
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list given given 16 x 16 of 3
+lv1125: Vsmall C1 X16
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X16 answers another list
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 16 x 16 of 3
+lv1125: Vsmall C1 X16 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X16 answers another list
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+lv1125: Vsmall C1 X16 C0 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X16 answers another list
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list none given no list (count 0)
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+lv1125: Vsmall C1 X16 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X16 answers another list
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 16 x 16 of 3
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17 icon 16 0 16 17 label 16 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 1 state image 1 state list given given 16 x 16 of 3
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 16 x 16 of 3
+lv1125: Vsmall C1 X32 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X32 answers another list
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -32 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 32 x 32 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+lv1125: Vsmall C1 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none
+lv1125: Vsmall C1 C0 C1
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+lv1125: Vsmall X16 C1 X32 C0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  X32 answers another list
+  X32: small large 43 x 43 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -32 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list given given 32 x 32 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given no list (count 0)
+lv1125: Vsmall X16 C1 X0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  X0 answers another list
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list none given 16 x 16 of 3
+lv1125: Vsmall C1 X0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X0 answers another list
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list none
+lv1125: Vsmall C1 X0 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X0 answers another list
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list none
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 1 state image 1 state list none
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list none
+lv1125: Vsmall C1 X0 C0 C1
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  X0 answers another list
+  X0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list none
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+lv1125: Vsmall X16 C1 C1
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vsmall X16 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+lv1125: Vsmall X16 C0 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  Vlist: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17 icon 16 0 16 17 label 16 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list given given 16 x 16 of 3
+  Vsmall: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+lv1125: Vsmall X16 C1 C0 C1 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 16 x 16 of 3
+lv1125: Vsmall X16 C1 E
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  E: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vsmall X16 C1 H
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  H: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vsmall X16 C1 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  T: small large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 icon 16 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..511 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vsmall X16 C1 F
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  F: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 16 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..482 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+lv1125: Vicon X32 C1 C0 Vsmall
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..241 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vicon X32 C1 Vsmall
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 67 x 17 font 15 at 16,0 83,0 16,17 83,17 16,34 bounds 0 0 53 17 icon 16 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..256 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+lv1125: Vreport X16 C1 C0
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35 icon 2 19 2 35 label 2 19 0 35 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: report large 43 x 43 small 96 x 17 font 15 at 18,19 18,36 18,53 18,70 18,87 bounds 0 19 0 36 icon 18 19 18 36 label 18 19 0 36 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: report large 43 x 43 small 96 x 17 font 15 at 18,21 18,38 18,55 18,72 18,89 bounds 0 21 0 38 icon 18 21 18 38 label 18 21 0 38 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 16 x 16 of 2 given 16 x 16 of 3
+  C0: report large 43 x 43 small 96 x 16 font 15 at 2,21 2,37 2,53 2,69 2,85 bounds 0 21 0 37 icon 2 21 2 37 label 2 21 0 37 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list none given 16 x 16 of 3
+lv1125: Vreport X32 C1 C0 Vsmall
+  Vreport: report large 43 x 43 small 96 x 16 font 15 at 2,19 2,35 2,51 2,67 2,83 bounds 0 19 0 35 icon 2 19 2 35 label 2 19 0 35 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: report large 43 x 43 small 96 x 33 font 15 at 34,19 34,52 34,85 34,118 34,151 bounds 0 19 0 52 icon 34 19 34 52 label 34 19 0 52 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: report large 43 x 43 small 96 x 17 font 15 at 18,21 18,38 18,55 18,72 18,89 bounds 0 21 0 38 icon 18 21 18 38 label 18 21 0 38 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: report large 43 x 43 small 96 x 16 font 15 at 2,21 2,37 2,53 2,69 2,85 bounds 0 21 0 37 icon 2 21 2 37 label 2 21 0 37 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..241 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vlist X32 C1 C0
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: list large 43 x 43 small 96 x 33 font 15 at 32,0 32,33 32,66 32,99 32,132 bounds 0 0 96 33 icon 32 0 32 33 label 32 0 96 33 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17 icon 16 0 16 17 label 16 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vlist X32 C1 C0 Vsmall
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: list large 43 x 43 small 96 x 33 font 15 at 32,0 32,33 32,66 32,99 32,132 bounds 0 0 96 33 icon 32 0 32 33 label 32 0 96 33 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: list large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 96 17 icon 16 0 16 17 label 16 0 96 17 ave 6 zero 6 letters 7 max 31 column 96 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..241 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall S16 X32 C1 C0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 icon 0 0 16 33 label 16 0 53 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall S16 X32 C1 C0 Vlist Vsmall
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: small large 43 x 43 small 112 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 33 icon 0 0 16 33 label 16 0 53 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  C1: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2 given 32 x 32 of 3
+  C0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vlist: list large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 112 17 icon 0 0 16 17 label 16 0 112 17 ave 6 zero 6 letters 7 max 31 column 112 boxes 0 state image 1 state list none given 32 x 32 of 3
+  Vsmall: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 1 state list none given 32 x 32 of 3
+lv1125: Vsmall L32 X16 C1 C0 Vicon
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 0 state list none
+  X16 answers none
+  X16: small large 75 x 75 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 0 state list given given 16 x 16 of 3
+  C1: small large 75 x 75 small 96 x 33 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -32 0 37 33 icon 0 0 0 33 label 0 0 37 33 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 1 state image 1 state list another of 32 x 32 of 2 given 16 x 16 of 3
+  C0: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 1 state list none given 16 x 16 of 3
+  Vicon: icon large 75 x 75 small 51 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 1 state list none given 16 x 16 of 3
+lv1125: Vsmall G2 Tn G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Tn: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Tx G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Tx: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Tw G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Tw: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Th G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Th: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Tc G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Tc: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 H G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  H: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Y G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Y: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall F G2 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 Vlist Vsmall G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Vlist: list large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 96 16 icon 0 0 0 16 label 0 0 96 16 ave 6 zero 6 letters 7 max 31 column 96 boxes 0 state image 0 state list none
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 F0 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  F0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..489 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..489 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 F F0 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  F: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  F0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..489 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 24 font 23 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..489 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 S16 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  S16: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 112 x 17 font 15 at 0,0 0,17 0,34 0,51 0,68 bounds 0 0 53 17 icon 0 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..511 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G2 C1 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  G2: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  C1: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 17 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds -16 0 37 17 icon 0 0 0 17 label 0 0 37 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  T: small large 43 x 43 small 96 x 17 font 15 at 16,0 16,17 16,34 16,51 16,68 bounds 0 0 53 17 icon 16 0 16 17 label 16 0 53 17 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..511 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+lv1125: Vsmall G3 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G3: SM_CXICONSPACING 32 SM_CYICONSPACING 32 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 32 x 32 wrap 1 font 'Segoe UI' -12
+  system title font after G3: 'Segoe UI' -12
+  G3: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 0 x 0 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 0 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 0 x 0 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 0 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon L32 G3 T G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  system G3: SM_CXICONSPACING 32 SM_CYICONSPACING 32 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 32 x 32 wrap 1 font 'Segoe UI' -12
+  system title font after G3: 'Segoe UI' -12
+  G3: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  T: icon large 32 x 32 small 96 x 16 font 15 at 0,2 32,2 64,2 96,2 0,34 bounds 0 0 32 70 icon 0 0 32 36 label 2 38 30 70 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..295 line 16 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 32 x 32 small 96 x 16 font 15 at 0,2 32,2 64,2 96,2 0,34 bounds 0 0 32 70 icon 0 0 32 36 label 2 38 30 70 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..295 line 16 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,227 21,452 21,677 21,77 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: Vsmall G4 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system by the spacings' actions: answers 1 1, then 90 x 100
+  system G4: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G4: 'Segoe UI' -12
+  G4: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon G4 Th G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system by the spacings' actions: answers 1 1, then 90 x 100
+  system G4: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G4: 'Segoe UI' -12
+  G4: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  Th: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G5 T G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G5: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 0 font 'Segoe UI' -12
+  system title font after G5: 'Segoe UI' -12
+  G5: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon G1 L32 G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: Vsmall G1 L32 G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  L32: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 0 state list none
+  T: small large 75 x 75 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 37 boxes 0 state image 0 state list none
+lv1125: Vicon G1 P R G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 icon 22 0 38 4 label 12 6 49 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..584 line 20 boxes 0 state image 0 state list none
+  R: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon G1 T L16 G0 L32 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  L16: icon large 74 x 84 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 19 0 56 39 icon 21 0 53 20 label 19 22 56 39 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 42 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 74 x 84 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 19 0 56 39 icon 21 0 53 20 label 19 22 56 39 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 42 boxes 0 state image 0 state list none
+  L32: icon large 90 x 100 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 50 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,77 21,302 21,152 21,227 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: Vsmall G1 T Vicon G0 Vsmall T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  Vicon: icon large 58 x 68 small 51 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 58 x 68 small 51 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  Vsmall: small large 58 x 68 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 51 x 16 font 15 at 0,0 51,0 0,16 51,16 0,32 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..241 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G1 Vicon G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Vicon: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G1 Mlist G0 T
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  Mlist: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon G1 X32 G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  X32 answers none
+  X32: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+  T: icon large 43 x 43 small 96 x 33 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list given given 32 x 32 of 3
+lv1125: Vicon G1 C1 G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  C1: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds -13 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+  T: icon large 43 x 43 small 96 x 17 font 15 at 37,2 80,2 123,2 37,45 80,45 bounds 3 0 56 23 icon 29 0 45 4 label 19 6 56 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 1 state image 1 state list another of 16 x 16 of 2
+lv1125: Vicon G1 S16 G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  S16: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 112 x 17 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon L32 G1 L0 G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  L0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: Vicon G1 Fa G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  Fa: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 icon 13 0 29 4 label 0 6 43 54 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..442 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 icon 13 0 29 4 label 0 6 43 54 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..442 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 96 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 icon 13 0 29 4 label 0 6 43 54 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..442 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon G1 E G0 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  E: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vsmall G1 T G0
+  Vsmall: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: small large 43 x 43 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+  T: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+lv1125: Vicon L32 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: Vicon G1 T G0
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  G1: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  T: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 29,138 87,2 87,70 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+lv1125: Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: Vicon L32
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+lv1125: Vicon L32 T
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  L32: icon large 75 x 75 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 37 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,302 21,77 21,227 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done
+lv1066: comctl32 version 5
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: G1 Vicon L32 G0 T
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vicon: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  L32: icon large 90 x 100 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 50 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 90 x 100 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 50 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: G1 Vsmall L32 Vicon G0 T
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vsmall: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  L32: small large 90 x 100 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 50 boxes 0 state image 0 state list none
+  Vicon: icon large 90 x 100 small 51 x 16 font 15 at 29,2 29,102 29,202 29,302 29,402 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 50 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 90 x 100 small 51 x 16 font 15 at 29,2 29,102 29,202 29,302 29,402 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 50 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 51 x 16 font 15 at 21,2 21,77 21,152 21,227 21,302 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: G1 Vicon G0 L32 T
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vicon: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  L32: icon large 90 x 100 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 21 0 69 55 icon 21 0 69 36 label 27 38 64 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 50 boxes 0 state image 0 state list none
+  T: icon large 75 x 75 small 96 x 16 font 15 at 21,2 21,152 21,77 21,227 21,302 bounds 13 0 61 55 icon 13 0 61 36 label 19 38 56 55 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..2231 line 37 boxes 0 state image 0 state list none
+lv1125: G1 Vsmall G0 Vicon T
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vsmall: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 58 x 68 small 96 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 34 boxes 0 state image 0 state list none
+  Vicon: icon large 58 x 68 small 51 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 51 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: G2 Vsmall G0 T
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  Vsmall: small large 43 x 43 small 176 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 176 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 176 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: G2 Vsmall G0 F0 T
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  Vsmall: small large 43 x 43 small 176 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: small large 43 x 43 small 176 x 24 font 23 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 60 24 icon 0 0 0 24 label 0 0 60 24 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..721 line 21 boxes 0 state image 0 state list none
+  F0: small large 43 x 43 small 176 x 16 font 15 at 0,0 0,24 0,48 0,72 0,96 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..713 line 21 boxes 0 state image 0 state list none
+  T: small large 43 x 43 small 176 x 16 font 15 at 0,0 0,16 0,32 0,48 0,64 bounds 0 0 37 16 icon 0 0 0 16 label 0 0 37 16 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..481 line 21 boxes 0 state image 0 state list none
+lv1125: G2 Vicon F G0 F0
+  system G2: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Arial' -20
+  system title font after G2: 'Arial' -20
+  Vicon: icon large 43 x 43 small 176 x 24 font 23 at 21,2 64,2 107,2 21,45 64,45 bounds 0 0 43 54 icon 13 0 29 4 label 0 6 43 54 ave 9 zero 11 letters 11 max 53 column 0 SB_VERT 0..442 line 21 boxes 0 state image 0 state list none
+  F: icon large 43 x 43 small 176 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 43 x 43 small 176 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  F0: icon large 43 x 43 small 176 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: G1 Vicon G0 P R T
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vicon: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  P: icon large 60 x 40 small 96 x 16 font 15 at 30,2 90,2 30,42 90,42 30,82 bounds 12 0 49 23 icon 22 0 38 4 label 12 6 49 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..584 line 20 boxes 0 state image 0 state list none
+  R: icon large 58 x 68 small 96 x 16 font 15 at 29,2 29,70 87,2 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  T: icon large 43 x 43 small 96 x 16 font 15 at 21,2 107,2 64,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+lv1125: G1 Vicon G0
+  system G1: SM_CXICONSPACING 90 SM_CYICONSPACING 100 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 90 x 100 wrap 1 font 'Segoe UI' -12
+  system title font after G1: 'Segoe UI' -12
+  Vicon: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+  system G0: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system title font after G0: 'Segoe UI' -12
+  G0: icon large 58 x 68 small 96 x 16 font 15 at 29,2 87,2 29,70 87,70 29,138 bounds 11 0 48 23 icon 21 0 37 4 label 11 6 48 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..976 line 34 boxes 0 state image 0 state list none
+lv1125: Vicon
+  Vicon: icon large 43 x 43 small 96 x 16 font 15 at 21,2 64,2 107,2 21,45 64,45 bounds 3 0 40 23 icon 13 0 29 4 label 3 6 40 23 ave 6 zero 6 letters 7 max 31 column 0 SB_VERT 0..411 line 21 boxes 0 state image 0 state list none
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

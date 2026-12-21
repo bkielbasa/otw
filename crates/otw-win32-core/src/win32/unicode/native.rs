@@ -673,6 +673,38 @@ pub(super) fn native(
                 let _ = memory.write_bytes(args[2], &logfont_a_to_w(&ansi));
                 result
             }
+            // SPI_SETICONTITLELOGFONT: a LOGFONTW (#1201).
+            0x22 => match memory.read_bytes(args[2], 92) {
+                Some(wide) if args[2] != 0 => {
+                    let temp = temps.zeroed(ctx, memory, 60);
+                    let _ = memory.write_bytes(temp, &logfont_w_to_a(&wide));
+                    call_a(ctx, memory, dll, "SystemParametersInfoA", &[0x22, 60, temp, args[3]], caller)
+                }
+                _ => 0,
+            },
+            // SPI_GETICONMETRICS, SPI_SETICONMETRICS: ICONMETRICSW is
+            // four numbers and a LOGFONTW, 108 bytes that it must say
+            // (#1201).
+            0x2D | 0x2E if args[2] == 0 || memory.read_u32(args[2]) != Some(108) => 0,
+            0x2D | 0x2E => {
+                let temp = temps.zeroed(ctx, memory, 76);
+                if args[0] == 0x2E {
+                    let wide = memory.read_bytes(args[2], 108).unwrap_or_else(|| vec![0; 108]);
+                    let mut ansi = wide[..16].to_vec();
+                    ansi.extend(logfont_w_to_a(&wide[16..]));
+                    let _ = memory.write_bytes(temp, &ansi);
+                }
+                let _ = memory.write_u32(temp, 76);
+                let result = call_a(ctx, memory, dll, "SystemParametersInfoA", &[args[0], 76, temp, args[3]], caller);
+                if args[0] == 0x2D && result != 0 {
+                    let ansi = memory.read_bytes(temp, 76).unwrap_or_else(|| vec![0; 76]);
+                    let mut wide = ansi[..16].to_vec();
+                    wide[..4].copy_from_slice(&108u32.to_le_bytes());
+                    wide.extend(logfont_a_to_w(&ansi[16..]));
+                    let _ = memory.write_bytes(args[2], &wide);
+                }
+                result
+            }
             // SPI_SETDESKWALLPAPER: the picture's path (or NULL, or -1),
             // whole (`path_arg`, #782).
             0x14 => {

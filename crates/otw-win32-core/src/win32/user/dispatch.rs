@@ -1871,8 +1871,15 @@ pub(super) fn dispatch_call(
 
         // ── System ──
         "GetSystemMetrics" => {
-            let (sw, sh) = ctx.shared.borrow().gui.screen;
-            ok(system_metric(args[0], sw, sh) as u32)
+            let shared = ctx.shared.borrow();
+            let (sw, sh) = shared.gui.screen;
+            // (SM_CXICONSPACING, SM_CYICONSPACING: the icon metrics as
+            // a program set them, #1201.)
+            ok(match args[0] {
+                38 => icon_metrics(&shared.gui).spacing.0,
+                39 => icon_metrics(&shared.gui).spacing.1,
+                index => system_metric(index, sw, sh),
+            } as u32)
         }
         "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
         "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),
@@ -1884,14 +1891,14 @@ pub(super) fn dispatch_call(
             if let Some(answer) = crate::win32::access::system_parameter(ctx, memory, args[0], args[2], args[3], false) {
                 return ok(answer);
             }
+            // The icon metrics: spacing, title wrap and title font (#1201).
+            if let Some(answer) = icon_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], args[2]) {
+                return ok(answer);
+            }
             match args[0] {
                 0x30 => {
                     let (sw, sh) = ctx.shared.borrow().gui.screen;
                     let _ = write_rect(memory, args[2], Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT));
-                }
-                // SPI_GETICONTITLELOGFONT
-                0x1F => {
-                    let _ = memory.write_bytes(args[2], &system_logfont());
                 }
                 // SPI_GETNONCLIENTMETRICS: the frame's sizes as the system
                 // metrics say them, with Windows 10's fonts: Segoe UI 9

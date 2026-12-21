@@ -31,6 +31,11 @@
  * `lv1205` (#1205, both versions): lv1124's lines with the font's
  * average character and LVM_GETCOLUMNWIDTH, for the small spacing with
  * state images, other fonts and changes of view.
+ * `lv1201` (#1201, both versions): lv1205's lines with the state list
+ * LVM_GETIMAGELIST answers and whether the list the program gave still
+ * is one, for check boxes over a state list; and the system's icon
+ * metrics after each change of them, for when the list takes them.
+ * `lv1201b`: lists made after such a change.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -929,6 +934,26 @@ static void lv1084b(void) {
 static ICONMETRICSW metrics1125;
 static int parts1124;
 static int parts1205;
+static int parts1201;
+static HIMAGELIST given1201;
+
+/* (lv1201: whether `list` still is an image list, and its images' size;
+ * the handle of a destroyed list may fault.) */
+static void alive1201(const char *what, HIMAGELIST list) {
+    int cx = -1, cy = -1, count = -1;
+    BOOL sized = FALSE;
+    __try {
+        sized = ImageList_GetIconSize(list, &cx, &cy);
+        count = ImageList_GetImageCount(list);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf(" %s faults", what);
+        return;
+    }
+    if (sized)
+        printf(" %s %d x %d of %d", what, cx, cy, count);
+    else
+        printf(" %s no list (count %d)", what, count);
+}
 
 static void system1125(const char *what) {
     ICONMETRICSW im;
@@ -936,6 +961,46 @@ static void system1125(const char *what) {
     im.cbSize = sizeof im;
     SystemParametersInfoW(SPI_GETICONMETRICS, sizeof im, &im, 0);
     printf("  system %s: SM_CXICONSPACING %d SM_CYICONSPACING %d SM_CXICON %d SM_CYICON %d SM_CXSMICON %d, icon metrics %d x %d wrap %d font '%ls' %ld\n", what, GetSystemMetrics(SM_CXICONSPACING), GetSystemMetrics(SM_CYICONSPACING), GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), GetSystemMetrics(SM_CXSMICON), im.iHorzSpacing, im.iVertSpacing, im.iTitleWrap, im.lfFont.lfFaceName, im.lfFont.lfHeight);
+}
+
+/* A G step: the system's icon metrics set, no window told (G1 a
+ * spacing of 90 x 100, G2 the title font Arial -20, G0 as they were). */
+static void system1201(const char *step) {
+    int n = atoi(step + 1);
+    ICONMETRICSW im = metrics1125;
+    if (n == 1) {
+        im.iHorzSpacing = 90;
+        im.iVertSpacing = 100;
+    } else if (n == 2) {
+        im.lfFont.lfHeight = -20;
+        lstrcpyW(im.lfFont.lfFaceName, L"Arial");
+    } else if (n == 3) {
+        /* (lv1201: G3 a spacing under the icons, G4 the two
+         * spacings by their own actions, G5 no wrapping.) */
+        im.iHorzSpacing = 10;
+        im.iVertSpacing = 20;
+    } else if (n == 5) {
+        im.iTitleWrap = 0;
+    }
+    if (n == 4) {
+        BOOL h = SystemParametersInfoW(SPI_ICONHORIZONTALSPACING, 90, 0, 0);
+        BOOL v = SystemParametersInfoW(SPI_ICONVERTICALSPACING, 100, 0, 0);
+        int gh = -1, gv = -1;
+        SystemParametersInfoW(SPI_ICONHORIZONTALSPACING, 0, &gh, 0);
+        SystemParametersInfoW(SPI_ICONVERTICALSPACING, 0, &gv, 0);
+        printf("  system by the spacings' actions: answers %d %d, then %d x %d\n", h, v, gh, gv);
+    } else {
+        BOOL set = SystemParametersInfoW(SPI_SETICONMETRICS, sizeof im, &im, 0);
+        if (parts1201 && !set)
+            printf("  system not set: error %lu\n", GetLastError());
+    }
+    if (parts1201) {
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof lf);
+        SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof lf, &lf, 0);
+        system1125(step);
+        printf("  system title font after %s: '%ls' %ld\n", step, lf.lfFaceName, lf.lfHeight);
+    }
 }
 
 static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
@@ -962,7 +1027,16 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     case 'S': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[n]); break;
     /* (A list of its own each time: LVS_EX_CHECKBOXES destroys the
      * state list it takes the place of, LVS_SHAREIMAGELISTS or not.) */
-    case 'X': SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)(n ? images(n) : 0)); break;
+    case 'X': {
+        HIMAGELIST list = n ? images(n) : 0;
+        HIMAGELIST old = (HIMAGELIST)SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)list);
+        if (parts1201) {
+            printf("  %s answers %s\n", step, !old ? "none" : old == given1201 ? "the list given before" : "another list");
+            if (list)
+                given1201 = list;
+        }
+        break;
+    }
     case 'F': {
         static const char letters[] = "tcsrbmvgn";
         const char *which = step[1] ? strchr(letters, step[1]) : 0;
@@ -980,18 +1054,9 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
     case 'R': SendMessageW(lv, LVM_SETICONSPACING, 0, (LPARAM)-1); break;
     case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
     case 'Y': SendMessageW(lv, WM_SYSCOLORCHANGE, 0, 0); break;
-    case 'G': {
-        ICONMETRICSW im = metrics1125;
-        if (n == 1) {
-            im.iHorzSpacing = 90;
-            im.iVertSpacing = 100;
-        } else if (n == 2) {
-            im.lfFont.lfHeight = -20;
-            lstrcpyW(im.lfFont.lfFaceName, L"Arial");
-        }
-        SystemParametersInfoW(SPI_SETICONMETRICS, sizeof im, &im, 0);
+    case 'G':
+        system1201(step);
         break;
-    }
     case 'T':
         switch (step[1]) {
         case 'i': SendMessageW(lv, WM_SETTINGCHANGE, SPI_SETICONTITLELOGFONT, 0); break;
@@ -1057,6 +1122,21 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         printf(" SB_VERT 0..%d line %d", si.nMax, si.nPos);
         SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
     }
+    /* (lv1201 only: the state list the list answers, and the one the
+     * program gave last.) */
+    if (parts1201) {
+        HIMAGELIST state = (HIMAGELIST)SendMessageW(lv, LVM_GETIMAGELIST, LVSIL_STATE, 0);
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.mask = LVIF_STATE;
+        item.stateMask = LVIS_STATEIMAGEMASK;
+        SendMessageW(lv, LVM_GETITEMW, 0, (LPARAM)&item);
+        printf(" boxes %d state image %u state list %s", (int)(SendMessageW(lv, LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0) & LVS_EX_CHECKBOXES) != 0, item.state >> 12, !state ? "none" : state == given1201 ? "given" : "another");
+        if (state && state != given1201)
+            alive1201("of", state);
+        if (given1201)
+            alive1201("given", given1201);
+    }
     printf("\n");
 }
 
@@ -1065,7 +1145,12 @@ static void run1125(const char *text, HIMAGELIST *by_size) {
     char run[256];
     strcpy(run, text);
     printf("lv1125: %s\n", run);
+    given1201 = 0;
     char *step = strtok(run, " ");
+    /* (lv1201: G steps before the view's are done before the list is
+     * made.) */
+    for (; step && step[0] == 'G'; step = strtok(0, " "))
+        system1201(step);
     DWORD style = styles[step[1] == 'i' ? 0 : step[1] == 's' ? 1 : step[1] == 'l' ? 2 : 3];
     HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_AUTOARRANGE | style, 10, 10, 150, 120, top, 0, GetModuleHandleW(0), 0);
     fill1084(lv, 30);
@@ -1210,6 +1295,46 @@ static const char *const runs1205[] = {
     "Vsmall X32 X16 C1 C0", "Vsmall Vlist Vreport", "Vsmall X16 Vlist Vreport", "Vsmall X16 Vlist Mreport", "Vicon X16 Vreport", "Vicon S16 Vreport",
     "Vicon L32 S16 Vreport Vsmall", "Vlist S16 Vsmall Vlist Vreport", "Vicon L32 Vreport Vlist", "Vicon L32 Vreport Vicon",
     "Vsmall S16 Vlist Vreport Vicon",
+};
+
+/* lv1201 (#1201, both versions): lv1205's lines with, after them,
+ * whether the list has LVS_EX_CHECKBOXES, item 0's state image, the
+ * state list LVM_GETIMAGELIST answers (none, the one the program gave
+ * last, or another with its images' size and count) and whether the one
+ * the program gave last still is a list; a line for what
+ * LVM_SETIMAGELIST of a state list answers; and after each change of
+ * the system's icon metrics (G3 a spacing of 10 x 20, G4 90 x 100 by
+ * SPI_ICONHORIZONTALSPACING and SPI_ICONVERTICALSPACING, G5 no title
+ * wrap) the system's metrics and icon title font. Check boxes over a
+ * state list the program gave, and when each version takes the system's
+ * icon spacing and title font. */
+static const char *const runs1201[] = {
+    "Vsmall X16", "Vsmall X16 C1", "Vsmall X16 C1 C0", "Vsmall X32 C1 C0 Vlist", "Vsmall X32 C1 C0 Vlist Vsmall", "Vsmall X32 C1 C0 T",
+    "Vsmall X16 C1 C0 X16 Vlist Vsmall", "Vsmall C1 X16", "Vsmall C1 X16 C0", "Vsmall C1 X16 C0 Vlist Vsmall", "Vsmall C1 X16 Vlist Vsmall",
+    "Vsmall C1 X32 C0 T", "Vsmall C1 C0", "Vsmall C1 C0 C1", "Vsmall X16 C1 X32 C0 T", "Vsmall X16 C1 X0", "Vsmall C1 X0", "Vsmall C1 X0 Vlist Vsmall",
+    "Vsmall C1 X0 C0 C1", "Vsmall X16 C1 C1", "Vsmall X16 C0", "Vsmall X16 C0 Vlist Vsmall", "Vsmall X16 C1 C0 C1 C0", "Vsmall X16 C1 E", "Vsmall X16 C1 H",
+    "Vsmall X16 C1 T", "Vsmall X16 C1 F", "Vicon X32 C1 C0 Vsmall", "Vicon X32 C1 Vsmall", "Vreport X16 C1 C0", "Vreport X32 C1 C0 Vsmall",
+    "Vlist X32 C1 C0", "Vlist X32 C1 C0 Vsmall", "Vsmall S16 X32 C1 C0", "Vsmall S16 X32 C1 C0 Vlist Vsmall", "Vsmall L32 X16 C1 C0 Vicon",
+    "Vsmall G2 Tn G0 T", "Vsmall G2 Tx G0 T", "Vsmall G2 Tw G0 T", "Vsmall G2 Th G0 T", "Vsmall G2 Tc G0 T", "Vsmall G2 H G0 T", "Vsmall G2 Y G0 T",
+    "Vsmall F G2 T G0 T", "Vsmall G2 Vlist Vsmall G0 T", "Vsmall G2 F0 G0 T", "Vsmall G2 F F0 G0 T", "Vsmall G2 S16 G0 T", "Vsmall G2 C1 G0 T",
+    "Vsmall G3 T G0 T", "Vicon L32 G3 T G0 T", "Vsmall G4 T G0 T", "Vicon G4 Th G0 T", "Vsmall G5 T G0 T", "Vicon G1 L32 G0 T", "Vsmall G1 L32 G0 T",
+    "Vicon G1 P R G0 T", "Vicon G1 T L16 G0 L32 T", "Vsmall G1 T Vicon G0 Vsmall T", "Vsmall G1 Vicon G0 T", "Vsmall G1 Mlist G0 T",
+    "Vicon G1 X32 G0 T", "Vicon G1 C1 G0 T", "Vicon G1 S16 G0 T", "Vicon L32 G1 L0 G0 T", "Vicon G1 Fa G0 T", "Vicon G1 E G0 T",
+    /* (A list not told of the change, then a new one: whether version
+     * 5 keeps what it took for all its lists.) */
+    "Vsmall G1 T G0", "Vicon L32 T", "Vicon G1 T G0", "Vicon", "Vicon L32", "Vicon L32 T",
+};
+
+/* lv1201b (#1201, both versions): lists made after the system's icon
+ * metrics changed (the G steps before the view's), lv1201's lines.
+ * No list of large icons with no images while the system's spacing is
+ * the icons' size (G3): its cells are 0 x 0, and both versions' programs
+ * ended there with an exception (0xC000041D; runs 50835655633 and
+ * 50836149198, "G3 Vicon" made so and "G1 Vsmall G0 Vicon" after a
+ * program that left the system so), leaving the system's metrics set. */
+static const char *const runs1201b[] = {
+    "G1 Vicon L32 G0 T", "G1 Vsmall L32 Vicon G0 T", "G1 Vicon G0 L32 T", "G1 Vsmall G0 Vicon T", "G2 Vsmall G0 T", "G2 Vsmall G0 F0 T",
+    "G2 Vicon F G0 F0", "G1 Vicon G0 P R T", "G1 Vicon G0", "Vicon",
 };
 
 /* lv1085 (#1085, both versions): LVM_GETVIEWRECT. A line a step: the
@@ -1559,6 +1684,16 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1205")) {
         parts1124 = parts1205 = 1;
         lv1125(runs1205, (int)(sizeof runs1205 / sizeof runs1205[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "lv1201") || !strcmp(argv[1], "lv1201b"))) {
+        parts1124 = parts1205 = parts1201 = 1;
+        if (argv[1][6])
+            lv1125(runs1201b, (int)(sizeof runs1201b / sizeof runs1201b[0]), 0);
+        else
+            lv1125(runs1201, (int)(sizeof runs1201 / sizeof runs1201[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

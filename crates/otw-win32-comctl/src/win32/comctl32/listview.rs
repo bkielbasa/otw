@@ -18,9 +18,11 @@ pub(super) const LVS_SMALLICON: u32 = 2;
 pub(super) const LVS_LIST: u32 = 3;
 pub(super) const LVIF_IMAGE: u32 = 0x2;
 /// What a large icon's cell is wider and higher than its image list's
-/// images (SM_CXICONSPACING and SM_CYICONSPACING, 75, less SM_CXICON;
+/// images while the system's icon metrics are as Windows has them
+/// (SM_CXICONSPACING and SM_CYICONSPACING, 75, less SM_CXICON;
 /// Windows, lvicon927.c: a spacing of 43 x 43 with no image list, 59 with
-/// images of 16, 75 with 32, 91 with 48).
+/// images of 16, 75 with 32, 91 with 48). A list keeps what the system
+/// said when it last took it (`ListView::icon_gap`, #1201).
 pub(super) const ICON_SPACING: i32 = 43;
 /// The narrowest column of a list view, less its image (Windows: 96
 /// with no image list, 112 with images of 16).
@@ -451,6 +453,14 @@ pub struct ListView {
     /// only in the large icon view, and its height can be the state
     /// images' (43 x 56 with check boxes and no images).
     pub(super) spaced_by: Option<(i32, i32)>,
+    /// What the large icons' spacing is more than `spaced_by` (#1201;
+    /// `take_icon_gap`): SM_CXICONSPACING less SM_CXICON, and the same
+    /// down, as the system had them when the list last took them; None
+    /// (`ICON_SPACING`) for a list that never did.
+    pub(super) icon_gap: Option<(i32, i32)>,
+    /// The state image list LVS_EX_CHECKBOXES made, while the list has
+    /// it (#1201; `note_check_boxes`): the list's to destroy.
+    pub(super) box_images: u32,
     /// The sizes of the large, small and state images as version 6
     /// keeps them for the large icons' spacing (#1125; `note_images`):
     /// a list's when it is given, left when it is taken away, the lists'

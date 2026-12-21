@@ -1280,13 +1280,16 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         0x0002 => {
             edit_timer(ctx, memory, hwnd, false);
             drop_own_font(ctx, hwnd);
+            drop_check_boxes(ctx, hwnd);
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
             0
         }
         // WM_CREATE: a report view makes its header (#534).
         0x0001 => {
-            // (The list's own font, before the header takes it; #1123.)
+            // (The list's own font, before the header takes it; #1123.
+            // And what the system's icon spacing is then, #1201.)
             own_font(ctx, hwnd);
+            take_icon_gap(ctx, hwnd);
             if view_of(ctx, hwnd) == LVS_REPORT {
                 ensure_header(ctx, memory, hwnd);
             }
@@ -1306,10 +1309,18 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // lv1087b and lv1087c; #1205). WM_SETTINGCHANGE
         // of the fonts and metrics takes version 6's large icons'
         // spacing again, with the state images (#1125: 43 x 56 in a list
-        // with check boxes and no images).
+        // with check boxes and no images). Both versions then take what
+        // the system's icon spacing is (#1201: 58 x 68 once it is 90 x
+        // 100), and the icon title font if the list's font is its own.
         0x031A | 0x001A => {
-            if msg == 0x001A && settings_measure_spacing(wparam, lparam) && ctx.shared.borrow().uxtheme.themed {
-                measure_icon_spacing(ctx, hwnd, false, true);
+            if msg == 0x001A && settings_measure_spacing(wparam, lparam) {
+                take_icon_gap(ctx, hwnd);
+                if ctx.shared.borrow().uxtheme.themed {
+                    measure_icon_spacing(ctx, hwnd, false, true);
+                }
+                if own_font_follows(ctx, hwnd) {
+                    listview_proc(ctx, memory, hwnd, user::WM_SETFONT, 0, 0);
+                }
                 invalidate_control(ctx, hwnd);
             }
             // (The non-client and icon metrics measure the rows too,
