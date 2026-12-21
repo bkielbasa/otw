@@ -7,6 +7,11 @@
 //! included). An unlock names exactly the range a lock of that handle
 //! covers. Closing a handle gives up its locks.
 //!
+//! The locks are mandatory: ReadFile and WriteFile fail with
+//! ERROR_LOCK_VIOLATION in a range an exclusive lock of another owner
+//! covers, and WriteFile in a range any shared lock covers, the writer's
+//! own included (#1126).
+//!
 //! A file is named by the host path the share-mode table (`shares`) has
 //! for the handle, not by the path the program wrote: every name of the
 //! file that comes to the same host file (another case, the 8.3 name,
@@ -89,6 +94,20 @@ impl FileLocks {
             self.files.remove(&key);
         }
         Ok(())
+    }
+
+    /// Whether a lock keeps `owner` from reading (`write` false) or
+    /// writing `length` bytes from `start` of `file`: an exclusive lock of
+    /// another owner keeps it from both, a shared lock keeps everyone, its
+    /// own owner too, from writing (#1126).
+    pub fn blocks(&self, file: &str, owner: Owner, start: u64, length: u64, write: bool) -> bool {
+        let Some(locks) = self.files.get(&crate::win32::shares::key(file)) else { return false };
+        locks.iter().any(|held| held.overlaps(start, length) && if held.exclusive { held.owner != owner } else { write })
+    }
+
+    /// No file has a lock.
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
     }
 
     /// `from` was renamed `to`: its locks are now on `to` (Windows keeps
@@ -194,16 +213,29 @@ mod tests {
 
     const WINDOWS: &str = include_str!("testdata/lock1110-windows.txt");
 
-    /// What LockFile gave on Windows on the line `who what:` of the
-    /// section whose heading starts with `section` ("ok", "err 33").
-    fn windows(section: &str, who_what: &str) -> String {
+    /// The rest of the line that starts with `prefix` in the section of
+    /// Windows' output whose heading starts with `section`.
+    fn windows_rest(section: &str, prefix: &str) -> &'static str {
         let mut lines = WINDOWS.lines().skip_while(|l| !l.starts_with(&format!("== {section}"))).skip(1);
         let line = lines
             .by_ref()
             .take_while(|l| !l.starts_with("=="))
-            .find(|l| l.starts_with(&format!("{who_what}: lock ")))
-            .unwrap_or_else(|| panic!("no `{who_what}` in `{section}`"));
-        line[who_what.len() + ": lock ".len()..].split(',').next().unwrap().to_string()
+            .find(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no `{prefix}` in `{section}`"));
+        &line[prefix.len()..]
+    }
+
+    /// What LockFile gave on Windows on the line `who what:` of the
+    /// section whose heading starts with `section` ("ok", "err 33").
+    fn windows(section: &str, who_what: &str) -> String {
+        windows_rest(section, &format!("{who_what}: lock ")).split(',').next().unwrap().to_string()
+    }
+
+    /// What ReadFile and WriteFile gave on that line, in the range and
+    /// beside it ("read err 33, write err 33, read-beside ok,
+    /// write-beside ok").
+    fn windows_io(section: &str, who_what: &str) -> String {
+        windows_rest(section, &format!("{who_what}: lock ")).split_once(", ").unwrap().1.to_string()
     }
 
     /// A process of a unit test's own (a default context: #1096) and its
@@ -256,6 +288,40 @@ mod tests {
             assert_eq!(self.call("CloseHandle", &[], &[handle]).0, 1);
             got
         }
+
+        /// `lock1110.c`'s read_at and write_at: ReadFile or WriteFile of
+        /// 4 bytes at `at` (an OVERLAPPED's offset), "ok" or "err N". A
+        /// call that fails moved no bytes.
+        fn io(&mut self, name: &str, handle: u32, at: u32) -> String {
+            use crate::win32::GuestMemory;
+            let (buffer, count, overlapped) = (0x2000, 0x2800, 0x3000);
+            self.m.write_bytes(buffer, b"WXYZ").unwrap();
+            self.m.write_bytes(overlapped, &[0; 32]).unwrap();
+            self.m.write_u32(overlapped + 8, at).unwrap();
+            self.m.write_u32(count, 0xAAAA).unwrap();
+            match self.call(name, &[], &[handle, buffer, 4, count, overlapped]) {
+                (0, code) => {
+                    assert_eq!(self.m.read_u32(count), Some(0), "{name}");
+                    format!("err {code}")
+                }
+                _ => {
+                    // (A new, empty file has nothing to read.)
+                    assert!(self.m.read_u32(count) == Some(4) || name == "ReadFile", "{name}");
+                    "ok".to_string()
+                }
+            }
+        }
+
+        /// `lock1110.c`'s try_path, the rest of it: ReadFile and
+        /// WriteFile in the locked range (byte 4) and beside it (byte
+        /// 100) through `path`, as Windows' output says it.
+        fn try_io(&mut self, path: &str) -> String {
+            let handle = self.open(path);
+            let (read, write) = (self.io("ReadFile", handle, 4), self.io("WriteFile", handle, 4));
+            let (read_beside, write_beside) = (self.io("ReadFile", handle, 100), self.io("WriteFile", handle, 100));
+            assert_eq!(self.call("CloseHandle", &[], &[handle]).0, 1);
+            format!("read {read}, write {write}, read-beside {read_beside}, write-beside {write_beside}")
+        }
     }
 
     const DIR: &str = "C:\\Lock1110Dir";
@@ -299,14 +365,20 @@ mod tests {
             let flags = if exclusive { 2 } else { 0 };
             let args = [holder, flags, 0, 16, 0, overlapped].map(u64::from);
             assert_eq!(crate::win32::nt::call(&me.ctx, &mut me.m, "LockFileEx", &args).unwrap().wide, Some(1), "{section}");
+            // The holder's own handle reads; it writes only under its
+            // exclusive lock (#1126).
+            let own = format!("ok; its own read {}, write {}", me.io("ReadFile", holder, 4), me.io("WriteFile", holder, 4));
+            assert_eq!(own, windows_rest(section, "holder: lock "), "{section}");
             for (what, path) in &names {
                 for (who, process) in [("same-process", &mut me), ("other-process", &mut other)] {
                     let who_what = format!("{who} {what}");
                     assert_eq!(process.try_lock(path), windows(section, &who_what), "{section}: {who_what} ({path})");
+                    assert_eq!(process.try_io(path), windows_io(section, &who_what), "{section}: {who_what} ({path})");
                 }
             }
             let what = "same-process same-name-other-folder";
             assert_eq!(me.try_lock("C:\\Lock1110Dir\\other\\LockTargetFile1110.data"), windows(section, what), "{section}: {what}");
+            assert_eq!(me.try_io("C:\\Lock1110Dir\\other\\LockTargetFile1110.data"), windows_io(section, what), "{section}: {what}");
             assert_eq!(me.call("CloseHandle", &[], &[holder]).0, 1);
         }
     }
@@ -321,12 +393,15 @@ mod tests {
         assert_eq!(me.call("LockFile", &[], &[holder, 0, 0, 16, 0]).0, 1);
         assert_eq!(me.call("MoveFileExA", &[FILE, renamed], &[0]), (1, 0));
         assert_eq!(me.try_lock(renamed), windows(section, "same-process new-name"));
+        assert_eq!(me.try_io(renamed), windows_io(section, "same-process new-name"));
         assert_eq!(other.try_lock(renamed), windows(section, "other-process new-name"));
+        assert_eq!(other.try_io(renamed), windows_io(section, "other-process new-name"));
         // A new file under the old name: CREATE_NEW.
         let new = me.call("CreateFileA", &[FILE], &[0x4000_0000, 7, 0, 1, 0, 0]).0;
         assert_ne!(new, u32::MAX);
         assert_eq!(me.call("CloseHandle", &[], &[new]).0, 1);
         assert_eq!(me.try_lock(FILE), windows(section, "same-process new-file-under-old-name"));
+        assert_eq!(me.try_io(FILE), windows_io(section, "same-process new-file-under-old-name"));
         assert!(WINDOWS.contains("holder unlock after the rename ok"));
         assert_eq!(me.call("UnlockFile", &[], &[holder, 0, 0, 16, 0]), (1, 0));
         assert_eq!(me.call("CloseHandle", &[], &[holder]).0, 1);
@@ -342,8 +417,80 @@ mod tests {
             let handle = holder.open(FILE);
             assert_eq!(holder.call("LockFile", &[], &[handle, 0, 0, 16, 0]).0, 1);
             assert_eq!(me.try_lock(FILE), "err 33", "while it runs");
+            assert_eq!(me.try_io(FILE), "read err 33, write err 33, read-beside ok, write-beside ok", "while it runs");
         }
         let section = "process end";
         assert_eq!(me.try_lock(FILE), windows(section, "same-process after-the-holder-ended"));
+        assert_eq!(me.try_io(FILE), windows_io(section, "same-process after-the-holder-ended"));
+    }
+
+    #[test]
+    fn a_lock_keeps_reads_and_writes_out_of_its_range() {
+        let mut locks = FileLocks::new();
+        let (a, b) = ((1, 0x10), (1, 0x20));
+        assert!(locks.is_empty());
+        assert_eq!(locks.lock("f", a, 16, 16, true), Ok(()));
+        assert!(!locks.is_empty());
+        for write in [false, true] {
+            assert!(locks.blocks("F", b, 20, 4, write), "another handle, in the range");
+            assert!(locks.blocks("f", b, 0, 17, write), "reaching into the range");
+            assert!(locks.blocks("f", b, 31, 100, write), "from its last byte on");
+            assert!(!locks.blocks("f", b, 0, 16, write), "ending where it starts");
+            assert!(!locks.blocks("f", b, 32, 4, write), "starting where it ends");
+            assert!(!locks.blocks("f", b, 20, 0, write), "no bytes");
+            assert!(!locks.blocks("f", a, 20, 4, write), "its owner");
+            assert!(!locks.blocks("g", b, 20, 4, write), "another file");
+        }
+        assert_eq!(locks.unlock("f", a, 16, 16), Ok(()));
+        assert_eq!(locks.lock("f", a, 16, 16, false), Ok(()));
+        for owner in [a, b] {
+            assert!(!locks.blocks("f", owner, 20, 4, false), "a shared lock lets everyone read");
+            assert!(locks.blocks("f", owner, 20, 4, true), "and no one write, its owner neither");
+            assert!(!locks.blocks("f", owner, 32, 4, true));
+        }
+        locks.release(1, Some(0x10));
+        assert!(!locks.blocks("f", b, 20, 4, true));
+    }
+
+    /// The read or write is refused where the file's position is, the
+    /// position stays, and the old (_lread, _lwrite) and native calls
+    /// say it their way.
+    #[test]
+    fn a_refused_read_or_write_leaves_the_position_and_names_the_lock() {
+        use crate::win32::GuestMemory;
+        let _drive = lock1110_drive();
+        let mut me = Process::new();
+        let (holder, reader) = (me.open(FILE), me.open(FILE));
+        assert_eq!(me.call("LockFile", &[], &[holder, 16, 0, 16, 0]).0, 1);
+        let (buffer, count) = (0x2000, 0x2800);
+        me.m.write_bytes(buffer, b"WXYZ").unwrap();
+        // Bytes 12-15 are free; the position is then 16, in the range.
+        assert_eq!(me.call("SetFilePointer", &[], &[reader, 12, 0, 0]).0, 12);
+        assert_eq!(me.call("ReadFile", &[], &[reader, buffer, 4, count, 0]), (1, 0));
+        for name in ["ReadFile", "WriteFile"] {
+            assert_eq!(me.call(name, &[], &[reader, buffer, 4, count, 0]), (0, ERROR_LOCK_VIOLATION), "{name}");
+            assert_eq!(me.call(name, &[], &[reader, buffer, 0, count, 0]), (1, 0), "{name} of no bytes");
+        }
+        for name in ["_lread", "_lwrite"] {
+            assert_eq!(me.call(name, &[], &[reader, buffer, 4]), (u32::MAX, ERROR_LOCK_VIOLATION), "{name}");
+        }
+        assert_eq!(me.call("SetFilePointer", &[], &[reader, 0, 0, 1]).0, 16, "where it was");
+        // NtReadFile/NtWriteFile(file, 0, 0, 0, &status block, buffer, 4,
+        // &offset, 0): STATUS_FILE_LOCK_CONFLICT.
+        let (status_block, offset) = (0x2900, 0x2A00);
+        me.m.write_bytes(offset, &20u64.to_le_bytes()).unwrap();
+        for name in ["NtReadFile", "NtWriteFile"] {
+            let args = [reader, 0, 0, 0, status_block, buffer, 4, offset, 0].map(u64::from);
+            let status = crate::win32::nt::call(&me.ctx, &mut me.m, name, &args).unwrap().wide;
+            assert_eq!(status, Some(0xC000_0054), "{name}");
+            assert_eq!(me.m.read_u32(status_block), Some(0xC000_0054), "{name}");
+        }
+        // Unlocked, both go through.
+        assert_eq!(me.call("UnlockFile", &[], &[holder, 16, 0, 16, 0]).0, 1);
+        assert_eq!(me.io("ReadFile", reader, 16), "ok");
+        assert_eq!(me.io("WriteFile", reader, 16), "ok");
+        for handle in [holder, reader] {
+            assert_eq!(me.call("CloseHandle", &[], &[handle]).0, 1);
+        }
     }
 }

@@ -765,6 +765,14 @@ pub fn dispatch(
         "ReadFile" | "_lread" => {
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
             seek_to_overlapped(ctx, memory, args[0], overlapped);
+            if crate::win32::nt::io_blocked(ctx, args[0], u64::from(args[2]), false) {
+                // Another handle's exclusive lock is on the range (#1126).
+                if name == "ReadFile" && args[3] != 0 {
+                    let _ = memory.write_u32(args[3], 0);
+                }
+                set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
+                return ok(if name == "ReadFile" { 0 } else { INVALID });
+            }
             let at = crt::seek_file(ctx, args[0], 0, 1);
             let bytes = crt::read_file(ctx, args[0], args[2] as usize);
             trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
@@ -803,6 +811,15 @@ pub fn dispatch(
             let overlapped = if name == "WriteFile" { args[4] } else { 0 };
             seek_to_overlapped(ctx, memory, args[0], overlapped);
             trace_io(ctx, args[0], format_args!("write {} at {:?}", bytes.len(), crt::seek_file(ctx, args[0], 0, 1)));
+            if crate::win32::nt::io_blocked(ctx, args[0], bytes.len() as u64, true) {
+                // A lock is on the range: another handle's, or a shared
+                // one (this handle's own too) (#1126).
+                if name == "WriteFile" && args[3] != 0 {
+                    let _ = memory.write_u32(args[3], 0);
+                }
+                set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
+                return ok(if name == "WriteFile" { 0 } else { INVALID });
+            }
             let written = if (args[0] as i32) <= -10 && (args[0] as i32) >= -12 {
                 use std::io::Write;
                 let mut stdout = std::io::stdout().lock();

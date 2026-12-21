@@ -157,6 +157,25 @@ pub fn lock_range(ctx: &ApiContext, file: u32, start: u64, length: u64, lock: Op
     })
 }
 
+/// Whether a byte-range lock keeps this handle from reading (`write`
+/// false) or writing `length` bytes where its file position is: ReadFile
+/// and WriteFile then fail with ERROR_LOCK_VIOLATION (#1126). The owner is
+/// named as [`lock_range`] names it.
+pub fn io_blocked(ctx: &ApiContext, file: u32, length: u64, write: bool) -> bool {
+    // (Nearly every read and write: no file is locked.)
+    if length == 0 || crate::win32::locks::with(|locks| locks.is_empty()) {
+        return false;
+    }
+    let (path, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.file_paths.get(&file).cloned(), shared.pid)
+    };
+    let Some(path) = path else { return false };
+    let Some(start) = crate::win32::crt::seek_file(ctx, file, 0, 1) else { return false };
+    let key = locked_file(ctx, pid, file, &path);
+    crate::win32::locks::with(|locks| locks.blocks(&key, (pid, file), start, length, write))
+}
+
 /// The file whose locks a handle meets: the host file the share-mode
 /// table has for it (CreateFile noted it there, a duplicate shares it,
 /// a rename moved it), else the host file its path names now, else (a
@@ -1482,6 +1501,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (true, false) if count == 0 && p(6) != 0 => 0xC000_0011, // STATUS_END_OF_FILE
                 (true, _) => STATUS_SUCCESS,
                 (false, _) if ctx.shared.borrow().last_error == 109 => 0xC000_014B, // STATUS_PIPE_BROKEN
+                (false, _) if ctx.shared.borrow().last_error == 33 => 0xC000_0054, // STATUS_FILE_LOCK_CONFLICT
                 (false, _) => 0xC000_0185, // STATUS_IO_DEVICE_ERROR
             };
             // IO_STATUS_BLOCK: the status (pointer-sized), the bytes moved.
