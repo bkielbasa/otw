@@ -419,20 +419,32 @@ impl DcAttrs {
     /// A pen `width` wide in device pixels across and down (the world
     /// transform's and the mapping's scale), each rounded half up and at
     /// least 1: Windows' wide pen at 1.5 times is 2 wide, at 2.5 times 3,
-    /// at 1.25 or 0.75 times 1 (#1032, #1036).
+    /// at 1.25 or 0.75 times 1 (#1032, #1036). It is the width in
+    /// sixteenths ([`Self::pen_sixteenths`]) that is rounded: a pen
+    /// 23.5 sixteenths wide (1.47 pixels) is 24 and so 2 pixels (#1104,
+    /// measured: caps1104-pen, the polygon changes at 376/256).
     pub fn pen_size(&self, width: i32) -> (i32, i32) {
-        let (sx, sy) = self.pen_scale();
-        let size = |s: f64| ((width as f64 * s + 0.5).floor() as i32).max(1);
-        (size(sx), size(sy))
+        let (dx, dy) = self.pen_sixteenths(width);
+        (((dx + 8) >> 4).max(1), ((dy + 8) >> 4).max(1))
     }
 
-    /// Half a pen's device width and height in sixteenths of a pixel,
-    /// rounded half up, at least half a pixel: a pen of 16 under a world
-    /// scale of 41/128 has 41 (#1081).
+    /// Half a pen's device width and height in sixteenths of a pixel, at
+    /// least half a pixel: a pen of 16 under a world scale of 41/128 has
+    /// 41 (#1081). Half the width in whole sixteenths
+    /// ([`Self::pen_sixteenths`]), a half up: a pen 24.8 sixteenths
+    /// wide is 25 and its radius 13, not the 12 of 12.4 (#1104,
+    /// measured: caps1104-pen, radii of 51.75 to 60 sixteenths).
     pub fn pen_radius(&self, width: i32) -> (i32, i32) {
+        let (dx, dy) = self.pen_sixteenths(width);
+        (((dx + 1) >> 1).max(8), ((dy + 1) >> 1).max(8))
+    }
+
+    /// A pen's device width and height in sixteenths of a pixel, rounded
+    /// half up.
+    fn pen_sixteenths(&self, width: i32) -> (i32, i32) {
         let (sx, sy) = self.pen_scale();
-        let r = |s: f64| ((width as f64 * s * 8.0 + 0.5).floor() as i32).max(8);
-        (r(sx), r(sy))
+        let d = |s: f64| ((width as f64 * s * 16.0 + 0.5).floor() as i32).clamp(0, i32::MAX - 16);
+        (d(sx), d(sy))
     }
 
     /// How much the world transform and the mapping stretch a pen across

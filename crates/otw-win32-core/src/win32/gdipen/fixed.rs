@@ -151,7 +151,9 @@ fn angle(p: P16) -> f64 {
 /// 2 pixels) are such ellipses too.
 pub fn nib(size: (i32, i32), radius: (i32, i32)) -> Vec<P16> {
     let (w, h) = (size.0.max(1), size.1.max(1));
-    let half: Vec<P16> = if w == h && radius.0 == radius.1 && w as usize <= tables::NIBS.len() {
+    // A pen of one pixel each way is the diamond whatever its radii
+    // (measured, caps1104-pen: 267/256 by 326/256).
+    let half: Vec<P16> = if w == h && (radius.0 == radius.1 || w == 1) && w as usize <= tables::NIBS.len() {
         tables::NIBS[w as usize - 1].iter().map(|&(x, y)| (x as i32, y as i32)).collect()
     } else {
         let (rx, ry) = (radius.0.max(1), radius.1.max(1));
@@ -679,27 +681,49 @@ pub fn outline_trace(pen: Pen, trace: &Trace) -> Option<Vec<Vec<P16>>> {
     Some(vec![right, left])
 }
 
-/// The pixels of a one-pixel line through points in sixteenths whose
-/// ends are not all whole pixels, as Windows draws a cosmetic pen there
-/// (#1079): a pixel is lit when a segment leaves its diamond, the
-/// points within half a pixel of its centre by |dx| + |dy|, after the
-/// segment's start (or from its start on the diamond's right or bottom
-/// corner) and no later than its end. The diamond's edges are in but
-/// its top left one; a segment running along its top right edge is out.
-/// Measured (caps1081-world "line1081", nine lines and a polyline under
-/// four scales and 24 fractional translations): 959 of 960 as Windows.
+/// The pixels of a one-pixel line through points in sixteenths, in the
+/// order they are drawn, as Windows draws a cosmetic pen (#1079, #1104):
+/// a pixel is lit when a segment touches its diamond, the points within
+/// half a pixel of its centre by |dx| + |dy|, and ends outside it. The
+/// diamond is open but for its right and bottom corners; for a line
+/// going exactly diagonally it has instead the whole edge the line can
+/// run along below its centre (the bottom left edge with its two corners
+/// for a line going down and right or up and left, the bottom right one
+/// for the other diagonal), and no other edge or corner.
+///
+/// So a line that passes exactly between two pixels lights the upper or
+/// the left one, a line ending on a pixel's right or bottom corner does
+/// not light it, and one starting there does.
+///
+/// Measured: caps1081-world `line1081` (nine lines and a polyline under
+/// four scales and 24 fractional translations, 960) and caps1104-line
+/// `six1104` (from each of the 256 places in a pixel along 20
+/// directions, 5120) and `whole1104` (361 lines between whole pixels),
+/// every one.
 pub fn thin_pixels(points: &[P16]) -> Vec<(i32, i32)> {
     let mut out: Vec<(i32, i32)> = Vec::new();
+    let mut seen = alloc::collections::BTreeSet::new();
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
         if a == b {
             continue;
         }
-        let (x0, x1) = (a.0.min(b.0).div_euclid(16) - 1, a.0.max(b.0).div_euclid(16) + 2);
-        let (y0, y1) = (a.1.min(b.1).div_euclid(16) - 1, a.1.max(b.1).div_euclid(16) + 2);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                if leaves_diamond(a, b, (16 * x, 16 * y)) && !out.contains(&(x, y)) {
+        // Along the longer axis (m), a pixel a step; across it (o) the
+        // pixels within a pixel of the line there.
+        let steep = (b.1 as i64 - a.1 as i64).abs() > (b.0 as i64 - a.0 as i64).abs();
+        let turn = |p: P16| if steep { (p.1, p.0) } else { p };
+        let ((am, ao), (bm, bo)) = (turn(a), turn(b));
+        let (dm, d_o) = (bm as i64 - am as i64, bo as i64 - ao as i64);
+        let (first, last) = ((am.min(bm) - 8).div_euclid(16), (am.max(bm) + 8).div_euclid(16));
+        let count = (last as i64 - first as i64 + 1).min(1 << 22) as i32;
+        for i in 0..count {
+            let m = if dm > 0 { first + i } else { last - i };
+            let at = (16 * m as i64).clamp(am.min(bm) as i64, am.max(bm) as i64);
+            let o = (ao as i64 + ((at - am as i64) * d_o * dm.signum()).div_euclid(dm.abs())).div_euclid(16) as i32;
+            for j in 0..4 {
+                let n = if d_o >= 0 { o - 1 + j } else { o + 2 - j };
+                let (x, y) = if steep { (n, m) } else { (m, n) };
+                if leaves_diamond(a, b, (16 * x, 16 * y)) && seen.insert((x, y)) {
                     out.push((x, y));
                 }
             }
@@ -708,44 +732,61 @@ pub fn thin_pixels(points: &[P16]) -> Vec<(i32, i32)> {
     out
 }
 
-/// Whether the segment from `a` to `b` leaves the diamond round `c`
-/// (see [`thin_pixels`]).
-fn leaves_diamond(a: P16, b: P16, c: P16) -> bool {
-    // t as a fraction (numerator, positive denominator).
-    let lt = |p: (i64, i64), q: (i64, i64)| p.0 * q.1 < q.0 * p.1;
-    let (dx, dy) = ((b.0 - a.0) as i64, (b.1 - a.1) as i64);
-    let mut lo: Option<((i64, i64), bool)> = None;
-    let mut hi: Option<((i64, i64), bool)> = None;
-    for (k, (sx, sy)) in [(1i64, 1i64), (1, -1), (-1, 1), (-1, -1)].into_iter().enumerate() {
-        // sx (x - cx) + sy (y - cy) <= 8, the top left edge (k = 3)
-        // strictly; along the top right one (k = 1) out.
-        let strict = k == 3;
-        let base = sx * (a.0 - c.0) as i64 + sy * (a.1 - c.1) as i64;
-        let slope = sx * dx + sy * dy;
-        if slope == 0 {
-            if base > 8 || (base == 8 && (strict || k == 1)) {
-                return false;
-            }
-            continue;
-        }
-        let t = if slope > 0 { (8 - base, slope) } else { (base - 8, -slope) };
-        if slope > 0 {
-            if hi.is_none_or(|(h, _)| lt(t, h) || (!lt(h, t) && strict)) {
-                hi = Some((t, strict));
-            }
-        } else if lo.is_none_or(|(l, _)| lt(l, t) || (!lt(t, l) && strict)) {
-            lo = Some((t, strict));
-        }
+/// Whether `p`, from a diamond's centre, is in the diamond a line in
+/// the direction `d` has (see [`thin_pixels`]).
+fn in_diamond(p: (i64, i64), d: (i64, i64)) -> bool {
+    let far = p.0.abs() + p.1.abs();
+    if far != 8 {
+        return far < 8;
     }
-    let (Some((h, h_open)), Some((l, l_open))) = (hi, lo) else { return false };
-    if lt(h, l) || (!lt(l, h) && (l_open || h_open)) {
+    if d.0 == d.1 {
+        p.0 <= 0 && p.1 >= 0
+    } else if d.0 == -d.1 {
+        p.0 >= 0 && p.1 >= 0
+    } else {
+        p == (8, 0) || p == (0, 8)
+    }
+}
+
+/// Whether the segment from `a` to `b` touches the diamond round `c`
+/// and ends outside it (see [`thin_pixels`]).
+fn leaves_diamond(a: P16, b: P16, c: P16) -> bool {
+    let from = |p: P16| (p.0 as i64 - c.0 as i64, p.1 as i64 - c.1 as i64);
+    let (a, b) = (from(a), from(b));
+    let d = (b.0 - a.0, b.1 - a.1);
+    if in_diamond(b, d) {
         return false;
     }
-    let (zero, one) = ((0, 1), (1, 1));
-    let corner = (a.0 - c.0, a.1 - c.1) == (8, 0) || (a.0 - c.0, a.1 - c.1) == (0, 8);
-    // Leaves after the start (at it from the right or bottom corner),
-    // enters before the end and has left by it.
-    (lt(zero, h) || (!lt(h, zero) && corner)) && lt(l, one) && !lt(one, h)
+    if in_diamond(a, d) {
+        return true;
+    }
+    // Through the open diamond: the part of the segment (t from 0 to 1,
+    // as fractions over positive denominators) inside all four edges.
+    let lt = |p: (i64, i64), q: (i64, i64)| p.0 * q.1 < q.0 * p.1;
+    let (mut lo, mut hi, mut open) = ((0, 1), (1, 1), true);
+    for (sx, sy) in [(1i64, 1i64), (1, -1), (-1, 1), (-1, -1)] {
+        let base = sx * a.0 + sy * a.1;
+        let slope = sx * d.0 + sy * d.1;
+        if slope == 0 {
+            open &= base < 8;
+        } else if slope > 0 {
+            if lt((8 - base, slope), hi) {
+                hi = (8 - base, slope);
+            }
+        } else if lt(lo, (base - 8, -slope)) {
+            lo = (base - 8, -slope);
+        }
+    }
+    if open && lt(lo, hi) {
+        return true;
+    }
+    // Over one of the corners that are in.
+    let corners = if d.0 == d.1 { [(-8, 0), (0, 8)] } else { [(8, 0), (0, 8)] };
+    corners.iter().any(|p| {
+        let (px, py) = (p.0 - a.0, p.1 - a.1);
+        let along = px * d.0 + py * d.1;
+        px * d.1 - py * d.0 == 0 && along >= 0 && along <= d.0 * d.0 + d.1 * d.1
+    })
 }
 
 /// The pixels of figures in sixteenths, nonzero winding, a pixel in

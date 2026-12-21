@@ -1099,11 +1099,26 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     gdipen::paint(target, &dctx.pen, &cover);
                 } else if stroke && !dctx.pen.null {
                     for (polygon, closed) in &polygons {
+                        let closed = (*closed || fill) && polygon.len() > 2;
+                        // A one-pixel pen between points off the pixel
+                        // grid (GM_ADVANCED keeps a path's sixteenths)
+                        // lights the pixels a Polyline there does (#1104,
+                        // measured: caps1104-line `move1104 path`).
+                        let mut fine: Vec<gdipen::fixed::P16> =
+                            polygon.iter().map(|&(x, y)| ((x as f64 * 16.0).round() as i32 + 16 * ox, (y as f64 * 16.0).round() as i32 + 16 * oy)).collect();
+                        if fine.iter().any(|p| p.0 % 16 != 0 || p.1 % 16 != 0) {
+                            if closed {
+                                fine.push(fine[0]);
+                            }
+                            if gdipen::thin_fixed(target, &dctx.pen, &fine) {
+                                continue;
+                            }
+                        }
                         let points: Vec<(i32, i32)> = polygon.iter().map(|&(x, y)| (gdi_round(x as f64) + ox, gdi_round(y as f64) + oy)).collect();
                         // A filled figure is closed; a stroked one only if
                         // CloseFigure closed it. Each figure is a polyline
                         // of the pen's, joined and capped (#304).
-                        gdi::stroke_polyline(target, dctx, &points, (*closed || fill) && points.len() > 2);
+                        gdi::stroke_polyline(target, dctx, &points, closed);
                     }
                 }
             });

@@ -1572,8 +1572,193 @@ static void run_fan1103(void)
                     }
 }
 
+/* ------------------------------------------------- round caps1104 */
+
+/* The lit pixels of the canvas on one line: "x,y x,y ...", row by row. */
+static void pixels(DWORD *b)
+{
+    int x, y, n = 0;
+    GdiFlush();
+    for (y = 0; y < ch; y++)
+        for (x = 0; x < cw; x++)
+            if ((b[y * cw + x] & 0xFFFFFF) != 0xFFFFFF) {
+                printf(" %d,%d", x, y);
+                n++;
+            }
+    if (!n)
+        printf(" -");
+    printf("\n");
+}
+
+/* "line1104" (#1104): one-pixel lines (CreatePen 0) as pixels.
+   "six1104 X0,Y0 X1,Y1 :": a Polyline between two points given in
+   sixteenths of a pixel (a world transform of 1/16): from each of the
+   256 places in pixel (20,20) along 16 directions 2.5 pixels long and
+   4 short ones.
+   "whole1104 X0,Y0 X1,Y1 :": LineTo between whole pixels in MM_TEXT,
+   from (20,20) to every point up to 9 away.
+   "dot1104 STYLE X0,Y0 X1,Y1 :": the same with a PS_DOT (2), PS_DASH
+   (1) or PS_ALTERNATE (8, cosmetic ExtCreatePen) pen.
+   "move1104 CALL FX,FY :": a line from 2,3 to 9,3 and on to 9,8 on a
+   new DC under a world transform that only moves it FX,FY sixteenths,
+   drawn by LineTo, PolylineTo, Polyline, or MoveToEx and LineTo in a
+   path stroked by StrokePath; "used" after the DC had a scaling
+   transform, "compat" back in GM_COMPATIBLE after the move was set
+   (the identity then).
+   "pen1104 RX,RY FX,FY :" the outline WidenPath makes of a Polyline
+   0,0 256,0 256,256 with CreatePen 1 under a world transform scaling by
+   RX/256 and RY/256 (a pen with radii of RX/32 and RY/32 sixteenths,
+   the points whole pixels) and moving by 100 pixels and FX,FY
+   sixty-fourths of a pixel. */
+static void run_line1104(void)
+{
+    static const POINT dirs[] = {{40, 0}, {40, 13}, {40, 40}, {13, 40}, {0, 40}, {-13, 40}, {-40, 40}, {-40, 13},
+        {-40, 0}, {-40, -13}, {-40, -40}, {-13, -40}, {0, -40}, {13, -40}, {40, -40}, {40, -13},
+        {5, 3}, {-7, 2}, {8, -8}, {0, -11}};
+    static const POINT dots[][2] = {{{1, 16}, {13, 19}}, {{13, 19}, {1, 16}}, {{3, 2}, {6, 30}}, {{6, 30}, {3, 2}},
+        {{2, 2}, {30, 2}}, {{30, 30}, {2, 2}}, {{30, 5}, {4, 16}}, {{4, 40}, {17, 9}}};
+    static const int styles[] = {PS_DOT, PS_DASH, 8};
+    static const POINT moves[] = {{8, 8}, {4, 12}, {15, 15}, {-4, -4}, {-8, 9}, {16, 0}, {1, 1}};
+    static const char *calls[] = {"lineto", "polylineto", "polyline", "path", "used", "compat"};
+    static const int grid_r[] = {267, 326, 397, 470, 547, 656, 810, 979};
+    XFORM id = {1, 0, 0, 1, 0, 0};
+    XFORM six = {1 / 16.0f, 0, 0, 1 / 16.0f, 0, 0};
+    HPEN pen, old;
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int fx, fy, k, dx, dy, s, c, i, j, r;
+    char label[96];
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    pen = CreatePen(PS_SOLID, 0, 0);
+    old = SelectObject(dc, pen);
+    for (k = 0; k < (int)(sizeof(dirs) / sizeof(dirs[0])); k++)
+        for (fy = 0; fy < 16; fy++)
+            for (fx = 0; fx < 16; fx++) {
+                POINT pts[2];
+                pts[0].x = 320 + fx; pts[0].y = 320 + fy;
+                pts[1].x = pts[0].x + dirs[k].x; pts[1].y = pts[0].y + dirs[k].y;
+                clear();
+                SetGraphicsMode(dc, GM_ADVANCED);
+                SetWorldTransform(dc, &six);
+                Polyline(dc, pts, 2);
+                SetWorldTransform(dc, &id);
+                SetGraphicsMode(dc, GM_COMPATIBLE);
+                printf("six1104 %ld,%ld %ld,%ld :", pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+                pixels(bits);
+            }
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    /* A DC that never had a world transform. */
+    dc = canvas(CW, CH, &bits, 32);
+    old = SelectObject(dc, pen);
+    for (dy = -9; dy <= 9; dy++)
+        for (dx = -9; dx <= 9; dx++) {
+            clear();
+            MoveToEx(dc, 20, 20, NULL);
+            LineTo(dc, 20 + dx, 20 + dy);
+            printf("whole1104 20,20 %d,%d :", 20 + dx, 20 + dy);
+            pixels(bits);
+        }
+    SelectObject(dc, old);
+    for (s = 0; s < 3; s++)
+        for (k = 0; k < (int)(sizeof(dots) / sizeof(dots[0])); k++) {
+            HPEN dp = styles[s] == 8 ? ExtCreatePen(PS_COSMETIC | PS_ALTERNATE, 1, &lb, 0, NULL) : CreatePen(styles[s], 1, 0);
+            HPEN o = SelectObject(dc, dp);
+            int bk = SetBkMode(dc, TRANSPARENT);
+            clear();
+            MoveToEx(dc, dots[k][0].x, dots[k][0].y, NULL);
+            LineTo(dc, dots[k][1].x, dots[k][1].y);
+            printf("dot1104 %d %ld,%ld %ld,%ld :", styles[s], dots[k][0].x, dots[k][0].y, dots[k][1].x, dots[k][1].y);
+            pixels(bits);
+            SetBkMode(dc, bk);
+            SelectObject(dc, o);
+            DeleteObject(dp);
+        }
+    DeleteDC(dc);
+    for (c = 0; c < 6; c++)
+        for (k = 0; k < (int)(sizeof(moves) / sizeof(moves[0])); k++) {
+            XFORM x = {1, 0, 0, 1, moves[k].x / 16.0f, moves[k].y / 16.0f};
+            POINT pts[3] = {{2, 3}, {9, 3}, {9, 8}};
+            dc = canvas(CW, CH, &bits, 32);
+            old = SelectObject(dc, pen);
+            clear();
+            SetGraphicsMode(dc, GM_ADVANCED);
+            if (c == 4) {
+                XFORM twice = {2, 0, 0, 2, 0, 0};
+                SetWorldTransform(dc, &twice);
+            }
+            SetWorldTransform(dc, &x);
+            if (c == 5)
+                SetGraphicsMode(dc, GM_COMPATIBLE); /* fails while the transform is set */
+            if (c == 2)
+                Polyline(dc, pts, 3);
+            else if (c == 1) {
+                MoveToEx(dc, 2, 3, NULL);
+                PolylineTo(dc, pts + 1, 2);
+            } else {
+                if (c == 3)
+                    BeginPath(dc);
+                MoveToEx(dc, 2, 3, NULL);
+                LineTo(dc, 9, 3);
+                LineTo(dc, 9, 8);
+                if (c == 3) {
+                    EndPath(dc);
+                    StrokePath(dc);
+                }
+            }
+            SetWorldTransform(dc, &id);
+            SetGraphicsMode(dc, GM_COMPATIBLE);
+            printf("move1104 %s %ld,%ld :", calls[c], moves[k].x, moves[k].y);
+            pixels(bits);
+            SelectObject(dc, old);
+            DeleteDC(dc);
+        }
+    DeleteObject(pen);
+    /* Pens whose radii are not whole sixteenths. */
+    dc = canvas(CW, CH, &bits, 32);
+    pen = CreatePen(PS_SOLID, 1, 0);
+    for (r = 256; r <= 1920; r += 2) {
+        XFORM x = {r / 256.0f, 0, 0, r / 256.0f, 100, 100};
+        POINT pts[3] = {{0, 0}, {256, 0}, {256, 256}};
+        sprintf(label, "pen1104 %d,%d 0,0 :", r, r);
+        line1103(dc, pen, &x, pts, 3, label);
+    }
+    for (i = 0; i < 8; i++)
+        for (j = 0; j < 8; j++) {
+            XFORM x = {grid_r[i] / 256.0f, 0, 0, grid_r[j] / 256.0f, 100, 100};
+            POINT pts[3] = {{0, 0}, {256, 0}, {256, 256}};
+            if (i == j)
+                continue;
+            sprintf(label, "pen1104 %d,%d 0,0 :", grid_r[i], grid_r[j]);
+            line1103(dc, pen, &x, pts, 3, label);
+        }
+    for (i = 0; i < 2; i++)
+        for (r = -20; r <= 20; r++) {
+            int rx = i ? 397 : 397 + r, ry = i ? 267 + r : 267;
+            XFORM x = {rx / 256.0f, 0, 0, ry / 256.0f, 100, 100};
+            POINT pts[3] = {{0, 0}, {256, 0}, {256, 256}};
+            sprintf(label, "pen1104 %d,%d 0,0 :", rx, ry);
+            line1103(dc, pen, &x, pts, 3, label);
+        }
+    for (k = 0; k < 3; k++)
+        for (fy = 0; fy < 4; fy++)
+            for (fx = 0; fx < 4; fx++) {
+                static const int rs[3][2] = {{397, 267}, {400, 400}, {547, 326}};
+                XFORM x = {rs[k][0] / 256.0f, 0, 0, rs[k][1] / 256.0f, 100 + fx / 64.0f, 100 + fy / 64.0f};
+                POINT pts[3] = {{0, 0}, {256, 0}, {256, 256}};
+                if (!fx && !fy)
+                    continue;
+                sprintf(label, "pen1104 %d,%d %d,%d :", rs[k][0], rs[k][1], fx, fy);
+                line1103(dc, pen, &x, pts, 3, label);
+            }
+    DeleteObject(pen);
+    DeleteDC(dc);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "line1104"))
+        run_line1104();
     if (argc >= 2 && !strcmp(argv[1], "fan1103"))
         run_fan1103();
     if (argc >= 2 && !strcmp(argv[1], "mode1102"))

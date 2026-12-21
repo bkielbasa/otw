@@ -1,8 +1,8 @@
 //! The widener against what Windows measured (#1032): the outlines
 //! GetPath shows of WidenPath, in sixteenths, and the pixels a wide pen
 //! draws (scripts/windows-oracle/caps1032.c, rounds `caps1032` line,
-//! `caps1032b` join and fan, `caps1081` nib and `caps1103` side and
-//! turn; Windows Server 2025 and 2022 alike).
+//! `caps1032b` join and fan, `caps1081` nib, `caps1103` side and turn
+//! and `caps1104` line and pen; Windows Server 2025 and 2022 alike).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -17,6 +17,8 @@ const JOINS: &str = include_str!("../../testdata/caps1032b-join-windows.txt");
 const FAN: &str = include_str!("../../testdata/caps1032b-fan-windows.txt");
 const NIB: &str = include_str!("../../testdata/caps1081-nib-windows.txt");
 const WORLD: &str = include_str!("../../testdata/caps1081-world-windows.txt");
+const LINE1104: &str = include_str!("../../testdata/caps1104-line-windows.txt");
+const PEN1104: &str = include_str!("../../testdata/caps1104-pen-windows.txt");
 
 fn pt(s: &str) -> P16 {
     let (x, y) = s.split_once(',').unwrap();
@@ -366,10 +368,115 @@ fn one_pixel_lines_between_fractional_points() {
         n += 1;
     }
     assert_eq!(n, 960);
-    // A diagonal from (3, 4.5) to (21, 22.5): its end on the bottom
-    // corner of (21, 22) does not light it (#1079).
-    let known = ["1.5 0/16,0/16 2,3 14,15"];
-    assert_eq!(wrong, known);
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The pixels after ` :` of a caps1104-line row.
+fn listed(row: &str) -> BTreeSet<(i32, i32)> {
+    row.split_once(" :").unwrap().1.split_whitespace().filter(|t| t.contains(',')).map(pt).collect()
+}
+
+#[test]
+fn one_pixel_lines_from_every_place_in_a_pixel() {
+    // `six1104 X0,Y0 X1,Y1 : x,y ...`: a line between two points in
+    // sixteenths (a Polyline under a world transform of 1/16) and the
+    // pixels Windows lit: from each of the 256 places in pixel (20,20)
+    // along 16 directions 2.5 pixels long and 4 short ones (#1104).
+    let (mut n, mut wrong) = (0, Vec::new());
+    for row in LINE1104.lines().filter(|l| l.starts_with("six1104 ")) {
+        let f: Vec<&str> = row.split_whitespace().collect();
+        let mine: BTreeSet<(i32, i32)> = thin_pixels(&[pt(f[1]), pt(f[2])]).into_iter().collect();
+        if mine != listed(row) {
+            wrong.push(row);
+        }
+        n += 1;
+    }
+    assert_eq!(n, 5120);
+    assert!(wrong.is_empty(), "{} differ: {:?}", wrong.len(), &wrong[..wrong.len().min(5)]);
+}
+
+#[test]
+fn a_one_pixel_line_ends_on_a_corner_without_lighting_it() {
+    let lit = |a: P16, b: P16| thin_pixels(&[a, b]);
+    // From the middle of pixel (20,20) to the right corner of (22,20)'s
+    // diamond and to its bottom corner: (22,20) stays dark; a
+    // sixteenth further it is lit.
+    assert_eq!(lit((320, 320), (360, 320)), [(20, 20), (21, 20)]);
+    assert_eq!(lit((320, 320), (361, 320)), [(20, 20), (21, 20), (22, 20)]);
+    assert_eq!(lit((320, 320), (320, 360)), [(20, 20), (20, 21)]);
+    // Starting on those corners lights the pixel.
+    assert_eq!(lit((328, 320), (345, 320)), [(20, 20), (21, 20)]);
+    assert_eq!(lit((320, 328), (320, 345)), [(20, 20), (20, 21)]);
+    // The left and top corners are out: a line from them going away
+    // lights nothing there.
+    assert_eq!(lit((312, 320), (290, 320)), [(19, 20)]);
+    assert_eq!(lit((320, 312), (320, 290)), [(20, 19)]);
+    // Diagonals run along the diamonds' edges. Along bottom left edges
+    // (3,4.5 to 21,22.5 in #1079): each pixel but the one the line ends
+    // on the bottom corner of; up and left from a left corner that pixel
+    // is lit too.
+    assert_eq!(lit((48, 72), (80, 104)), [(3, 4), (4, 5)]);
+    assert_eq!(lit((328, 320), (296, 288)), [(21, 20), (20, 19)]);
+    // Along a bottom right edge from corner to corner: nothing.
+    assert!(lit((320, 328), (328, 320)).is_empty());
+    // Along a top left edge: not that pixel, only the one the line
+    // starts on the right corner of.
+    assert_eq!(lit((312, 320), (320, 312)), [(19, 20)]);
+}
+
+#[test]
+fn whole_pixel_lines_step_as_windows() {
+    // `whole1104 20,20 X,Y : x,y ...`: LineTo in MM_TEXT from (20,20) to
+    // every pixel up to 9 away. gfx::line_points is the rule in whole
+    // numbers, and the diamonds give the same pixels in the same order.
+    let mut n = 0;
+    for row in LINE1104.lines().filter(|l| l.starts_with("whole1104 ")) {
+        let f: Vec<&str> = row.split_whitespace().collect();
+        let (a, b) = (pt(f[1]), pt(f[2]));
+        let whole = crate::win32::gfx::line_points(a.0, a.1, b.0, b.1, false);
+        assert_eq!(whole.iter().copied().collect::<BTreeSet<_>>(), listed(row), "{row}");
+        assert_eq!(thin_pixels(&[(16 * a.0, 16 * a.1), (16 * b.0, 16 * b.1)]), whole, "{row}");
+        n += 1;
+    }
+    assert_eq!(n, 361);
+    // A long one stays quick: a pixel a step.
+    assert_eq!(thin_pixels(&[(8, 8), (1_600_000, 320_000)]).len(), 99_999);
+}
+
+#[test]
+fn pens_of_radii_that_are_not_whole_sixteenths() {
+    // `pen1104 RX,RY FX,FY : N x,y ...`: WidenPath of a Polyline 0,0
+    // 256,0 256,256 with CreatePen 1 under a world transform scaling by
+    // RX/256 and RY/256 and moving by 100 pixels and FX,FY sixty-fourths
+    // (#1104). The pen's width in whole sixteenths picks its polygon
+    // (23.5 is 24 and two pixels: 376/256) and half of it, a half up,
+    // is its radius (397/256 by 267/256: 25 by 17, radii 13 and 9).
+    use crate::win32::gdi::DcAttrs;
+    let (mut n, mut wrong) = (0, Vec::new());
+    for row in PEN1104.lines() {
+        let f: Vec<&str> = row.split_whitespace().collect();
+        let ((rx, ry), (fx, fy)) = (pt(f[1]), pt(f[2]));
+        let attrs = DcAttrs {
+            advanced: true,
+            world: [rx as f32 / 256.0, 0.0, 0.0, ry as f32 / 256.0, 100.0 + fx as f32 / 64.0, 100.0 + fy as f32 / 64.0],
+            ..DcAttrs::default()
+        };
+        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let points: Vec<P16> = [(0, 0), (256, 0), (256, 256)]
+            .iter()
+            .map(|&(x, y)| {
+                let (dx, dy) = attrs.lp_to_dp_exact(x, y);
+                ((dx * 16.0 + 0.5).floor() as i32, (dy * 16.0 + 0.5).floor() as i32)
+            })
+            .collect();
+        let mine = outline(pen, &points, false).unwrap();
+        if mine != figures(row.split_once(" : ").unwrap().1) {
+            wrong.push(format!("{} {} {:?} {:?}", f[1], f[2], pen.size, pen.radius));
+        }
+        n += 1;
+    }
+    assert_eq!(n, 262);
+    assert!(wrong.is_empty(), "{} differ: {:?}", wrong.len(), wrong);
 }
 
 #[test]
@@ -397,9 +504,9 @@ fn world_round_outlines_are_windows() {
         let o = lines.next().unwrap();
         let f: Vec<&str> = rest.split_whitespace().collect();
         let &(_, sx, sy, dx, dy) = xforms.iter().find(|x| x.0 == f[0]).unwrap();
-        let pw: f64 = f[2].parse().unwrap();
-        let radius = ((pw * sx as f64 * 8.0 + 0.5).floor() as i32, (pw * sy as f64 * 8.0 + 0.5).floor() as i32);
-        let size = (((pw * sx as f64) + 0.5).floor() as i32, ((pw * sy as f64) + 0.5).floor() as i32);
+        let pw: i32 = f[2].parse().unwrap();
+        let attrs = crate::win32::gdi::DcAttrs { advanced: true, world: [sx, 0.0, 0.0, sy, dx, dy], ..Default::default() };
+        let (size, radius) = (attrs.pen_size(pw), attrs.pen_radius(pw));
         if size.0 <= 1 && size.1 <= 1 {
             continue;
         }
@@ -415,9 +522,7 @@ fn world_round_outlines_are_windows() {
         n += 1;
     }
     assert_eq!(n, 26);
-    // Radii of 12.4 and 8.35 sixteenths: Windows adds them to the
-    // unrounded points.
-    assert_eq!(wrong, ["48/31,24/23 pen 1"]);
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 #[test]

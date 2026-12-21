@@ -890,36 +890,31 @@ impl Stroke {
     }
 }
 
-/// Collect the pixels of a Bresenham line from `(x0, y0)` to `(x1, y1)`,
-/// excluding the final point like Win32 `LineTo`.
+/// The pixels of a one-pixel line from `(x0, y0)` to `(x1, y1)` in the
+/// order it is drawn, without its last point as Win32 `LineTo` leaves
+/// it out. One pixel a step along the longer axis; where the line
+/// passes exactly between two pixels Windows lights the upper one (the
+/// left one of a steep line) whichever way the line goes (#1104,
+/// measured: caps1104-line `whole1104`, the 361 lines from one pixel to
+/// every pixel up to 9 away; the diamond rule of
+/// `gdipen::fixed::thin_pixels` between whole pixels).
 pub fn line_points(x0: i32, y0: i32, x1: i32, y1: i32, include_last: bool) -> Vec<(i32, i32)> {
-    let mut points = Vec::new();
-    let dx = (x1 - x0).abs();
-    let dy = -(y1 - y0).abs();
-    let sx = if x0 < x1 { 1 } else { -1 };
-    let sy = if y0 < y1 { 1 } else { -1 };
-    let mut err = dx + dy;
-    let (mut x, mut y) = (x0, y0);
-    loop {
-        if x == x1 && y == y1 {
-            if include_last {
-                points.push((x, y));
-            }
-            break;
+    let (dx, dy) = (x1 as i64 - x0 as i64, y1 as i64 - y0 as i64);
+    let n = dx.abs().max(dy.abs());
+    let count = n.min(1 << 22);
+    let mut points = Vec::with_capacity(count as usize + 1);
+    // i of n steps along the longer axis: the other coordinate's
+    // i * d / n to the nearest pixel, a half down.
+    let across = |i: i64, d: i64| (2 * i * d + n - 1).div_euclid(2 * n) as i32;
+    for i in 0..count {
+        if dx.abs() >= dy.abs() {
+            points.push((x0 + (i * dx.signum()) as i32, y0 + across(i, dy)));
+        } else {
+            points.push((x0 + across(i, dx), y0 + (i * dy.signum()) as i32));
         }
-        points.push((x, y));
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
-        if points.len() > 1 << 22 {
-            break;
-        }
+    }
+    if include_last && count == n {
+        points.push((x1, y1));
     }
     points
 }
@@ -2570,6 +2565,24 @@ mod tests {
     fn line_excludes_last_point() {
         let points = line_points(0, 0, 3, 0, false);
         assert_eq!(points, vec![(0, 0), (1, 0), (2, 0)]);
+    }
+
+    #[test]
+    fn a_line_between_two_pixels_takes_the_upper_or_left_one() {
+        // Windows, MM_TEXT, LineTo (1,16) to (13,19) and back: the
+        // steps are at 3, 7 and 11 both ways (#1104).
+        let there = line_points(1, 16, 13, 19, true);
+        assert_eq!(there[..5], [(1, 16), (2, 16), (3, 16), (4, 17), (5, 17)]);
+        assert_eq!(there.len(), 13);
+        let mut back = line_points(13, 19, 1, 16, true);
+        back.reverse();
+        assert_eq!(back, there);
+        // A steep one: the left pixel.
+        assert_eq!(line_points(0, 0, 1, 2, true), [(0, 0), (0, 1), (1, 2)]);
+        assert_eq!(line_points(1, 2, 0, 0, true), [(1, 2), (0, 1), (0, 0)]);
+        assert_eq!(line_points(0, 0, -3, 3, false), [(0, 0), (-1, 1), (-2, 2)]);
+        assert_eq!(line_points(4, 4, 4, 4, true), [(4, 4)]);
+        assert!(line_points(4, 4, 4, 4, false).is_empty());
     }
 
     #[test]

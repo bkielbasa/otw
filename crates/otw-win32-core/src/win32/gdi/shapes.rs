@@ -19,14 +19,16 @@ pub fn stroke_polyline(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i
 /// and a quarter over, a 2-wide line is rows 8 and 9); GM_COMPATIBLE
 /// rounds them to device pixels first (in a 0.75 mapping, 2,4 is 2,3).
 /// A one-pixel solid pen there draws between the fractional points too
-/// (#1079, [`gdipen::thin_fixed`]).
+/// (#1079, #1104, [`gdipen::thin_fixed`]).
 pub fn stroke_logical(target: &mut Target<'_>, ctx: &DrawCtx, logical: &[(i32, i32)], closed: bool) {
     stroke_logical_as(target, ctx, logical, closed, false);
 }
 
 /// [`stroke_logical`]; `line_to` for LineTo, whose ends under a world
 /// transform that only moves are its whole pixels (the move's fraction
-/// dropped; measured, caps1081-world: Polyline keeps it).
+/// cut off towards minus infinity; measured, caps1081-world and
+/// caps1104-line `move1104`: Polyline, PolylineTo and a stroked path
+/// keep it).
 pub(super) fn stroke_logical_as(target: &mut Target<'_>, ctx: &DrawCtx, logical: &[(i32, i32)], closed: bool, line_to: bool) {
     if ctx.attrs.advanced && !ctx.attrs.mirrored() && logical.len() >= 2 {
         let to16 = |(x, y): (i32, i32)| {
@@ -51,11 +53,18 @@ pub(super) fn stroke_logical_as(target: &mut Target<'_>, ctx: &DrawCtx, logical:
             if line_to && moves_only {
                 points = points.into_iter().map(|(x, y)| (x.div_euclid(16) * 16, y.div_euclid(16) * 16)).collect();
             }
-            if closed {
-                points.push(points[0]);
-            }
-            if points.iter().any(|p| p.0 % 16 != 0 || p.1 % 16 != 0) && gdipen::thin_fixed(target, &ctx.pen, &points) {
-                return;
+            if points.iter().any(|p| p.0 % 16 != 0 || p.1 % 16 != 0) {
+                if closed {
+                    points.push(points[0]);
+                }
+                if gdipen::thin_fixed(target, &ctx.pen, &points) {
+                    return;
+                }
+            } else if line_to && moves_only {
+                // Whole pixels, the move's fraction cut off, not rounded:
+                // moved a half, 1,16 is still pixel 1,16 (#1104).
+                let device: Vec<(i32, i32)> = points.iter().map(|p| (p.0 >> 4, p.1 >> 4)).collect();
+                return stroke_polyline(target, ctx, &device, closed);
             }
         }
     }
