@@ -820,10 +820,12 @@ fn a_logfont_naming_a_truetype_family_leaves_the_bitmap_faces_and_raster_names_k
     let db = fonts::db();
     let state = State::default();
     let named = |face: &str| names_truetype(db, &state, &logfont(face, 400, false));
-    for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg 2", "Liberation Mono"] {
-        assert!(named(face), "{face} is TrueType");
+    // No name and a name no font has are TrueType too, Arial on Windows
+    // (hfont1181.c, hfont1252.c, #1252: `mapping_tests`).
+    for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg 2", "Liberation Mono", "", "  ", "No Such Font"] {
+        assert!(named(face), "{face:?} is TrueType");
     }
-    for face in ["", "  ", "System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Terminal", "Small Fonts", "No Such Font"] {
+    for face in ["System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Terminal", "Small Fonts"] {
         assert!(!named(face), "{face:?} keeps the bitmap faces");
     }
     // The program's own fonts by name.

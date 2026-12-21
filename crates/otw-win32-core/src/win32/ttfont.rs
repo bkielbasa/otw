@@ -23,23 +23,24 @@
 //! (NONANTIALIASED_QUALITY, GGO_BITMAP) by Windows' black-and-white scan
 //! conversion (`ttscan`).
 //!
-//! Text by character in a font whose LOGFONT names a TrueType family
-//! (`names_truetype`: a family OTW has, or a Windows name one stands
-//! for) is TrueType everywhere in GDI, so that what one function
+//! Text by character in a font that is no raster font
+//! (`names_truetype`: a family OTW has, a Windows name one stands for,
+//! no name or a name no font has, which Windows maps by pitch and family)
+//! is TrueType everywhere in GDI, so that what one function
 //! measures is what another draws: TextOut, ExtTextOut, DrawText and
 //! TabbedTextOut draw it with the face (smoothed, through the world
 //! transform), and GetTextMetrics (otmTextMetrics), the text extents,
 //! GetCharWidth(32) and GetCharABCWidths measure it there. A face without
 //! the bold a LOGFONT asks for is emboldened (a pixel wider, as Windows
 //! simulates it), and a font's VDMX table gives the em and cell of a
-//! size. Raster fonts (System, MS Sans Serif — the stock fonts' — and MS
-//! Shell Dlg, DEFAULT_GUI_FONT's) and names no font has keep OTW's
-//! bitmap face (`gfx`); wide text with characters it lacks keeps it for
-//! the others and takes those one by one from TrueType fonts
-//! (`gdi::mixed`), in ExtTextOutW, TextOutW, DrawTextW and the extents
-//! alike. Text by
-//! character takes the characters the face lacks from its linked fonts
-//! (`fontlink`, as Windows' SystemLink); text by glyph index and
+//! size. Raster fonts (System, MS Sans Serif and the rest, the stock
+//! fonts') and MS Shell Dlg (DEFAULT_GUI_FONT's, `BITMAP_STAND_INS`)
+//! keep OTW's bitmap face (`gfx`); wide text with characters it
+//! lacks keeps it for the others and takes those one by one from
+//! TrueType fonts (`gdi::mixed`), in ExtTextOutW, TextOutW, DrawTextW
+//! and the extents alike. Text by character takes the characters the
+//! face lacks from its linked fonts (`fontlink`, as Windows'
+//! SystemLink); text by glyph index and
 //! GetGlyphIndices stay with the face's own glyphs.
 
 #[allow(unused_imports)]
@@ -174,36 +175,113 @@ pub struct Font {
     pub fitted_em: Option<i32>,
 }
 
-/// Names of fonts GDI draws with OTW's bitmap faces rather than as
-/// TrueType: Windows' raster fonts (System, MS Sans Serif, Courier and
-/// the rest, the stock fonts' and the system metrics' faces) and MS Shell
-/// Dlg, the dialog font. OTW's dialogs, controls and every program's
-/// default text keep the look they have.
-const RASTER_NAMES: &[&str] =
-    &["System", "Fixedsys", "Terminal", "MS Sans Serif", "MS Serif", "Small Fonts", "Courier", "Helv", "Tms Rmn", "Modern", "Roman", "Script", "MS Shell Dlg"];
+/// Fonts that are TrueType on Windows but that OTW keeps on its bitmap
+/// faces: MS Shell Dlg (DEFAULT_GUI_FONT's), Microsoft Sans Serif on
+/// Windows, whose stand-in here (Tahoma) has other advances: toolbar
+/// buttons in DEFAULT_GUI_FONT measured on Windows are as wide as the
+/// bitmap face makes them and 2 to 3 pixels off in Tahoma
+/// (`toolbar_size_tests`).
+const BITMAP_STAND_INS: [&str; 1] = ["MS Shell Dlg"];
 
-/// Whether a LOGFONT names a TrueType family: one of `db`'s or the
-/// program's own fonts by its family or full name, or a Windows name one
-/// stands for — and not a raster font (`RASTER_NAMES`). Text in such a
-/// font is measured and drawn with the TrueType face everywhere in GDI;
-/// any other font (no name, a raster name, a name no font has) keeps
-/// OTW's bitmap faces.
+/// Whether GDI draws a LOGFONT as TrueType: every font but Windows' raster
+/// fonts (`gdi::RASTER_FACES`: System, MS Sans Serif, Courier and the
+/// rest, the stock fonts' faces) and `BITMAP_STAND_INS`, which keep OTW's
+/// bitmap faces. As on Windows (measured:
+/// scripts/windows-oracle/hfont1181.c, hfont1252.c, #1252) no name and a
+/// name no font has are a TrueType font chosen by charset, pitch and
+/// family (`mapped_family`; Arial by default), and the vector fonts
+/// (Modern, Roman, Script) scale as TrueType fonts do; OTW draws them
+/// with the TrueType face `Font::realize` finds. Text in such a font is
+/// measured and drawn with that face everywhere in GDI. A name no font
+/// has is so only where the fonts have the family it maps to or Arial's
+/// stand-in (not in a fonts folder without them).
+///
+/// OTW's own text in a bitmap face (`FaceLine`, `gdi::mixed`) never
+/// selects a LOGFONT by name: it draws with the `gfx::FontFace` itself.
 pub fn names_truetype(db: &fonts::FontDb, state: &State, lf: &LogFont) -> bool {
     let name = unicode::ansi_to_string(&lf.face);
-    let name = name.trim();
-    if name.is_empty() || RASTER_NAMES.iter().any(|r| r.eq_ignore_ascii_case(name)) {
+    if lf.raster() || BITMAP_STAND_INS.iter().any(|n| n.eq_ignore_ascii_case(name.trim())) {
         return false;
     }
-    let name = fonts::substitute(name);
-    let named = |text: &str| text.eq_ignore_ascii_case(name);
-    state.private.iter().flat_map(|p| p.faces.iter()).any(|(f, _)| named(&f.win_family) || named(&f.family) || named(&f.full_name))
-        || db.faces.iter().any(|f| named(&f.win_family) || named(&f.full_name))
-        || db.family_index(name).is_some()
+    let mapped = vector_font(lf).map_or(mapped_family(lf.pitch, lf.charset), |(_, family)| family);
+    known(db, state, &name) || [mapped, "Arial"].iter().any(|family| db.family_index(family).is_some())
 }
 
-/// The face a LOGFONT's name, weight, italic and pitch select among `db`'s
-/// and the program's own fonts.
-fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: bool, pitch: u8) -> Option<(Face, Arc<FaceData>)> {
+/// Whether `name` is a font of `db`'s or the program's own by its family
+/// or full name, or a Windows name one stands for.
+fn known(db: &fonts::FontDb, state: &State, name: &str) -> bool {
+    let name = fonts::substitute(name.trim());
+    let named = |text: &str| !name.is_empty() && text.eq_ignore_ascii_case(name);
+    state.private.iter().flat_map(|p| p.faces.iter()).any(|(f, _)| named(&f.win_family) || named(&f.family) || named(&f.full_name))
+        || db.faces.iter().any(|f| named(&f.win_family) || named(&f.full_name))
+        || (!name.is_empty() && db.family_index(name).is_some())
+}
+
+/// Windows' vector fonts and the TrueType family OTW draws each with.
+/// They are themselves only at DEFAULT_CHARSET and OEM_CHARSET; at any
+/// other charset Windows maps them as a name no font has
+/// (measured: scripts/windows-oracle/hfont1252.c, #1252).
+const VECTOR_FONTS: [(&str, &str); 3] = [("Modern", "Arial"), ("Roman", "Times New Roman"), ("Script", "Arial")];
+
+/// The vector font a LOGFONT is, with the family OTW draws it with.
+fn vector_font(lf: &LogFont) -> Option<(&'static str, &'static str)> {
+    let name = unicode::ansi_to_string(&lf.face);
+    VECTOR_FONTS.into_iter().find(|(vector, _)| vector.eq_ignore_ascii_case(name.trim())).filter(|_| matches!(lf.charset, 1 | 255))
+}
+
+/// The font Windows' mapper gives a LOGFONT with no name or a name no
+/// font has (measured: scripts/windows-oracle/hfont1252.c, #1252, on
+/// Windows Server 2025): by its charset, then its pitch and family.
+/// Fixed pitch, and FF_MODERN with no pitch, are a fixed-pitch font
+/// (FF_MODERN with variable pitch too, but at ANSI and DEFAULT_CHARSET);
+/// FF_ROMAN a serif one; anything else Arial's kind. SYMBOL_CHARSET is
+/// Wingdings (Symbol for FF_ROMAN, Webdings for fixed pitch with no
+/// family or FF_ROMAN); the Japanese, Korean and Chinese charsets their
+/// fonts (PMingLiU for FF_ROMAN, NSimSun for it with fixed pitch). Not
+/// followed: FF_SCRIPT and FF_DECORATIVE outside ANSI and DEFAULT_CHARSET
+/// (fonts OTW has no stand-in for), JOHAB_CHARSET and THAI_CHARSET
+/// (another font on Server 2022 than on 2025): they get the Latin font.
+pub fn mapped_family(pitch: u8, charset: u8) -> &'static str {
+    let family = pitch & 0xF0;
+    let fixed = pitch & 3 == 1;
+    let roman = family == 0x10;
+    let modern = family == 0x30 && pitch & 3 == 0;
+    let cjk = |proportional, mono| match (roman, fixed || modern) {
+        (true, true) => "NSimSun",
+        (true, false) => "PMingLiU",
+        (false, true) => mono,
+        (false, false) => proportional,
+    };
+    match charset {
+        2 if roman && !fixed => "Symbol",
+        2 if fixed && (family == 0 || roman) => "Webdings",
+        2 => "Wingdings",
+        128 => cjk("MS PGothic", "MS Gothic"),
+        129 => cjk("Gulim", "GulimChe"),
+        134 => cjk("SimSun", "NSimSun"),
+        136 => cjk("PMingLiU", "MingLiU"),
+        _ if fixed || modern || (family == 0x30 && !matches!(charset, 0 | 1)) => "Courier New",
+        _ if roman => "Times New Roman",
+        _ => "Arial",
+    }
+}
+
+/// The face GetTextFace answers for a TrueType LOGFONT (`names_truetype`)
+/// where it is not the LOGFONT's own name: the font Windows maps no name,
+/// a name no font has and a vector font at another charset to
+/// (`mapped_family`).
+pub fn mapped_face(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<&'static str> {
+    if lf.raster() || vector_font(lf).is_some() {
+        return None;
+    }
+    let name = unicode::ansi_to_string(&lf.face);
+    let vector = VECTOR_FONTS.iter().any(|(v, _)| v.eq_ignore_ascii_case(name.trim()));
+    (vector || !known(db, state, &name)).then(|| mapped_family(lf.pitch, lf.charset))
+}
+
+/// The face a LOGFONT's name, weight, italic, pitch and charset select
+/// among `db`'s and the program's own fonts.
+fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: bool, pitch: u8, charset: u8) -> Option<(Face, Arc<FaceData>)> {
     let cost = |f: &Face| {
         let style = i32::from((f.style != 0) != italic);
         style * 100_000 + (f.stretch as i32 - 5).abs() * 1000 + (f.weight as i32 - weight).abs()
@@ -229,13 +307,14 @@ fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: b
         faces = db.family_index(name).map(|f| db.families[f].faces.clone()).unwrap_or_default();
     }
     if faces.is_empty() {
-        // By pitch (FIXED_PITCH) and family (FF_ROMAN, FF_MODERN).
-        let fallback = match (pitch & 0xF0, pitch & 3) {
-            (_, 1) | (0x30, _) => "Courier New",
-            (0x10, _) => "Times New Roman",
-            _ => "Arial",
-        };
-        faces = db.family_index(fallback).or(if db.families.is_empty() { None } else { Some(0) }).map(|f| db.families[f].faces.clone()).unwrap_or_default();
+        // The font Windows' mapper gives a name no font has, by charset,
+        // pitch and family (`mapped_family`).
+        faces = [mapped_family(pitch, charset), "Arial"]
+            .iter()
+            .find_map(|name| db.family_index(name))
+            .or(if db.families.is_empty() { None } else { Some(0) })
+            .map(|f| db.families[f].faces.clone())
+            .unwrap_or_default();
     }
     let best = faces.into_iter().min_by_key(|&i| cost(&db.faces[i]))?;
     Some((db.faces[best].clone(), db.face_data(best)))
@@ -258,7 +337,8 @@ impl Font {
     pub fn realize_in(db: &fonts::FontDb, state: &State, lf: &LogFont) -> Option<Font> {
         let name = unicode::ansi_to_string(&lf.face);
         let weight = if lf.weight <= 0 { 400 } else { lf.weight };
-        let (face, data) = find_in(db, state, name.trim(), weight, lf.italic, lf.pitch)?;
+        let looked_up = vector_font(lf).map_or(name.trim(), |(_, family)| family);
+        let (face, data) = find_in(db, state, looked_up, weight, lf.italic, lf.pitch, lf.charset)?;
         let mut font = Font {
             face,
             data,
@@ -2706,5 +2786,7 @@ mod height_tests;
 mod segoe_tests;
 #[cfg(test)]
 mod ink_tests;
+#[cfg(test)]
+mod mapping_tests;
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,2129 @@
+dpi 96
+"" pf 0 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 0 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 0 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 0 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 0 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 0 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 0 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 0 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 0 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 0 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 0 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 0 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 0 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 0 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 0 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 0 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 0 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 0 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 0 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 0 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 0 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 0 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 0 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 0 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 0 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 0 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 0 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 0 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 0 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 0 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 0 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 0 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 0 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"" pf 0 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 0 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"" pf 0 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 0 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"" pf 0 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 0 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"" pf 0 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 0 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"" pf 0 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 0 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"" pf 0 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 0 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"" pf 0 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 0 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"" pf 0 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 0 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"" pf 0 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 0 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"" pf 0 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 0 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"" pf 0 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 0 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"" pf 0 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 0 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"" pf 0 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 0 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"" pf 0 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 0 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 0 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 0 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 0 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 0 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"" pf 0 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 0 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"" pf 0 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 0 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"" pf 0 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 0 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"" pf 16 cs 0 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 0 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 16 cs 0 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 0 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 16 cs 1 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 1 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 16 cs 1 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 1 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 16 cs 2 h 0: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"" pf 16 cs 2 h -11: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"" pf 16 cs 2 h -16: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"" pf 16 cs 2 h 13: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"" pf 16 cs 77 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 77 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 16 cs 77 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 16 cs 77 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 16 cs 128 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"" pf 16 cs 128 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 128
+"" pf 16 cs 128 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"" pf 16 cs 128 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 128
+"" pf 16 cs 129 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"" pf 16 cs 129 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 129
+"" pf 16 cs 129 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"" pf 16 cs 129 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 129
+"" pf 16 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 16 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 16 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 16 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 16 cs 134 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"" pf 16 cs 134 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 134
+"" pf 16 cs 134 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"" pf 16 cs 134 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 134
+"" pf 16 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 16 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 16 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 16 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 16 cs 161 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"" pf 16 cs 161 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 161
+"" pf 16 cs 161 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"" pf 16 cs 161 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 161
+"" pf 16 cs 162 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"" pf 16 cs 162 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 162
+"" pf 16 cs 162 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"" pf 16 cs 162 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 162
+"" pf 16 cs 163 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"" pf 16 cs 163 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 163
+"" pf 16 cs 163 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"" pf 16 cs 163 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 163
+"" pf 16 cs 177 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"" pf 16 cs 177 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 177
+"" pf 16 cs 177 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"" pf 16 cs 177 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 177
+"" pf 16 cs 178 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"" pf 16 cs 178 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 178
+"" pf 16 cs 178 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"" pf 16 cs 178 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 178
+"" pf 16 cs 186 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"" pf 16 cs 186 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 186
+"" pf 16 cs 186 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"" pf 16 cs 186 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 186
+"" pf 16 cs 204 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"" pf 16 cs 204 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 204
+"" pf 16 cs 204 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"" pf 16 cs 204 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 204
+"" pf 16 cs 222 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"" pf 16 cs 222 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 222
+"" pf 16 cs 222 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"" pf 16 cs 222 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 222
+"" pf 16 cs 238 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"" pf 16 cs 238 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 238
+"" pf 16 cs 238 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"" pf 16 cs 238 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 238
+"" pf 16 cs 255 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"" pf 16 cs 255 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 255
+"" pf 16 cs 255 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"" pf 16 cs 255 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 255
+"" pf 32 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 32 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 32 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 32 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 32 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 32 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 32 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 32 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 32 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 32 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 32 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 32 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 32 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 32 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 32 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 32 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 32 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 32 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 32 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 32 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 32 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 32 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 32 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 32 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 32 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 32 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 32 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 32 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 32 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 32 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 32 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 32 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 32 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"" pf 32 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 32 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"" pf 32 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 32 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"" pf 32 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 32 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"" pf 32 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 32 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"" pf 32 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 32 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"" pf 32 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 32 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"" pf 32 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 32 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"" pf 32 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 32 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"" pf 32 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 32 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"" pf 32 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 32 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"" pf 32 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 32 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"" pf 32 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 32 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"" pf 32 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 32 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"" pf 32 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 32 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 32 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 32 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 32 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 32 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"" pf 32 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 32 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"" pf 32 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 32 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"" pf 32 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 32 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"" pf 48 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 48 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 48 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 48 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 48 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 48 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 48 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 48 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 48 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 48 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 48 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 48 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 48 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"" pf 48 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 48 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"" pf 48 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 48 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"" pf 48 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 48 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"" pf 48 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 48 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 48 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 48 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 48 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 48 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"" pf 48 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 48 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"" pf 48 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 48 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"" pf 48 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 48 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"" pf 48 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 48 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"" pf 48 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 48 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"" pf 48 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 48 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"" pf 48 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 48 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"" pf 48 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 48 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"" pf 48 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 48 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"" pf 48 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 48 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"" pf 48 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 48 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"" pf 48 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 48 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"" pf 48 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 48 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"" pf 48 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 48 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"" pf 48 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 48 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"" pf 48 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 48 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"" pf 48 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 48 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"" pf 48 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 48 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"" pf 48 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 48 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"" pf 48 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 48 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"" pf 48 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 48 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"" pf 48 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 48 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"" pf 48 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 48 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"" pf 64 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 64 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 64 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 64 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 64 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 64 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 64 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 64 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 64 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 64 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 64 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 64 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 64 cs 77 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 0
+"" pf 64 cs 77 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 0
+"" pf 64 cs 77 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 0
+"" pf 64 cs 77 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 0
+"" pf 64 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 64 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 64 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 64 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 64 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 64 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 64 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 64 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 64 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 64 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 64 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 64 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 64 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 64 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 64 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 64 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 64 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 64 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 64 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 64 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 64 cs 161 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 161
+"" pf 64 cs 161 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 161
+"" pf 64 cs 161 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 161
+"" pf 64 cs 161 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 161
+"" pf 64 cs 162 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 162
+"" pf 64 cs 162 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 162
+"" pf 64 cs 162 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 162
+"" pf 64 cs 162 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 162
+"" pf 64 cs 163 h 0: face "Ink Free" tm 20 15 5 4 0 9 27 71 163
+"" pf 64 cs 163 h -11: face "Ink Free" tm 14 10 4 3 0 6 18 71 163
+"" pf 64 cs 163 h -16: face "Ink Free" tm 20 15 5 4 0 9 27 71 163
+"" pf 64 cs 163 h 13: face "Ink Free" tm 13 10 3 3 0 6 18 71 163
+"" pf 64 cs 177 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"" pf 64 cs 177 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"" pf 64 cs 177 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"" pf 64 cs 177 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"" pf 64 cs 178 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"" pf 64 cs 178 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"" pf 64 cs 178 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"" pf 64 cs 178 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"" pf 64 cs 186 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 186
+"" pf 64 cs 186 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 186
+"" pf 64 cs 186 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 186
+"" pf 64 cs 186 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 186
+"" pf 64 cs 204 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 204
+"" pf 64 cs 204 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 204
+"" pf 64 cs 204 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 204
+"" pf 64 cs 204 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 204
+"" pf 64 cs 222 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"" pf 64 cs 222 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 222
+"" pf 64 cs 222 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"" pf 64 cs 222 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 222
+"" pf 64 cs 238 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 238
+"" pf 64 cs 238 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 238
+"" pf 64 cs 238 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 238
+"" pf 64 cs 238 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 238
+"" pf 64 cs 255 h 0: face "Script" tm 18 12 6 2 1 5 11 67 255
+"" pf 64 cs 255 h -11: face "Script" tm 12 8 4 1 1 4 7 67 255
+"" pf 64 cs 255 h -16: face "Script" tm 18 12 6 2 1 5 11 67 255
+"" pf 64 cs 255 h 13: face "Script" tm 13 9 4 1 1 4 8 67 255
+"" pf 80 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 80 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 80 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 80 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 80 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 80 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 80 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 80 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 80 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 80 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 80 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 80 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 80 cs 77 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 0
+"" pf 80 cs 77 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 0
+"" pf 80 cs 77 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 0
+"" pf 80 cs 77 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 0
+"" pf 80 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 80 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 80 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 80 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 80 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 80 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 80 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 80 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 80 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 80 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 80 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 80 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 80 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 80 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 80 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 80 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 80 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 80 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 80 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 80 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 80 cs 161 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 161
+"" pf 80 cs 161 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 161
+"" pf 80 cs 161 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 161
+"" pf 80 cs 161 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 161
+"" pf 80 cs 162 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 162
+"" pf 80 cs 162 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 162
+"" pf 80 cs 162 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 162
+"" pf 80 cs 162 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 162
+"" pf 80 cs 163 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 163
+"" pf 80 cs 163 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 163
+"" pf 80 cs 163 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 163
+"" pf 80 cs 163 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 163
+"" pf 80 cs 177 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"" pf 80 cs 177 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"" pf 80 cs 177 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"" pf 80 cs 177 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"" pf 80 cs 178 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"" pf 80 cs 178 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"" pf 80 cs 178 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"" pf 80 cs 178 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"" pf 80 cs 186 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 186
+"" pf 80 cs 186 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 186
+"" pf 80 cs 186 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 186
+"" pf 80 cs 186 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 186
+"" pf 80 cs 204 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 204
+"" pf 80 cs 204 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 204
+"" pf 80 cs 204 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 204
+"" pf 80 cs 204 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 204
+"" pf 80 cs 222 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"" pf 80 cs 222 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 222
+"" pf 80 cs 222 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"" pf 80 cs 222 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 222
+"" pf 80 cs 238 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 238
+"" pf 80 cs 238 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 238
+"" pf 80 cs 238 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 238
+"" pf 80 cs 238 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 238
+"" pf 80 cs 255 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 255
+"" pf 80 cs 255 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 255
+"" pf 80 cs 255 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 255
+"" pf 80 cs 255 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 255
+"" pf 1 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 1 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 1 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 1 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 1 cs 2 h 0: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"" pf 1 cs 2 h -11: face "Webdings" tm 17 13 4 6 0 11 44 23 2
+"" pf 1 cs 2 h -16: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"" pf 1 cs 2 h 13: face "Webdings" tm 13 10 3 6 0 7 28 23 2
+"" pf 1 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 1 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 1 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 1 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 1 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"" pf 1 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 1 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"" pf 1 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 1 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"" pf 1 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 1 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"" pf 1 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 1 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 1 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 1 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 1 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 1 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"" pf 1 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 1 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"" pf 1 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 1 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"" pf 1 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 1 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"" pf 1 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 1 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"" pf 1 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 1 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"" pf 1 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 1 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"" pf 1 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 1 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"" pf 1 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 1 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"" pf 1 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 1 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"" pf 1 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 1 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"" pf 1 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 1 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"" pf 1 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 1 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"" pf 1 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 1 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"" pf 1 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 1 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"" pf 1 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 1 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"" pf 1 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 1 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"" pf 1 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 1 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"" pf 1 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 1 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"" pf 1 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 1 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"" pf 1 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 1 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"" pf 1 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 1 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"" pf 1 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 1 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"" pf 1 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 1 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"" pf 2 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 2 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 2 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 2 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 2 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 2 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 2 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 2 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 2 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 2 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 2 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 2 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 2 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 2 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 2 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 2 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 2 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 2 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 2 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 2 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 2 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 2 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 2 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 2 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 2 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 2 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 2 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 2 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 2 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 2 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 2 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 2 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 2 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"" pf 2 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"" pf 2 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"" pf 2 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 2 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"" pf 2 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"" pf 2 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"" pf 2 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 2 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"" pf 2 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"" pf 2 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"" pf 2 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 2 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"" pf 2 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"" pf 2 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"" pf 2 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 2 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"" pf 2 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"" pf 2 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"" pf 2 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 2 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"" pf 2 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"" pf 2 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"" pf 2 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 2 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"" pf 2 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"" pf 2 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"" pf 2 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 2 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 2 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"" pf 2 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"" pf 2 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 2 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"" pf 2 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"" pf 2 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"" pf 2 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 2 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"" pf 2 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"" pf 2 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"" pf 17 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 17 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 17 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 17 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 17 cs 2 h 0: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"" pf 17 cs 2 h -11: face "Webdings" tm 17 13 4 6 0 11 44 23 2
+"" pf 17 cs 2 h -16: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"" pf 17 cs 2 h 13: face "Webdings" tm 13 10 3 6 0 7 28 23 2
+"" pf 17 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 17 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 17 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 17 cs 128 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 128
+"" pf 17 cs 128 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 128
+"" pf 17 cs 128 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 128
+"" pf 17 cs 128 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 128
+"" pf 17 cs 129 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 129
+"" pf 17 cs 129 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 129
+"" pf 17 cs 129 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 129
+"" pf 17 cs 129 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 129
+"" pf 17 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 17 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 17 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 17 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 17 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 17 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"" pf 17 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 17 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"" pf 17 cs 136 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 136
+"" pf 17 cs 136 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 136
+"" pf 17 cs 136 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 136
+"" pf 17 cs 136 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 136
+"" pf 17 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 17 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"" pf 17 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 17 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"" pf 17 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 17 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"" pf 17 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 17 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"" pf 17 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 17 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"" pf 17 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 17 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"" pf 17 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 17 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"" pf 17 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 17 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"" pf 17 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 17 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"" pf 17 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 17 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"" pf 17 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 17 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"" pf 17 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 17 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"" pf 17 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 17 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"" pf 17 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 17 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"" pf 17 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 17 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"" pf 17 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 17 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"" pf 17 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 17 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"" pf 17 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 17 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"" pf 17 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 17 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"" pf 17 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 17 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"" pf 33 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 33 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 33 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 33 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 33 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 33 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 33 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 33 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 33 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 33 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 33 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 33 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 33 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"" pf 33 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"" pf 33 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"" pf 33 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 33 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"" pf 33 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"" pf 33 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"" pf 33 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 33 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 33 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"" pf 33 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"" pf 33 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 33 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"" pf 33 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"" pf 33 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"" pf 33 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 33 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"" pf 33 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"" pf 33 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"" pf 33 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 33 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"" pf 33 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 33 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"" pf 33 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 33 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"" pf 33 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 33 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"" pf 33 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 33 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"" pf 33 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 33 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"" pf 33 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 33 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"" pf 33 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 33 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"" pf 33 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 33 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"" pf 33 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 33 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"" pf 33 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 33 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"" pf 33 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 33 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"" pf 33 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 33 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"" pf 33 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 33 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"" pf 33 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 33 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"" pf 33 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 33 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"" pf 33 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 33 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"" pf 33 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 33 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"" pf 33 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 33 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"" pf 33 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 33 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"" pf 50 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 50 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 50 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 50 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 50 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 50 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"" pf 50 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"" pf 50 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"" pf 50 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 50 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 50 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"" pf 50 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"" pf 50 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 50 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"" pf 50 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"" pf 50 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"" pf 50 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 50 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"" pf 50 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"" pf 50 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"" pf 50 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 50 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"" pf 50 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"" pf 50 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"" pf 50 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 50 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 50 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 50 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 50 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 50 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"" pf 50 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"" pf 50 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"" pf 50 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 50 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 50 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 50 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 50 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 50 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"" pf 50 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"" pf 50 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"" pf 50 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 50 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"" pf 50 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"" pf 50 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"" pf 50 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 50 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"" pf 50 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"" pf 50 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"" pf 50 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 50 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"" pf 50 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"" pf 50 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"" pf 50 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 50 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"" pf 50 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"" pf 50 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"" pf 50 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 50 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"" pf 50 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"" pf 50 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"" pf 50 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 50 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"" pf 50 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"" pf 50 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"" pf 50 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 50 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"" pf 50 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"" pf 50 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"" pf 50 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 50 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"" pf 50 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"" pf 50 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"" pf 50 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 50 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"" pf 50 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"" pf 50 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"" pf 18 cs 0 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 0 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 18 cs 0 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 0 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 18 cs 1 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 1 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 18 cs 1 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 1 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 18 cs 2 h 0: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"" pf 18 cs 2 h -11: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"" pf 18 cs 2 h -16: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"" pf 18 cs 2 h 13: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"" pf 18 cs 77 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 77 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"" pf 18 cs 77 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"" pf 18 cs 77 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"" pf 18 cs 128 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"" pf 18 cs 128 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 128
+"" pf 18 cs 128 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"" pf 18 cs 128 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 128
+"" pf 18 cs 129 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"" pf 18 cs 129 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 129
+"" pf 18 cs 129 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"" pf 18 cs 129 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 129
+"" pf 18 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 18 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"" pf 18 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"" pf 18 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"" pf 18 cs 134 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"" pf 18 cs 134 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 134
+"" pf 18 cs 134 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"" pf 18 cs 134 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 134
+"" pf 18 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 18 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"" pf 18 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"" pf 18 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"" pf 18 cs 161 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"" pf 18 cs 161 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 161
+"" pf 18 cs 161 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"" pf 18 cs 161 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 161
+"" pf 18 cs 162 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"" pf 18 cs 162 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 162
+"" pf 18 cs 162 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"" pf 18 cs 162 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 162
+"" pf 18 cs 163 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"" pf 18 cs 163 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 163
+"" pf 18 cs 163 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"" pf 18 cs 163 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 163
+"" pf 18 cs 177 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"" pf 18 cs 177 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 177
+"" pf 18 cs 177 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"" pf 18 cs 177 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 177
+"" pf 18 cs 178 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"" pf 18 cs 178 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 178
+"" pf 18 cs 178 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"" pf 18 cs 178 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 178
+"" pf 18 cs 186 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"" pf 18 cs 186 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 186
+"" pf 18 cs 186 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"" pf 18 cs 186 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 186
+"" pf 18 cs 204 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"" pf 18 cs 204 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 204
+"" pf 18 cs 204 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"" pf 18 cs 204 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 204
+"" pf 18 cs 222 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"" pf 18 cs 222 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 222
+"" pf 18 cs 222 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"" pf 18 cs 222 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 222
+"" pf 18 cs 238 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"" pf 18 cs 238 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 238
+"" pf 18 cs 238 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"" pf 18 cs 238 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 238
+"" pf 18 cs 255 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"" pf 18 cs 255 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 255
+"" pf 18 cs 255 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"" pf 18 cs 255 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 255
+"No Such Font 1252" pf 0 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 0 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 0 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 0 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 0 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 0 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 0 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 0 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 0 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 0 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 0 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 0 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 0 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 0 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 0 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 0 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 0 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 0 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 0 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 0 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 0 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 0 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 0 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 0 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 0 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 0 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 0 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 0 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 0 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 0 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 0 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 0 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 0 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"No Such Font 1252" pf 0 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 0 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"No Such Font 1252" pf 0 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 0 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"No Such Font 1252" pf 0 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 0 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"No Such Font 1252" pf 0 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 0 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"No Such Font 1252" pf 0 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 0 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"No Such Font 1252" pf 0 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 0 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"No Such Font 1252" pf 0 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 0 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"No Such Font 1252" pf 0 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 0 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"No Such Font 1252" pf 0 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 0 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"No Such Font 1252" pf 0 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 0 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"No Such Font 1252" pf 0 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 0 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"No Such Font 1252" pf 0 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 0 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"No Such Font 1252" pf 0 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 0 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"No Such Font 1252" pf 0 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 0 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 0 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 0 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 0 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 0 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"No Such Font 1252" pf 0 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 0 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"No Such Font 1252" pf 0 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 0 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"No Such Font 1252" pf 0 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 0 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"No Such Font 1252" pf 16 cs 0 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 0 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 16 cs 0 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 0 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 16 cs 1 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 1 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 16 cs 1 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 1 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 16 cs 2 h 0: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"No Such Font 1252" pf 16 cs 2 h -11: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"No Such Font 1252" pf 16 cs 2 h -16: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"No Such Font 1252" pf 16 cs 2 h 13: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"No Such Font 1252" pf 16 cs 77 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 77 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 16 cs 77 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 16 cs 77 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 16 cs 128 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"No Such Font 1252" pf 16 cs 128 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 128
+"No Such Font 1252" pf 16 cs 128 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"No Such Font 1252" pf 16 cs 128 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 128
+"No Such Font 1252" pf 16 cs 129 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"No Such Font 1252" pf 16 cs 129 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 129
+"No Such Font 1252" pf 16 cs 129 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"No Such Font 1252" pf 16 cs 129 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 129
+"No Such Font 1252" pf 16 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 16 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 16 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 16 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 16 cs 134 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"No Such Font 1252" pf 16 cs 134 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 134
+"No Such Font 1252" pf 16 cs 134 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"No Such Font 1252" pf 16 cs 134 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 134
+"No Such Font 1252" pf 16 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 16 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 16 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 16 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 16 cs 161 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"No Such Font 1252" pf 16 cs 161 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 161
+"No Such Font 1252" pf 16 cs 161 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"No Such Font 1252" pf 16 cs 161 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 161
+"No Such Font 1252" pf 16 cs 162 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"No Such Font 1252" pf 16 cs 162 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 162
+"No Such Font 1252" pf 16 cs 162 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"No Such Font 1252" pf 16 cs 162 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 162
+"No Such Font 1252" pf 16 cs 163 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"No Such Font 1252" pf 16 cs 163 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 163
+"No Such Font 1252" pf 16 cs 163 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"No Such Font 1252" pf 16 cs 163 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 163
+"No Such Font 1252" pf 16 cs 177 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"No Such Font 1252" pf 16 cs 177 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 177
+"No Such Font 1252" pf 16 cs 177 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"No Such Font 1252" pf 16 cs 177 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 177
+"No Such Font 1252" pf 16 cs 178 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"No Such Font 1252" pf 16 cs 178 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 178
+"No Such Font 1252" pf 16 cs 178 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"No Such Font 1252" pf 16 cs 178 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 178
+"No Such Font 1252" pf 16 cs 186 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"No Such Font 1252" pf 16 cs 186 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 186
+"No Such Font 1252" pf 16 cs 186 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"No Such Font 1252" pf 16 cs 186 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 186
+"No Such Font 1252" pf 16 cs 204 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"No Such Font 1252" pf 16 cs 204 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 204
+"No Such Font 1252" pf 16 cs 204 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"No Such Font 1252" pf 16 cs 204 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 204
+"No Such Font 1252" pf 16 cs 222 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"No Such Font 1252" pf 16 cs 222 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 222
+"No Such Font 1252" pf 16 cs 222 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"No Such Font 1252" pf 16 cs 222 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 222
+"No Such Font 1252" pf 16 cs 238 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"No Such Font 1252" pf 16 cs 238 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 238
+"No Such Font 1252" pf 16 cs 238 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"No Such Font 1252" pf 16 cs 238 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 238
+"No Such Font 1252" pf 16 cs 255 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"No Such Font 1252" pf 16 cs 255 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 255
+"No Such Font 1252" pf 16 cs 255 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"No Such Font 1252" pf 16 cs 255 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 255
+"No Such Font 1252" pf 32 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 32 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 32 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 32 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 32 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 32 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 32 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 32 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 32 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 32 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 32 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 32 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 32 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 32 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 32 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 32 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 32 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 32 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 32 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 32 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 32 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 32 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 32 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 32 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 32 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 32 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 32 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 32 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 32 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 32 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 32 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 32 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 32 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"No Such Font 1252" pf 32 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 32 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"No Such Font 1252" pf 32 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 32 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"No Such Font 1252" pf 32 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 32 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"No Such Font 1252" pf 32 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 32 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"No Such Font 1252" pf 32 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 32 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"No Such Font 1252" pf 32 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 32 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"No Such Font 1252" pf 32 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 32 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"No Such Font 1252" pf 32 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 32 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"No Such Font 1252" pf 32 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 32 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"No Such Font 1252" pf 32 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 32 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"No Such Font 1252" pf 32 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 32 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"No Such Font 1252" pf 32 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 32 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"No Such Font 1252" pf 32 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 32 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"No Such Font 1252" pf 32 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 32 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 32 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 32 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 32 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 32 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"No Such Font 1252" pf 32 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 32 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"No Such Font 1252" pf 32 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 32 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"No Such Font 1252" pf 32 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 32 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"No Such Font 1252" pf 48 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 48 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 48 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 48 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 48 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 48 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 48 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 48 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 48 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 48 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 48 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 48 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 48 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"No Such Font 1252" pf 48 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 48 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"No Such Font 1252" pf 48 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 48 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"No Such Font 1252" pf 48 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 48 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"No Such Font 1252" pf 48 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 48 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 48 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 48 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 48 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 48 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"No Such Font 1252" pf 48 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 48 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"No Such Font 1252" pf 48 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 48 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"No Such Font 1252" pf 48 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 48 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"No Such Font 1252" pf 48 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 48 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"No Such Font 1252" pf 48 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 48 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"No Such Font 1252" pf 48 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 48 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"No Such Font 1252" pf 48 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 48 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"No Such Font 1252" pf 48 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 48 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"No Such Font 1252" pf 48 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 48 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"No Such Font 1252" pf 48 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 48 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"No Such Font 1252" pf 48 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 48 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"No Such Font 1252" pf 48 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 48 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"No Such Font 1252" pf 48 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 48 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"No Such Font 1252" pf 48 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 48 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"No Such Font 1252" pf 48 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 48 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"No Such Font 1252" pf 48 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 48 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"No Such Font 1252" pf 48 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 48 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"No Such Font 1252" pf 48 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 48 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"No Such Font 1252" pf 48 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 48 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"No Such Font 1252" pf 48 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 48 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"No Such Font 1252" pf 48 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 48 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"No Such Font 1252" pf 48 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 48 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"No Such Font 1252" pf 48 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 48 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"No Such Font 1252" pf 64 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 64 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 64 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 64 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 64 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 64 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 64 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 64 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 64 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 64 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 64 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 64 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 64 cs 77 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 0
+"No Such Font 1252" pf 64 cs 77 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 0
+"No Such Font 1252" pf 64 cs 77 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 0
+"No Such Font 1252" pf 64 cs 77 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 0
+"No Such Font 1252" pf 64 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 64 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 64 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 64 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 64 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 64 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 64 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 64 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 64 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 64 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 64 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 64 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 64 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 64 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 64 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 64 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 64 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 64 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 64 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 64 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 64 cs 161 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 161
+"No Such Font 1252" pf 64 cs 161 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 161
+"No Such Font 1252" pf 64 cs 161 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 161
+"No Such Font 1252" pf 64 cs 161 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 161
+"No Such Font 1252" pf 64 cs 162 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 162
+"No Such Font 1252" pf 64 cs 162 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 162
+"No Such Font 1252" pf 64 cs 162 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 162
+"No Such Font 1252" pf 64 cs 162 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 162
+"No Such Font 1252" pf 64 cs 163 h 0: face "Ink Free" tm 20 15 5 4 0 9 27 71 163
+"No Such Font 1252" pf 64 cs 163 h -11: face "Ink Free" tm 14 10 4 3 0 6 18 71 163
+"No Such Font 1252" pf 64 cs 163 h -16: face "Ink Free" tm 20 15 5 4 0 9 27 71 163
+"No Such Font 1252" pf 64 cs 163 h 13: face "Ink Free" tm 13 10 3 3 0 6 18 71 163
+"No Such Font 1252" pf 64 cs 177 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"No Such Font 1252" pf 64 cs 177 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"No Such Font 1252" pf 64 cs 177 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"No Such Font 1252" pf 64 cs 177 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"No Such Font 1252" pf 64 cs 178 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"No Such Font 1252" pf 64 cs 178 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"No Such Font 1252" pf 64 cs 178 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"No Such Font 1252" pf 64 cs 178 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"No Such Font 1252" pf 64 cs 186 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 186
+"No Such Font 1252" pf 64 cs 186 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 186
+"No Such Font 1252" pf 64 cs 186 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 186
+"No Such Font 1252" pf 64 cs 186 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 186
+"No Such Font 1252" pf 64 cs 204 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 204
+"No Such Font 1252" pf 64 cs 204 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 204
+"No Such Font 1252" pf 64 cs 204 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 204
+"No Such Font 1252" pf 64 cs 204 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 204
+"No Such Font 1252" pf 64 cs 222 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"No Such Font 1252" pf 64 cs 222 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 222
+"No Such Font 1252" pf 64 cs 222 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"No Such Font 1252" pf 64 cs 222 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 222
+"No Such Font 1252" pf 64 cs 238 h 0: face "Segoe Script" tm 25 17 8 9 0 11 27 71 238
+"No Such Font 1252" pf 64 cs 238 h -11: face "Segoe Script" tm 17 12 5 6 0 7 19 71 238
+"No Such Font 1252" pf 64 cs 238 h -16: face "Segoe Script" tm 25 17 8 9 0 11 27 71 238
+"No Such Font 1252" pf 64 cs 238 h 13: face "Segoe Script" tm 13 9 4 5 0 6 14 71 238
+"No Such Font 1252" pf 64 cs 255 h 0: face "Script" tm 18 12 6 2 1 5 11 67 255
+"No Such Font 1252" pf 64 cs 255 h -11: face "Script" tm 12 8 4 1 1 4 7 67 255
+"No Such Font 1252" pf 64 cs 255 h -16: face "Script" tm 18 12 6 2 1 5 11 67 255
+"No Such Font 1252" pf 64 cs 255 h 13: face "Script" tm 13 9 4 1 1 4 8 67 255
+"No Such Font 1252" pf 80 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 80 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 80 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 80 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 80 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 80 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 80 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 80 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 80 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 80 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 80 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 80 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 80 cs 77 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 0
+"No Such Font 1252" pf 80 cs 77 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 0
+"No Such Font 1252" pf 80 cs 77 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 0
+"No Such Font 1252" pf 80 cs 77 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 0
+"No Such Font 1252" pf 80 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 80 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 80 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 80 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 80 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 80 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 80 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 80 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 80 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 80 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 80 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 80 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 80 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 80 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 80 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 80 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 80 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 80 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 80 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 80 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 80 cs 161 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 161
+"No Such Font 1252" pf 80 cs 161 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 161
+"No Such Font 1252" pf 80 cs 161 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 161
+"No Such Font 1252" pf 80 cs 161 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 161
+"No Such Font 1252" pf 80 cs 162 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 162
+"No Such Font 1252" pf 80 cs 162 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 162
+"No Such Font 1252" pf 80 cs 162 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 162
+"No Such Font 1252" pf 80 cs 162 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 162
+"No Such Font 1252" pf 80 cs 163 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 163
+"No Such Font 1252" pf 80 cs 163 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 163
+"No Such Font 1252" pf 80 cs 163 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 163
+"No Such Font 1252" pf 80 cs 163 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 163
+"No Such Font 1252" pf 80 cs 177 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"No Such Font 1252" pf 80 cs 177 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"No Such Font 1252" pf 80 cs 177 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 177
+"No Such Font 1252" pf 80 cs 177 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 177
+"No Such Font 1252" pf 80 cs 178 h 0: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"No Such Font 1252" pf 80 cs 178 h -11: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"No Such Font 1252" pf 80 cs 178 h -16: face "Ebrima" tm 21 17 4 5 0 10 32 7 178
+"No Such Font 1252" pf 80 cs 178 h 13: face "Ebrima" tm 13 11 2 2 0 7 22 7 178
+"No Such Font 1252" pf 80 cs 186 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 186
+"No Such Font 1252" pf 80 cs 186 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 186
+"No Such Font 1252" pf 80 cs 186 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 186
+"No Such Font 1252" pf 80 cs 186 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 186
+"No Such Font 1252" pf 80 cs 204 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 204
+"No Such Font 1252" pf 80 cs 204 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 204
+"No Such Font 1252" pf 80 cs 204 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 204
+"No Such Font 1252" pf 80 cs 204 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 204
+"No Such Font 1252" pf 80 cs 222 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"No Such Font 1252" pf 80 cs 222 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 222
+"No Such Font 1252" pf 80 cs 222 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 222
+"No Such Font 1252" pf 80 cs 222 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 222
+"No Such Font 1252" pf 80 cs 238 h 0: face "Gabriola" tm 29 19 10 13 0 8 72 87 238
+"No Such Font 1252" pf 80 cs 238 h -11: face "Gabriola" tm 20 13 7 9 0 5 49 87 238
+"No Such Font 1252" pf 80 cs 238 h -16: face "Gabriola" tm 29 19 10 13 0 8 72 87 238
+"No Such Font 1252" pf 80 cs 238 h 13: face "Gabriola" tm 13 8 5 6 0 3 32 87 238
+"No Such Font 1252" pf 80 cs 255 h 0: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 255
+"No Such Font 1252" pf 80 cs 255 h -11: face "Segoe UI Variable Small" tm 15 12 3 4 0 6 19 7 255
+"No Such Font 1252" pf 80 cs 255 h -16: face "Segoe UI Variable Small" tm 21 17 4 5 0 9 27 7 255
+"No Such Font 1252" pf 80 cs 255 h 13: face "Segoe UI Variable Small" tm 13 11 2 3 0 6 17 7 255
+"No Such Font 1252" pf 1 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 1 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 1 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 1 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 1 cs 2 h 0: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"No Such Font 1252" pf 1 cs 2 h -11: face "Webdings" tm 17 13 4 6 0 11 44 23 2
+"No Such Font 1252" pf 1 cs 2 h -16: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"No Such Font 1252" pf 1 cs 2 h 13: face "Webdings" tm 13 10 3 6 0 7 28 23 2
+"No Such Font 1252" pf 1 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 1 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 1 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 1 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 1 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"No Such Font 1252" pf 1 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 1 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"No Such Font 1252" pf 1 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 1 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"No Such Font 1252" pf 1 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 1 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"No Such Font 1252" pf 1 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 1 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 1 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 1 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 1 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 1 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"No Such Font 1252" pf 1 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 1 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"No Such Font 1252" pf 1 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 1 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"No Such Font 1252" pf 1 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 1 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"No Such Font 1252" pf 1 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 1 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"No Such Font 1252" pf 1 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 1 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"No Such Font 1252" pf 1 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 1 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"No Such Font 1252" pf 1 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 1 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"No Such Font 1252" pf 1 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 1 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"No Such Font 1252" pf 1 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 1 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"No Such Font 1252" pf 1 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 1 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"No Such Font 1252" pf 1 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 1 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"No Such Font 1252" pf 1 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 1 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"No Such Font 1252" pf 1 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 1 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"No Such Font 1252" pf 1 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 1 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"No Such Font 1252" pf 1 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 1 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"No Such Font 1252" pf 1 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 1 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"No Such Font 1252" pf 1 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 1 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"No Such Font 1252" pf 1 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 1 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"No Such Font 1252" pf 1 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 1 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"No Such Font 1252" pf 1 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 1 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"No Such Font 1252" pf 1 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 1 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"No Such Font 1252" pf 1 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 1 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"No Such Font 1252" pf 1 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 1 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"No Such Font 1252" pf 2 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 2 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 2 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 2 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 2 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 2 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 2 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 2 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 2 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 2 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 2 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 2 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 2 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 2 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 2 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 2 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 2 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 2 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 2 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 2 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 2 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 2 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 2 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 2 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 2 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 2 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 2 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 2 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 2 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 2 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 2 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 2 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 2 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"No Such Font 1252" pf 2 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"No Such Font 1252" pf 2 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"No Such Font 1252" pf 2 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 2 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"No Such Font 1252" pf 2 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"No Such Font 1252" pf 2 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"No Such Font 1252" pf 2 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 2 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"No Such Font 1252" pf 2 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"No Such Font 1252" pf 2 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"No Such Font 1252" pf 2 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 2 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"No Such Font 1252" pf 2 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"No Such Font 1252" pf 2 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"No Such Font 1252" pf 2 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 2 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"No Such Font 1252" pf 2 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"No Such Font 1252" pf 2 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"No Such Font 1252" pf 2 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 2 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"No Such Font 1252" pf 2 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"No Such Font 1252" pf 2 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"No Such Font 1252" pf 2 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 2 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"No Such Font 1252" pf 2 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"No Such Font 1252" pf 2 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"No Such Font 1252" pf 2 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 2 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 2 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"No Such Font 1252" pf 2 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"No Such Font 1252" pf 2 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 2 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"No Such Font 1252" pf 2 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"No Such Font 1252" pf 2 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"No Such Font 1252" pf 2 cs 255 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 2 cs 255 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 255
+"No Such Font 1252" pf 2 cs 255 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 255
+"No Such Font 1252" pf 2 cs 255 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 255
+"No Such Font 1252" pf 17 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 17 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 17 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 17 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 17 cs 2 h 0: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"No Such Font 1252" pf 17 cs 2 h -11: face "Webdings" tm 17 13 4 6 0 11 44 23 2
+"No Such Font 1252" pf 17 cs 2 h -16: face "Webdings" tm 19 15 4 3 0 16 64 23 2
+"No Such Font 1252" pf 17 cs 2 h 13: face "Webdings" tm 13 10 3 6 0 7 28 23 2
+"No Such Font 1252" pf 17 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 17 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 17 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 17 cs 128 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 128
+"No Such Font 1252" pf 17 cs 128 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 128
+"No Such Font 1252" pf 17 cs 128 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 128
+"No Such Font 1252" pf 17 cs 128 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 128
+"No Such Font 1252" pf 17 cs 129 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 17 cs 129 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 129
+"No Such Font 1252" pf 17 cs 129 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 17 cs 129 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 129
+"No Such Font 1252" pf 17 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 17 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 17 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 17 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 17 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 17 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"No Such Font 1252" pf 17 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 17 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"No Such Font 1252" pf 17 cs 136 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 136
+"No Such Font 1252" pf 17 cs 136 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 136
+"No Such Font 1252" pf 17 cs 136 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 136
+"No Such Font 1252" pf 17 cs 136 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 136
+"No Such Font 1252" pf 17 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 17 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"No Such Font 1252" pf 17 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 17 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"No Such Font 1252" pf 17 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 17 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"No Such Font 1252" pf 17 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 17 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"No Such Font 1252" pf 17 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 17 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"No Such Font 1252" pf 17 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 17 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"No Such Font 1252" pf 17 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 17 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"No Such Font 1252" pf 17 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 17 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"No Such Font 1252" pf 17 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 17 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"No Such Font 1252" pf 17 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 17 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"No Such Font 1252" pf 17 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 17 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"No Such Font 1252" pf 17 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 17 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"No Such Font 1252" pf 17 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 17 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"No Such Font 1252" pf 17 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 17 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"No Such Font 1252" pf 17 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 17 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"No Such Font 1252" pf 17 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 17 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"No Such Font 1252" pf 17 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 17 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"No Such Font 1252" pf 17 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 17 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"No Such Font 1252" pf 17 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 17 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"No Such Font 1252" pf 17 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 17 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"No Such Font 1252" pf 33 cs 0 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 0 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 33 cs 0 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 0 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 33 cs 1 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 1 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 33 cs 1 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 1 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 33 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 33 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 33 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 33 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 33 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 33 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 33 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 33 cs 128 h 0: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 33 cs 128 h -11: face "MS Gothic" tm 11 9 2 0 0 6 22 54 128
+"No Such Font 1252" pf 33 cs 128 h -16: face "MS Gothic" tm 16 14 2 0 0 8 32 54 128
+"No Such Font 1252" pf 33 cs 128 h 13: face "MS Gothic" tm 13 11 2 0 0 7 26 54 128
+"No Such Font 1252" pf 33 cs 129 h 0: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 33 cs 129 h -11: face "GulimChe" tm 11 9 2 0 2 6 11 54 129
+"No Such Font 1252" pf 33 cs 129 h -16: face "GulimChe" tm 16 14 2 0 2 8 16 54 129
+"No Such Font 1252" pf 33 cs 129 h 13: face "GulimChe" tm 13 11 2 0 2 7 13 54 129
+"No Such Font 1252" pf 33 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 33 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 33 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"No Such Font 1252" pf 33 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"No Such Font 1252" pf 33 cs 134 h 0: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 33 cs 134 h -11: face "NSimSun" tm 11 9 2 0 2 6 11 54 134
+"No Such Font 1252" pf 33 cs 134 h -16: face "NSimSun" tm 16 14 2 0 2 8 16 54 134
+"No Such Font 1252" pf 33 cs 134 h 13: face "NSimSun" tm 13 11 2 0 2 7 13 54 134
+"No Such Font 1252" pf 33 cs 136 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 33 cs 136 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 136
+"No Such Font 1252" pf 33 cs 136 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 136
+"No Such Font 1252" pf 33 cs 136 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 136
+"No Such Font 1252" pf 33 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 33 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"No Such Font 1252" pf 33 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 33 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"No Such Font 1252" pf 33 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 33 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"No Such Font 1252" pf 33 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 33 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"No Such Font 1252" pf 33 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 33 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"No Such Font 1252" pf 33 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 33 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"No Such Font 1252" pf 33 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 33 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"No Such Font 1252" pf 33 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 33 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"No Such Font 1252" pf 33 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 33 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"No Such Font 1252" pf 33 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 33 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"No Such Font 1252" pf 33 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 33 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"No Such Font 1252" pf 33 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 33 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"No Such Font 1252" pf 33 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 33 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"No Such Font 1252" pf 33 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 33 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"No Such Font 1252" pf 33 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 33 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"No Such Font 1252" pf 33 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 33 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"No Such Font 1252" pf 33 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 33 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"No Such Font 1252" pf 33 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 33 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"No Such Font 1252" pf 33 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 33 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"No Such Font 1252" pf 33 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 33 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"No Such Font 1252" pf 50 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 50 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 50 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 50 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 50 cs 1 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 50 cs 1 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"No Such Font 1252" pf 50 cs 1 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"No Such Font 1252" pf 50 cs 1 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"No Such Font 1252" pf 50 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 50 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 50 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"No Such Font 1252" pf 50 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"No Such Font 1252" pf 50 cs 77 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 50 cs 77 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 0
+"No Such Font 1252" pf 50 cs 77 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 0
+"No Such Font 1252" pf 50 cs 77 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 0
+"No Such Font 1252" pf 50 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 50 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"No Such Font 1252" pf 50 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"No Such Font 1252" pf 50 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"No Such Font 1252" pf 50 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 50 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"No Such Font 1252" pf 50 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"No Such Font 1252" pf 50 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"No Such Font 1252" pf 50 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 50 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 50 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 50 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 50 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 50 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"No Such Font 1252" pf 50 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"No Such Font 1252" pf 50 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"No Such Font 1252" pf 50 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 50 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 50 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 50 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 50 cs 161 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 50 cs 161 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 161
+"No Such Font 1252" pf 50 cs 161 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 161
+"No Such Font 1252" pf 50 cs 161 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 161
+"No Such Font 1252" pf 50 cs 162 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 50 cs 162 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 162
+"No Such Font 1252" pf 50 cs 162 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 162
+"No Such Font 1252" pf 50 cs 162 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 162
+"No Such Font 1252" pf 50 cs 163 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 50 cs 163 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 163
+"No Such Font 1252" pf 50 cs 163 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 163
+"No Such Font 1252" pf 50 cs 163 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 163
+"No Such Font 1252" pf 50 cs 177 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 50 cs 177 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 177
+"No Such Font 1252" pf 50 cs 177 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 177
+"No Such Font 1252" pf 50 cs 177 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 177
+"No Such Font 1252" pf 50 cs 178 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 50 cs 178 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 178
+"No Such Font 1252" pf 50 cs 178 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 178
+"No Such Font 1252" pf 50 cs 178 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 178
+"No Such Font 1252" pf 50 cs 186 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 50 cs 186 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 186
+"No Such Font 1252" pf 50 cs 186 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 186
+"No Such Font 1252" pf 50 cs 186 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 186
+"No Such Font 1252" pf 50 cs 204 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 50 cs 204 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 204
+"No Such Font 1252" pf 50 cs 204 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 204
+"No Such Font 1252" pf 50 cs 204 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 204
+"No Such Font 1252" pf 50 cs 222 h 0: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 50 cs 222 h -11: face "MingLiU" tm 11 9 2 0 2 6 11 54 222
+"No Such Font 1252" pf 50 cs 222 h -16: face "MingLiU" tm 16 13 3 0 3 8 16 54 222
+"No Such Font 1252" pf 50 cs 222 h 13: face "MingLiU" tm 13 10 3 0 3 7 13 54 222
+"No Such Font 1252" pf 50 cs 238 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 50 cs 238 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 238
+"No Such Font 1252" pf 50 cs 238 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 238
+"No Such Font 1252" pf 50 cs 238 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 238
+"No Such Font 1252" pf 50 cs 255 h 0: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 50 cs 255 h -11: face "Courier New" tm 14 11 3 3 0 7 8 54 255
+"No Such Font 1252" pf 50 cs 255 h -16: face "Courier New" tm 18 14 4 2 0 10 12 54 255
+"No Such Font 1252" pf 50 cs 255 h 13: face "Courier New" tm 12 9 3 2 0 6 7 54 255
+"No Such Font 1252" pf 18 cs 0 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 0 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 18 cs 0 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 0 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 18 cs 1 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 1 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 18 cs 1 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 1 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 18 cs 2 h 0: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"No Such Font 1252" pf 18 cs 2 h -11: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"No Such Font 1252" pf 18 cs 2 h -16: face "Symbol" tm 20 16 4 4 0 10 18 23 2
+"No Such Font 1252" pf 18 cs 2 h 13: face "Symbol" tm 13 11 2 2 0 7 12 23 2
+"No Such Font 1252" pf 18 cs 77 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 77 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 0
+"No Such Font 1252" pf 18 cs 77 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 0
+"No Such Font 1252" pf 18 cs 77 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 0
+"No Such Font 1252" pf 18 cs 128 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"No Such Font 1252" pf 18 cs 128 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 128
+"No Such Font 1252" pf 18 cs 128 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 128
+"No Such Font 1252" pf 18 cs 128 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 128
+"No Such Font 1252" pf 18 cs 129 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"No Such Font 1252" pf 18 cs 129 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 129
+"No Such Font 1252" pf 18 cs 129 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 129
+"No Such Font 1252" pf 18 cs 129 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 129
+"No Such Font 1252" pf 18 cs 130 h 0: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 18 cs 130 h -11: face "Segoe UI Variable Small Light" tm 15 12 3 4 0 6 19 7 130
+"No Such Font 1252" pf 18 cs 130 h -16: face "Segoe UI Variable Small Light" tm 21 17 4 5 0 9 27 7 130
+"No Such Font 1252" pf 18 cs 130 h 13: face "Segoe UI Variable Small Light" tm 13 11 2 3 0 6 17 7 130
+"No Such Font 1252" pf 18 cs 134 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"No Such Font 1252" pf 18 cs 134 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 134
+"No Such Font 1252" pf 18 cs 134 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 134
+"No Such Font 1252" pf 18 cs 134 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 134
+"No Such Font 1252" pf 18 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 18 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"No Such Font 1252" pf 18 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"No Such Font 1252" pf 18 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"No Such Font 1252" pf 18 cs 161 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"No Such Font 1252" pf 18 cs 161 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 161
+"No Such Font 1252" pf 18 cs 161 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 161
+"No Such Font 1252" pf 18 cs 161 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 161
+"No Such Font 1252" pf 18 cs 162 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"No Such Font 1252" pf 18 cs 162 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 162
+"No Such Font 1252" pf 18 cs 162 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 162
+"No Such Font 1252" pf 18 cs 162 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 162
+"No Such Font 1252" pf 18 cs 163 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"No Such Font 1252" pf 18 cs 163 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 163
+"No Such Font 1252" pf 18 cs 163 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 163
+"No Such Font 1252" pf 18 cs 163 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 163
+"No Such Font 1252" pf 18 cs 177 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"No Such Font 1252" pf 18 cs 177 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 177
+"No Such Font 1252" pf 18 cs 177 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 177
+"No Such Font 1252" pf 18 cs 177 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 177
+"No Such Font 1252" pf 18 cs 178 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"No Such Font 1252" pf 18 cs 178 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 178
+"No Such Font 1252" pf 18 cs 178 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 178
+"No Such Font 1252" pf 18 cs 178 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 178
+"No Such Font 1252" pf 18 cs 186 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"No Such Font 1252" pf 18 cs 186 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 186
+"No Such Font 1252" pf 18 cs 186 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 186
+"No Such Font 1252" pf 18 cs 186 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 186
+"No Such Font 1252" pf 18 cs 204 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"No Such Font 1252" pf 18 cs 204 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 204
+"No Such Font 1252" pf 18 cs 204 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 204
+"No Such Font 1252" pf 18 cs 204 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 204
+"No Such Font 1252" pf 18 cs 222 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"No Such Font 1252" pf 18 cs 222 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 222
+"No Such Font 1252" pf 18 cs 222 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 222
+"No Such Font 1252" pf 18 cs 222 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 222
+"No Such Font 1252" pf 18 cs 238 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"No Such Font 1252" pf 18 cs 238 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 238
+"No Such Font 1252" pf 18 cs 238 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 238
+"No Such Font 1252" pf 18 cs 238 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 238
+"No Such Font 1252" pf 18 cs 255 h 0: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"No Such Font 1252" pf 18 cs 255 h -11: face "Times New Roman" tm 14 11 3 3 0 4 29 23 255
+"No Such Font 1252" pf 18 cs 255 h -16: face "Times New Roman" tm 19 15 4 3 1 6 42 23 255
+"No Such Font 1252" pf 18 cs 255 h 13: face "Times New Roman" tm 12 10 2 2 0 4 26 23 255
+"MS Shell Dlg" pf 0 cs 0 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 0 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 0 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 0 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 1 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 1 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 1 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 1 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 2 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 2 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 2 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 2 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 77 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 77 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 77 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 77 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 128 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 128
+"MS Shell Dlg" pf 0 cs 128 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 128
+"MS Shell Dlg" pf 0 cs 128 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 128
+"MS Shell Dlg" pf 0 cs 128 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 128
+"MS Shell Dlg" pf 0 cs 129 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 129
+"MS Shell Dlg" pf 0 cs 129 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 129
+"MS Shell Dlg" pf 0 cs 129 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 129
+"MS Shell Dlg" pf 0 cs 129 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 129
+"MS Shell Dlg" pf 0 cs 130 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 130 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 130 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 0
+"MS Shell Dlg" pf 0 cs 130 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 0
+"MS Shell Dlg" pf 0 cs 134 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 134
+"MS Shell Dlg" pf 0 cs 134 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 134
+"MS Shell Dlg" pf 0 cs 134 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 134
+"MS Shell Dlg" pf 0 cs 134 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 134
+"MS Shell Dlg" pf 0 cs 136 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 136
+"MS Shell Dlg" pf 0 cs 136 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 136
+"MS Shell Dlg" pf 0 cs 136 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 136
+"MS Shell Dlg" pf 0 cs 136 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 136
+"MS Shell Dlg" pf 0 cs 161 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 161
+"MS Shell Dlg" pf 0 cs 161 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 161
+"MS Shell Dlg" pf 0 cs 161 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 161
+"MS Shell Dlg" pf 0 cs 161 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 161
+"MS Shell Dlg" pf 0 cs 162 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 162
+"MS Shell Dlg" pf 0 cs 162 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 162
+"MS Shell Dlg" pf 0 cs 162 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 162
+"MS Shell Dlg" pf 0 cs 162 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 162
+"MS Shell Dlg" pf 0 cs 163 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 163
+"MS Shell Dlg" pf 0 cs 163 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 163
+"MS Shell Dlg" pf 0 cs 163 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 163
+"MS Shell Dlg" pf 0 cs 163 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 163
+"MS Shell Dlg" pf 0 cs 177 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 177
+"MS Shell Dlg" pf 0 cs 177 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 177
+"MS Shell Dlg" pf 0 cs 177 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 177
+"MS Shell Dlg" pf 0 cs 177 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 177
+"MS Shell Dlg" pf 0 cs 178 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 178
+"MS Shell Dlg" pf 0 cs 178 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 178
+"MS Shell Dlg" pf 0 cs 178 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 178
+"MS Shell Dlg" pf 0 cs 178 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 178
+"MS Shell Dlg" pf 0 cs 186 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 186
+"MS Shell Dlg" pf 0 cs 186 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 186
+"MS Shell Dlg" pf 0 cs 186 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 186
+"MS Shell Dlg" pf 0 cs 186 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 186
+"MS Shell Dlg" pf 0 cs 204 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 204
+"MS Shell Dlg" pf 0 cs 204 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 204
+"MS Shell Dlg" pf 0 cs 204 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 204
+"MS Shell Dlg" pf 0 cs 204 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 204
+"MS Shell Dlg" pf 0 cs 222 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 222
+"MS Shell Dlg" pf 0 cs 222 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 222
+"MS Shell Dlg" pf 0 cs 222 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 222
+"MS Shell Dlg" pf 0 cs 222 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 222
+"MS Shell Dlg" pf 0 cs 238 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 238
+"MS Shell Dlg" pf 0 cs 238 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 238
+"MS Shell Dlg" pf 0 cs 238 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 238
+"MS Shell Dlg" pf 0 cs 238 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 238
+"MS Shell Dlg" pf 0 cs 255 h 0: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 255
+"MS Shell Dlg" pf 0 cs 255 h -11: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 255
+"MS Shell Dlg" pf 0 cs 255 h -16: face "MS Shell Dlg" tm 20 16 4 4 0 7 33 39 255
+"MS Shell Dlg" pf 0 cs 255 h 13: face "MS Shell Dlg" tm 13 11 2 2 0 5 23 39 255
+"Modern" pf 0 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Modern" pf 0 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Modern" pf 0 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Modern" pf 0 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Modern" pf 0 cs 1 h 0: face "Modern" tm 18 14 4 2 1 6 11 51 255
+"Modern" pf 0 cs 1 h -11: face "Modern" tm 13 10 3 2 1 4 8 51 255
+"Modern" pf 0 cs 1 h -16: face "Modern" tm 18 14 4 2 1 6 11 51 255
+"Modern" pf 0 cs 1 h 13: face "Modern" tm 13 10 3 2 1 5 8 51 255
+"Modern" pf 0 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Modern" pf 0 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Modern" pf 0 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Modern" pf 0 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Modern" pf 0 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Modern" pf 0 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Modern" pf 0 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Modern" pf 0 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Modern" pf 0 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Modern" pf 0 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"Modern" pf 0 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Modern" pf 0 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"Modern" pf 0 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Modern" pf 0 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"Modern" pf 0 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Modern" pf 0 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"Modern" pf 0 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Modern" pf 0 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Modern" pf 0 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Modern" pf 0 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Modern" pf 0 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Modern" pf 0 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"Modern" pf 0 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Modern" pf 0 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"Modern" pf 0 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Modern" pf 0 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"Modern" pf 0 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Modern" pf 0 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"Modern" pf 0 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Modern" pf 0 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"Modern" pf 0 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Modern" pf 0 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"Modern" pf 0 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Modern" pf 0 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"Modern" pf 0 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Modern" pf 0 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"Modern" pf 0 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Modern" pf 0 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"Modern" pf 0 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Modern" pf 0 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"Modern" pf 0 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Modern" pf 0 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"Modern" pf 0 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Modern" pf 0 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"Modern" pf 0 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Modern" pf 0 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"Modern" pf 0 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Modern" pf 0 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"Modern" pf 0 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Modern" pf 0 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"Modern" pf 0 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Modern" pf 0 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"Modern" pf 0 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Modern" pf 0 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"Modern" pf 0 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Modern" pf 0 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"Modern" pf 0 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Modern" pf 0 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Modern" pf 0 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Modern" pf 0 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Modern" pf 0 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Modern" pf 0 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"Modern" pf 0 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Modern" pf 0 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"Modern" pf 0 cs 255 h 0: face "Modern" tm 18 14 4 2 1 6 11 51 255
+"Modern" pf 0 cs 255 h -11: face "Modern" tm 13 10 3 2 1 4 8 51 255
+"Modern" pf 0 cs 255 h -16: face "Modern" tm 18 14 4 2 1 6 11 51 255
+"Modern" pf 0 cs 255 h 13: face "Modern" tm 13 10 3 2 1 5 8 51 255
+"Roman" pf 0 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Roman" pf 0 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Roman" pf 0 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Roman" pf 0 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Roman" pf 0 cs 1 h 0: face "Roman" tm 18 14 4 2 1 7 13 19 255
+"Roman" pf 0 cs 1 h -11: face "Roman" tm 13 10 3 2 1 5 9 19 255
+"Roman" pf 0 cs 1 h -16: face "Roman" tm 18 14 4 2 1 7 13 19 255
+"Roman" pf 0 cs 1 h 13: face "Roman" tm 13 10 3 2 1 5 9 19 255
+"Roman" pf 0 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Roman" pf 0 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Roman" pf 0 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Roman" pf 0 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Roman" pf 0 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Roman" pf 0 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Roman" pf 0 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Roman" pf 0 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Roman" pf 0 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Roman" pf 0 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"Roman" pf 0 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Roman" pf 0 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"Roman" pf 0 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Roman" pf 0 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"Roman" pf 0 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Roman" pf 0 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"Roman" pf 0 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Roman" pf 0 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Roman" pf 0 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Roman" pf 0 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Roman" pf 0 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Roman" pf 0 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"Roman" pf 0 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Roman" pf 0 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"Roman" pf 0 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Roman" pf 0 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"Roman" pf 0 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Roman" pf 0 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"Roman" pf 0 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Roman" pf 0 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"Roman" pf 0 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Roman" pf 0 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"Roman" pf 0 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Roman" pf 0 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"Roman" pf 0 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Roman" pf 0 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"Roman" pf 0 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Roman" pf 0 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"Roman" pf 0 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Roman" pf 0 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"Roman" pf 0 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Roman" pf 0 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"Roman" pf 0 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Roman" pf 0 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"Roman" pf 0 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Roman" pf 0 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"Roman" pf 0 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Roman" pf 0 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"Roman" pf 0 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Roman" pf 0 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"Roman" pf 0 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Roman" pf 0 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"Roman" pf 0 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Roman" pf 0 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"Roman" pf 0 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Roman" pf 0 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"Roman" pf 0 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Roman" pf 0 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Roman" pf 0 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Roman" pf 0 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Roman" pf 0 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Roman" pf 0 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"Roman" pf 0 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Roman" pf 0 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"Roman" pf 0 cs 255 h 0: face "Roman" tm 18 14 4 2 1 7 13 19 255
+"Roman" pf 0 cs 255 h -11: face "Roman" tm 13 10 3 2 1 5 9 19 255
+"Roman" pf 0 cs 255 h -16: face "Roman" tm 18 14 4 2 1 7 13 19 255
+"Roman" pf 0 cs 255 h 13: face "Roman" tm 13 10 3 2 1 5 9 19 255
+"Script" pf 0 cs 0 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Script" pf 0 cs 0 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Script" pf 0 cs 0 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Script" pf 0 cs 0 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Script" pf 0 cs 1 h 0: face "Script" tm 18 12 6 2 1 5 11 67 255
+"Script" pf 0 cs 1 h -11: face "Script" tm 12 8 4 1 1 4 7 67 255
+"Script" pf 0 cs 1 h -16: face "Script" tm 18 12 6 2 1 5 11 67 255
+"Script" pf 0 cs 1 h 13: face "Script" tm 13 9 4 1 1 4 8 67 255
+"Script" pf 0 cs 2 h 0: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Script" pf 0 cs 2 h -11: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Script" pf 0 cs 2 h -16: face "Wingdings" tm 17 14 3 1 0 14 22 7 2
+"Script" pf 0 cs 2 h 13: face "Wingdings" tm 12 10 2 1 0 10 15 7 2
+"Script" pf 0 cs 77 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Script" pf 0 cs 77 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 0
+"Script" pf 0 cs 77 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 0
+"Script" pf 0 cs 77 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 0
+"Script" pf 0 cs 128 h 0: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Script" pf 0 cs 128 h -11: face "MS PGothic" tm 11 9 2 0 0 5 22 39 128
+"Script" pf 0 cs 128 h -16: face "MS PGothic" tm 16 14 2 0 0 7 32 39 128
+"Script" pf 0 cs 128 h 13: face "MS PGothic" tm 13 11 2 0 0 5 26 39 128
+"Script" pf 0 cs 129 h 0: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Script" pf 0 cs 129 h -11: face "Gulim" tm 11 9 2 0 2 6 11 39 129
+"Script" pf 0 cs 129 h -16: face "Gulim" tm 16 14 2 0 2 8 16 39 129
+"Script" pf 0 cs 129 h 13: face "Gulim" tm 13 11 2 0 2 7 13 39 129
+"Script" pf 0 cs 130 h 0: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Script" pf 0 cs 130 h -11: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Script" pf 0 cs 130 h -16: face "Nirmala UI Semilight" tm 21 17 4 5 0 15 58 39 130
+"Script" pf 0 cs 130 h 13: face "Nirmala UI Semilight" tm 13 11 2 2 0 10 40 39 130
+"Script" pf 0 cs 134 h 0: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Script" pf 0 cs 134 h -11: face "SimSun" tm 11 9 2 0 2 6 11 7 134
+"Script" pf 0 cs 134 h -16: face "SimSun" tm 16 14 2 0 2 8 16 7 134
+"Script" pf 0 cs 134 h 13: face "SimSun" tm 13 11 2 0 2 7 13 7 134
+"Script" pf 0 cs 136 h 0: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Script" pf 0 cs 136 h -11: face "PMingLiU" tm 11 9 2 0 2 6 11 23 136
+"Script" pf 0 cs 136 h -16: face "PMingLiU" tm 16 13 3 0 3 8 16 23 136
+"Script" pf 0 cs 136 h 13: face "PMingLiU" tm 13 10 3 0 3 7 13 23 136
+"Script" pf 0 cs 161 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Script" pf 0 cs 161 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 161
+"Script" pf 0 cs 161 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 161
+"Script" pf 0 cs 161 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 161
+"Script" pf 0 cs 162 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Script" pf 0 cs 162 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 162
+"Script" pf 0 cs 162 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 162
+"Script" pf 0 cs 162 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 162
+"Script" pf 0 cs 163 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Script" pf 0 cs 163 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 163
+"Script" pf 0 cs 163 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 163
+"Script" pf 0 cs 163 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 163
+"Script" pf 0 cs 177 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Script" pf 0 cs 177 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 177
+"Script" pf 0 cs 177 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 177
+"Script" pf 0 cs 177 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 177
+"Script" pf 0 cs 178 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Script" pf 0 cs 178 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 178
+"Script" pf 0 cs 178 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 178
+"Script" pf 0 cs 178 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 178
+"Script" pf 0 cs 186 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Script" pf 0 cs 186 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 186
+"Script" pf 0 cs 186 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 186
+"Script" pf 0 cs 186 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 186
+"Script" pf 0 cs 204 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Script" pf 0 cs 204 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 204
+"Script" pf 0 cs 204 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 204
+"Script" pf 0 cs 204 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 204
+"Script" pf 0 cs 222 h 0: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Script" pf 0 cs 222 h -11: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Script" pf 0 cs 222 h -16: face "Leelawadee UI" tm 21 17 4 5 0 9 37 39 222
+"Script" pf 0 cs 222 h 13: face "Leelawadee UI" tm 13 11 2 2 0 6 26 39 222
+"Script" pf 0 cs 238 h 0: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Script" pf 0 cs 238 h -11: face "Arial" tm 14 11 3 3 0 5 29 39 238
+"Script" pf 0 cs 238 h -16: face "Arial" tm 18 15 3 2 1 7 43 39 238
+"Script" pf 0 cs 238 h 13: face "Arial" tm 13 10 3 3 0 4 27 39 238
+"Script" pf 0 cs 255 h 0: face "Script" tm 18 12 6 2 1 5 11 67 255
+"Script" pf 0 cs 255 h -11: face "Script" tm 12 8 4 1 1 4 7 67 255
+"Script" pf 0 cs 255 h -16: face "Script" tm 18 12 6 2 1 5 11 67 255
+"Script" pf 0 cs 255 h 13: face "Script" tm 13 9 4 1 1 4 8 67 255

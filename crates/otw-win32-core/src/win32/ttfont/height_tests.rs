@@ -186,7 +186,8 @@ fn a_raster_font_without_a_height_is_its_cell_of_16_as_on_windows() {
 
 /// No name, a name no font has, the vector fonts and MS Shell Dlg are the
 /// 16 pixel em without a height on Windows (Arial for the first two): what
-/// lfHeight -16 gives. OTW draws those with its bitmap faces, and gives 0
+/// lfHeight -16 gives. OTW draws those as TrueType (`mapping_tests`, #1252);
+/// where its bitmap faces stand in for them (no TrueType font) it gives 0
 /// what it gives -16 (its cell of that em, 19), not a cell of 13.
 #[test]
 fn a_font_without_a_height_that_is_no_raster_font_is_the_16_pixel_em() {

@@ -2151,7 +2151,7 @@ pub fn dispatch(
             ok(1)
         }
         "GetTextFaceA" => {
-            let font = {
+            let mut face = {
                 let shared = ctx.shared.borrow();
                 let attrs = shared
                     .gdi
@@ -2159,9 +2159,14 @@ pub fn dispatch(
                     .get(&args[0])
                     .map(|dc| dc.attrs.clone())
                     .unwrap_or_default();
-                shared.gdi.font(attrs.font)
+                let font = shared.gdi.font(attrs.font);
+                // No name or a name no font has: the font Windows maps it
+                // to (measured: scripts/windows-oracle/hfont1252.c, #1252).
+                match crate::win32::ttfont::mapped_face(crate::win32::fonts::db(), &shared.ttfont, &font) {
+                    Some(mapped) => mapped.as_bytes().to_vec(),
+                    None => font.face,
+                }
             };
-            let mut face = font.face.clone();
             if args[2] != 0 {
                 face.truncate((args[1] as usize).saturating_sub(1));
                 let _ = write_cstr(memory, args[2], &face);
