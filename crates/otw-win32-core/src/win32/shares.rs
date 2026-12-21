@@ -16,6 +16,11 @@
 //! reading, writing or deleting) neither conflict nor are in the way, as
 //! on Windows. Deleting or renaming a file asks for delete access: the
 //! handles open on it must allow FILE_SHARE_DELETE.
+//!
+//! The table also deletes files whose handles close: one opened with
+//! FILE_FLAG_DELETE_ON_CLOSE, or whose deletion FileDispositionInfo made
+//! pending (#1241). Until its last handle closes, a pending file keeps
+//! its name but refuses every open, delete and move.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -71,13 +76,35 @@ struct Open {
     uses: u32,
     /// What it lets others do.
     share: u32,
+    /// The open file it is a handle of: its duplicates and the copies
+    /// children inherited have the same.
+    object: u64,
+    /// The host path it reached the file by (where a deletion removes
+    /// it), moved with a rename.
+    path: String,
+    /// Opened with FILE_FLAG_DELETE_ON_CLOSE ([`Shares::open_with`]).
+    delete_on_close: bool,
+    /// Its file's name was removed while it was open (DeleteFile deletes
+    /// the POSIX way): the handle reads the file still, and its close
+    /// deletes nothing.
+    unlinked: bool,
 }
 
 /// The handles open on every file, by the file's [`key`].
 #[derive(Debug, Default)]
 pub struct Shares {
     files: BTreeMap<String, Vec<Open>>,
+    /// Files whose deletion is pending (by their key): the name stays
+    /// until their last handle closes, and every open, delete or move of
+    /// it until then is ERROR_ACCESS_DENIED. The path to remove.
+    pending: BTreeMap<String, String>,
+    /// The last [`Open::object`] given.
+    objects: u64,
 }
+
+/// What a close leaves to do: files to remove from the host, by their
+/// host path ([`release`] removes them).
+pub type Doomed = Vec<String>;
 
 /// What starts every key ([`key`]): no path has it, so a key is told from
 /// a path.
@@ -212,7 +239,7 @@ fn conflict(open: &Open, name: &str, uses: u32, share: u32) -> bool {
 
 impl Shares {
     pub const fn new() -> Self {
-        Self { files: BTreeMap::new() }
+        Self { files: BTreeMap::new(), pending: BTreeMap::new(), objects: 0 }
     }
 
     /// Whether an open that `uses` the file and lets others do `share`
@@ -223,7 +250,7 @@ impl Shares {
     }
 
     fn check_except(&self, path: &str, uses: u32, share: u32, except: Option<Owner>) -> Result<(), u32> {
-        if uses == 0 {
+        if uses == 0 && self.pending.is_empty() {
             return Ok(());
         }
         // (The file is not asked about when nothing is in its way.)
@@ -231,6 +258,11 @@ impl Shares {
     }
 
     fn check_file(&self, file: &File, uses: u32, share: u32, except: Option<Owner>) -> Result<(), u32> {
+        // A file whose deletion is pending: no open of it, not even for
+        // its attributes, nor a delete or a move (`delete1241.c`, #1241).
+        if self.pending.contains_key(&file.key) {
+            return Err(ERROR_ACCESS_DENIED);
+        }
         if uses == 0 {
             return Ok(());
         }
@@ -246,15 +278,68 @@ impl Shares {
     /// Open `path` for `owner`: granted (and noted), or
     /// ERROR_SHARING_VIOLATION.
     pub fn open(&mut self, path: &str, owner: Owner, uses: u32, share: u32) -> Result<(), u32> {
+        self.open_with(path, owner, uses, share, false)
+    }
+
+    /// [`open`](Self::open), FILE_FLAG_DELETE_ON_CLOSE or not: the file
+    /// is deleted once the last handle of this open (it and its
+    /// duplicates, inherited or not) closes: gone, if no other open of it
+    /// is left, else its deletion pending until the last handle of any
+    /// open of it closes, whatever the share modes (`delete1241.c`,
+    /// #1241).
+    pub fn open_with(&mut self, path: &str, owner: Owner, uses: u32, share: u32, delete_on_close: bool) -> Result<(), u32> {
         self.check(path, uses, share)?;
         // (Asked again: a file made by this open is there now, and is
         // kept as itself.)
-        self.note(File::of(path), owner, uses, share);
+        let file = File::of(path);
+        self.objects += 1;
+        let open = Open { owner, name: file.name, uses, share, object: self.objects, path: path.to_owned(), delete_on_close, unlinked: false };
+        self.files.entry(file.key).or_default().push(open);
         Ok(())
     }
 
+    #[cfg(test)]
     fn note(&mut self, file: File, owner: Owner, uses: u32, share: u32) {
-        self.files.entry(file.key).or_default().push(Open { owner, name: file.name, uses, share });
+        self.objects += 1;
+        let open = Open { owner, path: file.name.clone(), name: file.name, uses, share, object: self.objects, delete_on_close: false, unlinked: false };
+        self.files.entry(file.key).or_default().push(open);
+    }
+
+    /// Whether the file of `owner`'s handle is being deleted
+    /// (FileStandardInfo's DeletePending): its deletion is pending, or
+    /// its name went while the handle was open.
+    pub fn delete_pending(&self, owner: Owner) -> bool {
+        self.files.iter().any(|(key, opens)| opens.iter().any(|o| o.owner == owner && (o.unlinked || self.pending.contains_key(key))))
+    }
+
+    /// Whether `path`'s deletion is pending: GetFileAttributes of it is
+    /// ERROR_ACCESS_DENIED.
+    pub fn is_pending(&self, path: &str) -> bool {
+        !self.pending.is_empty() && self.pending.contains_key(&key(path))
+    }
+
+    /// FileDispositionInfo through `owner`'s handle: its file's deletion
+    /// pending (`delete`) or not any more. ERROR_ACCESS_DENIED for a
+    /// handle without delete access; None for a handle not here.
+    pub fn set_disposition(&mut self, owner: Owner, delete: bool) -> Option<Result<(), u32>> {
+        let (key, open) = self.files.iter().find_map(|(key, opens)| opens.iter().find(|o| o.owner == owner).map(|o| (key.clone(), o.clone())))?;
+        if open.uses & FILE_SHARE_DELETE == 0 {
+            return Some(Err(ERROR_ACCESS_DENIED));
+        }
+        if delete {
+            self.pending.insert(key, open.path);
+        } else {
+            self.pending.remove(&key);
+        }
+        Some(Ok(()))
+    }
+
+    /// `path`'s name was removed (DeleteFile, the POSIX way): the handles
+    /// open on the file (`file`, taken before) read it on, as deleted.
+    pub fn unlinked(&mut self, file: &File) {
+        for open in self.files.get_mut(&file.key).into_iter().flatten().filter(|open| open.name == file.name) {
+            open.unlinked = true;
+        }
     }
 
     /// `owner`'s handle was duplicated as `copy` (the same open file: it
@@ -291,6 +376,7 @@ impl Shares {
     /// are now on `to`. (A file kept as itself, not by its name, stays
     /// where it is: only the name changes.)
     pub fn rename(&mut self, from: &File, to: &str) {
+        let path = to;
         let to = File::of(to);
         if from.key != to.key {
             if let Some(opens) = self.files.remove(&from.key) {
@@ -299,16 +385,38 @@ impl Shares {
         }
         for open in self.files.get_mut(&to.key).into_iter().flatten().filter(|open| open.name == from.name) {
             open.name.clone_from(&to.name);
+            path.clone_into(&mut open.path);
         }
     }
 
     /// The handle of `process` closed (or all of its handles, when it
-    /// ended).
-    pub fn release(&mut self, process: u32, handle: Option<u32>) {
-        for opens in self.files.values_mut() {
-            opens.retain(|o| o.owner.0 != process || handle.is_some_and(|h| o.owner.1 != h));
+    /// ended): what is left to remove from the host ([`release`]).
+    pub fn release(&mut self, process: u32, handle: Option<u32>) -> Doomed {
+        let mut doomed = Doomed::new();
+        for (key, opens) in &mut self.files {
+            let gone = |o: &Open| o.owner.0 == process && handle.is_none_or(|h| o.owner.1 == h);
+            let closed: Vec<Open> = opens.iter().filter(|o| gone(o)).cloned().collect();
+            if closed.is_empty() {
+                continue;
+            }
+            opens.retain(|o| !gone(o));
+            // The last handle of a FILE_FLAG_DELETE_ON_CLOSE open (once),
+            // whose name is still there (else the name may be another
+            // file's by now).
+            let mut last: Vec<&Open> = closed.iter().filter(|c| c.delete_on_close && !c.unlinked && !opens.iter().any(|o| o.object == c.object)).collect();
+            last.sort_by_key(|c| c.object);
+            last.dedup_by_key(|c| c.object);
+            for closing in last {
+                // Pending until the file's last handle closes (now, if
+                // this was it: removed below).
+                self.pending.entry(key.clone()).or_insert_with(|| closing.path.clone());
+            }
+            if opens.is_empty() {
+                doomed.extend(self.pending.remove(key));
+            }
         }
         self.files.retain(|_, opens| !opens.is_empty());
+        doomed
     }
 
     /// The file `owner`'s handle has open: its [`key`].
@@ -321,6 +429,24 @@ static SHARES: std::sync::Mutex<Shares> = std::sync::Mutex::new(Shares::new());
 
 pub fn with<R>(f: impl FnOnce(&mut Shares) -> R) -> R {
     f(&mut SHARES.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+/// The handle of `process` closed (or all of its handles, when it
+/// ended): out of the table, and the files a FILE_FLAG_DELETE_ON_CLOSE
+/// open or a pending deletion leaves to remove removed (a folder only
+/// when empty, as on Windows).
+pub fn release(process: u32, handle: Option<u32>) {
+    for path in with(|s| s.release(process, handle)) {
+        remove(std::path::Path::new(&path));
+    }
+}
+
+/// The file or empty folder at `path` (a host path) removed.
+fn remove(path: &std::path::Path) {
+    let removed = if path.is_dir() { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+    if removed.is_ok() {
+        crate::win32::crt::note_deleted(path);
+    }
 }
 
 #[cfg(test)]
@@ -462,5 +588,91 @@ mod tests {
         assert_eq!(locks.lock(&data.key, (1, 0x10), 0, 10, true), Ok(()));
         assert_eq!(locks.lock(&link.key, (2, 0x20), 5, 1, false), Err(crate::win32::locks::ERROR_LOCK_VIOLATION));
         assert_eq!(locks.lock(&plain.key, (2, 0x24), 5, 1, true), Ok(()));
+    }
+
+    // FILE_FLAG_DELETE_ON_CLOSE and FileDispositionInfo (`delete1241.c`,
+    // #1241). The paths are not on the host: each is kept by its name.
+
+    #[test]
+    fn a_delete_on_close_open_alone_goes_when_it_closes() {
+        let mut s = Shares::new();
+        let f = "/c/del/alone.tmp";
+        s.open_with(f, (1, 0x10), uses(READ) | FILE_SHARE_DELETE, ALL, true).unwrap();
+        assert!(!s.delete_pending((1, 0x10)), "not while it is open");
+        assert_eq!(s.release(1, Some(0x10)), vec![f.to_string()]);
+        assert_eq!(s.check(f, uses(READ), ALL), Ok(()), "nothing left of it");
+    }
+
+    #[test]
+    fn its_duplicates_and_a_child_s_copy_keep_the_file_until_the_last_closes() {
+        let mut s = Shares::new();
+        let f = "/c/del/dup.tmp";
+        s.open_with(f, (1, 0x10), uses(READ) | FILE_SHARE_DELETE, ALL, true).unwrap();
+        s.duplicate((1, 0x10), (1, 0x14));
+        s.duplicate((1, 0x10), (2, 0x10));
+        assert!(s.release(1, Some(0x10)).is_empty());
+        assert!(!s.delete_pending((1, 0x14)), "the same open: not deleting yet");
+        assert_eq!(s.check(f, uses(READ), ALL), Ok(()));
+        assert!(s.release(1, None).is_empty(), "the child holds it");
+        assert_eq!(s.release(2, None), vec![f.to_string()], "the child ended");
+    }
+
+    #[test]
+    fn closed_while_another_open_holds_the_file_its_deletion_is_pending() {
+        // Whatever the flagged open shared: the file stays, every open of
+        // it is refused with ERROR_ACCESS_DENIED (attributes only too),
+        // and it goes with the last handle.
+        for share in [ALL, RW] {
+            let mut s = Shares::new();
+            let f = "/c/del/held.tmp";
+            s.open_with(f, (1, 0x10), uses(READ | DELETE), share, true).unwrap();
+            s.open(f, (1, 0x14), uses(READ), ALL).unwrap();
+            assert!(s.release(1, Some(0x10)).is_empty());
+            assert!(s.delete_pending((1, 0x14)));
+            assert!(s.is_pending(f));
+            assert_eq!(s.check(f, uses(READ), ALL), Err(ERROR_ACCESS_DENIED));
+            assert_eq!(s.check(f, 0, 0), Err(ERROR_ACCESS_DENIED), "attributes only");
+            assert_eq!(s.may_delete(f, None), Err(ERROR_ACCESS_DENIED));
+            assert_eq!(s.release(1, Some(0x14)), vec![f.to_string()]);
+            assert!(!s.is_pending(f));
+        }
+    }
+
+    #[test]
+    fn a_name_deleted_while_open_is_not_deleted_again_by_the_flag() {
+        // DeleteFile removed the name (a new file may have it since): the
+        // flagged handle's close removes nothing.
+        let mut s = Shares::new();
+        let f = "/c/del/gone.tmp";
+        s.open_with(f, (1, 0x10), uses(READ | DELETE), ALL, true).unwrap();
+        s.unlinked(&File::of(f));
+        assert!(s.delete_pending((1, 0x10)));
+        assert!(s.release(1, Some(0x10)).is_empty());
+    }
+
+    #[test]
+    fn file_disposition_info_makes_the_deletion_pending_or_takes_it_back() {
+        let mut s = Shares::new();
+        let f = "/c/del/disp.tmp";
+        s.open(f, (1, 0x10), uses(READ | DELETE), ALL).unwrap();
+        s.open(f, (1, 0x14), uses(READ), ALL).unwrap();
+        assert_eq!(s.set_disposition((1, 0x14), true), Some(Err(ERROR_ACCESS_DENIED)), "no delete access");
+        assert_eq!(s.set_disposition((1, 0x99), true), None);
+        assert_eq!(s.set_disposition((1, 0x10), true), Some(Ok(())));
+        assert!(s.delete_pending((1, 0x14)));
+        assert_eq!(s.set_disposition((1, 0x10), false), Some(Ok(())));
+        assert!(!s.delete_pending((1, 0x14)));
+        assert_eq!(s.set_disposition((1, 0x10), true), Some(Ok(())));
+        assert!(s.release(1, Some(0x10)).is_empty());
+        assert_eq!(s.release(1, Some(0x14)), vec![f.to_string()]);
+    }
+
+    #[test]
+    fn a_renamed_delete_on_close_file_goes_by_its_new_name() {
+        let mut s = Shares::new();
+        let (from, to) = ("/c/del/old.tmp", "/c/del/new.tmp");
+        s.open_with(from, (1, 0x10), uses(READ | DELETE), ALL, true).unwrap();
+        s.rename(&File::of(from), to);
+        assert_eq!(s.release(1, Some(0x10)), vec![to.to_string()]);
     }
 }

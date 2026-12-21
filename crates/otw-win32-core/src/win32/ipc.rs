@@ -1258,7 +1258,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             shared.file_paths.remove(&p(1));
                             shared.files.remove(&p(1))
                         };
-                        crate::win32::shares::with(|s| s.release(me, Some(p(1))));
+                        crate::win32::shares::release(me, Some(p(1)));
                         // (A lock stays with the process that took it:
                         // closed here, it goes, #1128; measured so,
                         // lock1182.c, #1182.)
@@ -1441,7 +1441,7 @@ pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u
 pub fn close_object(ctx: &ApiContext, handle: u32) {
     let me = pid(ctx);
     kobj::with(|k| k.close(me, handle));
-    crate::win32::shares::with(|s| s.release(me, Some(handle)));
+    crate::win32::shares::release(me, Some(handle));
     crate::win32::locks::with(|locks| locks.release(me, Some(handle)));
     kobj::notify();
     let file = {

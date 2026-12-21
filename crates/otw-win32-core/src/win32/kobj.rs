@@ -582,7 +582,7 @@ impl Kernel {
             self.close(pid, handle);
         }
         crate::win32::locks::with(|locks| locks.release(pid, None));
-        crate::win32::shares::with(|shares| shares.release(pid, None));
+        crate::win32::shares::release(pid, None);
     }
 
     pub fn new_pipe(&mut self, name: &str) -> u64 {
@@ -707,7 +707,7 @@ impl Kernel {
         // Its files are closed: their locks and share modes go (a
         // process another ended keeps them in the way no longer).
         crate::win32::locks::with(|locks| locks.release(pid, None));
-        crate::win32::shares::with(|shares| shares.release(pid, None));
+        crate::win32::shares::release(pid, None);
         self.report_exit(pid, code);
         true
     }

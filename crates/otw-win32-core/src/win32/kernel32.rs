@@ -29,6 +29,7 @@ fn set_error(ctx: &ApiContext, code: u32) {
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 const ERROR_DISCARDED: u32 = 157;
 const ERROR_NOT_LOCKED: u32 = 158;
 const ERROR_HANDLE_EOF: u32 = 38;
@@ -595,7 +596,10 @@ pub fn dispatch(
                 _ => (false, false, false),
             };
             let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
-            let (uses, share) = (crate::win32::shares::uses(access), args[2]);
+            // FILE_FLAG_DELETE_ON_CLOSE: the open deletes, whatever access
+            // it asks (#1241).
+            let delete_on_close = args[5] & FILE_FLAG_DELETE_ON_CLOSE != 0;
+            let (uses, share) = (crate::win32::shares::uses(access) | if delete_on_close { crate::win32::shares::FILE_SHARE_DELETE } else { 0 }, args[2]);
             // Found, checked and read (whole, on the bare-metal kernel)
             // without the process's lock (`slow`); the handle is made
             // with it, below.
@@ -631,9 +635,17 @@ pub fn dispatch(
                 // Share modes (`shares`): checked before the file is
                 // touched (an open that truncates must not, if it may not
                 // open).
-                let share_key = (!host.is_dir() && !null_device).then(|| host.to_string_lossy().into_owned());
+                // (A folder only when it is to be deleted on close.)
+                let share_key = ((!host.is_dir() || delete_on_close) && !null_device).then(|| host.to_string_lossy().into_owned());
                 if let Some(key) = &share_key {
                     crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
+                }
+                // A read-only file cannot be deleted on close, nor made
+                // read-only so, nor a folder opened without
+                // FILE_FLAG_BACKUP_SEMANTICS (`delete1241.c`).
+                let refused = || (host.exists() && crate::win32::fileattr::read_only(&host)) || (made && args[5] & 1 != 0) || (host.is_dir() && args[5] & 0x0200_0000 == 0);
+                if delete_on_close && refused() {
+                    return Err(Failed::Open(5));
                 }
                 let file = if null_device {
                     None
@@ -654,7 +666,7 @@ pub fn dispatch(
                     if made && !null_device {
                         crate::win32::security::api::secure_new_file(ctx, memory, &path, args[3]);
                     }
-                    Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file))))
+                    Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)), made))
                 }
                 Err(Failed::Resolve(code)) => {
                     // A sandboxed process: its broker may open it for it
@@ -680,10 +692,10 @@ pub fn dispatch(
                 Err(Failed::Open(code)) => Err(code),
             };
             match opened {
-                Ok((share_key, handle)) => {
+                Ok((share_key, handle, made)) => {
                     if let Some(key) = &share_key {
                         let pid = ctx.shared.borrow().pid;
-                        if let Err(code) = crate::win32::shares::with(|s| s.open(key, (pid, handle), uses, share)) {
+                        if let Err(code) = crate::win32::shares::with(|s| s.open_with(key, (pid, handle), uses, share, delete_on_close)) {
                             // Another thread opened it in between.
                             crt::close_file(ctx, handle);
                             set_error(ctx, code);
@@ -701,7 +713,9 @@ pub fn dispatch(
                         set_overlapped_file(ctx, handle, args[5] & 0x4000_0000 != 0);
                     }
                     trace_io(ctx, handle, format_args!("opened (access {access:#x}, share {share:#x}, disposition {disposition}, size {:?})", crt::file_size(ctx, handle)));
-                    set_error(ctx, 0);
+                    // CREATE_ALWAYS and OPEN_ALWAYS on a file that was
+                    // there: ERROR_ALREADY_EXISTS (`delete1241.c`).
+                    set_error(ctx, if !made && !null_device && matches!(disposition, 2 | 4) { 183 } else { 0 });
                     ok(handle)
                 }
                 Err(code) => {
@@ -740,7 +754,7 @@ pub fn dispatch(
             }
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
-            crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
+            crate::win32::shares::release(pid, Some(args[0]));
             crate::win32::registry::transaction_closed(pid, args[0]);
             if name == "CloseHandle" && (crate::win32::keyed::close(ctx, args[0]) || crate::win32::procs::api::close_snapshot(ctx, args[0])) {
                 // A keyed event's or a toolhelp snapshot's handle (#335).
@@ -1149,7 +1163,12 @@ pub fn dispatch(
                 eprintln!("[file] GetFileAttributes {:?}: {}", String::from_utf8_lossy(&path), if found { "found" } else { "missing" });
             }
             let paths = crt::Paths::of(ctx);
-            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).map(|p| crate::win32::fileattr::of_path(&p))) {
+            // (A file whose deletion is pending: ERROR_ACCESS_DENIED, #1241.)
+            let attributes = |host: std::path::PathBuf| match crate::win32::shares::with(|s| s.is_pending(&host.to_string_lossy())) {
+                true => Err(5),
+                false => Ok(crate::win32::fileattr::of_path(&host)),
+            };
+            match crate::win32::slow::io(ctx, || paths.resolve(&path, FileOp::Read).and_then(attributes)) {
                 Ok(Some(attributes)) => ok(attributes),
                 Ok(None) => {
                     set_error(ctx, 2);
@@ -1209,9 +1228,13 @@ pub fn dispatch(
                 }
                 // Not while a handle that does not share delete has it.
                 crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).map_err(|code| (code, true))?;
+                // (Its handles, by the file as it was: they read it on,
+                // its deletion pending, #1241.)
+                let file = crate::win32::shares::File::of(&host.to_string_lossy());
                 let result = std::fs::remove_file(&host);
                 if result.is_ok() {
                     crt::note_deleted(&host);
+                    crate::win32::shares::with(|s| s.unlinked(&file));
                 }
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] DeleteFile {:?} ({host:?}) -> {result:?}", String::from_utf8_lossy(&path));
@@ -1776,6 +1799,8 @@ mod file_tests;
 mod eof_tests;
 #[cfg(test)]
 mod ports_tests;
+#[cfg(test)]
+mod delete_tests;
 #[cfg(test)]
 mod shown_tests;
 #[cfg(test)]

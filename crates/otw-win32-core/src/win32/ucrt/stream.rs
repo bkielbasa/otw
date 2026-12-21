@@ -373,7 +373,7 @@ pub(super) fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
             // file (when no duplicate keeps it) go with it (#1179).
             let pid = ctx.shared.borrow().pid;
             crate::win32::locks::with(|locks| locks.release(pid, Some(handle)));
-            crate::win32::shares::with(|shares| shares.release(pid, Some(handle)));
+            crate::win32::shares::release(pid, Some(handle));
             let closed = crt::close_file(ctx, handle);
             ctx.shared.borrow_mut().file_paths.remove(&handle);
             closed

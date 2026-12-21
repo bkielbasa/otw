@@ -1,0 +1,254 @@
+open GENERIC_READ|DELETE sharing all                  ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ sharing all                         ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_WRITE sharing all                        ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE sharing all           ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_ALL sharing all                          ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open DELETE sharing nothing                           ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open FILE_READ_ATTRIBUTES sharing all                 ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open 0 sharing all                                    ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open MAXIMUM_ALLOWED sharing all                      ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ|DELETE sharing read+write           ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ|DELETE sharing read                 ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ|DELETE sharing nothing              ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE|DELETE CREATE_NEW (new) ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE|DELETE CREATE_ALWAYS (new) ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE|DELETE CREATE_ALWAYS (there) ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE|DELETE OPEN_ALWAYS (new) ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  open: there
+  closed: gone 2
+open GENERIC_READ|GENERIC_WRITE|DELETE CREATE_NEW (there) err 80
+  closed: there
+open GENERIC_READ|GENERIC_WRITE CREATE_ALWAYS (new)   ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  open: there
+  closed: gone 2
+open GENERIC_READ|DELETE OPEN_EXISTING (not there)    err 2
+  closed: gone 2
+second after, GENERIC_READ sharing read+write
+  first open ok
+  second open err 32
+  closed: gone 2
+second after, GENERIC_READ sharing all
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  first close ok
+  first closed: gone 5
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 5, sharing read+write err 5, attributes err 5, FindFirstFile ok, CREATE_NEW err 5, MoveFile err 5, DeleteFile err 5
+  first closed: CREATE_ALWAYS err 5 (error 5)
+  second close ok
+  second closed: gone 2
+  second closed: CREATE_ALWAYS ok (error 0)
+  after: there
+second after, attributes sharing nothing
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  first close ok
+  first closed: gone 5
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 5, sharing read+write err 5, attributes err 5, FindFirstFile ok, CREATE_NEW err 5, MoveFile err 5, DeleteFile err 5
+  first closed: CREATE_ALWAYS err 5 (error 5)
+  second close ok
+  second closed: gone 2
+  second closed: CREATE_ALWAYS ok (error 0)
+  after: there
+second after, GENERIC_READ sharing all, first sharing read+write
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  first close ok
+  first closed: gone 5
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 5, sharing read+write err 5, attributes err 5, FindFirstFile ok, CREATE_NEW err 5, MoveFile err 5, DeleteFile err 5
+  first closed: CREATE_ALWAYS err 5 (error 5)
+  second close ok
+  second closed: gone 2
+  second closed: CREATE_ALWAYS ok (error 0)
+  after: there
+second after, GENERIC_READ|DELETE sharing all, flag too
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  first close ok
+  first closed: gone 5
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 5, sharing read+write err 5, attributes err 5, FindFirstFile ok, CREATE_NEW err 5, MoveFile err 5, DeleteFile err 5
+  first closed: CREATE_ALWAYS err 5 (error 5)
+  second close ok
+  second closed: gone 2
+  second closed: CREATE_ALWAYS ok (error 0)
+  after: there
+second after, GENERIC_READ sharing all, DeleteFile while both open
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80, MoveFile ok (back ok), DeleteFile ok
+  first close ok
+  first closed: gone 2
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 2, sharing read+write err 2, attributes err 2, FindFirstFile err 2, CREATE_NEW ok, MoveFile ok (back ok), DeleteFile ok
+  first closed: CREATE_ALWAYS ok (error 0)
+  second close ok
+  second closed: there
+  second closed: CREATE_ALWAYS ok (error 183)
+  after: there
+second after, GENERIC_READ|DELETE sharing all, flag too, DeleteFile while both open
+  first open ok
+  second open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80, MoveFile ok (back ok), DeleteFile ok
+  first close ok
+  first closed: gone 2
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 2, sharing read+write err 2, attributes err 2, FindFirstFile err 2, CREATE_NEW ok, MoveFile ok (back ok), DeleteFile ok
+  first closed: CREATE_ALWAYS ok (error 0)
+  second close ok
+  second closed: there
+  second closed: CREATE_ALWAYS ok (error 183)
+  after: there
+second before, GENERIC_READ sharing read+write
+  second open ok
+  first open err 32
+  closed: there
+second before, GENERIC_READ sharing all
+  second open ok
+  first open ok
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  second: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  both open: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  first close ok
+  first closed: gone 5
+  second: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  first closed: open read sharing all err 5, sharing read+write err 5, attributes err 5, FindFirstFile ok, CREATE_NEW err 5, MoveFile err 5, DeleteFile err 5
+  first closed: CREATE_ALWAYS err 5 (error 5)
+  second close ok
+  second closed: gone 2
+  second closed: CREATE_ALWAYS ok (error 0)
+  after: there
+second before, GENERIC_WRITE sharing all, first sharing read
+  second open ok
+  first open err 32
+  closed: there
+duplicate
+  open ok
+  DuplicateHandle ok
+  first close ok
+  first closed: there
+  copy: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  first closed: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  copy close ok
+  copy closed: gone 2
+duplicate closed first
+  copy close ok
+  copy closed: there
+  first: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  first close ok
+  first closed: gone 2
+inherited, the child closes it
+  open ok
+  child: start ok
+  parent close ok
+  parent closed: there
+  parent closed: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  child: close ok
+  child: ended ok
+  child done: gone 2
+inherited, the child ends
+  open ok
+  child: start ok
+  parent close ok
+  parent closed: there
+  parent closed: open read sharing all ok, sharing read+write err 32, attributes ok, FindFirstFile ok, CREATE_NEW err 80,
+  child: ended ok
+  child done: gone 2
+folder
+  empty, backup semantics: open ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  CreateFile in it ok
+  closed: gone 2
+  empty, no backup semantics: open err 5
+  closed: there
+  not empty: open ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 0
+  closed: there
+  its file: there
+read-only
+  GENERIC_READ|DELETE: open err 5
+  closed: there
+  GENERIC_READ: open err 5
+  closed: there
+  CREATE_ALWAYS over it: open err 5
+  closed: there
+  CREATE_NEW read-only: open err 5
+  closed: gone 2
+disposition
+  DeleteFile FALSE ok
+  open: FileStandardInfo ok, DeletePending 0, links 1, size 64
+  closed: gone 2
+  no flag, DeleteFile TRUE ok
+  open: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  set: gone 5
+  open again err 5
+  closed: gone 2
+  DeleteFile while open ok
+  deleted: gone 2
+  open: FileStandardInfo ok, DeletePending 1, links 0, size 64
+  closed: gone 2

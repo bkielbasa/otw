@@ -551,8 +551,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         | "SetHandleInformation"
         | "EnumSystemLocalesEx" => ok(1),
         // (file, class, buffer, size): FileBasicInfo (0) sets the file's
-        // times (#738); the rest is taken as done.
+        // times (#738); FileDispositionInfo (4) makes the file's deletion
+        // pending, or not (#1241); the rest is taken as done.
         "SetFileInformationByHandle" => {
+            if p(1) == 4 && p(3) >= 1 {
+                let delete = memory.read_bytes(p(2), 1).is_some_and(|b| b[0] != 0);
+                let pid = ctx.shared.borrow().pid;
+                return match crate::win32::shares::with(|s| s.set_disposition((pid, p(0)), delete)) {
+                    Some(Err(code)) => {
+                        set_error(ctx, code);
+                        ok(0)
+                    }
+                    _ => ok(1),
+                };
+            }
             if p(1) != 0 {
                 return ok(1);
             }
@@ -1419,8 +1431,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let size = if metadata.is_dir() { 0 } else { metadata.len() };
                     bytes.extend_from_slice(&((size + 4095) & !4095).to_le_bytes());
                     bytes.extend_from_slice(&size.to_le_bytes());
-                    bytes.extend_from_slice(&1u32.to_le_bytes());
-                    bytes.extend_from_slice(&[0, u8::from(metadata.is_dir()), 0, 0]);
+                    // A file being deleted (FILE_FLAG_DELETE_ON_CLOSE,
+                    // DeleteFile, FileDispositionInfo): DeletePending, and
+                    // no names left (`delete1241.c`, #1241).
+                    let pid = ctx.shared.borrow().pid;
+                    let deleting = crate::win32::shares::with(|s| s.delete_pending((pid, p(0))));
+                    let links = if deleting {
+                        0
+                    } else if metadata.is_dir() {
+                        1
+                    } else {
+                        crate::win32::shares::links(&metadata)
+                    };
+                    bytes.extend_from_slice(&links.to_le_bytes());
+                    bytes.extend_from_slice(&[u8::from(deleting), u8::from(metadata.is_dir()), 0, 0]);
                 }
                 9 => {
                     bytes.extend_from_slice(&attributes.to_le_bytes());

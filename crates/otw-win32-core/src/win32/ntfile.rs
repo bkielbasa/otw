@@ -450,6 +450,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             // A directory opens with FILE_FLAG_BACKUP_SEMANTICS.
             let flags = file_attributes | if options & FILE_DIRECTORY_FILE != 0 { 0x0200_0000 } else { 0 };
+            // FILE_DELETE_ON_CLOSE: FILE_FLAG_DELETE_ON_CLOSE (#1241).
+            let flags = flags | if options & 0x1000 != 0 { 0x0400_0000 } else { 0 };
             let Some(text) = wide_copy(ctx, memory, &path) else {
                 return done(STATUS_INVALID_PARAMETER);
             };
