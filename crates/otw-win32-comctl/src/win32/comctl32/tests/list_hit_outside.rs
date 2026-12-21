@@ -82,7 +82,7 @@ fn make(ctx: &ApiContext, program: &mut Program, view: &str, case: &str, top: i3
 #[test]
 fn hits_outside_the_client_as_on_windows() {
     let mut wrong = Vec::new();
-    let (mut checked, mut aside) = (0, 0);
+    let mut checked = 0;
     for (oracle, v6) in [(include_str!("../../testdata/lv1260-windows.txt"), false), (include_str!("../../testdata/lv1260v6-windows.txt"), true)] {
         let (ctx, mut program, first) = program_list(4, 0);
         let program = &mut program;
@@ -147,12 +147,6 @@ fn hits_outside_the_client_as_on_windows() {
                 }
                 checked += 1;
                 let got = ask(&ctx, program, lv, 0x1039, ox, oy);
-                // (Aside: a list-view label OTW hits further right than
-                // Windows, "Item 12" 49 into its item, #1277.)
-                if name.starts_with("list") && want_sub.2 == LVHT_NOWHERE && got == (want_sub.0, 0, LVHT_ONITEMLABEL) {
-                    aside += 1;
-                    continue;
-                }
                 if got != want_sub {
                     wrong.push(format!("version 6 {v6}, {name}: LVM_SUBITEMHITTEST at {x},{y} found {got:?} for {want_sub:?}"));
                 }
@@ -161,7 +155,7 @@ fn hits_outside_the_client_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(checked >= 3897 && aside <= 9, "{checked} checked, {aside} labels aside");
+    assert!(checked >= 3906, "{checked} checked");
 }
 
 /// #1265: LVM_SUBITEMHITTEST in lv1260's report list of 3 items (no

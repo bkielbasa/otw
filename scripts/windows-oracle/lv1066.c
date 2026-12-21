@@ -62,6 +62,8 @@
  * `lv1273` (#1273, both versions): lv1263's picture in the list, small
  * icon and large icon views, with the Explorer theme, other labels,
  * images and state images.
+ * `lv1277` (#1277, both versions): where a list view's label ends for
+ * LVM_HITTEST, by text, font, images and column width.
  * `lv1278` (#1278, both versions): a header's height by font, theme,
  * images and style, alone and in a report list, with item 0's top.
  * `lv1276` (#1276, both versions): where a report list's rows start
@@ -2507,6 +2509,101 @@ static void lv1265(void) {
     }
 }
 
+/* lv1277 (#1277, both versions): where a list view's (LVS_LIST) label
+ * ends. A 300 x 200 list of six items ("", "i", "Item 0", "Item 12",
+ * "WWWWWWWW", a text wider than its column) in the system font and
+ * Segoe UI 9, with no images, small images of 16, a state list of 16
+ * (state image 1) and both, its column as made and set to 60; in
+ * Segoe UI 9 under the Explorer theme too. Per case
+ * LVM_GETCOLUMNWIDTH; per item its LVIR_BOUNDS, LVIR_ICON, LVIR_LABEL
+ * and LVIR_SELECTBOUNDS, LVM_GETSTRINGWIDTHW of its text, then what
+ * LVM_HITTEST and LVM_SUBITEMHITTEST find at every x from 3 left of its
+ * bounds to 3 right of them at its middle, as runs
+ * "x0..x1:item/flags item.sub/flags". */
+static void probe1277(const char *what, HWND lv, const char *const *texts, int count) {
+    printf("%s: column %d\n", what, (int)SendMessageW(lv, LVM_GETCOLUMNWIDTH, 0, 0));
+    for (int i = 0; i < count; i++) {
+        RECT b, ic, l, s;
+        rect_of(lv, i, LVIR_BOUNDS, &b);
+        rect_of(lv, i, LVIR_ICON, &ic);
+        rect_of(lv, i, LVIR_LABEL, &l);
+        rect_of(lv, i, LVIR_SELECTBOUNDS, &s);
+        WCHAR text[64];
+        int n = 0;
+        for (; texts[i][n]; n++)
+            text[n] = (WCHAR)texts[i][n];
+        text[n] = 0;
+        int sw = (int)SendMessageW(lv, LVM_GETSTRINGWIDTHW, 0, (LPARAM)text);
+        printf("  item %d \"%s\": string %d bounds %ld %ld %ld %ld icon %ld %ld %ld %ld label %ld %ld %ld %ld select %ld %ld %ld %ld\n   ", i, texts[i], sw, b.left, b.top, b.right, b.bottom, ic.left, ic.top, ic.right, ic.bottom, l.left, l.top, l.right, l.bottom, s.left, s.top, s.right, s.bottom);
+        int y = (b.top + b.bottom) / 2, from = b.left - 3;
+        char prev[64] = "", cur[64];
+        for (int x = b.left - 3; x <= b.right + 3; x++) {
+            LVHITTESTINFO h;
+            memset(&h, 0, sizeof h);
+            h.pt.x = x;
+            h.pt.y = y;
+            int item = (int)SendMessageW(lv, LVM_HITTEST, 0, (LPARAM)&h);
+            LVHITTESTINFO t;
+            memset(&t, 0, sizeof t);
+            t.pt.x = x;
+            t.pt.y = y;
+            t.iItem = t.iSubItem = 85;
+            SendMessageW(lv, LVM_SUBITEMHITTEST, 0, (LPARAM)&t);
+            sprintf(cur, "%d/%x %d.%d/%x", item, h.flags, t.iItem, t.iSubItem, t.flags);
+            if (x > from && strcmp(cur, prev)) {
+                printf(" %d..%d:%s", from, x - 1, prev);
+                from = x;
+            }
+            strcpy(prev, cur);
+        }
+        printf(" %d..%ld:%s\n", from, b.right + 3, prev);
+    }
+}
+
+static void lv1277(void) {
+    static const char *const texts[] = {"", "i", "Item 0", "Item 12", "WWWWWWWW", "A much longer label than its column"};
+    static const char *const kinds[] = {"no images", "small images", "state images", "small and state images"};
+    char what[160];
+    for (int f = 0; f < 2; f++)
+        for (int k = 0; k < 8; k++)
+            for (int c = 0; c < 2; c++) {
+                int explorer = k >= 4, images_of = k & 3;
+                if (explorer && !f)
+                    continue;
+                HWND lv = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_SHAREIMAGELISTS | LVS_LIST, 10, 10, 300, 200, top, 0, GetModuleHandleW(0), 0);
+                if (explorer)
+                    SetWindowTheme(lv, L"Explorer", 0);
+                if (f)
+                    SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
+                if (images_of & 1)
+                    SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)images(16));
+                if (images_of & 2)
+                    SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)images(16));
+                for (int i = 0; i < 6; i++) {
+                    WCHAR text[64];
+                    int n = 0;
+                    for (; texts[i][n]; n++)
+                        text[n] = (WCHAR)texts[i][n];
+                    text[n] = 0;
+                    LVITEMW it;
+                    memset(&it, 0, sizeof it);
+                    it.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_STATE;
+                    it.iItem = i;
+                    it.iImage = i % 3;
+                    it.pszText = text;
+                    it.state = INDEXTOSTATEIMAGEMASK(1);
+                    it.stateMask = images_of & 2 ? LVIS_STATEIMAGEMASK : 0;
+                    SendMessageW(lv, LVM_INSERTITEMW, 0, (LPARAM)&it);
+                }
+                if (c)
+                    SendMessageW(lv, LVM_SETCOLUMNWIDTH, 0, 60);
+                spin(20);
+                sprintf(what, "lv1277 %s, %s%s, column %s", f ? "Segoe UI 9" : "system font", explorer ? "Explorer, " : "", kinds[images_of], c ? "60" : "as made");
+                probe1277(what, lv, texts, 6);
+                DestroyWindow(lv);
+            }
+}
+
 /* lv1278 (#1278, both versions): a header control's height. Each font's
  * metrics; a header of its own (300 wide) in each font, theme, image list
  * and style, empty and with an item: HDM_LAYOUT's answer for 0,0,300,200
@@ -2897,6 +2994,12 @@ int main(int argc, char **argv) {
         INITCOMMONCONTROLSEX hicc = {sizeof hicc, ICC_LISTVIEW_CLASSES | ICC_WIN95_CLASSES};
         InitCommonControlsEx(&hicc);
         lv1278();
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1277")) {
+        lv1277();
         DestroyWindow(top);
         printf("done\n");
         return 0;

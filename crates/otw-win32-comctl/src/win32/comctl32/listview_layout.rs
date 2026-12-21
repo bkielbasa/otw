@@ -575,6 +575,24 @@ impl ReportLayout<'_> {
     }
 }
 
+/// Where LVM_HITTEST and LVM_SUBITEMHITTEST find a list view's
+/// (LVS_LIST) label, its text `text_width` wide starting at `text`'s
+/// left in a cell ending at `cell_right`: the text and 4 (an empty
+/// text taken as `EMPTY_LABEL_WIDTH`, as in the report view), to the
+/// cell's end at most; version 6 with the Explorer theme (`explorer`)
+/// to the cell's end. Windows (#1277; lv1066.c round lv1277, run
+/// 50896363663, Server 2025 and 2022 the same, both versions, every
+/// pixel across six items in Segoe UI 9 with and without small and
+/// state images, columns of 60 and as made): "Item 12", 39 wide, from
+/// 0 to 42 and LVHT_NOWHERE from 43; "" 0..42; "i", 3 wide, 0..6; after
+/// images of 16 16..58 of "Item 12"; a text wider than its column of
+/// 60 to 59; Explorer 0..204 of a column of 205 for every text.
+fn list_label_hit(text: crate::win32::gfx::Rect, cell_right: i32, text_width: i32, explorer: bool) -> crate::win32::gfx::Rect {
+    let width = if text_width == 0 { EMPTY_LABEL_WIDTH } else { text_width } + 4;
+    let right = if explorer { cell_right } else { (text.left + width).min(cell_right) };
+    crate::win32::gfx::Rect::new(text.left, text.top, right.max(text.left), text.bottom)
+}
+
 /// An item's parts in an icon view: in its cell `at` (a list view's), at
 /// its point `point` (Windows' place of the item in large and small
 /// icons: a large icon's image's top left, a small icon's cell's), with
@@ -618,8 +636,10 @@ fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, point: (i32, i32), im
     if view == LVS_LIST {
         let icon = Rect::new(at.left, at.top, at.left + iw, at.bottom);
         let label = Rect::new(icon.right, at.top, at.right.max(icon.right), at.bottom);
-        // (#886; Windows, LABELS guests, run 50394543470: a list-mode
-        // label left to its text is the text and 12 wide.)
+        // (What is painted behind the text; a hit test finds the label
+        // as `list_label_hit` says, #1277. #886's LABELS guests, run
+        // 50394543470, measured LVIR_LABEL text and 12 wide in a column
+        // fitted to the text: the cell's rest.)
         let text = Rect::new(label.left, label.top, (label.left + text_width + LIST_LABEL_PADDING).min(label.right), label.bottom);
         return ItemRects { bounds: at, icon, label, select: at, state: None, text };
     }
@@ -1155,6 +1175,9 @@ pub(super) struct IconLayout {
     pub(super) state_list: u32,
     check_boxes: bool,
     themed: bool,
+    /// A list view (LVS_LIST) of version 6 with the Explorer theme,
+    /// whose labels are hit to their cells' ends (`list_label_hit`).
+    explorer: bool,
     /// The items that show a state image (an index other than 0):
     /// version 5's small icons have one left of them.
     stated: Vec<bool>,
@@ -1451,7 +1474,7 @@ impl IconLayout {
             let reserved = if style & (user::WS_HSCROLL | LVS_NOSCROLL) == 0 { user::SCROLL_SIZE } else { 0 };
             let size = (width, height - top - reserved);
             let per_line = if style & LVS_NOSCROLL != 0 { 1 } else { (size.1 / cell.1.max(1)).max(1) };
-            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, stated, flush };
+            return Self { view, cell, image, row, size, list, top, origin: (scrolled * cell.0, 0), per_line, down: true, places, boxes: Vec::new(), unfolded: None, v6, state, large_state: None, state_list, check_boxes, themed, explorer: themed && explorer_themed(ctx, hwnd), stated, flush };
         }
         let down = style & LVS_ALIGNLEFT != 0;
         let room = room_without_bars(ctx, hwnd);
@@ -1462,7 +1485,7 @@ impl IconLayout {
         } else {
             (Vec::new(), None)
         };
-        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, stated, flush }
+        Self { view, cell, image, row, size: (width, height - top), list, top, origin: (scrolled_across, scrolled), per_line, down, places, boxes, unfolded, v6, state, large_state, state_list, check_boxes, themed, explorer: false, stated, flush }
     }
 
     /// A large icon's point in its cell `at`: its image's corner, in the
@@ -1698,7 +1721,12 @@ impl IconLayout {
                 let label = Rect::new(icon.right, at.top, at.right.max(icon.right), at.bottom);
                 let text = Rect::new(label.left, label.top, (label.left + rects.text.width()).min(label.right), label.bottom);
                 let state = Some(Rect::new(at.left, at.top, at.left + width, at.bottom));
-                ItemRects { bounds: at, icon, label, select: Rect::new(icon.left, at.top, at.right, at.bottom), state, text }
+                // (The select bounds from the image, but from the cell's
+                // left under version 6's Explorer theme: #1277, lv1277
+                // "Explorer, state images" select 0 0 224 17 where the
+                // icon is 19 0 19 17.)
+                let select = if self.explorer { at } else { Rect::new(icon.left, at.top, at.right, at.bottom) };
+                ItemRects { bounds: at, icon, label, select, state, text }
             }
             LVS_SMALLICON if !self.themed && self.stated.get(index).copied().unwrap_or(false) => {
                 let state = Rect::new(rects.icon.left - width, rects.icon.top, rects.icon.left, rects.icon.bottom);
@@ -1755,6 +1783,7 @@ impl IconLayout {
     /// right after the state images ("Vlist S16 X16": the state image
     /// 0..16, the image 16..32, the label 32..69, where the icon
     /// rectangle is 19 0 35 17).
+    /// A list view's labels are hit as `list_label_hit` says.
     fn hit_item(&self, index: usize, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
         let rects = self.item(index, text_width);
@@ -1779,8 +1808,10 @@ impl IconLayout {
             let icon = Rect::new(rects.icon.left, rects.icon.top, rects.icon.right, rects.label.top.max(rects.icon.bottom));
             return ItemRects { icon, ..rects };
         }
-        if self.view == LVS_LIST && self.themed && self.state.is_some() {
-            return ItemRects { icon: rects.icon.offset(-3, 0), text: rects.text.offset(-3, 0), ..rects };
+        if self.view == LVS_LIST {
+            let shift = if self.themed && self.state.is_some() { -3 } else { 0 };
+            let text = list_label_hit(rects.text.offset(shift, 0), rects.label.right, text_width, self.explorer);
+            return ItemRects { icon: rects.icon.offset(shift, 0), text, ..rects };
         }
         let Some((true, _)) = self.v6 else { return rects };
         let iw = self.image.map_or(0, |i| i.0);
@@ -2500,7 +2531,11 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         if subitems && v6 && view == LVS_LIST {
             return list_subitem_hit(&layout, &widths, x, y).unwrap_or(miss(LVHT_NOWHERE));
         }
-        return widths.iter().enumerate().find_map(|(i, &w)| layout.hit_item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or(miss(LVHT_NOWHERE));
+        // A list view's item past its label in its cell is found with
+        // LVHT_NOWHERE, in both versions (#1277; lv1277, "Item 12" in a
+        // column of 205: "43..204:3/1"; lv1219 "Vlist": "69:0/1").
+        let found = |rects: ItemRects| rects.hit(x, y).or_else(|| (view == LVS_LIST && rects.bounds.contains(x, y)).then_some(LVHT_NOWHERE));
+        return widths.iter().enumerate().find_map(|(i, &w)| found(layout.hit_item(i, w)).map(|flags| (i as i32, 0, flags))).unwrap_or(miss(LVHT_NOWHERE));
     };
     let full_row = full_row(ctx, hwnd);
     // The row at y, under the header too: a list scrolled down finds
