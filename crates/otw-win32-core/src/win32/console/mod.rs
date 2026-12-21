@@ -694,15 +694,38 @@ pub fn alloc(ctx: &ApiContext, title: &str) -> bool {
 
 /// Whether `handle` is a console handle of this process.
 pub fn is_console(ctx: &ApiContext, handle: u32) -> bool {
+    target_of(ctx, handle).is_some()
+}
+
+/// What `handle` of process `ctx` names, if a console: no standard value
+/// whose handle CloseHandle closed or that is redirected (#1231).
+fn target_of(ctx: &ApiContext, handle: u32) -> Option<Target> {
+    // (A redirected one is its pipe or file, `no_handle::standard`.)
+    if let Some(i) = crate::win32::no_handle::std_index(handle) {
+        let shared = ctx.shared.borrow();
+        if shared.std_closed[i] || shared.std_handles[i] != 0 {
+            return None;
+        }
+    }
     let me = pid(ctx);
-    with(|s| s.target(me, handle)).is_some()
+    with(|s| s.target(me, handle))
+}
+
+/// The process got a console (AllocConsole, AttachConsole): it is the
+/// standard handles that were none (closed, #1231).
+fn reopen_std(ctx: &ApiContext) {
+    let mut shared = ctx.shared.borrow_mut();
+    for i in 0..3 {
+        if shared.std_handles[i] == 0 {
+            shared.std_closed[i] = false;
+        }
+    }
 }
 
 /// Write bytes (in the console's output code page) to a console handle:
 /// what WriteFile does with one. `None` when it is not one.
 pub fn write_bytes(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
-    let me = pid(ctx);
-    let target = with(|s| s.target(me, handle))?;
+    let target = target_of(ctx, handle)?;
     let Target::Screen(console, screen) = target else { return Some(0) };
     let units = with(|s| s.consoles.get_mut(&console).map(|c| c.decode_output(bytes)))?;
     write_units(ctx, console, screen, &units);
@@ -756,8 +779,7 @@ pub fn write_std(ctx: &ApiContext, which: u32, bytes: &[u8]) -> bool {
 /// Read from a console input handle as ReadFile does (bytes in the input
 /// code page; a line in line mode). `None` when not a console handle.
 pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: usize) -> Option<Result<Vec<u8>, u32>> {
-    let me = pid(ctx);
-    let target = with(|s| s.target(me, handle))?;
+    let target = target_of(ctx, handle)?;
     let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
     Some(read_narrow(ctx, memory, console, len, true))
 }
@@ -1262,7 +1284,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     let me = pid(ctx);
     let wide = name.ends_with('W');
-    let target = |handle: u32| with(|s| s.target(me, handle));
+    let target = |handle: u32| target_of(ctx, handle);
     let screen_of = |handle: u32| match target(handle) {
         Some(Target::Screen(c, s)) => Some((c, s)),
         _ => None,
@@ -1284,6 +1306,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             crate::win32::ucrt::forget_log_stream(ctx);
             let title = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
             if alloc(ctx, &title) {
+                reopen_std(ctx);
                 ok(1)
             } else {
                 fail(ERROR_ACCESS_DENIED)
@@ -1302,6 +1325,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             match with(|s| s.console_of(other)) {
                 Some(console) => {
                     with(|s| s.attach(me, console));
+                    reopen_std(ctx);
                     ok(1)
                 }
                 None => fail(ERROR_INVALID_HANDLE),
@@ -2053,7 +2077,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
             let handle = p(0);
             // Only console handles, and only when attached (the standard
             // handles of a process with none go on as before).
-            let target = if name == "DuplicateHandle" { with(|s| s.target(me, p(1))) } else { with(|s| s.target(me, handle)) }?;
+            let target = target_of(ctx, if name == "DuplicateHandle" { p(1) } else { handle })?;
             match name {
                 "WriteFile" => {
                     let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
@@ -2065,8 +2089,10 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                             }
                             ok(1)
                         }
+                        // ERROR_INVALID_HANDLE, as Windows answers
+                        // (`std1231.c`, #1231).
                         Target::Input(_) => {
-                            ctx.shared.borrow_mut().last_error = ERROR_ACCESS_DENIED;
+                            ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
                             ok(0)
                         }
                     }
@@ -2093,7 +2119,18 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                 },
                 // FILE_TYPE_CHAR.
                 "GetFileType" => ok(2),
-                "FlushFileBuffers" => ok(1),
+                // The input's is flushed; a screen buffer's is
+                // ERROR_INVALID_HANDLE on Windows (`std1231.c`, #1231).
+                "FlushFileBuffers" => match target {
+                    Target::Input(console) => {
+                        with(|s| s.consoles.get_mut(&console).map(|c| c.input.clear()));
+                        ok(1)
+                    }
+                    Target::Screen(..) => {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
+                        ok(0)
+                    }
+                },
                 "CloseHandle" => {
                     if handle >= FIRST_HANDLE {
                         with(|s| s.handles.remove(&(me, handle)));

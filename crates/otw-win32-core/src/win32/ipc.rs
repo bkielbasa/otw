@@ -187,6 +187,14 @@ fn pipe_end(ctx: &ApiContext, handle: u32) -> Option<(u64, usize)> {
     })
 }
 
+/// Whether `handle` is the read end of an anonymous pipe (CreatePipe),
+/// which cannot be written or flushed: ERROR_ACCESS_DENIED on Windows
+/// (`std1231.c`, #1231).
+pub fn is_pipe_read_end(ctx: &ApiContext, handle: u32) -> bool {
+    let Some((pipe, side)) = pipe_end(ctx, handle) else { return false };
+    side == 0 && kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.name.is_empty()))
+}
+
 /// The size of an `OVERLAPPED_ENTRY` (three pointer-sized fields and a
 /// DWORD, padded to the pointer): 32 bytes in a 64-bit process, 16 in a
 /// 32-bit one (#248: at 20, the second entry's key landed where a 32-bit
@@ -728,6 +736,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WriteFile" => {
             // (handle, buffer, length, &written, overlapped)
             pipe_end(ctx, p(0))?;
+            if is_pipe_read_end(ctx, p(0)) {
+                return fail(ERROR_ACCESS_DENIED, 0);
+            }
             start(ctx, memory, p(4));
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
             let written = match pipe_write(ctx, p(0), &bytes)? {

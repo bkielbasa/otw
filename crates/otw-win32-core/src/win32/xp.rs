@@ -203,7 +203,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => return ok(0),
             };
             let handle = if (-12..=-10).contains(&(args[1] as i32)) { 0 } else { args[1] };
-            ctx.shared.borrow_mut().std_handles[index] = handle;
+            let mut shared = ctx.shared.borrow_mut();
+            shared.std_handles[index] = handle;
+            // A handle in place of one CloseHandle closed (#1231). (NULL
+            // stays the console's, #1224.)
+            if args[1] != 0 {
+                shared.std_closed[index] = false;
+            }
+            drop(shared);
             crate::win32::ucrt::forget_log_stream(ctx);
             ok(1)
         }

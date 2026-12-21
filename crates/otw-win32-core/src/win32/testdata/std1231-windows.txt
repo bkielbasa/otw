@@ -1,0 +1,79 @@
+64-bit
+== console ==
+-10 before: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
+-11 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+-12 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+real -11 before: type char, information 1, console mode ok, flush err 6, write ok, duplicate ok
+close -11: ok
+-10 after closing -11: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
+-11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing -11: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+old -11: type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+close -11 again: err 6
+close old -11: err 6
+close -10: ok
+close -12: ok
+-10 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-11 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+exit 0
+== allocconsole ==
+AllocConsole ok
+-10 before: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
+-11 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+-12 before: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+real -11 before: type char, information 1, console mode ok, flush err 6, write ok, duplicate ok
+close -11: ok
+-10 after closing -11: getstd handle, type char, information 1, console mode err 6, flush ok, write err 6, duplicate ok
+-11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing -11: getstd handle, type char, information 1, console mode err 6, flush err 6, write ok, duplicate ok
+old -11: type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+close -11 again: err 6
+close old -11: err 6
+close -10: ok
+close -12: ok
+-10 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-11 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+exit 0
+== pipes ==
+-10 before: getstd handle, type pipe, information 1, console mode err 6, flush err 5, write err 5, duplicate ok
+-11 before: getstd handle, type pipe, information 1, console mode err 6, flush ok, write ok, duplicate ok
+-12 before: getstd handle, type pipe, information 1, console mode err 6, flush ok, write ok, duplicate ok
+real -11 before: type pipe, information 1, console mode err 6, flush ok, write ok, duplicate ok
+close -11: ok
+-10 after closing -11: getstd handle, type pipe, information 1, console mode err 6, flush err 5, write err 5, duplicate ok
+-11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing -11: getstd handle, type pipe, information 1, console mode err 6, flush ok, write ok, duplicate ok
+old -11: type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+close -11 again: err 6
+close old -11: err 6
+close -10: ok
+close -12: ok
+-10 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-11 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+exit 0
+stdout pipe received 2 bytes
+stderr pipe received 2 bytes
+== files ==
+-10 before: getstd handle, type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+-11 before: getstd handle, type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+-12 before: getstd handle, type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+real -11 before: type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+close -11: ok
+-10 after closing -11: getstd handle, type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+-11 after closing -11: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing -11: getstd handle, type disk, information 1, console mode err 6, flush ok, write ok, duplicate ok
+old -11: type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+close -11 again: err 6
+close old -11: err 6
+close -10: ok
+close -12: ok
+-10 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-11 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+-12 after closing all: getstd null, type unknown (err 6), information err 6, console mode err 6, flush err 6, write err 6, duplicate err 6
+exit 0
+stdin file received 2 bytes
+stdout file received 2 bytes
+stderr file received 2 bytes

@@ -4,7 +4,8 @@
 //! 64-bit and 32-bit): a handle already closed, a value never handed out
 //! and NULL fail every call with ERROR_INVALID_HANDLE; the pseudo
 //! handles, a file and an event beside them. (The standard values are
-//! not replayed: on the runner they were pipes, OTW's are the console.)
+//! not replayed here: on the runner they were pipes. `std_close_tests`
+//! replays them, #1231.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -26,14 +27,14 @@ fn windows(name: &str) -> String {
     line.to_string()
 }
 
-struct Process {
-    ctx: ApiContext,
-    m: Sparse,
-    x64: bool,
+pub(super) struct Process {
+    pub(super) ctx: ApiContext,
+    pub(super) m: Sparse,
+    pub(super) x64: bool,
 }
 
 impl Process {
-    fn new(x64: bool) -> Self {
+    pub(super) fn new(x64: bool) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = x64;
         Self { ctx, m: Sparse::new(if x64 { 8 } else { 4 }), x64 }
@@ -41,7 +42,7 @@ impl Process {
 
     /// KERNEL32's `name` with `strings` first (each written out), then
     /// `rest`: its value and last error (cleared before).
-    fn call(&mut self, name: &str, strings: &[&str], rest: &[u64]) -> (u64, u32) {
+    pub(super) fn call(&mut self, name: &str, strings: &[&str], rest: &[u64]) -> (u64, u32) {
         use crate::kernel::syscall::{Args, SystemCalls};
         let mut args = Vec::new();
         for (i, text) in strings.iter().enumerate() {
@@ -60,7 +61,7 @@ impl Process {
     }
 
     /// A handle value as the program passes it (-1 is all ones).
-    fn value(&self, handle: i64) -> u64 {
+    pub(super) fn value(&self, handle: i64) -> u64 {
         if self.x64 { handle as u64 } else { u64::from(handle as u32) }
     }
 

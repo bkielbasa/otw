@@ -1177,6 +1177,10 @@ mod std_tests;
 mod handle_none_tests;
 
 #[cfg(test)]
+#[path = "std_close_tests.rs"]
+mod std_close_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;

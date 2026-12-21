@@ -15,6 +15,10 @@
 //! or thread are FILE_TYPE_UNKNOWN with ERROR_INVALID_HANDLE and cannot
 //! be flushed; SetHandleInformation of a pseudo handle is
 //! ERROR_ACCESS_DENIED.
+//!
+//! The standard values (-10, -11, -12) stand for the standard handles,
+//! and CloseHandle of one closes the handle and leaves none (`standard`,
+//! #1231).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -62,6 +66,90 @@ fn narrow(value: u64) -> Option<u32> {
     }
 }
 
+/// The standard value (-10, -11, -12) `handle` is: its index.
+pub fn std_index(handle: u32) -> Option<usize> {
+    match handle as i32 {
+        -10 => Some(0),
+        -11 => Some(1),
+        -12 => Some(2),
+        _ => None,
+    }
+}
+
+/// Whether `handle` is a standard value whose handle the program closed
+/// (#1231).
+pub fn is_closed_std(ctx: &ApiContext, handle: u32) -> bool {
+    std_index(handle).is_some_and(|i| ctx.shared.borrow().std_closed[i])
+}
+
+/// What becomes of a handle call on a standard value (#1231).
+pub enum Standard {
+    /// Answered: its value and the number of its arguments.
+    Done(u64, usize),
+    /// It goes on with these arguments (the standard handle in place of
+    /// the value).
+    Args(crate::kernel::syscall::Args),
+}
+
+/// KERNEL32's `name` with a standard value (-10, -11, -12) for its
+/// handle, as Windows takes it (`std1231.c`, the same on Server 2025 and
+/// 2022, 64-bit and 32-bit, with a console, pipes and files):
+/// GetFileType, Get/SetHandleInformation, GetFileSizeEx,
+/// FlushFileBuffers, ReadFile, WriteFile, DuplicateHandle and CloseHandle
+/// work on the process's standard handle. CloseHandle closes it and
+/// leaves NULL in its place: GetStdHandle answers NULL and the value is
+/// no handle (ERROR_INVALID_HANDLE, `refused`), until SetStdHandle gives
+/// it another. A redirected one (a pipe or file its parent gave it, or
+/// SetStdHandle) is passed on in place of the value; the console's are
+/// the values themselves (`console`), whose inheritance is kept here.
+/// None when the call is none of these.
+pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: &str, args: &crate::kernel::syscall::Args) -> Option<Standard> {
+    let at = match name {
+        "GetFileType" | "FlushFileBuffers" | "CloseHandle" | "GetHandleInformation" | "SetHandleInformation" | "GetFileSizeEx" | "ReadFile" | "WriteFile" => 0,
+        "DuplicateHandle" if narrow(args.wide(0)) == Some(u32::MAX) => 1,
+        _ => return None,
+    };
+    let index = std_index(narrow(args.wide(at))?)?;
+    let (redirected, closed) = {
+        let shared = ctx.shared.borrow();
+        (shared.std_handles[index], shared.std_closed[index])
+    };
+    if closed {
+        // No handle: `refused` answers.
+        return None;
+    }
+    if redirected != 0 {
+        if name == "CloseHandle" {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.std_handles[index] = 0;
+            shared.std_closed[index] = true;
+        }
+        let mut wide = args.all_wide().to_vec();
+        wide[at] = u64::from(redirected);
+        return Some(Standard::Args(crate::kernel::syscall::Args::from_wide(&wide, args.x64())));
+    }
+    // The console's own.
+    match name {
+        "CloseHandle" => {
+            ctx.shared.borrow_mut().std_closed[index] = true;
+            Some(Standard::Done(1, 1))
+        }
+        "GetHandleInformation" => {
+            let inherit = !ctx.shared.borrow().std_not_inherited[index];
+            let _ = memory.write_u32(args.wide(1) as u32, u32::from(inherit));
+            Some(Standard::Done(1, 2))
+        }
+        "SetHandleInformation" => {
+            // (handle, mask, flags): HANDLE_FLAG_INHERIT is all it keeps.
+            if args.wide(1) & 1 != 0 {
+                ctx.shared.borrow_mut().std_not_inherited[index] = args.wide(2) & 1 == 0;
+            }
+            Some(Standard::Done(1, 3))
+        }
+        _ => None,
+    }
+}
+
 /// Whether KERNEL32's `name` fails for its handle as Windows does (see
 /// the module): its error and the number of its arguments (it returns
 /// 0, FALSE or FILE_TYPE_UNKNOWN), or None to go on as before.
@@ -73,14 +161,24 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
         "SetHandleInformation" => (arg(0), 3),
         // (Of this process's own: its source process the pseudo handle.)
         "DuplicateHandle" if narrow(arg(0)) == Some(u32::MAX) => (arg(1), 7),
+        "GetFileSizeEx" => (arg(0), 2),
+        "ReadFile" | "WriteFile" => (arg(0), 5),
         _ => return None,
     };
     let handle = narrow(handle)?;
+    // A standard value whose handle was closed (#1231).
+    if is_closed_std(ctx, handle) {
+        return Some((ERROR_INVALID_HANDLE, count));
+    }
+    if matches!(name, "GetFileSizeEx" | "ReadFile" | "WriteFile") {
+        return None;
+    }
     if is_no_handle(ctx, handle) {
         return Some((ERROR_INVALID_HANDLE, count));
     }
     match name {
         "GetFileType" | "FlushFileBuffers" if is_no_file(ctx, handle) => Some((ERROR_INVALID_HANDLE, count)),
+        "FlushFileBuffers" if crate::win32::ipc::is_pipe_read_end(ctx, handle) => Some((ERROR_ACCESS_DENIED, count)),
         "SetHandleInformation" if handle >= 0xFFFF_FFFE => Some((ERROR_ACCESS_DENIED, count)),
         _ => None,
     }

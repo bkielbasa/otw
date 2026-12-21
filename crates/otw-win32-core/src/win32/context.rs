@@ -342,6 +342,17 @@ impl ApiContext {
         // interception again (#360: a 32-bit process's denied CreateFile
         // went back into the interception it came from, 48 levels deep).
         let _service = self.is_service(dll_in, name_in).then(|| ServiceMark::enter(self));
+        // A standard value (-10, -11, -12) names the standard handle
+        // (#1231).
+        let standard_args;
+        let args = match name.as_str().and_then(|text| crate::win32::no_handle::standard(self, memory, text, args)) {
+            Some(crate::win32::no_handle::Standard::Done(value, count)) => return Some(ApiOutcome::wide(value, count)),
+            Some(crate::win32::no_handle::Standard::Args(translated)) => {
+                standard_args = translated;
+                &standard_args
+            }
+            None => args,
+        };
         // A value that is no handle, or no file (#1223).
         if let Some((error, count)) = name.as_str().and_then(|text| crate::win32::no_handle::refused(self, text, args.all_wide())) {
             self.shared.borrow_mut().last_error = error;

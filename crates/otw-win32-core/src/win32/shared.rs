@@ -186,6 +186,12 @@ pub struct SharedState {
     /// Its standard handles are its parent's duplicated, which only a
     /// console program keeps (`console::process_starting`, #1209).
     pub std_handles_duplicated: bool,
+    /// Its standard handles closed by CloseHandle of their values (-10,
+    /// -11, -12): no handle now, GetStdHandle answers NULL (#1231).
+    pub std_closed: [bool; 3],
+    /// The console's standard handles (-10, -11, -12 themselves) made
+    /// not inheritable (SetHandleInformation); inheritable at first.
+    pub std_not_inherited: [bool; 3],
     /// The token for the program being started instead of this process's
     /// (ShellExecute after the user agreed to elevate it).
     pub pending_token: Option<security::Token>,
@@ -336,6 +342,8 @@ impl Default for SharedState {
             helper: false,
             std_handles: [0; 3],
             std_handles_duplicated: false,
+            std_closed: [false; 3],
+            std_not_inherited: [false; 3],
             pending_token: None,
             current_thread: 1,
             fs_redirection_off: Default::default(),
