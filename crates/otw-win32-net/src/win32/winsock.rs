@@ -2178,6 +2178,12 @@ impl crate::win32::dlls::Dll for Network {
             .or_else(|| urlmon::call(ctx, memory, name, a))
     }
 
+    fn binds_to_port(&self, ctx: &ApiContext, handle: u32) -> bool {
+        // A socket binds to a completion port, as on Windows (#1247); it
+        // has no overlapped I/O to post there.
+        socket(ctx, handle).is_some()
+    }
+
     fn nt6_for_32_bit(&self, name: &str) -> bool {
         // WinINet's, and IP Helper, DNS, DHCP's client and WinHTTP's
         // proxy functions: they write their results in the process's
@@ -2255,6 +2261,40 @@ mod tests {
         // Not a lookup: nothing done without the lock.
         dispatch(&ctx, &mut memory, &ImportName::ByName("WSAGetLastError".into()), &[]);
         assert!(crate::win32::slow::take_released().is_empty());
+    }
+
+    /// A socket binds to a completion port, to a new one too, and not to
+    /// what is no port, as `eof1191.c bind1247` saw on Windows (#1247):
+    /// the core refuses the handles no one owns, and asks this leaf.
+    #[test]
+    fn a_socket_binds_to_a_completion_port_as_on_windows() {
+        use crate::win32::nt6::testing::{call32, x86};
+        const WINDOWS: &str = include_str!("../../../otw-win32-core/src/win32/testdata/eof1191-bind-windows.txt");
+        let windows = |what: &str| {
+            let line = WINDOWS.lines().filter_map(|line| line.strip_prefix("bind  ")).find(|line| line.get(..44).map(str::trim_end) == Some(what)).unwrap();
+            line[44..].trim().to_string()
+        };
+        let (ctx, mut m) = x86();
+        assert_eq!(call32(&ctx, &mut m, "ws2_32.dll", "WSAStartup", &[0x0202, 0x500]), 0);
+        let port = call32(&ctx, &mut m, "KERNEL32.dll", "CreateIoCompletionPort", &[u32::MAX, 0, 0, 1]) as u32;
+        let event = call32(&ctx, &mut m, "KERNEL32.dll", "CreateEventA", &[0, 1, 0, 0]) as u32;
+        let mut bind = |what: &str, kind: u32, to: u32| {
+            let s = call32(&ctx, &mut m, "ws2_32.dll", "socket", &[2, kind, 0]) as u32;
+            assert_ne!(s, INVALID_SOCKET);
+            let got = call32(&ctx, &mut m, "KERNEL32.dll", "CreateIoCompletionPort", &[s, to, 0x1238, 0]) as u32;
+            let ours = match got {
+                0 => format!("err {}", ctx.shared.borrow().last_error),
+                _ if to == 0 => "ok, a new port".into(),
+                _ if got == to => "ok, the port".into(),
+                _ => "ok, another handle".into(),
+            };
+            assert_eq!(ours, windows(what), "{what}");
+            call32(&ctx, &mut m, "ws2_32.dll", "closesocket", &[s]);
+        };
+        bind("a socket (socket())", 1, port);
+        bind("a UDP socket (WSA_FLAG_OVERLAPPED)", 2, port);
+        bind("a socket, to an event", 1, event);
+        bind("a socket, no port", 1, 0);
     }
 
     #[test]

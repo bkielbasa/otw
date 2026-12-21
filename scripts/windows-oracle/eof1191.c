@@ -12,8 +12,9 @@
  * signaled, and the handle's position after (set to 7 before, a
  * synchronous handle only).
  *
- * cl /nologo /W3 eof1191.c */
+ * cl /nologo /W3 eof1191.c ws2_32.lib */
 #define _CRT_SECURE_NO_WARNINGS
+#include <winsock2.h>
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -390,6 +391,180 @@ static void bound(const char *what, HANDLE r, HANDLE port) {
         printf("port  %-44s err %lu\n", what, GetLastError());
 }
 
+/* Round 8 (#1247, `eof1191.exe bind1247`, the `bind` lines): which
+ * handles CreateIoCompletionPort binds to a port, and its error for the
+ * others; each made, bound to `port` (or to what is no port), closed. */
+static void kind(const char *what, HANDLE h, HANDLE port) {
+    HANDLE r;
+    if (h == NULL || h == INVALID_HANDLE_VALUE) {
+        printf("bind  %-44s not made, err %lu\n", what, GetLastError());
+        return;
+    }
+    r = CreateIoCompletionPort(h, port, KEY, 0);
+    if (r)
+        printf("bind  %-44s ok, %s\n", what, r == port ? "the port" : "another handle");
+    else
+        printf("bind  %-44s err %lu\n", what, GetLastError());
+}
+
+static DWORD WINAPI idle(LPVOID p) {
+    WaitForSingleObject((HANDLE)p, INFINITE);
+    return 0;
+}
+
+#define PIPE L"\\\\.\\pipe\\otw1247"
+
+static void bind_rounds(void) {
+    HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1), r, h, h2, ev, t;
+    HANDLE rd, wr;
+    WSADATA wsa;
+    SOCKET s;
+    HANDLE ports[2];
+    r = CreateIoCompletionPort((HANDLE)(ULONG_PTR)0x1234, port, KEY, 0);
+    printf("bind  %-44s %s\n", "no handle (0x1234)", r ? "ok" : res(FALSE));
+    r = CreateIoCompletionPort(NULL, port, KEY, 0);
+    printf("bind  %-44s %s\n", "NULL", r ? "ok" : res(FALSE));
+    r = CreateIoCompletionPort(NULL, NULL, KEY, 0);
+    printf("bind  %-44s %s\n", "NULL, no port", r ? "ok" : res(FALSE));
+    r = CreateIoCompletionPort(INVALID_HANDLE_VALUE, port, KEY, 0);
+    printf("bind  %-44s %s\n", "INVALID_HANDLE_VALUE, a port", r == port ? "ok, the port" : r ? "ok, another" : res(FALSE));
+    r = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, KEY, 0);
+    printf("bind  %-44s %s\n", "INVALID_HANDLE_VALUE, no port", r ? "ok, a new port" : res(FALSE));
+    if (r)
+        CloseHandle(r);
+
+    ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    kind("an event", ev, port);
+    CloseHandle(ev);
+    ev = CreateEventW(NULL, TRUE, FALSE, L"otw1247event");
+    kind("a named event", ev, port);
+    CloseHandle(ev);
+    h = CreateMutexW(NULL, FALSE, NULL);
+    kind("a mutex", h, port);
+    CloseHandle(h);
+    h = CreateSemaphoreW(NULL, 0, 1, NULL);
+    kind("a semaphore", h, port);
+    CloseHandle(h);
+    h = CreateWaitableTimerW(NULL, TRUE, NULL);
+    kind("a waitable timer", h, port);
+    CloseHandle(h);
+    kind("GetCurrentThread()", GetCurrentThread(), port);
+    kind("GetCurrentProcess()", GetCurrentProcess(), port);
+    ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    t = CreateThread(NULL, 0, idle, ev, 0, NULL);
+    kind("a thread", t, port);
+    SetEvent(ev);
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    CloseHandle(ev);
+    h = OpenProcess(PROCESS_ALL_ACCESS, FALSE, GetCurrentProcessId());
+    kind("a process (OpenProcess)", h, port);
+    CloseHandle(h);
+    kind("the port itself", port, port);
+    h = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
+    kind("another port", h, port);
+    CloseHandle(h);
+    h = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, NULL);
+    kind("a file mapping", h, port);
+    CloseHandle(h);
+    h = CreateJobObjectW(NULL, NULL);
+    kind("a job", h, port);
+    CloseHandle(h);
+
+    /* Files and devices. */
+    make_file2();
+    h = open2(FILE_FLAG_OVERLAPPED);
+    ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+    kind("an overlapped file, to an event", h, ev);
+    kind("an overlapped file", h, port);
+    CloseHandle(h);
+    h = open2(0);
+    kind("a synchronous file", h, port);
+    CloseHandle(h);
+    h = CreateFileW(DIR, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, NULL);
+    kind("an overlapped directory", h, port);
+    CloseHandle(h);
+    h = CreateFileW(DIR, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    kind("a synchronous directory", h, port);
+    CloseHandle(h);
+    h = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, NULL);
+    kind("an overlapped NUL", h, port);
+    CloseHandle(h);
+    h = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0,
+                    NULL);
+    kind("a synchronous NUL", h, port);
+    CloseHandle(h);
+    AllocConsole();
+    h = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, NULL);
+    kind("CONIN$, overlapped", h, port);
+    CloseHandle(h);
+    h = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED, NULL);
+    kind("CONOUT$, overlapped", h, port);
+    CloseHandle(h);
+    h = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0,
+                    NULL);
+    kind("CONOUT$", h, port);
+    CloseHandle(h);
+    h = CreateMailslotW(L"\\\\.\\mailslot\\otw1247", 0, 0, NULL);
+    kind("a mailslot", h, port);
+    CloseHandle(h);
+
+    /* Pipes. */
+    CreatePipe(&rd, &wr, NULL, 0);
+    kind("an anonymous pipe's read end", rd, port);
+    kind("an anonymous pipe's write end", wr, port);
+    CloseHandle(rd);
+    CloseHandle(wr);
+    CreatePipe(&rd, &wr, NULL, 0);
+    kind("an anonymous pipe's read end, to an event", rd, ev);
+    CloseHandle(rd);
+    CloseHandle(wr);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    h2 = CreateFileW(PIPE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    kind("an overlapped named pipe server", h, port);
+    kind("an overlapped named pipe client", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX, 0, 1, 512, 512, 0, NULL);
+    h2 = CreateFileW(PIPE, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    kind("a synchronous named pipe server", h, port);
+    kind("a synchronous named pipe client", h2, port);
+    CloseHandle(h2);
+    CloseHandle(h);
+    h = CreateNamedPipeW(PIPE, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+    kind("a named pipe server, to an event", h, ev);
+    CloseHandle(h);
+
+    /* Sockets. */
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    kind("a socket (socket())", (HANDLE)s, port);
+    closesocket(s);
+    s = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_OVERLAPPED);
+    kind("a UDP socket (WSA_FLAG_OVERLAPPED)", (HANDLE)s, port);
+    closesocket(s);
+    s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, 0);
+    kind("a socket without WSA_FLAG_OVERLAPPED", (HANDLE)s, port);
+    closesocket(s);
+    s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    kind("a socket, to an event", (HANDLE)s, ev);
+    r = CreateIoCompletionPort((HANDLE)s, NULL, KEY, 0);
+    printf("bind  %-44s %s\n", "a socket, no port", r ? "ok, a new port" : res(FALSE));
+    ports[0] = r;
+    kind("the socket again, the port", (HANDLE)s, port);
+    closesocket(s);
+    if (ports[0])
+        CloseHandle(ports[0]);
+    CloseHandle(ev);
+    CloseHandle(port);
+    DeleteFileW(FILE2);
+}
+
 static void port_rounds(void) {
     HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1), port2, h, d, s, locker, ev;
     OVERLAPPED o, o2;
@@ -544,6 +719,12 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "port1238")) {
         printf("port  %d-bit\n", (int)sizeof(void *) * 8);
         port_rounds();
+        RemoveDirectoryW(DIR);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "bind1247")) {
+        printf("bind  %d-bit\n", (int)sizeof(void *) * 8);
+        bind_rounds();
         RemoveDirectoryW(DIR);
         return 0;
     }

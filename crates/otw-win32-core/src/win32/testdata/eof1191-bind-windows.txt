@@ -1,0 +1,44 @@
+bind  64-bit
+bind  no handle (0x1234)                           err 6
+bind  NULL                                         err 6
+bind  NULL, no port                                err 6
+bind  INVALID_HANDLE_VALUE, a port                 err 87
+bind  INVALID_HANDLE_VALUE, no port                ok, a new port
+bind  an event                                     err 6
+bind  a named event                                err 6
+bind  a mutex                                      err 6
+bind  a semaphore                                  err 6
+bind  a waitable timer                             err 6
+bind  GetCurrentThread()                           err 6
+bind  GetCurrentProcess()                          not made, err 6
+bind  a thread                                     err 6
+bind  a process (OpenProcess)                      err 6
+bind  the port itself                              err 6
+bind  another port                                 err 6
+bind  a file mapping                               err 6
+bind  a job                                        err 6
+bind  an overlapped file, to an event              err 6
+bind  an overlapped file                           ok, the port
+bind  a synchronous file                           err 87
+bind  an overlapped directory                      ok, the port
+bind  a synchronous directory                      err 87
+bind  an overlapped NUL                            ok, the port
+bind  a synchronous NUL                            err 87
+bind  CONIN$, overlapped                           ok, the port
+bind  CONOUT$, overlapped                          ok, the port
+bind  CONOUT$                                      err 87
+bind  a mailslot                                   ok, the port
+bind  an anonymous pipe's read end                 err 87
+bind  an anonymous pipe's write end                err 87
+bind  an anonymous pipe's read end, to an event    err 87
+bind  an overlapped named pipe server              ok, the port
+bind  an overlapped named pipe client              ok, the port
+bind  a synchronous named pipe server              err 87
+bind  a synchronous named pipe client              err 87
+bind  a named pipe server, to an event             err 6
+bind  a socket (socket())                          ok, the port
+bind  a UDP socket (WSA_FLAG_OVERLAPPED)           ok, the port
+bind  a socket without WSA_FLAG_OVERLAPPED         err 87
+bind  a socket, to an event                        err 6
+bind  a socket, no port                            ok, a new port
+bind  the socket again, the port                   err 87

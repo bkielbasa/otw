@@ -204,8 +204,9 @@ fn overlapped_entry_size(ptr_size: u32) -> u32 {
 }
 
 /// CreateIoCompletionPort of a handle that is not `ipc`'s: a file's binds
-/// its open file to the port (#1238, `kernel32::ports`); any other's goes
-/// on to `nt` as before.
+/// its open file to the port (#1238, `kernel32::ports`); any other goes
+/// on to `nt`, which binds a socket, a console or NUL and refuses the rest
+/// (#1247).
 fn bind_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<ApiOutcome> {
     let (handle, existing, key) = (a[0] as u32, a[1] as u32, a[2]);
     if handle == u32::MAX || !ctx.shared.borrow().files.contains_key(&handle) {
@@ -843,8 +844,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Completion ports ──
         "CreateIoCompletionPort" => {
             // (file, existing port, key, threads)
-            if !ours(p(0)) {
+            // A pipe end (or a file another process passed): bound here;
+            // any other object of `kobj`'s (a shared event, a process, a
+            // job, a section) is no file and goes on to `nt`, which
+            // refuses it (#1247).
+            let bindable = kobj::with(|k| matches!(k.get(me, p(0)), Some(Object::PipeEnd { .. } | Object::File { .. })));
+            if !ours(p(0)) || !bindable {
                 return bind_file(ctx, memory, a);
+            }
+            if p(1) != 0 && !ctx.shared.borrow().nt.ports.contains_key(&p(1)) {
+                return fail(6, 0); // ERROR_INVALID_HANDLE: no port
             }
             let port = if p(1) != 0 {
                 p(1)

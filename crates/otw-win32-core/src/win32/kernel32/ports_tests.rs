@@ -344,24 +344,23 @@ fn port_rounds(me: &mut Me) {
     x(me, "sync skip: read 10 at 150 (past)", s, port, false, Some(150), 10, 1);
     me.call("CloseHandle", &[s]);
 
-    // (Binding what is no file, or to what is no port.)
+    // (Binding what is no file, or to what is no port: #1247.)
+    let got = me.call("CreateIoCompletionPort", &[0x1234, port, PORT_KEY, 0]);
+    me.bound("bind no handle (0x1234)", got, port);
     let ev = me.call("CreateEventA", &[0, 1, 0, 0]);
     let h = me.open(true);
     let got = me.call("CreateIoCompletionPort", &[h, ev, PORT_KEY, 0]);
     me.bound("bind to an event", got, ev);
+    let got = me.call("CreateIoCompletionPort", &[ev, port, PORT_KEY, 0]);
+    me.bound("bind an event", got, port);
     me.call("CloseHandle", &[h]);
     me.call("CloseHandle", &[ev]);
     me.call("CloseHandle", &[port]);
 }
 
-/// Windows' `port` lines, but for the bindings of what is no file.
+/// Windows' `port` lines.
 fn windows_lines() -> Vec<String> {
-    WINDOWS
-        .lines()
-        .filter_map(|line| line.strip_prefix("port  "))
-        .filter(|line| !line.ends_with("-bit") && !line.starts_with("bind no handle") && !line.starts_with("bind an event "))
-        .map(String::from)
-        .collect()
+    WINDOWS.lines().filter_map(|line| line.strip_prefix("port  ")).filter(|line| !line.ends_with("-bit")).map(String::from).collect()
 }
 
 fn replays(wide: bool) {
@@ -408,4 +407,146 @@ fn a_read_without_an_event_is_done_when_its_packet_is_taken() {
     me.call("CloseHandle", &[h]);
     let h = me.open(true);
     assert_eq!(me.call("CreateIoCompletionPort", &[h, port, 8, 0]), port);
+}
+
+/// `scripts/windows-oracle/eof1191.c bind1247`'s output on Windows Server
+/// 2025, 64-bit (#1247; the 32-bit build's and Server 2022's are the same
+/// but for the first line): which handles CreateIoCompletionPort binds.
+const BIND: &str = include_str!("../testdata/eof1191-bind-windows.txt");
+
+/// The bind1247 kinds the core can make, printed as the probe's `kind`
+/// does (the first five as its own lines do). Left out: a thread of the
+/// test's own and a mailslot (none in OTW), and the synchronous handles
+/// Windows refuses with ERROR_INVALID_PARAMETER that OTW still binds (the
+/// NUL device, CONOUT$, anonymous pipes, named pipes; a follow-up of
+/// #1247); sockets are the network leaf's (`winsock`'s tests).
+fn bind_rounds(me: &mut Me) -> Vec<String> {
+    const PATH: u64 = 0x1_0100;
+    let mut lines = Vec::new();
+    let mut line = |what: &str, rest: String| lines.push(format!("{what:<44} {rest}"));
+    let port = me.new_port();
+    let create = |me: &mut Me, h: u64, to: u64| me.call("CreateIoCompletionPort", &[h, to, 0x1238, 0]);
+    let kind = |me: &mut Me, h: u64, to: u64| {
+        let got = create(me, h, to);
+        if got == 0 { format!("err {}", me.error()) } else if got == to { "ok, the port".into() } else { "ok, another handle".into() }
+    };
+    let got = create(me, 0x1234, port);
+    line("no handle (0x1234)", me.res(got));
+    let got = create(me, 0, port);
+    line("NULL", me.res(got));
+    let got = create(me, 0, 0);
+    line("NULL, no port", me.res(got));
+    let got = create(me, INVALID, port);
+    line("INVALID_HANDLE_VALUE, a port", if got == 0 { me.res(0) } else { "ok".into() });
+    let got = create(me, INVALID, 0);
+    line("INVALID_HANDLE_VALUE, no port", if got != 0 && got != port { "ok, a new port".into() } else { me.res(0) });
+
+    let text = |me: &mut Me, s: &str| {
+        me.m.write_bytes(PATH as u32, format!("{s}\0").as_bytes()).unwrap();
+        PATH
+    };
+    let made = [
+        ("an event", me.call("CreateEventA", &[0, 1, 0, 0])),
+        ("a named event", {
+            let name = text(me, "otw1247event");
+            me.call("CreateEventA", &[0, 1, 0, name])
+        }),
+        ("a mutex", me.call("CreateMutexA", &[0, 0, 0])),
+        ("a semaphore", me.call("CreateSemaphoreA", &[0, 0, 1, 0])),
+        ("a waitable timer", me.call("CreateWaitableTimerA", &[0, 1, 0])),
+        ("GetCurrentThread()", if me.wide { INVALID - 1 } else { u64::from(u32::MAX - 1) }),
+        ("the port itself", port),
+        ("another port", me.new_port()),
+        ("a file mapping", me.call("CreateFileMappingA", &[INVALID, 0, 4, 0, 4096, 0])),
+        ("a job", me.call("CreateJobObjectA", &[0, 0])),
+    ];
+    for (what, h) in made {
+        assert!(h != 0 && h as u32 != u32::MAX, "{what}");
+        line(what, kind(me, h, port));
+    }
+
+    // Files and devices.
+    me.make_file();
+    let ev = me.call("CreateEventA", &[0, 1, 0, 0]);
+    let h = me.open(true);
+    line("an overlapped file, to an event", kind(me, h, ev));
+    line("an overlapped file", kind(me, h, port));
+    let h = me.open(false);
+    line("a synchronous file", kind(me, h, port));
+    let open = |me: &mut Me, path: &str, flags: u64| {
+        let path = text(me, path);
+        let h = me.call("CreateFileA", &[path, 0xC000_0000, 3, 0, 3, flags, 0]);
+        assert_ne!(h as u32, u32::MAX);
+        h
+    };
+    let h = open(me, "C:\\Eof1191Dir", 0x4200_0000);
+    line("an overlapped directory", kind(me, h, port));
+    let h = open(me, "C:\\Eof1191Dir", 0x0200_0000);
+    line("a synchronous directory", kind(me, h, port));
+    let h = open(me, "NUL", 0x4000_0000);
+    line("an overlapped NUL", kind(me, h, port));
+
+    // Named pipes (PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED).
+    // (A name of its own: the 32-bit and 64-bit tests run at once.)
+    let pipe = if me.wide { "\\\\.\\pipe\\otw1247w" } else { "\\\\.\\pipe\\otw1247n" };
+    let name = text(me, pipe);
+    let server = me.call("CreateNamedPipeA", &[name, 0x4000_0003, 0, 1, 512, 512, 0, 0]);
+    let wide_name: Vec<u8> = format!("{pipe}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+    me.m.write_bytes(PATH as u32 + 0x100, &wide_name).unwrap();
+    let client = me.call("CreateFileW", &[PATH + 0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0]);
+    assert!(server as u32 != u32::MAX && client as u32 != u32::MAX);
+    line("an overlapped named pipe server", kind(me, server, port));
+    line("an overlapped named pipe client", kind(me, client, port));
+    me.call("CloseHandle", &[client]);
+    me.call("CloseHandle", &[server]);
+    let server = me.call("CreateNamedPipeA", &[name, 0x4000_0003, 0, 1, 512, 512, 0, 0]);
+    line("a named pipe server, to an event", kind(me, server, ev));
+    lines
+}
+
+fn binds(wide: bool) {
+    let mut me = Me::new(wide);
+    let windows: Vec<&str> = BIND.lines().filter_map(|line| line.strip_prefix("bind  ")).collect();
+    for ours in bind_rounds(&mut me) {
+        let what = ours[..44].trim_end();
+        let theirs = windows.iter().find(|line| line.get(..44).map(str::trim_end) == Some(what)).unwrap_or_else(|| panic!("{what}: not on Windows"));
+        assert_eq!(&ours, theirs, "{} bits", me.ptr() * 8);
+    }
+}
+
+/// CreateIoCompletionPort binds files, directories and pipe ends, makes a
+/// port of INVALID_HANDLE_VALUE, and refuses everything else (no handle,
+/// NULL, an event, a mutex, a thread, a process, a port, a section, a
+/// job; a port that is none) with ERROR_INVALID_HANDLE, as on Windows
+/// (#1247), in a 32-bit process.
+#[test]
+fn what_binds_to_a_port_as_on_windows_32_bit() {
+    binds(false);
+}
+
+/// The same in a 64-bit process.
+#[test]
+fn what_binds_to_a_port_as_on_windows_64_bit() {
+    binds(true);
+}
+
+/// A process's handle to itself (OpenProcess, not the pseudo handle) is
+/// refused too, and a console handle still binds (#1247: OTW's consoles
+/// do no overlapped I/O to post).
+#[test]
+fn a_process_is_refused_and_a_console_binds() {
+    let mut me = Me::new(true);
+    let port = me.new_port();
+    let other = crate::win32::tid::next_id();
+    let process = crate::win32::sync::open_process(&me.ctx, other);
+    assert_eq!(me.call("CreateIoCompletionPort", &[u64::from(process), port, 1, 0]), 0);
+    assert_eq!(me.error(), 6);
+    // In a process with a console, STD_OUTPUT_HANDLE's value names it.
+    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    me.ctx.shared.borrow_mut().pid = pid;
+    crate::win32::console::with(|s| {
+        let id = s.create("ports");
+        s.attach(pid, id);
+    });
+    assert_eq!(me.call("CreateIoCompletionPort", &[u64::from(u32::MAX - 10), port, 1, 0]), port);
 }

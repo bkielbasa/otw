@@ -1174,9 +1174,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Completion ports ──
         "CreateIoCompletionPort" => {
-            // (file, existing port, key, threads): files are not associated.
-            if p(1) != 0 {
-                return ok(arg(1));
+            // (handle, existing port, key, threads). Files and pipe ends
+            // were bound in `ipc`; here a new port, or what else binds
+            // (`eof1191.c bind1247`, #1247).
+            let (handle, existing) = (p(0), p(1));
+            if handle == u32::MAX {
+                if existing != 0 {
+                    set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                    return ok(0);
+                }
+            } else {
+                // A socket (whose I/O is done at once and posts nothing),
+                // a console handle, the NUL device: bound as before, with
+                // no packets. Anything else (no handle, NULL, an event,
+                // a thread, a process, a port, a section, a job, ...) is
+                // ERROR_INVALID_HANDLE, as is a port that is none.
+                let binds = crate::win32::dlls::binds_to_port(ctx, handle)
+                    || crate::win32::console::is_console(ctx, handle)
+                    || crate::win32::crt::is_null_handle(ctx, handle);
+                if !binds || (existing != 0 && !ctx.shared.borrow().nt.ports.contains_key(&existing)) {
+                    set_error(ctx, 6);
+                    return ok(0);
+                }
+                if existing != 0 {
+                    return ok(arg(1));
+                }
             }
             let port = win32(ctx, memory, "KERNEL32.dll", "CreateEventW", &[0, 1, 0, 0]);
             ctx.shared.borrow_mut().nt.ports.insert(port, VecDeque::new());

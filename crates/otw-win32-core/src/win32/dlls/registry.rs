@@ -281,6 +281,13 @@ pub trait Dll: Sync {
     fn shape_line(&self, _linked: &crate::win32::ttfont::Linked, _units: &[u16], _how: &crate::win32::lpk::Shaping) -> Option<crate::win32::lpk::Line> {
         None
     }
+
+    /// Whether `handle` is one of the leaf's that CreateIoCompletionPort
+    /// binds to a port (a socket, #1247): the core refuses the handles
+    /// no one owns with ERROR_INVALID_HANDLE.
+    fn binds_to_port(&self, _ctx: &ApiContext, _handle: u32) -> bool {
+        false
+    }
 }
 
 static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();
@@ -305,6 +312,12 @@ pub fn dlls() -> &'static [&'static dyn Dll] {
 /// The leaf named `name`, if registered.
 pub fn named(name: &str) -> Option<&'static dyn Dll> {
     dlls().iter().copied().find(|dll| dll.name() == name)
+}
+
+/// Whether a leaf has `handle` to bind to a completion port
+/// ([`Dll::binds_to_port`]).
+pub fn binds_to_port(ctx: &ApiContext, handle: u32) -> bool {
+    dlls().iter().any(|leaf| leaf.binds_to_port(ctx, handle))
 }
 
 /// The first leaf's answer at [`Dll::wide32_arg_count`].
