@@ -1,0 +1,429 @@
+comctl32 5
+every tool TTF_SUBCLASS, the program asking nothing:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ off the pane: pointer to (20, -30) of pane
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ off pane2: pointer to (30, -30) of pane2
+    parent TTN_POP id pane2
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ off the pane: pointer to (20, -30) of pane
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+every tool TTF_SUBCLASS, the program asking TME_LEAVE:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0x2 hwnd pane hover 0
+    pane message 0x200 (20, 15); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+    pane message 0x200 (250, 80); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x2a3; tracking 1 flags 0x2 hwnd pane2 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane2 hover 0
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0x2 hwnd pane2 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane2 hover 0
+ off pane2: pointer to (30, -30) of pane2
+    pane2 message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_POP id pane2
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+every tool TTF_SUBCLASS, the program asking TME_LEAVE | TME_HOVER:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane message 0x200 (250, 80); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x2a3; tracking 1 flags 0x3 hwnd pane2 hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane2 hover 10000
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0x3 hwnd pane2 hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane2 hover 10000
+ off pane2: pointer to (30, -30) of pane2
+    pane2 message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_POP id pane2
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+the panes relay, the program asking nothing:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ off the pane: pointer to (20, -30) of pane
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ off pane2: pointer to (30, -30) of pane2
+    parent TTN_POP id pane2
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0 hwnd 0 hover 0
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ off the pane: pointer to (20, -30) of pane
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+the panes relay, the program asking TME_LEAVE:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0x2 hwnd pane hover 0
+    pane message 0x200 (250, 80); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x2a3; tracking 1 flags 0x2 hwnd pane2 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane2 hover 0
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0x2 hwnd pane2 hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane2 hover 0
+ off pane2: pointer to (30, -30) of pane2
+    pane2 message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_POP id pane2
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  after the wait: tip shown; current 1; tracking 1 flags 0x2 hwnd pane hover 0
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x2 hwnd pane hover 0
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x2 hwnd pane hover 0
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+the panes relay, the program asking TME_LEAVE | TME_HOVER:
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  TTM_ADDTOOLW -> 1
+  start: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in the pane alone: pointer to (250, 80) of pane
+    pane message 0x200 (250, 80); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 1
+    pane message 0x200 (20, 15); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ in 2: pointer to (170, 20) of pane
+    pane TTN_POP id 1
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 2
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+    pane message 0x200 (170, 20); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ in the pane alone: pointer to (250, 80) of pane
+    pane TTN_POP id 2
+    pane message 0x200 (250, 80); tracking 1 flags 0x3 hwnd pane hover 10000
+    pane message 0x200 (250, 80); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ in pane2: pointer to (30, 30) of pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0 hwnd 0 hover 0
+    pane message 0x2a3; tracking 1 flags 0x3 hwnd pane2 hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane2 hover 10000
+    parent TTN_SHOW id pane2
+    pane2 message 0x200 (30, 30); tracking 1 flags 0x3 hwnd pane2 hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane2 hover 10000
+ off pane2: pointer to (30, -30) of pane2
+    pane2 message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip shown; current 1; tracking 1 flags 0 hwnd 0 hover 0
+    parent TTN_POP id pane2
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ TTM_ACTIVATE FALSE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+ in 1: pointer to (20, 15) of pane
+    pane message 0x200 (20, 15); tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ TTM_ACTIVATE TRUE
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ within 1: pointer to (21, 16) of pane
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the move: tip hidden; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+    pane TTN_SHOW id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  after the wait: tip shown; current 1; tracking 1 flags 0x3 hwnd pane hover 10000
+ TTM_DELTOOLW 1
+    pane TTN_POP id 1
+    pane message 0x200 (21, 16); tracking 1 flags 0x3 hwnd pane hover 10000
+  -> 0
+  after it: tip hidden; current 0; tracking 1 flags 0x3 hwnd pane hover 10000
+ off the pane: pointer to (20, -30) of pane
+    pane message 0x2a3; tracking 1 flags 0 hwnd 0 hover 0
+  after the move: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+  after the wait: tip hidden; current 0; tracking 1 flags 0 hwnd 0 hover 0
+done

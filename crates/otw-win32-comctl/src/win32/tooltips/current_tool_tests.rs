@@ -20,7 +20,7 @@ const V2_SIZE: u32 = 64;
 
 /// Fires the tooltip's timers as `ms` milliseconds pass, each when it is
 /// due (a timer set again counts from then).
-fn wait(ctx: &ApiContext, p: &mut Program, tip: u32, ms: u64) {
+pub(super) fn wait(ctx: &ApiContext, p: &mut Program, tip: u32, ms: u64) {
     let mut now = 0u64;
     // id -> (the due time set, when it fires here)
     let mut seen: Vec<(u64, u64, u64)> = Vec::new();
@@ -323,6 +323,21 @@ fn plain_tools(ctx: &ApiContext, p: &mut Program, tip: u32) -> String {
     line
 }
 
+/// The pointer moved to `screen`, (`x`, `y`) of the pane (300 by 100;
+/// off it, over the parent), as OTW's input routing has it: the leave
+/// watches that ends taken from the queue, to be sent.
+fn pointer_to(ctx: &ApiContext, screen: (i32, i32), (x, y): (i32, i32)) -> Vec<crate::win32::GuestMessage> {
+    let target = if (0..300).contains(&x) && (0..100).contains(&y) { PANE } else { PARENT };
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    gui.cursor = screen;
+    gui.pointer_over = Some((target, 1));
+    user::mouse_left(gui, target, true);
+    let (leaves, rest): (Vec<_>, Vec<_>) = gui.queue.drain(..).partition(|m| m.message == WM_MOUSELEAVE);
+    gui.queue.extend(rest);
+    leaves
+}
+
 /// One tip1280.c run of part 1 (`variant` as its `run`), replayed from
 /// the lines of `section`: the tools added as Windows took them, each
 /// step, and the messages the pane got (relayed by the pane, or with
@@ -380,6 +395,9 @@ fn replay_plain(section: &[&str], themed: bool, variant: u32) -> (Vec<String>, V
     let mut last_step = "";
     let mut answer = 0;
     let mut relayed = false;
+    // The WM_MOUSELEAVEs OTW's tracking brought, not yet matched to a
+    // line Windows logged.
+    let mut left: Vec<String> = Vec::new();
     for (n, line) in section.iter().enumerate() {
         // A tip popped on a move before the pane got anything: the
         // tooltip's own leave check ran first (it runs every reshow
@@ -389,6 +407,13 @@ fn replay_plain(section: &[&str], themed: bool, variant: u32) -> (Vec<String>, V
             continue;
         }
         if let Some(sent) = line.strip_prefix("    pane ") {
+            if let Some((WM_MOUSELEAVE, ..)) = mouse_message(sent) {
+                // Not fed: OTW's own tracking brought it at the step,
+                // asked for by version 6's tooltip (#1293).
+                want.push(line.to_string());
+                got.push(if left.is_empty() { "    (no WM_MOUSELEAVE)".into() } else { left.remove(0) });
+                continue;
+            }
             if let Some((msg, wparam, lparam)) = mouse_message(sent) {
                 relayed = true;
                 if variant == 0 {
@@ -421,6 +446,10 @@ fn replay_plain(section: &[&str], themed: bool, variant: u32) -> (Vec<String>, V
             continue;
         }
         let Some(step) = line.strip_prefix(' ').filter(|s| !s.starts_with(' ')) else { continue };
+        for extra in left.drain(..) {
+            want.push(format!("    (no WM_MOUSELEAVE after {last_step:?})"));
+            got.push(extra);
+        }
         last_step = step;
         relayed = false;
         match step {
@@ -433,11 +462,20 @@ fn replay_plain(section: &[&str], themed: bool, variant: u32) -> (Vec<String>, V
             }
             s if s.contains("pointer to") => {
                 let (x, y) = point(s);
-                ctx.shared.borrow_mut().gui.cursor = (origin.0 + x, origin.1 + y);
+                let leaves = pointer_to(&ctx, (origin.0 + x, origin.1 + y), (x, y));
+                relayed |= !leaves.is_empty();
+                for m in leaves {
+                    user::send(&ctx, &mut p, m.hwnd, m.message, m.wparam, m.lparam);
+                    left.push(format!("    pane message {:#x} (0, 0)", m.message));
+                }
             }
             s if s.starts_with("click at") => {}
             other => panic!("{other:?}"),
         }
+    }
+    for extra in left {
+        want.push(format!("    (no WM_MOUSELEAVE after {last_step:?})"));
+        got.push(extra);
     }
     (want, got)
 }

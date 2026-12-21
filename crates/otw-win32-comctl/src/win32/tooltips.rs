@@ -63,6 +63,8 @@ mod toolbar_tools_tests;
 mod status_tip_tests;
 #[cfg(test)]
 mod current_tool_tests;
+#[cfg(test)]
+mod leave_tests;
 pub use self::{layout::*, control_tips::*};
 use self::paint::*;
 
@@ -802,7 +804,33 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, track: bo
         let (autopop, reshow) = with_tip(ctx, hwnd, |t| (t.autopop, t.reshow));
         set_timer(ctx, memory, hwnd, TIMER_POP, autopop);
         set_timer(ctx, memory, hwnd, TIMER_LEAVE, reshow);
+        if tool.internal & TTF_SUBCLASS != 0 && ctx.shared.borrow().uxtheme.themed {
+            watch_leave(ctx, memory, tool.window());
+        }
     }
+}
+
+/// Version 6's tooltip, showing the tip of a TTF_SUBCLASS tool, asks for
+/// the pointer leaving the tool's window (TrackMouseEvent TME_LEAVE, a
+/// hover the program asked for kept): the subclass relays the
+/// WM_MOUSELEAVE, the tip pops at once, and the window gets it too. The
+/// watch stays after the tip pops until the pointer leaves. Not for a
+/// tool whose window relays by hand, nor in version 5 (which waits for
+/// its leave check). Windows Server 2025 and 2022 (tip1293.c, run
+/// 50895163418, #1293): "TTN_SHOW id 1 / pane message 0x200 (20, 15);
+/// tracking 1 flags 0x2 hwnd pane", none before the tip shows.
+fn watch_leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: u32) {
+    if !exists(ctx, window) {
+        return;
+    }
+    // TRACKMOUSEEVENT { cbSize, TME_LEAVE, hwndTrack, dwHoverTime 0 }.
+    let block = user::scratch(ctx, 32);
+    let _ = memory.write_bytes(block, &[0u8; 32]);
+    let _ = memory.write_u32(block, if memory.ptr_size() == 8 { 24 } else { 16 });
+    let _ = memory.write_u32(block + 4, 2);
+    let _ = memory.write_u32(block + 8, window);
+    user::track_mouse_event(ctx, memory, block);
+    user::free_scratch(ctx, block);
 }
 
 /// TTN_SHOW or TTN_POP (an NMHDR) to the tool's window.
@@ -888,8 +916,9 @@ fn check_tool(ctx: &ApiContext, hwnd: u32, show_test: bool) -> Option<usize> {
 /// initial delay (the reshow delay from another tool, the tip of that
 /// one hidden), off all tools hides it and forgets the tool, on the tool
 /// shown starts autopop again; WM_MOUSELEAVE looks where the pointer is
-/// at once, as the leave check does (Wine's TOOLTIPS_RelayEvent;
-/// tip1266.c and tip1280.c, #1280).
+/// at once, as the leave check does, in version 6 (Wine's
+/// TOOLTIPS_RelayEvent; tip1266.c and tip1280.c, #1280; tip1293.c,
+/// #1293).
 pub fn relay(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, from: u32, msg: u32, lparam: u32) {
     if !with_tip(ctx, hwnd, |t| t.active) {
         return;
@@ -905,7 +934,9 @@ pub fn relay(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, from: u3
                 t.pressed = true;
             });
         }
-        WM_MOUSELEAVE => leave_check(ctx, memory, hwnd),
+        // (Version 5 passes it over, its tip shown until the leave
+        // check: tip1293.c, #1293.)
+        WM_MOUSELEAVE if ctx.shared.borrow().uxtheme.themed => leave_check(ctx, memory, hwnd),
         WM_MOUSEMOVE => {
             let (old, new, current, pressed, initial, reshow, autopop) = with_tip(ctx, hwnd, |t| {
                 let old = t.tool;
