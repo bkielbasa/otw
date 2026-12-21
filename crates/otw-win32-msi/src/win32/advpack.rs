@@ -159,11 +159,10 @@ fn find_ignoring_case(dir: &Path, name: &str) -> Option<PathBuf> {
     })
 }
 
-/// A file to copy out of the cabinet in the INF's folder (`folder`) that
-/// the INF's `[SourceDisksNames]` names for it.
-fn from_cabinet(inf: &Inf, cabinets: &mut Cabinets, folder: Option<&Path>, source: &str, from: &str) -> Option<Vec<u8>> {
-    let cabinet = inf.source_cabinet(source)?;
-    let cab_host = find_ignoring_case(folder?, &cabinet)?;
+/// A file to copy out of `cabinet`, in the file's source folder (`folder`).
+fn from_cabinet(cabinets: &mut Cabinets, cabinet: Option<&str>, folder: Option<&Path>, source: &str, from: &str) -> Option<Vec<u8>> {
+    let cabinet = cabinet?;
+    let cab_host = find_ignoring_case(folder?, cabinet)?;
     let bytes = cabinets.file(&cab_host, source);
     if trace() {
         eprintln!("[setup] copy {from}: from {cabinet}: {}", if bytes.is_some() { "found" } else { "not in it" });
@@ -171,10 +170,13 @@ fn from_cabinet(inf: &Inf, cabinets: &mut Cabinets, folder: Option<&Path>, sourc
     bytes
 }
 
-/// Copy the files of a section's `CopyFiles` lists from the INF's folder,
-/// or out of the cabinet there that the INF's `[SourceDisksNames]` names
-/// for the file (#1114).
+/// Copy the files of a section's `CopyFiles` lists from their source
+/// folder under the INF's (`Inf::file_source`: the disk's path and the
+/// file's subfolder, #1129), or out of the cabinet there that the INF's
+/// `[SourceDisksNames]` names for the file (#1114). The file itself wins
+/// over the cabinet's copy, as on Windows.
 fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
+    let x64 = ctx.shared.borrow().x64;
     let mut cabinets = Cabinets::default();
     for list in inf.directive(section, "CopyFiles") {
         let Some(dir) = inf.destination(&list) else {
@@ -184,7 +186,9 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
             continue;
         };
         for (target, source) in inf.copy_list(&list) {
-            let from = format!("{}\\{source}", inf.dir.trim_end_matches('\\'));
+            let origin = inf.file_source(&source, x64);
+            let folder = [inf.dir.trim_end_matches('\\'), &origin.folder].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("\\");
+            let from = format!("{folder}\\{source}");
             let to = format!("{}\\{target}", dir.trim_end_matches('\\'));
             let (Some(from_host), Ok(to_host)) = (crt::host_path_in(ctx, from.as_bytes()), crt::resolve(ctx, to.as_bytes(), FileOp::Write)) else {
                 if trace() {
@@ -193,12 +197,12 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
                 continue;
             };
             // The file itself (its name may differ in case), else the
-            // cabinet the INF names for it, in the INF's folder.
+            // cabinet the INF names for it, both in the source folder.
             let folder = from_host.parent().map(Path::to_path_buf);
             let loose = folder.as_deref().and_then(|dir| find_ignoring_case(dir, &source));
             let contents = match loose {
                 Some(file) => std::fs::read(file).ok(),
-                None => from_cabinet(inf, &mut cabinets, folder.as_deref(), &source, &from),
+                None => from_cabinet(&mut cabinets, origin.cabinet.as_deref(), folder.as_deref(), &source, &from),
             };
             let Some(contents) = contents else {
                 if trace() {
@@ -660,6 +664,60 @@ mod tests {
         let mut left: Vec<String> = std::fs::read_dir(root.join("TMP/AS1")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();
         assert_eq!(left, ["dx.cab", "dx.inf", "loose.dll"]);
+    }
+
+    /// Files come from their disk's path and their own subfolder under
+    /// the INF's folder, by the process's platform sections, and not from
+    /// the INF's folder itself; the cabinet is looked for there too, and a
+    /// file there wins over the cabinet's copy (what Windows' ADVPACK did,
+    /// scripts/windows-oracle/adv1129.c, #1129).
+    #[test]
+    fn an_infs_files_come_from_their_disks_path_and_subfolder() {
+        let drive = crate::win32::crt::TestDir::drive("advpack-source-path");
+        let root = drive.to_path_buf();
+        let inf = "[Version]\r\nSignature=\"$CHICAGO$\"\r\n\
+            [SourceDisksNames]\r\n1=\"Disk1\",,,sub1\r\n3=\"Disk3\",,,plain\r\n5=\"Disk5\",cab5.cab,0,cabdir\r\n\
+            [SourceDisksNames.x86]\r\n3=\"Disk3\",,,x86dir\r\n\
+            [SourceDisksNames.amd64]\r\n3=\"Disk3\",,,amd64dir\r\n\
+            [SourceDisksFiles]\r\na.txt=1\r\nh.txt=1,subh\r\nc.txt=3\r\ne.txt=5\r\ne2.txt=5\r\ng.txt=5,gsub\r\n\
+            [DestinationDirs]\r\nDefaultDestDir=24,OUT\r\n\
+            [DefaultInstall]\r\nCopyFiles=Files\r\n\
+            [Files]\r\na.txt\r\nh.txt\r\nc.txt\r\ne.txt\r\ne2.txt\r\ng.txt\r\nj.txt\r\n";
+        let src = root.join("SRC");
+        for (path, text) in [
+            ("adv.inf", inf),
+            ("a.txt", "root"),
+            ("sub1/a.txt", "sub1"),
+            ("h.txt", "root"),
+            ("sub1/subh/h.txt", "sub1\\subh"),
+            ("plain/c.txt", "plain"),
+            ("x86dir/c.txt", "x86dir"),
+            ("amd64dir/c.txt", "amd64dir"),
+            ("e.txt", "root"),
+            ("cabdir/e2.txt", "cabdir"),
+            ("j.txt", "root"),
+        ] {
+            std::fs::create_dir_all(src.join(path).parent().unwrap()).unwrap();
+            std::fs::write(src.join(path), text).unwrap();
+        }
+        let packed = cabinet(&[("e.txt", b"cab5"), ("e2.txt", b"cab5"), ("g.txt", b"cab5")]);
+        std::fs::write(src.join("cabdir/cab5.cab"), packed).unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join("OUT").join(name)).ok();
+        for (x64, c) in [(false, "x86dir"), (true, "amd64dir")] {
+            let _ = std::fs::remove_dir_all(root.join("OUT"));
+            let mut p = Program::new();
+            p.ctx.shared.borrow_mut().x64 = x64;
+            // (window, file, section, directory, title, &process, flags, 0)
+            let (file, empty) = (p.text("C:\\SRC\\adv.inf"), p.text(""));
+            assert_eq!(p.call("RunSetupCommand", &[0, file, empty, empty, 0, 0, 0x20d, 0]), S_OK);
+            assert_eq!(read("a.txt").as_deref(), Some("sub1"));
+            assert_eq!(read("h.txt").as_deref(), Some("sub1\\subh"));
+            assert_eq!(read("c.txt").as_deref(), Some(c));
+            assert_eq!(read("e.txt").as_deref(), Some("cab5"), "the cabinet in the disk's folder");
+            assert_eq!(read("e2.txt").as_deref(), Some("cabdir"), "the file there before the cabinet's copy");
+            assert_eq!(read("g.txt"), None, "with a subfolder, not out of the disk folder's cabinet");
+            assert_eq!(read("j.txt").as_deref(), Some("root"), "not listed: the INF's folder");
+        }
     }
 
     /// TranslateInfString(inf, install section, section, key, buffer,

@@ -11,6 +11,16 @@ use std::collections::HashMap;
 
 use crate::win32::registry;
 
+/// Where a file to copy is (`Inf::file_source`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileSource {
+    /// Under the INF's folder (`a\b`, or empty for the folder itself).
+    pub folder: String,
+    /// The cabinet in that folder the file is in, when the file itself
+    /// is not there.
+    pub cabinet: Option<String>,
+}
+
 /// A parsed INF file: its sections in order, each a list of lines.
 #[derive(Clone, Debug, Default)]
 pub struct Inf {
@@ -205,15 +215,37 @@ impl Inf {
         Some(dir)
     }
 
-    /// The cabinet a file to copy is in, by the INF's own lists:
-    /// `[SourceDisksFiles]` gives the file's disk (`name=disk`) and
-    /// `[SourceDisksNames]` the disk's cabinet, its second field (`disk =
-    /// description,cabinet,...`). IE5's DirectX INFs copy their DLLs out of
-    /// their cabinet this way (`1 = %DiskName%,DXMINI.CAB,0`, #1114).
-    pub fn source_cabinet(&self, file: &str) -> Option<String> {
-        let disk = self.value_fields("SourceDisksFiles", file)?.into_iter().next()?;
-        let cabinet = self.value_fields("SourceDisksNames", &disk)?.into_iter().nth(1)?;
-        (!cabinet.is_empty()).then_some(cabinet)
+    /// Where a file to copy is, by the INF's own lists: `[SourceDisksFiles]`
+    /// gives the file's disk and subfolder (`name=disk[,subdir]`),
+    /// `[SourceDisksNames]` the disk's cabinet and folder (`disk =
+    /// description,cabinet,unused,path`). Each list is read from its
+    /// platform's section first (`.amd64` for a 64-bit process, `.x86`
+    /// for a 32-bit one), key by key, then from the plain one. The folder
+    /// is the disk's path and then the subfolder, both under the INF's
+    /// folder (a leading `\` too). Measured on Windows with
+    /// scripts/windows-oracle/adv1129.c (#1129); IE5's DirectX INFs copy
+    /// their DLLs out of their cabinet this way (`1 =
+    /// %DiskName%,DXMINI.CAB,0`, #1114).
+    pub fn file_source(&self, file: &str, x64: bool) -> FileSource {
+        let platform = if x64 { "amd64" } else { "x86" };
+        let lookup = |section: &str, key: &str| {
+            self.value_fields(&format!("{section}.{platform}"), key).or_else(|| self.value_fields(section, key))
+        };
+        let Some(entry) = lookup("SourceDisksFiles", file) else {
+            return FileSource::default();
+        };
+        let disk = entry.first().map(|d| d.trim().to_owned()).unwrap_or_default();
+        let names = lookup("SourceDisksNames", &disk).unwrap_or_default();
+        let path = names.get(3).map(String::as_str).unwrap_or("");
+        let subdir = entry.get(1).map(String::as_str).unwrap_or("");
+        let folder = [path, subdir]
+            .iter()
+            .map(|part| part.trim().trim_matches('\\'))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\\");
+        let cabinet = names.get(1).map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
+        FileSource { folder, cabinet }
     }
 
     /// The fields of a `key=` line.
@@ -494,12 +526,49 @@ mod tests {
              [SourceDisksFiles]\r\nddraw.dll=1\r\nflash.ocx = 2\r\nloose.dll=3\r\nlost.dll=9\r\n\
              [Strings]\r\nDiskName=\"Disk\"\r\n",
         );
-        assert_eq!(inf.source_cabinet("DDRAW.DLL").as_deref(), Some("DX.CAB"), "names compared without case");
-        assert_eq!(inf.source_cabinet("flash.ocx").as_deref(), Some("Other.cab"));
-        assert_eq!(inf.source_cabinet("loose.dll"), None, "a disk without a cabinet");
-        assert_eq!(inf.source_cabinet("lost.dll"), None, "a disk not listed");
-        assert_eq!(inf.source_cabinet("unlisted.dll"), None, "a file not listed");
-        assert_eq!(Inf::parse("[Version]\r\n").source_cabinet("ddraw.dll"), None);
+        let cabinet = |file: &str| inf.file_source(file, false).cabinet;
+        assert_eq!(cabinet("DDRAW.DLL").as_deref(), Some("DX.CAB"), "names compared without case");
+        assert_eq!(cabinet("flash.ocx").as_deref(), Some("Other.cab"));
+        assert_eq!(cabinet("loose.dll"), None, "a disk without a cabinet");
+        assert_eq!(cabinet("lost.dll"), None, "a disk not listed");
+        assert_eq!(cabinet("unlisted.dll"), None, "a file not listed");
+        assert_eq!(Inf::parse("[Version]\r\n").file_source("ddraw.dll", false), FileSource::default());
+    }
+
+    /// The folder a file comes from, as Windows' ADVPACK took it
+    /// (scripts/windows-oracle/adv1129.c, runs 50797328317 on Server 2022
+    /// and 2025, 32- and 64-bit, the same answers): the disk's path, then
+    /// the file's subfolder, both under the INF's folder, a leading `\`
+    /// too; the platform's sections (`.x86` in a 32-bit process, `.amd64`
+    /// in a 64-bit one) before the plain ones, key by key (#1129).
+    #[test]
+    fn a_files_folder_is_its_disks_path_then_its_subfolder_by_platform() {
+        let inf = Inf::parse(
+            "[SourceDisksNames]\r\n1=\"Disk1\",,,sub1\r\n2=\"Disk2\",,,\r\n3=\"Disk3\",,,plain\r\n\
+             5=\"Disk5\",cab5.cab,0,cabdir\r\n6=\"Disk6\",,,d6\r\n7=\"Disk7\",,,d7\r\n8=\"Disk8\",,,d8\r\n\
+             9=\"Disk9\",,,only9\r\n10=\"Disk10\",,,\\abs10\r\n\
+             [SourceDisksNames.x86]\r\n3=\"Disk3\",,,x86dir\r\n\
+             [SourceDisksNames.amd64]\r\n3=\"Disk3\",,,amd64dir\r\n\
+             [SourceDisksFiles]\r\na.txt=1\r\nb.txt=2,subb\r\nc.txt=3\r\nc2.txt=6\r\ni.txt=9\r\nh.txt=1,subh\r\n\
+             e.txt=5\r\nf.txt=5,fsub\r\nk.txt=10\r\n\
+             [SourceDisksFiles.x86]\r\nc2.txt=7\r\n\
+             [SourceDisksFiles.amd64]\r\nc2.txt=8\r\n",
+        );
+        let folder = |file: &str, x64: bool| inf.file_source(file, x64).folder;
+        for x64 in [false, true] {
+            assert_eq!(folder("a.txt", x64), "sub1");
+            assert_eq!(folder("b.txt", x64), "subb");
+            assert_eq!(folder("h.txt", x64), "sub1\\subh");
+            assert_eq!(folder("i.txt", x64), "only9", "a disk only in the plain section");
+            assert_eq!(folder("k.txt", x64), "abs10", "still under the INF's folder");
+            assert_eq!(folder("j.txt", x64), "", "not listed: the INF's folder");
+            assert_eq!(inf.file_source("e.txt", x64), FileSource { folder: "cabdir".into(), cabinet: Some("cab5.cab".into()) });
+            assert_eq!(inf.file_source("f.txt", x64), FileSource { folder: "cabdir\\fsub".into(), cabinet: Some("cab5.cab".into()) });
+        }
+        assert_eq!(folder("c.txt", false), "x86dir");
+        assert_eq!(folder("c.txt", true), "amd64dir");
+        assert_eq!(folder("c2.txt", false), "d7");
+        assert_eq!(folder("c2.txt", true), "d8");
     }
 
     /// A component's INF names its Active Setup entry with
