@@ -37,6 +37,8 @@ mod statusbar_tests;
 #[cfg(test)]
 mod statusbar_icon_tests;
 #[cfg(test)]
+mod statusbar_owner_tests;
+#[cfg(test)]
 mod toolbar_label_tests;
 #[cfg(test)]
 mod toolbar_draw_tests;

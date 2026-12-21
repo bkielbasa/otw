@@ -23,12 +23,18 @@ pub struct StatusBar {
     pub(super) texts: HashMap<u32, (Vec<u16>, u32)>,
     simple: bool,
     simple_text: Vec<u16>,
+    /// The SBT_* flags the simple text was set with (SB_GETTEXT answers
+    /// them, #1302).
+    simple_flags: u32,
     /// The parts SB_SETICON gave an icon (its handle): drawn before the
     /// part's text (#1291), and the tooltip shows the tip of a part with
     /// an icon and no text (#1267).
     icons: HashMap<u32, u32>,
     /// Simple mode's own icon (SB_SETICON -1), apart from the parts'.
     simple_icon: u32,
+    /// The value SB_SETTEXT gave each SBT_OWNERDRAW part (its text is
+    /// empty): WM_DRAWITEM's itemData, SB_GETTEXT's answer (#1302).
+    data: HashMap<u32, u32>,
     /// Whether each part's text (255: the simple text) was cut off when
     /// it was last set or drawn (`decide_cut`).
     cut: HashMap<u32, bool>,
@@ -101,6 +107,9 @@ pub(super) fn status_height(ctx: &ApiContext, hwnd: u32) -> i32 {
 }
 
 pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    // What is to be painted: an owner-drawn part is drawn by the parent
+    // only when it is in it (#1302).
+    let update = ctx.shared.borrow().gui.window(hwnd).map(|w| w.update.clone());
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let rects = status_rects(ctx, hwnd);
@@ -169,9 +178,39 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 _ => on_dc.push((x, y, part.units.clone(), rect.inflate(-1, -1))),
             }
         }
-        if grip && themed {
-            draw::part(p, Class::Status, 3, 1, Rect::new(width - 16, height - 16, width, height));
-        } else if grip {
+    });
+    drop(shared);
+    for (x, y, units, clip) in on_dc {
+        font.draw_on_dc(ctx, memory, hdc, x, y, &units, ink, clip);
+    }
+    // The parent draws the owner-drawn parts there are to paint, in
+    // their order, after the bar drew their background, border and icon
+    // and before its grip (#1302). A part to the bar's end (-1) is drawn
+    // to it, under the grip, past its SB_GETRECT: rcItem's right is the
+    // client's less 1 (sb1302.c: (403, 3, 783, 21) in a client 784 wide
+    // whose SB_GETRECT 2 is (402, 2, 766, 22), comctl32 5 and 6).
+    if !status.simple {
+        for (index, rect) in rects.iter().enumerate() {
+            let part = index as u32;
+            let owner = status.texts.get(&part).is_some_and(|t| t.1 & SBT_OWNERDRAW != 0);
+            let rect = &drawn_rect(&status, index, *rect, width);
+            let item = rect.inflate(-1, -1);
+            let clip = match &update {
+                Some(u) if !u.is_empty() => u.intersects_rect(rect).then(|| u.intersect_rect(&item)),
+                _ => Some(crate::win32::gfx::Region::from_rect(item)),
+            };
+            if let (true, Some(clip)) = (owner, clip) {
+                draw_part(ctx, memory, hwnd, hdc, part, item, clip, status.data.get(&part).copied().unwrap_or(0));
+            }
+        }
+    }
+    if grip {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            if themed {
+                crate::win32::uxtheme::draw::part(p, crate::win32::uxtheme::look::Class::Status, 3, 1, Rect::new(width - 16, height - 16, width, height));
+                return;
+            }
             for i in 0..3 {
                 let offset = 3 + i * 4;
                 for d in 0..2 {
@@ -182,14 +221,70 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                     }
                 }
             }
-        }
-    });
-    drop(shared);
-    for (x, y, units, clip) in on_dc {
-        font.draw_on_dc(ctx, memory, hdc, x, y, &units, ink, clip);
+        });
     }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
+}
+
+/// Where part `index` (SB_GETRECT `rect`) is drawn in a bar `width`
+/// wide: a part to the bar's end (-1, or the only part) to the client's
+/// right, past its SB_GETRECT, under the grip (#1302).
+fn drawn_rect(status: &StatusBar, index: usize, rect: Rect, width: i32) -> Rect {
+    if status.parts.get(index).is_none_or(|&edge| edge < 0) {
+        Rect::new(rect.left, rect.top, width, rect.bottom)
+    } else {
+        rect
+    }
+}
+
+/// Send the parent WM_DRAWITEM for owner-drawn part `part`, as Windows
+/// does (#1302; sb1302.c, runs 50906021326, 50906520209 and 50906805641,
+/// comctl32 5 and 6, themed and the theme taken off, Windows Server 2025
+/// and 2022): wParam and CtlID the bar's id, itemID the part, hwndItem
+/// the bar, hDC the paint DC, rcItem (`item`) the part inset by 1
+/// (SBT_NOBORDERS and SBT_POPOUT too), itemData SB_SETTEXT's lParam.
+/// CtlType, itemAction and itemState the bar leaves as they were (0 on
+/// Server 2025, garbage on 2022): 0 here. The DC has the bar's font
+/// (WM_GETFONT) selected, COLOR_BTNTEXT text on white, OPAQUE, its clip
+/// `clip` (rcItem and what is to be painted of it); what the parent
+/// leaves changed in it is put back.
+#[allow(clippy::too_many_arguments)]
+fn draw_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, part: u32, item: Rect, clip: crate::win32::gfx::Region, data: u32) {
+    let (parent, id, font) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id, w.font),
+        _ => return,
+    };
+    let dis = user::scratch(ctx, 80);
+    if dis == 0 {
+        return;
+    }
+    let _ = memory.write_bytes(dis, &[0u8; 80]);
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);
+    for (field, value) in [(1, id), (2, part), (5, hwnd), (6, hdc)] {
+        view.set(memory, field, value);
+    }
+    view.set_wide(memory, 8, u64::from(data));
+    let _ = gdi::write_rect(memory, view.at(7), item);
+    let saved = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc).map(|dc| {
+        let saved = dc.attrs.clone();
+        if font != 0 {
+            dc.attrs.font = font;
+        }
+        dc.attrs.text_color = crate::win32::gfx::rgb_to_colorref(sys_color(18));
+        dc.attrs.bk_color = 0xFF_FFFF;
+        dc.attrs.bk_mode = 2;
+        dc.attrs.text_align = 0;
+        dc.attrs.clip = Some(clip);
+        saved
+    });
+    user::send(ctx, memory, parent, 0x002B, id, dis);
+    if let Some(saved) = saved {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs = saved;
+        }
+    }
+    user::free_scratch(ctx, dis);
 }
 
 /// A status bar part's text laid out to draw.
@@ -352,9 +447,31 @@ pub fn status_part_text(ctx: &ApiContext, hwnd: u32, part: u32) -> Vec<u16> {
 
 /// The text and SBT_* flags SB_GETTEXT and SB_GETTEXTLENGTH answer for
 /// part `part`: in simple mode the simple text for any part but 255
-/// (sb1291.c: parts 0 and 1 of three, run 50900365383), else the part's.
-fn shown_text(ctx: &ApiContext, hwnd: u32, part: u32) -> (Vec<u16>, u32) {
-    with_status(ctx, hwnd, |s| if s.simple && part != 255 { (s.simple_text.clone(), 0) } else { s.texts.get(&part).cloned().unwrap_or_default() })
+/// (sb1291.c: parts 0 and 1 of three, run 50900365383) with the SBT_*
+/// flags it was set with, else the part's; None for 255, which answers 0
+/// and writes nothing in and out of simple mode (#1302; sb1302.c, run
+/// 50906520209).
+fn shown_text(ctx: &ApiContext, hwnd: u32, part: u32) -> Option<(Vec<u16>, u32)> {
+    with_status(ctx, hwnd, |s| {
+        if part == 255 {
+            None
+        } else if s.simple {
+            Some((s.simple_text.clone(), s.simple_flags))
+        } else {
+            Some(s.texts.get(&part).cloned().unwrap_or_default())
+        }
+    })
+}
+
+/// SB_GETTEXT(A/W)'s and SB_GETTEXTLENGTH(A/W)'s answer for a part shown
+/// with `flags`, `length` long: the length in the low word, the flags in
+/// the high word; an owner-drawn part's SB_SETTEXT lParam whole for
+/// SB_GETTEXT (`data`), its length 0 for SB_GETTEXTLENGTH (#1302).
+fn text_answer(flags: u32, length: usize, data: Option<u32>) -> u32 {
+    match data {
+        Some(data) if flags & SBT_OWNERDRAW != 0 => data,
+        _ => (length as u32 & 0xFFFF) | (flags << 16),
+    }
 }
 
 /// Whether SB_SETICON gave part `part` an icon.
@@ -459,28 +576,51 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             invalidate(ctx, hwnd);
             1
         }
-        // SB_SETTEXTA/W
+        // SB_SETTEXTA/W. 255 sets the simple text, a part its own, in
+        // simple mode too. With SBT_OWNERDRAW the lParam is a value, not
+        // read (A and W alike), for 255 nothing is kept. The part is
+        // painted at once (UpdateWindow), only it: an owner-drawn part's
+        // WM_DRAWITEM is sent before SB_SETTEXT returns, the same value
+        // set again too; none while the bar is hidden. (#1302; sb1302.c,
+        // runs 50906021326 and 50906520209, comctl32 5 and 6.)
         0x401 | 0x40B => {
-            let text = read_text(memory, lparam, msg == 0x40B);
             let part = wparam & 0xFF;
-            with_status(ctx, hwnd, |s| {
-                if part == 0xFF || s.simple {
+            let owner = wparam & SBT_OWNERDRAW != 0;
+            if part == 0xFF && owner {
+                return 1;
+            }
+            let text = if owner { Vec::new() } else { read_text(memory, lparam, msg == 0x40B) };
+            let simple = with_status(ctx, hwnd, |s| {
+                if part == 0xFF {
                     s.simple_text = text;
+                    s.simple_flags = wparam & 0xFF00;
                 } else {
-                    s.texts.insert(part, (text, wparam & 0xFF00 | wparam & 0x1000));
+                    s.texts.insert(part, (text, wparam & 0xFF00));
+                    if owner {
+                        s.data.insert(part, lparam);
+                    } else {
+                        s.data.remove(&part);
+                    }
                 }
+                s.simple
             });
-            let simple = with_status(ctx, hwnd, |s| s.simple);
-            decide_cut(ctx, hwnd, if simple { 255 } else { part });
-            invalidate(ctx, hwnd);
+            decide_cut(ctx, hwnd, part);
+            let index = if simple { 0 } else { part as usize };
+            let shown = if simple == (part == 0xFF) { status_rects(ctx, hwnd).get(index).copied() } else { None };
+            let shown = shown.map(|rect| if simple { rect } else { drawn_rect(&with_status(ctx, hwnd, |s| s.clone()), index, rect, client(ctx, hwnd).0) });
+            if let Some(rect) = shown {
+                user::invalidate(&mut ctx.shared.borrow_mut().gui, hwnd, Some(rect), true, false);
+                user::update_window(ctx, memory, hwnd);
+            }
             1
         }
         // SB_GETTEXTA/W: length in the low word (UTF-16 units for W,
         // the code page's bytes for A), flags in the high word.
         // In simple mode, a part's (not 255's) is the simple text (#1291;
-        // sb1291.c, run 50900365383, comctl32 5 and 6).
+        // sb1291.c, run 50900365383, comctl32 5 and 6). An owner-drawn
+        // part's answer is its value, an empty text written (#1302).
         0x402 | 0x40D => {
-            let (text, flags) = shown_text(ctx, hwnd, wparam & 0xFF);
+            let Some((text, flags)) = shown_text(ctx, hwnd, wparam & 0xFF) else { return 0 };
             let length = if msg == 0x40D {
                 if lparam != 0 {
                     unicode::write_wide(memory, lparam, &text, true);
@@ -493,13 +633,14 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 }
                 bytes.len()
             };
-            (length as u32 & 0xFFFF) | (flags << 16)
+            let data = with_status(ctx, hwnd, |s| if s.simple { None } else { s.data.get(&(wparam & 0xFF)).copied() });
+            text_answer(flags, length, data)
         }
         // SB_GETTEXTLENGTHA/W
         0x403 | 0x40C => {
-            let (text, flags) = shown_text(ctx, hwnd, wparam & 0xFF);
+            let Some((text, flags)) = shown_text(ctx, hwnd, wparam & 0xFF) else { return 0 };
             let length = if msg == 0x40C { text.len() } else { unicode::wide_to_ansi(&text).len() };
-            (length as u32 & 0xFFFF) | (flags << 16)
+            text_answer(flags, length, None)
         }
         // SB_SETPARTS(count, edges)
         0x404 => {
