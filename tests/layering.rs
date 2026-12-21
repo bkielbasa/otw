@@ -610,6 +610,11 @@ fn every_windows_oracle_probe_has_its_notes() {
 ///
 /// Process 1 is not made up: it is the headless runner's first program,
 /// the role of the tests that set it.
+///
+/// OTW's own code is held to the same in one more form: a process or
+/// thread id worked out from a number (`let pid = 0x7000 + handle`),
+/// which lands in the range ids are drawn from and so can be a live
+/// process's or thread's (#1218).
 fn made_up_pids(text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     for (n, line) in text.lines().enumerate() {
@@ -625,7 +630,14 @@ fn made_up_pids(text: &str) -> Vec<(usize, String)> {
             code.match_indices(call)
                 .any(|(at, _)| code[at + call.len()..].starts_with("0x"))
         });
-        if assigned || ended {
+        let worked_out = code.match_indices("id = ").any(|(at, _)| {
+            let name = code[..at + 2].rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("");
+            let value = code[at + "id = ".len()..].split(';').next().unwrap_or("");
+            (name.ends_with("pid") || name.ends_with("tid") || name.ends_with("thread_id") || name.ends_with("process_id"))
+                && value.starts_with(|c: char| c.is_ascii_digit())
+                && value.contains(['+', '|', '^', '*', '<'])
+        });
+        if assigned || ended || worked_out {
             found.push((n + 1, line.trim().to_string()));
         }
     }
@@ -645,7 +657,7 @@ fn no_test_makes_a_process_id_up() {
     }
     assert!(
         found.is_empty(),
-        "process ids written out: draw them (tid::next_id) or take a state's own (#1212):\n{}",
+        "process ids written out or worked out from a number: draw them (tid::next_id) or take a state's own (#1212, #1218):\n{}",
         found.join("\n")
     );
 }
@@ -664,9 +676,14 @@ fn the_made_up_pid_check_finds_what_it_should() {
         k.end(child, 0);\n\
         let bytes = l.end(8);\n\
         // shared.pid = 0x1234; in a comment\n\
-        status.pid = 0;\n";
+        status.pid = 0;\n\
+        let pid = 0x7000 + ctx.shared.borrow_mut().alloc_handle();\n\
+        let main_tid = 0x1000 | slot;\n\
+        let pid = crate::win32::tid::next_id();\n\
+        let handle = 0x7000 + shared.alloc_handle();\n\
+        let stride = pid + 4;\n";
     let found: Vec<usize> = made_up_pids(text).into_iter().map(|(line, _)| line).collect();
-    assert_eq!(found, [1, 2, 3, 4, 5]);
+    assert_eq!(found, [1, 2, 3, 4, 5, 13, 14]);
 }
 
 /// The longest a Rust source file may be (#1177). A longer file is split

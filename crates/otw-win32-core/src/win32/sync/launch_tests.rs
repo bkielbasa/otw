@@ -198,3 +198,54 @@ fn startup_info_gives_the_console_title() {
     let _ = memory.write_u32(0x1000 + 12, 0);
     assert_eq!(startup_title(&mut memory, 0x1000, true), None);
 }
+
+/// Windows' rundll32 run in place, in the caller (no programs can be
+/// started), stands for a process and thread whose ids are drawn as any
+/// other's (#1218): not made up from a handle, which could be a live
+/// process's id. What is done through its handles (its end, suspending
+/// its first thread, closing them) leaves another live process alone.
+#[test]
+fn rundll32_run_in_place_names_a_process_of_its_own() {
+    use super::run_tests::Flat;
+    let call = |ctx: &ApiContext, memory: &mut Flat, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0)
+            .unwrap_or_else(|| panic!("{name}"))
+            .value
+    };
+    let other = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let held = crate::win32::kobj::with(|k| k.create(other, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+    let ctx = context(false, false);
+    assert!(ctx.shared.borrow().launcher.0.is_none(), "rundll32 runs in place");
+    let mut memory = Flat(vec![0; 0x200], 1, 0);
+    let _ = memory.write_bytes(0x100, b"rundll32.exe otw-no-such-1218.dll,Entry\0");
+    let (info, code) = (0x80, 0x40);
+    assert_eq!(call(&ctx, &mut memory, "CreateProcessA", &[0, 0x100, 0, 0, 0, 0, 0, 0, 0, info]), 1);
+    let after = crate::win32::tid::next_id();
+    let (process, thread) = (memory.read_u32(info).unwrap(), memory.read_u32(info + 8).unwrap());
+    let (pid, tid) = (memory.read_u32(info + 16).unwrap(), memory.read_u32(info + 20).unwrap());
+    // Drawn from the system's ids, after the other process's: neither
+    // is the other's, nor each other's.
+    for id in [pid, tid] {
+        assert!(other < id && id < after && id % 4 == 0, "{id:#x} drawn between {other:#x} and {after:#x}");
+    }
+    assert_ne!(pid, tid);
+    // (GetProcessId's and CloseHandle's own parts, which `ipc` calls.)
+    let got = crate::win32::ipc::call(&ctx, &mut memory, "GetProcessId", &[u64::from(process)]).map(|o| o.value);
+    assert_eq!(got, Some(pid), "GetProcessId");
+    // It has ended, with rundll32's code (no such DLL: 1).
+    assert_eq!(call(&ctx, &mut memory, "WaitForSingleObject", &[process, 0]), 0);
+    assert_eq!(call(&ctx, &mut memory, "GetExitCodeProcess", &[process, code]), 1);
+    assert_eq!(memory.read_u32(code), Some(1));
+    // What a program does with the handles reaches no other process.
+    call(&ctx, &mut memory, "TerminateProcess", &[process, 9]);
+    call(&ctx, &mut memory, "SuspendThread", &[thread]);
+    assert!(close(&ctx, thread) && close(&ctx, process), "CloseHandle");
+    crate::win32::kobj::with(|k| {
+        let alive = k.processes.get(&other).unwrap();
+        assert!(alive.exit.is_none() && !alive.suspended && !alive.terminated);
+        assert!(k.get(other, held).is_some(), "its handle stays");
+        assert!(!k.processes.contains_key(&pid), "no process of the system has its id");
+    });
+    assert!(crate::win32::kobj::end(other, 0), "it had not ended");
+    crate::win32::kobj::with(|k| k.close_all(other));
+}

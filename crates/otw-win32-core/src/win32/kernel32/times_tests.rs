@@ -51,9 +51,20 @@ fn times_before_1970_turn_into_filetimes_and_back() {
     let file = dir.join("old.txt");
     ::std::fs::write(&file, b"x").unwrap();
     let opened = ::std::fs::OpenOptions::new().write(true).open(&file).unwrap();
-    assert_eq!(set_file_times(&opened, None, Some(Y1965), Some(Y1965 + 1)), Ok(()));
-    let (_, accessed, written) = metadata_times(&::std::fs::metadata(&file).unwrap());
-    assert_eq!((accessed, written), (Y1965, Y1965 + 1));
+    // Anything on the host that reads the file between the set and the
+    // read back (another test walking the temp folder, an indexer) moves
+    // its access time to now (#1217, once in 40 runs): the set is tried
+    // again then. A set that does not take fails every time.
+    let mut times = (0, 0);
+    for _ in 0..3 {
+        assert_eq!(set_file_times(&opened, None, Some(Y1965), Some(Y1965 + 1)), Ok(()));
+        let (_, accessed, written) = metadata_times(&::std::fs::metadata(&file).unwrap());
+        times = (accessed, written);
+        if times == (Y1965, Y1965 + 1) {
+            break;
+        }
+    }
+    assert_eq!(times, (Y1965, Y1965 + 1));
     let _ = ::std::fs::remove_dir_all(&dir);
 }
 

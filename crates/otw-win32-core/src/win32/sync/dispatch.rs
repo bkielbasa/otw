@@ -515,12 +515,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // programs can be started; otherwise here, in this process.
             let in_place = launcher.is_none();
             if let Some(code) = in_place.then(|| rundll32(ctx, memory, &application, &command_line)).flatten() {
-                // Windows' own rundll32 runs here, in this process.
-                let pid = 0x7000 + ctx.shared.borrow_mut().alloc_handle();
+                // Windows' own rundll32 runs here, in this process. The
+                // process and thread it stands for have ids drawn as any
+                // other's (#1218): an id made up from a handle could be a
+                // live process's, which whatever is done by that id
+                // (suspending its first thread, its token) then reached.
+                let pid = crate::win32::tid::next_id();
+                let thread = crate::win32::tid::next_id();
                 let process = create(ctx, None, Object::Process { pid, exit: Some(code) });
                 let main_thread = create(ctx, None, Object::Process { pid, exit: Some(code) });
                 if args[9] != 0 {
-                    crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, pid]);
+                    crate::win32::x64::write_struct(memory, &crate::win32::x64::PROCESS_INFORMATION, args[9], &[process, main_thread, pid, thread]);
                 }
                 return ok(1);
             }
