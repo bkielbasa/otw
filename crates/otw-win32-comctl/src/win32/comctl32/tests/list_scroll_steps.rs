@@ -417,7 +417,7 @@ fn lvm_scroll_of_icons_with_no_room_as_on_windows() {
     // icons' rectangles and LVS_ALIGNLEFT lists, #1208 and #1307, and its
     // small icons' view after an item put aside.)
     let v5 = elsewhere.iter().filter(|line| line.starts_with("version 6 false")).count();
-    assert_eq!((same, v5, elsewhere.len() - v5), (3136, 67, 253), "{}", elsewhere.join("\n"));
+    assert_eq!((same, v5, elsewhere.len() - v5), (3282, 67, 107), "{}", elsewhere.join("\n"));
 }
 
 /// #1300: `no_bar_scroll`'s rule alone, in Windows' numbers (lv1085,

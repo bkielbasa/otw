@@ -236,7 +236,7 @@ fn lvm_getviewrect_of_version_5s_icons_is_their_bounds_and_the_client_area() {
 fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     let (same, elsewhere) = replay_icons(V6, true);
     // (Version 6's large icons' bounds are their cells', #1208: "made" 0
-    // 0 149 204. The 183 steps whose origin or items are not Windows'
+    // 0 149 204. The 150 steps (183 before #1300's LVM_SCROLL rule met these bounds) whose origin or items are not Windows'
     // are the origin's, each list from its first such step on, the rule
     // holding in each: across a list whose horizontal bar never was
     // (LVM_SCROLL 10,0 and SB_LINERIGHT) and after an item put left of
@@ -247,7 +247,7 @@ fn lvm_getviewrect_of_version_6s_icons_is_their_items_alone() {
     // across as made is Windows', #1213, and down, kept inside the view
     // where its rectangle is taken again, #1214: "item 3 at 30,20", "400
     // x 300", "its size again" -2.)
-    assert_eq!((same, elsewhere.len()), (125, 183), "{}", elsewhere.join("\n"));
+    assert_eq!((same, elsewhere.len()), (158, 150), "{}", elsewhere.join("\n"));
 }
 
 /// #1085, the same run's "lv1085 rows": version 5's list and report
