@@ -1,0 +1,2323 @@
+lv1066: comctl32 version 6
+lv1249: foreground 1
+  system as found: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+  system set to the same: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+lv1125: Vreport O k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37
+  ink at y 30: 6-11 33-38
+  ink at y 31: 6-11 33-34 37-38
+  ink at y 32: 6-12 14-28 33-34 37-38
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O S16 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 20 24 100 43
+  ink at y 24:
+  ink at y 25: 4-19
+  ink at y 26: 4-19
+  ink at y 27: 4-19
+  ink at y 28: 4-19
+  ink at y 29: 4-19 22-24 50-53
+  ink at y 30: 4-19 22-27 49-54
+  ink at y 31: 4-19 22-27 49-50 53-54
+  ink at y 32: 4-19 22-28 30-44 49-50 53-54
+  ink at y 33: 4-19 22-27 29-31 33-41 43-45 49-50 53-54
+  ink at y 34: 4-19 22-27 29-37 39-41 43-45 49-50 53-54
+  ink at y 35: 4-19 22-27 29-31 35-37 39-41 43-45 49-50 53-54
+  ink at y 36: 4-19 22-27 29-31 35-37 39-41 43-45 49-54
+  ink at y 37: 4-19 22-24 26-28 30-37 39-41 43-45 50-53
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40: 4-19
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  x1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37
+  ink at y 30: 6-11 33-38
+  ink at y 31: 6-11 33-34 37-38
+  ink at y 32: 6-12 14-28 33-34 37-38
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 0
+lv1125: Vreport O f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink: 4-44
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 4 24 100 43
+  ink at y 24: 4-44
+  ink at y 25: 4-44
+  ink at y 26: 4-44
+  ink at y 27: 4-44
+  ink at y 28: 4-44
+  ink at y 29: 4-34 37-44
+  ink at y 30: 4-44
+  ink at y 31: 4-44
+  ink at y 32: 4-9 12-15 17-22 24-25 28-44
+  ink at y 33: 4-23 25-44
+  ink at y 34: 4-14 18-44
+  ink at y 35: 4-44
+  ink at y 36: 4-44
+  ink at y 37: 4-10 12-15 18-34 37-44
+  ink at y 38: 4-44
+  ink at y 39: 4-44
+  ink at y 40: 4-44
+  ink at y 41: 4-44
+  ink at y 42: 4-44
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink: 4-44
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O S16 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-60
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-60
+  ink at y 25: 4-60
+  ink at y 26: 4-60
+  ink at y 27: 4-60
+  ink at y 28: 4-60
+  ink at y 29: 4-50 53-60
+  ink at y 30: 4-60
+  ink at y 31: 4-60
+  ink at y 32: 4-25 28-31 33-38 40-41 44-60
+  ink at y 33: 4-39 41-60
+  ink at y 34: 4-30 34-60
+  ink at y 35: 4-60
+  ink at y 36: 4-60
+  ink at y 37: 4-26 28-31 34-50 53-60
+  ink at y 38: 4-60
+  ink at y 39: 4-60
+  ink at y 40: 4-60
+  ink at y 41: 20-60
+  ink at y 42: 20-60
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-60
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O f1 x2 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x2: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink: 4-44
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item sf focus 1
+  k: label 4 24 100 43
+  ink at y 24: 4-44
+  ink at y 25: 4-44
+  ink at y 26: 4-44
+  ink at y 27: 4-44
+  ink at y 28: 4-44
+  ink at y 29: 4-34 37-44
+  ink at y 30: 4-44
+  ink at y 31: 4-44
+  ink at y 32: 4-9 12-15 17-22 24-25 28-44
+  ink at y 33: 4-23 25-44
+  ink at y 34: 4-14 18-44
+  ink at y 35: 4-44
+  ink at y 36: 4-44
+  ink at y 37: 4-10 12-15 18-34 37-44
+  ink at y 38: 4-44
+  ink at y 39: 4-44
+  ink at y 40: 4-44
+  ink at y 41: 4-44
+  ink at y 42: 4-44
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink: 4-44
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item sf focus 1
+lv1125: Vreport O S16 f1 x2 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x2: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-60
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item sf focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-60
+  ink at y 25: 4-60
+  ink at y 26: 4-60
+  ink at y 27: 4-60
+  ink at y 28: 4-60
+  ink at y 29: 4-50 53-60
+  ink at y 30: 4-60
+  ink at y 31: 4-60
+  ink at y 32: 4-25 28-31 33-38 40-41 44-60
+  ink at y 33: 4-39 41-60
+  ink at y 34: 4-30 34-60
+  ink at y 35: 4-60
+  ink at y 36: 4-60
+  ink at y 37: 4-26 28-31 34-50 53-60
+  ink at y 38: 4-60
+  ink at y 39: 4-60
+  ink at y 40: 4-60
+  ink at y 41: 20-60
+  ink at y 42: 20-60
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-60
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item sf focus 1
+lv1125: Vreport O w1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 4 24 100 43
+  ink at y 24: 4-99
+  ink at y 25: 4-99
+  ink at y 26: 4-99
+  ink at y 27: 4-99
+  ink at y 28: 4-99
+  ink at y 29: 4-34 37-99
+  ink at y 30: 4-99
+  ink at y 31: 4-99
+  ink at y 32: 4-9 12-15 17-22 24-25 28-99
+  ink at y 33: 4-23 25-99
+  ink at y 34: 4-14 18-99
+  ink at y 35: 4-99
+  ink at y 36: 4-99
+  ink at y 37: 4-10 12-15 18-34 37-99
+  ink at y 38: 4-99
+  ink at y 39: 4-99
+  ink at y 40: 4-99
+  ink at y 41: 4-99
+  ink at y 42: 4-99
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O S16 w1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-99
+  ink at y 25: 4-99
+  ink at y 26: 4-99
+  ink at y 27: 4-99
+  ink at y 28: 4-99
+  ink at y 29: 4-50 53-99
+  ink at y 30: 4-99
+  ink at y 31: 4-99
+  ink at y 32: 4-25 28-31 33-38 40-41 44-99
+  ink at y 33: 4-39 41-99
+  ink at y 34: 4-30 34-99
+  ink at y 35: 4-99
+  ink at y 36: 4-99
+  ink at y 37: 4-26 28-31 34-50 53-99
+  ink at y 38: 4-99
+  ink at y 39: 4-99
+  ink at y 40: 4-99
+  ink at y 41: 20-99
+  ink at y 42: 20-99
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O S16 w1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 20 24 100 43
+  ink at y 24:
+  ink at y 25: 4-19
+  ink at y 26: 4-19
+  ink at y 27: 4-19
+  ink at y 28: 4-19
+  ink at y 29: 4-19 22-24 50-53
+  ink at y 30: 4-19 22-27 49-54
+  ink at y 31: 4-19 22-27 49-50 53-54
+  ink at y 32: 4-19 22-28 30-44 49-50 53-54
+  ink at y 33: 4-19 22-27 29-31 33-41 43-45 49-50 53-54
+  ink at y 34: 4-19 22-27 29-37 39-41 43-45 49-50 53-54
+  ink at y 35: 4-19 22-27 29-31 35-37 39-41 43-45 49-50 53-54
+  ink at y 36: 4-19 22-27 29-31 35-37 39-41 43-45 49-54
+  ink at y 37: 4-19 22-24 26-28 30-37 39-41 43-45 50-53
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40: 4-19
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O S32 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S32: report large 43 x 43 small 128 x 33 font 15 at 4,24 4,57 4,90 4,123 4,156 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 77 57
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 36:0/4 77:-1/1
+  ink: 4-35
+  sub0 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 128 x 33 font 15 at 4,24 4,57 4,90 4,123 4,156 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 77 57
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 36:0/4 77:-1/1
+  ink: 4-35
+  sub0 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 128 x 33 font 15 at 4,24 4,57 4,90 4,123 4,156 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 77 57
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 36:0/4 77:-1/1
+  ink: 4-76
+  sub0 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 36 24 100 57
+  ink at y 24: 4-76
+  ink at y 25: 4-76
+  ink at y 26: 4-76
+  ink at y 27: 4-76
+  ink at y 28: 4-76
+  ink at y 29: 4-76
+  ink at y 30: 4-76
+  ink at y 31: 4-76
+  ink at y 32: 4-76
+  ink at y 33: 4-76
+  ink at y 34: 4-76
+  ink at y 35: 4-76
+  ink at y 36: 4-66 69-76
+  ink at y 37: 4-76
+  ink at y 38: 4-76
+  ink at y 39: 4-41 44-47 49-54 56-57 60-76
+  ink at y 40: 4-55 57-76
+  ink at y 41: 4-46 50-76
+  ink at y 42: 4-76
+  ink at y 43: 4-76
+  ink at y 44: 4-42 44-47 50-66 69-76
+  ink at y 45: 4-76
+  ink at y 46: 4-76
+  ink at y 47: 4-76
+  ink at y 48: 4-76
+  ink at y 49: 4-76
+  ink at y 50: 4-76
+  ink at y 51: 4-76
+  ink at y 52: 4-76
+  ink at y 53: 4-76
+  ink at y 54: 4-76
+  ink at y 55: 4-76
+  ink at y 56: 36-76
+  k: report large 43 x 43 small 128 x 33 font 15 at 4,24 4,57 4,90 4,123 4,156 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 77 57
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 36:0/4 77:-1/1
+  ink: 4-76
+  sub0 bounds 0 24 100 57 icon 4 24 36 57 label 36 24 100 57
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O E k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37
+  ink at y 30: 6-11 33-38
+  ink at y 31: 6-11 33-34 37-38
+  ink at y 32: 6-12 14-28 33-34 37-38
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O E S16 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 20 24 100 43
+  ink at y 24:
+  ink at y 25: 4-19
+  ink at y 26: 4-19
+  ink at y 27: 4-19
+  ink at y 28: 4-19
+  ink at y 29: 4-19 22-24 50-53
+  ink at y 30: 4-19 22-27 49-54
+  ink at y 31: 4-19 22-27 49-50 53-54
+  ink at y 32: 4-19 22-28 30-44 49-50 53-54
+  ink at y 33: 4-19 22-27 29-31 33-41 43-45 49-50 53-54
+  ink at y 34: 4-19 22-27 29-37 39-41 43-45 49-50 53-54
+  ink at y 35: 4-19 22-27 29-31 35-37 39-41 43-45 49-50 53-54
+  ink at y 36: 4-19 22-27 29-31 35-37 39-41 43-45 49-54
+  ink at y 37: 4-19 22-24 26-28 30-37 39-41 43-45 50-53
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40: 4-19
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O E f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 4 24 100 43
+  ink at y 24: 4-97
+  ink at y 25: 4-97
+  ink at y 26: 4-97
+  ink at y 27: 4-97
+  ink at y 28: 4-97
+  ink at y 29: 4-97
+  ink at y 30: 4-97
+  ink at y 31: 4-97
+  ink at y 32: 4-97
+  ink at y 33: 4-97
+  ink at y 34: 4-97
+  ink at y 35: 4-97
+  ink at y 36: 4-97
+  ink at y 37: 4-97
+  ink at y 38: 4-97
+  ink at y 39: 4-97
+  ink at y 40: 4-97
+  ink at y 41: 4-97
+  ink at y 42: 4-97
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O E S16 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 4-97
+  ink at y 25: 4-97
+  ink at y 26: 4-97
+  ink at y 27: 4-97
+  ink at y 28: 4-97
+  ink at y 29: 4-97
+  ink at y 30: 4-97
+  ink at y 31: 4-97
+  ink at y 32: 4-97
+  ink at y 33: 4-97
+  ink at y 34: 4-97
+  ink at y 35: 4-97
+  ink at y 36: 4-97
+  ink at y 37: 4-97
+  ink at y 38: 4-97
+  ink at y 39: 4-97
+  ink at y 40: 4-97
+  ink at y 41: 4-97
+  ink at y 42: 4-97
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O E S16 w1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 0-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 0-99
+  ink at y 25: 0-99
+  ink at y 26: 0-99
+  ink at y 27: 0-99
+  ink at y 28: 0-99
+  ink at y 29: 0-99
+  ink at y 30: 0-99
+  ink at y 31: 0-99
+  ink at y 32: 0-99
+  ink at y 33: 0-99
+  ink at y 34: 0-99
+  ink at y 35: 0-99
+  ink at y 36: 0-99
+  ink at y 37: 0-99
+  ink at y 38: 0-99
+  ink at y 39: 0-99
+  ink at y 40: 0-99
+  ink at y 41: 0-99
+  ink at y 42: 0-99
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 0-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O S16 X16 I1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  X16 answers none
+  X16: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list given given 16 x 16 of 3
+  select 23 24 80 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 20:0/4 23:0/2 39:0/4 80:-1/1
+  ink: 23-38
+  sub0 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  I1: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 80 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 20:0/4 23:0/2 39:0/4 80:-1/1
+  ink: 4-19 23-38
+  sub0 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 80 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 20:0/4 23:0/2 39:0/4 80:-1/1
+  ink: 4-19 23-38
+  sub0 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 80 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 20:0/4 23:0/2 39:0/4 80:-1/1
+  ink: 4-19 23-79
+  sub0 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 39 24 100 43
+  ink at y 24: 39-79
+  ink at y 25: 4-19 23-79
+  ink at y 26: 4-19 23-79
+  ink at y 27: 4-19 23-79
+  ink at y 28: 4-19 23-79
+  ink at y 29: 4-19 23-69 72-79
+  ink at y 30: 4-19 23-79
+  ink at y 31: 4-19 23-79
+  ink at y 32: 4-19 23-44 47-50 52-57 59-60 63-79
+  ink at y 33: 4-19 23-58 60-79
+  ink at y 34: 4-19 23-49 53-79
+  ink at y 35: 4-19 23-79
+  ink at y 36: 4-19 23-79
+  ink at y 37: 4-19 23-45 47-50 53-69 72-79
+  ink at y 38: 4-19 23-79
+  ink at y 39: 4-19 23-79
+  ink at y 40: 4-19 23-79
+  ink at y 41: 39-79
+  ink at y 42: 39-79
+  k: report large 43 x 43 small 112 x 19 font 15 at 23,24 23,43 23,62 23,81 23,100 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 1 state list given given 16 x 16 of 3
+  select 23 24 80 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 20:0/4 23:0/2 39:0/4 80:-1/1
+  ink: 4-19 23-79
+  sub0 bounds 0 24 100 43 icon 23 24 39 43 label 39 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O S16 C1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  C1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 77 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 17:0/4 20:0/2 36:0/4 77:-1/1
+  ink: 5-15 20-35
+  sub0 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 77 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 17:0/4 20:0/2 36:0/4 77:-1/1
+  ink: 5-15 20-35
+  sub0 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 77 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 17:0/4 20:0/2 36:0/4 77:-1/1
+  ink: 5-15 20-76
+  sub0 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 36 24 100 43
+  ink at y 24: 36-76
+  ink at y 25: 20-76
+  ink at y 26: 5-15 20-76
+  ink at y 27: 4-16 20-76
+  ink at y 28: 4-16 20-76
+  ink at y 29: 4-16 20-66 69-76
+  ink at y 30: 4-16 20-76
+  ink at y 31: 4-16 20-76
+  ink at y 32: 4-16 20-41 44-47 49-54 56-57 60-76
+  ink at y 33: 4-16 20-55 57-76
+  ink at y 34: 4-16 20-46 50-76
+  ink at y 35: 4-16 20-76
+  ink at y 36: 4-16 20-76
+  ink at y 37: 4-16 20-42 44-47 50-66 69-76
+  ink at y 38: 5-15 20-76
+  ink at y 39: 20-76
+  ink at y 40: 20-76
+  ink at y 41: 36-76
+  ink at y 42: 36-76
+  k: report large 43 x 43 small 112 x 19 font 15 at 20,24 20,43 20,62 20,81 20,100 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 1 state image 1 state list another of 13 x 13 of 2
+  select 20 24 77 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/8 17:0/4 20:0/2 36:0/4 77:-1/1
+  ink: 5-15 20-76
+  sub0 bounds 0 24 100 43 icon 20 24 36 43 label 36 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t0: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 51 43
+  hits at y 33: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 51 43
+  hits at y 33: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+lv1125: Vreport O S16 t0 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t0: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 67 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 67 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 67 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-66
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-66
+  ink at y 25: 4-66
+  ink at y 26: 4-66
+  ink at y 27: 4-66
+  ink at y 28: 4-66
+  ink at y 29: 4-66
+  ink at y 30: 4-66
+  ink at y 31: 4-66
+  ink at y 32: 4-66
+  ink at y 33: 4-66
+  ink at y 34: 4-66
+  ink at y 35: 4-66
+  ink at y 36: 4-66
+  ink at y 37: 4-66
+  ink at y 38: 4-66
+  ink at y 39: 4-66
+  ink at y 40: 4-66
+  ink at y 41: 20-66
+  ink at y 42: 20-66
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 67 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-66
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item s focus 1
+lv1125: Vreport O t1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 23 43
+  hits at y 33: -20:-1/1 0:0/4 23:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'W' extent 11 string 11 own ink 0-10 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-7 10-12 15-16
+  ink at y 30: 6-7 10-12 15-16
+  ink at y 31: 6-8 10-12 14-16
+  ink at y 32: 6-16
+  ink at y 33: 7-15
+  ink at y 34: 7-10 12-15
+  ink at y 35: 7-10 12-15
+  ink at y 36: 7-10 12-15
+  ink at y 37: 8-10 13-14
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 23 43
+  hits at y 33: -20:-1/1 0:0/4 23:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'W' extent 11 string 11 own ink 0-10 item  focus 0
+lv1125: Vreport O S16 t1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 39 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 39:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'W' extent 11 string 11 own ink 0-10 item  focus 0
+  k: label 20 24 100 43
+  ink at y 24:
+  ink at y 25: 4-19
+  ink at y 26: 4-19
+  ink at y 27: 4-19
+  ink at y 28: 4-19
+  ink at y 29: 4-19 22-23 26-28 31-32
+  ink at y 30: 4-19 22-23 26-28 31-32
+  ink at y 31: 4-19 22-24 26-28 30-32
+  ink at y 32: 4-19 22-32
+  ink at y 33: 4-19 23-31
+  ink at y 34: 4-19 23-26 28-31
+  ink at y 35: 4-19 23-26 28-31
+  ink at y 36: 4-19 23-26 28-31
+  ink at y 37: 4-19 24-26 29-30
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40: 4-19
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 39 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 39:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'W' extent 11 string 11 own ink 0-10 item  focus 0
+lv1125: Vreport O t2 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t2: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 24 43
+  hits at y 33: -20:-1/1 0:0/4 24:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'iiii' extent 12 string 12 own ink 0-11 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-17
+  ink at y 30:
+  ink at y 31:
+  ink at y 32: 6-17
+  ink at y 33: 6-17
+  ink at y 34: 6-17
+  ink at y 35: 6-17
+  ink at y 36: 6-17
+  ink at y 37: 6-17
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 24 43
+  hits at y 33: -20:-1/1 0:0/4 24:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'iiii' extent 12 string 12 own ink 0-11 item  focus 0
+lv1125: Vreport O t3 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t3: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 98 43
+  hits at y 33: -20:-1/1 0:0/4 98:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37 51-53 58-60 70-71 74-76 79-82 85-87 90-91
+  ink at y 30: 6-11 33-38 58-60 70-71 74-76 79-82 85-87 90-91
+  ink at y 31: 6-11 33-34 37-38 58-60 70-72 74-76 78-83 85-87 89-91
+  ink at y 32: 6-12 14-28 33-34 37-38 42-43 45-47 49-53 55-60 62-66 70-91
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38 42-43 45-47 49-56 58-63 65-66 71-79 82-90
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38 42-56 58-66 71-74 76-79 82-85 87-90
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38 42-56 58-63 71-74 76-79 82-85 87-90
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38 43-45 47-49 51-56 58-63 71-74 76-79 82-85 87-90
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37 43-45 47-49 51-53 55-60 62-66 72-74 77-78 83-85 88-89
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 98 43
+  hits at y 33: -20:-1/1 0:0/4 98:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item  focus 0
+lv1125: Vreport O S16 t3 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t3: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-99
+  ink at y 25: 4-99
+  ink at y 26: 4-99
+  ink at y 27: 4-99
+  ink at y 28: 4-99
+  ink at y 29: 4-50 53-99
+  ink at y 30: 4-99
+  ink at y 31: 4-99
+  ink at y 32: 4-25 28-31 33-38 40-41 44-72 74-79 81-99
+  ink at y 33: 4-39 41-99
+  ink at y 34: 4-30 34-78 82-99
+  ink at y 35: 4-99
+  ink at y 36: 4-99
+  ink at y 37: 4-26 28-31 34-50 53-71 74-79 82-99
+  ink at y 38: 4-99
+  ink at y 39: 4-99
+  ink at y 40: 4-99
+  ink at y 41: 20-99
+  ink at y 42: 20-99
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0 wide WW' extent 86 string 86 own ink 0-85 item s focus 1
+lv1125: Vreport O t4 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t4: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 9-10 17-19 54-56 63-65 76-78
+  ink at y 30: 8-11 17-19 54-56 63-65 76-78
+  ink at y 31: 8-11 17-19 54-56 63-65 76-78
+  ink at y 32: 7-12 17-19 21-25 27-32 35-40 42-51 54-56 58-61 63-68 71-78 83-87
+  ink at y 33: 7-12 17-22 24-29 31-36 38-43 45-49 54-56 60-72 74-78 82-84 86-88
+  ink at y 34: 7-8 11-12 17-22 25-29 31-36 38-49 54-56 58-65 68-78 82-84 87-88
+  ink at y 35: 6-13 17-22 25-29 31-36 38-43 47-49 54-65 67-72 76-78 82-84 87-88
+  ink at y 36: 6-8 11-13 17-22 24-29 31-36 38-43 47-49 54-65 67-72 76-78 82-84 86-97
+  ink at y 37: 6-7 12-13 17-19 21-25 27-29 31-33 35-40 42-49 54-68 71-78 83-87 89-97
+  ink at y 38: 38-40
+  ink at y 39: 38-40
+  ink at y 40: 34-39
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 0
+lv1125: Vreport O S16 t4 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t4: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-99
+  ink at y 25: 4-99
+  ink at y 26: 4-99
+  ink at y 27: 4-99
+  ink at y 28: 4-99
+  ink at y 29: 4-99
+  ink at y 30: 4-99
+  ink at y 31: 4-99
+  ink at y 32: 4-38 41-45 48-52 54-59 61-74 77-82 84-99
+  ink at y 33: 4-99
+  ink at y 34: 4-58 62-74 77-99
+  ink at y 35: 4-23 28-99
+  ink at y 36: 4-99
+  ink at y 37: 4-38 40-51 54-59 62-74 76-81 84-99
+  ink at y 38: 4-99
+  ink at y 39: 4-99
+  ink at y 40: 4-51 54-99
+  ink at y 41: 20-99
+  ink at y 42: 20-99
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-99
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item s focus 1
+lv1125: Vreport O E S16 t4 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t4: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 4-97
+  ink at y 25: 4-97
+  ink at y 26: 4-97
+  ink at y 27: 4-97
+  ink at y 28: 4-97
+  ink at y 29: 4-97
+  ink at y 30: 4-97
+  ink at y 31: 4-97
+  ink at y 32: 4-97
+  ink at y 33: 4-97
+  ink at y 34: 4-97
+  ink at y 35: 4-97
+  ink at y 36: 4-97
+  ink at y 37: 4-97
+  ink at y 38: 4-97
+  ink at y 39: 4-97
+  ink at y 40: 4-97
+  ink at y 41: 4-97
+  ink at y 42: 4-97
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:-1/1
+  ink: 4-97
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'A longer label of item 0' extent 123 string 123 own ink 0-122 item s focus 1
+lv1125: Vreport O t5 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t5: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 34 43
+  hits at y 33: -20:-1/1 0:0/4 34:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Mm' extent 22 string 22 own ink 0-21 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 14-16
+  ink at y 30: 6-9 13-16
+  ink at y 31: 6-9 13-16
+  ink at y 32: 6-10 12-26
+  ink at y 33: 6-10 12-23 25-27
+  ink at y 34: 6-19 21-23 25-27
+  ink at y 35: 6-19 21-23 25-27
+  ink at y 36: 6-8 10-12 14-19 21-23 25-27
+  ink at y 37: 6-8 10-12 14-19 21-23 25-27
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 34 43
+  hits at y 33: -20:-1/1 0:0/4 34:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Mm' extent 22 string 22 own ink 0-21 item  focus 0
+lv1125: Vreport O Fa k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fa: report large 43 x 43 small 96 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 68 54
+  hits at y 40: -20:-1/1 0:0/4 68:-1/1
+  ink: 7-10 13-15 53-54 58-59
+  sub0 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 0
+  k: label 4 27 100 54
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32:
+  ink at y 33: 7-10 14-15 53-59
+  ink at y 34: 7-10 13-15 53-59
+  ink at y 35: 7-10 13-15 52-55 57-60
+  ink at y 36: 7-10 13-15 52-54 58-60
+  ink at y 37: 7-10 12-17 20-26 29-36 38-43 51-54 58-61
+  ink at y 38: 7-10 12-17 19-27 29-43 51-54 58-61
+  ink at y 39: 7-10 13-15 19-22 24-27 29-33 35-39 41-44 51-54 58-61
+  ink at y 40: 7-10 13-15 18-20 25-32 35-38 41-44 51-53 59-61
+  ink at y 41: 7-10 13-15 18-32 35-38 41-44 51-54 58-61
+  ink at y 42: 7-10 13-15 18-32 35-38 41-44 51-54 58-61
+  ink at y 43: 7-10 13-15 18-20 29-32 35-38 41-44 51-54 58-61
+  ink at y 44: 7-10 13-15 18-21 29-32 35-38 41-44 52-54 58-60
+  ink at y 45: 7-10 13-16 19-22 25-32 35-38 41-44 52-55 57-60
+  ink at y 46: 7-10 13-17 19-27 29-32 35-38 41-44 53-59
+  ink at y 47: 7-10 14-17 20-26 29-32 35-38 41-44 53-59
+  ink at y 48:
+  ink at y 49:
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  k: report large 43 x 43 small 96 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 68 54
+  hits at y 40: -20:-1/1 0:0/4 68:-1/1
+  ink: 7-10 13-15 53-54 58-59
+  sub0 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 0
+lv1125: Vreport O S16 Fa f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fa: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 84 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 84:-1/1
+  ink: 4-19 23-26 29-31 69-70 74-75
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 0
+  f1: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 84 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 84:-1/1
+  ink: 4-19 23-26 29-31 69-70 74-75
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 1
+  x1: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 84 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 84:-1/1
+  ink: 4-83
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item s focus 1
+  k: label 20 27 100 54
+  ink at y 27: 20-83
+  ink at y 28: 20-83
+  ink at y 29: 20-83
+  ink at y 30: 20-83
+  ink at y 31: 20-83
+  ink at y 32: 4-83
+  ink at y 33: 4-71 73-83
+  ink at y 34: 4-69 75-83
+  ink at y 35: 4-83
+  ink at y 36: 4-68 70-74 76-83
+  ink at y 37: 4-28 33-37 40-49 52-55 58-83
+  ink at y 38: 4-28 33-36 42-48 53-54 59-83
+  ink at y 39: 4-35 37-41 43-46 48-51 54-57 59-83
+  ink at y 40: 4-46 48-83
+  ink at y 41: 4-35 43-83
+  ink at y 42: 4-34 43-83
+  ink at y 43: 4-83
+  ink at y 44: 4-68 70-74 76-83
+  ink at y 45: 4-35 37-68 70-74 76-83
+  ink at y 46: 4-30 33-36 42-69 75-83
+  ink at y 47: 4-31 33-38 41-71 73-83
+  ink at y 48: 20-83
+  ink at y 49: 20-83
+  ink at y 50: 20-83
+  ink at y 51: 20-83
+  ink at y 52: 20-83
+  ink at y 53: 20-83
+  k: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 84 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 84:-1/1
+  ink: 4-83
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item s focus 1
+lv1125: Vreport O Ft k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Ft: report large 43 x 43 small 96 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 43 41
+  hits at y 32: -20:-1/1 0:0/4 43:-1/1
+  ink:
+  sub0 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41
+  text 'Item 0' extent 31 string 31 own ink 0-30 item  focus 0
+  k: label 4 24 100 41
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-12 31-35
+  ink at y 30: 6-8 10-12 31-32 34-35
+  ink at y 31: 6-26 30-32 34-36
+  ink at y 32: 6-8 10-15 17-27 30-32 34-36
+  ink at y 33: 6-8 10-27 30-32 34-36
+  ink at y 34: 6-8 10-15 19-27 30-32 34-36
+  ink at y 35: 6-8 10-15 19-27 31-32 34-35
+  ink at y 36: 6-9 11-27 31-35
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  k: report large 43 x 43 small 96 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 43 41
+  hits at y 32: -20:-1/1 0:0/4 43:-1/1
+  ink:
+  sub0 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41
+  text 'Item 0' extent 31 string 31 own ink 0-30 item  focus 0
+lv1125: Vreport O S16 Ft k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Ft: report large 43 x 43 small 112 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 20 41 label 20 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 59 41
+  hits at y 32: -20:-1/1 0:0/4 4:0/2 20:0/4 59:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 41 icon 4 24 20 41 label 20 24 100 41
+  text 'Item 0' extent 31 string 31 own ink 0-30 item  focus 0
+  k: label 20 24 100 41
+  ink at y 24: 4-19
+  ink at y 25: 4-19
+  ink at y 26: 4-19
+  ink at y 27: 4-19
+  ink at y 28: 4-19
+  ink at y 29: 4-19 22-28 47-51
+  ink at y 30: 4-19 22-24 26-28 47-48 50-51
+  ink at y 31: 4-19 22-42 46-48 50-52
+  ink at y 32: 4-19 22-24 26-31 33-43 46-48 50-52
+  ink at y 33: 4-19 22-24 26-43 46-48 50-52
+  ink at y 34: 4-19 22-24 26-31 35-43 46-48 50-52
+  ink at y 35: 4-19 22-24 26-31 35-43 47-48 50-51
+  ink at y 36: 4-19 22-25 27-43 47-51
+  ink at y 37: 4-19
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40:
+  k: report large 43 x 43 small 112 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 20 41 label 20 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 59 41
+  hits at y 32: -20:-1/1 0:0/4 4:0/2 20:0/4 59:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 41 icon 4 24 20 41 label 20 24 100 41
+  text 'Item 0' extent 31 string 31 own ink 0-30 item  focus 0
+lv1125: Vreport O Fs t3 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fs: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 67 64
+  hits at y 48: -20:-1/1 0:0/4 67:-1/1
+  ink: 7-9 13-15 52-52 58-58
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text 'Item 0' extent 55 string 55 own ink 1-54 item  focus 0
+  t3: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 100 64
+  hits at y 48: -20:-1/1 0:0/4 100:-1/1
+  ink: 7-9 13-15 52-52 58-58 81-83
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text 'Item 0 wide WW' extent 144 string 144 own ink 1-143 item  focus 0
+  k: label 4 32 100 64
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42: 81-83
+  ink at y 43: 7-9 53-58 81-83
+  ink at y 44: 7-9 13-15 52-59
+  ink at y 45: 7-9 12-15 51-53 57-59
+  ink at y 46: 7-9 12-15 51-53 57-60
+  ink at y 47: 7-9 11-17 20-25 29-42 50-53 58-60 66-68 72-74 77-79 81-83
+  ink at y 48: 7-9 11-17 19-26 29-43 50-52 58-60 66-68 71-74 77-79 81-83
+  ink at y 49: 7-9 12-15 19-21 25-27 29-31 35-38 41-43 50-52 58-60 66-68 71-74 77-79 81-83
+  ink at y 50: 7-9 12-15 18-20 25-27 29-31 35-37 41-43 50-52 58-60 67-69 71-75 77-78 81-83
+  ink at y 51: 7-9 12-15 18-27 29-31 35-37 41-43 50-52 58-60 67-78 81-83
+  ink at y 52: 7-9 12-15 18-27 29-31 35-37 41-43 50-52 58-60 67-78 81-83
+  ink at y 53: 7-9 12-15 18-20 29-31 35-37 41-43 51-53 57-59 67-72 74-78 81-83
+  ink at y 54: 7-9 12-15 19-21 29-31 35-37 41-43 51-53 57-59 68-71 74-77 81-83
+  ink at y 55: 7-9 13-17 19-26 29-31 35-37 41-43 52-58 68-71 74-77 81-83 85-96
+  ink at y 56: 7-9 13-17 20-26 29-31 35-37 41-43 52-57 68-71 74-77 81-83 85-96
+  ink at y 57:
+  ink at y 58:
+  ink at y 59:
+  ink at y 60:
+  ink at y 61:
+  ink at y 62:
+  ink at y 63:
+  k: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 100 64
+  hits at y 48: -20:-1/1 0:0/4 100:-1/1
+  ink: 7-9 13-15 52-52 58-58 81-83
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text 'Item 0 wide WW' extent 144 string 144 own ink 1-143 item  focus 0
+lv1125: Vreport O O k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37
+  ink at y 30: 6-11 33-38
+  ink at y 31: 6-11 33-34 37-38
+  ink at y 32: 6-12 14-28 33-34 37-38
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O O w1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 100:0/e 129:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29: 6-8 34-37
+  ink at y 30: 6-11 33-38
+  ink at y 31: 6-11 33-34 37-38
+  ink at y 32: 6-12 14-28 33-34 37-38
+  ink at y 33: 6-11 13-15 17-25 27-29 33-34 37-38
+  ink at y 34: 6-11 13-21 23-25 27-29 33-34 37-38
+  ink at y 35: 6-11 13-15 19-21 23-25 27-29 33-34 37-38
+  ink at y 36: 6-11 13-15 19-21 23-25 27-29 33-38
+  ink at y 37: 6-8 10-12 14-21 23-25 27-29 34-37
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 100:0/e 129:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+lv1125: Vreport O O S16 w1 f1 x1 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 200 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  w1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:0/e 129:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  f1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:0/e 129:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 1
+  x1: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:0/e 129:-1/1
+  ink: 4-128
+  sub0 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+  k: label 20 24 100 43
+  ink at y 24: 20-128
+  ink at y 25: 4-128
+  ink at y 26: 4-128
+  ink at y 27: 4-128
+  ink at y 28: 4-128
+  ink at y 29: 4-50 53-128
+  ink at y 30: 4-128
+  ink at y 31: 4-128
+  ink at y 32: 4-25 28-31 33-38 40-41 44-128
+  ink at y 33: 4-39 41-128
+  ink at y 34: 4-30 34-128
+  ink at y 35: 4-128
+  ink at y 36: 4-128
+  ink at y 37: 4-26 28-31 34-50 53-128
+  ink at y 38: 4-128
+  ink at y 39: 4-128
+  ink at y 40: 4-128
+  ink at y 41: 20-128
+  ink at y 42: 20-128
+  k: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 0 24 200 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 100:0/e 129:-1/1
+  ink: 4-128
+  sub0 bounds 0 24 200 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item s focus 1
+lv1125: Vreport O Fa t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fa: report large 43 x 43 small 96 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 68 54
+  hits at y 40: -20:-1/1 0:0/4 68:-1/1
+  ink: 7-10 13-15 53-54 58-59
+  sub0 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 0
+  t0: report large 43 x 43 small 96 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 51 54
+  hits at y 40: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 4 27 100 54
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  ink at y 43:
+  ink at y 44:
+  ink at y 45:
+  ink at y 46:
+  ink at y 47:
+  ink at y 48:
+  ink at y 49:
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  k: report large 43 x 43 small 96 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 51 54
+  hits at y 40: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 27 100 54 icon 4 27 4 54 label 4 27 100 54
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+lv1125: Vreport O Ft t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Ft: report large 43 x 43 small 96 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 43 41
+  hits at y 32: -20:-1/1 0:0/4 43:-1/1
+  ink:
+  sub0 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41
+  text 'Item 0' extent 31 string 31 own ink 0-30 item  focus 0
+  t0: report large 43 x 43 small 96 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 51 41
+  hits at y 32: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 4 24 100 41
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  k: report large 43 x 43 small 96 x 17 font 13 at 4,24 4,41 4,58 4,75 4,92 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41 ave 5 zero 6 letters 6 max 27 column -1 boxes 0 state image 0 state list none
+  select 4 24 51 41
+  hits at y 32: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 24 100 41 icon 4 24 4 41 label 4 24 100 41
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+lv1125: Vreport O Fs t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fs: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 67 64
+  hits at y 48: -20:-1/1 0:0/4 67:-1/1
+  ink: 7-9 13-15 52-52 58-58
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text 'Item 0' extent 55 string 55 own ink 1-54 item  focus 0
+  t0: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 51 64
+  hits at y 48: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 4 32 100 64
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  ink at y 43:
+  ink at y 44:
+  ink at y 45:
+  ink at y 46:
+  ink at y 47:
+  ink at y 48:
+  ink at y 49:
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  ink at y 54:
+  ink at y 55:
+  ink at y 56:
+  ink at y 57:
+  ink at y 58:
+  ink at y 59:
+  ink at y 60:
+  ink at y 61:
+  ink at y 62:
+  ink at y 63:
+  k: report large 43 x 43 small 96 x 32 font 28 at 4,32 4,64 4,96 4,128 4,160 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64 ave 11 zero 11 letters 11 max 51 column -1 boxes 0 state image 0 state list none
+  select 4 32 51 64
+  hits at y 48: -20:-1/1 0:0/4 51:-1/1
+  ink:
+  sub0 bounds 0 32 100 64 icon 4 32 4 64 label 4 32 100 64
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+lv1125: Vreport O E t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  E: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  t0: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 4 24 100 43
+  ink at y 24:
+  ink at y 25:
+  ink at y 26:
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32:
+  ink at y 33:
+  ink at y 34:
+  ink at y 35:
+  ink at y 36:
+  ink at y 37:
+  ink at y 38:
+  ink at y 39:
+  ink at y 40:
+  ink at y 41:
+  ink at y 42:
+  k: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 100 43
+  hits at y 33: -20:-1/1 0:0/4 100:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+lv1125: Vreport O S16 Fa t0 k
+  Vreport: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 0 43
+  hits at y 33: -20:-1/1
+  ink:
+  sub0 bounds 0 24 0 43 icon 4 24 4 43 label 4 24 0 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  O: report large 43 x 43 small 96 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 45 43
+  hits at y 33: -20:-1/1 0:0/4 45:-1/1
+  ink:
+  sub0 bounds 0 24 100 43 icon 4 24 4 43 label 4 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  S16: report large 43 x 43 small 112 x 19 font 15 at 4,24 4,43 4,62 4,81 4,100 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43 ave 6 zero 6 letters 7 max 31 column -1 boxes 0 state image 0 state list none
+  select 4 24 61 43
+  hits at y 33: -20:-1/1 0:0/4 4:0/2 20:0/4 61:-1/1
+  ink: 4-19
+  sub0 bounds 0 24 100 43 icon 4 24 20 43 label 20 24 100 43
+  text 'Item 0' extent 33 string 33 own ink 0-32 item  focus 0
+  Fa: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 84 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 84:-1/1
+  ink: 4-19 23-26 29-31 69-70 74-75
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text 'Item 0' extent 56 string 56 own ink 1-55 item  focus 0
+  t0: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 67 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-19
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  k: label 20 27 100 54
+  ink at y 27:
+  ink at y 28:
+  ink at y 29:
+  ink at y 30:
+  ink at y 31:
+  ink at y 32: 4-19
+  ink at y 33: 4-19
+  ink at y 34: 4-19
+  ink at y 35: 4-19
+  ink at y 36: 4-19
+  ink at y 37: 4-19
+  ink at y 38: 4-19
+  ink at y 39: 4-19
+  ink at y 40: 4-19
+  ink at y 41: 4-19
+  ink at y 42: 4-19
+  ink at y 43: 4-19
+  ink at y 44: 4-19
+  ink at y 45: 4-19
+  ink at y 46: 4-19
+  ink at y 47: 4-19
+  ink at y 48:
+  ink at y 49:
+  ink at y 50:
+  ink at y 51:
+  ink at y 52:
+  ink at y 53:
+  k: report large 43 x 43 small 112 x 27 font 23 at 4,27 4,54 4,81 4,108 4,135 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54 ave 9 zero 11 letters 11 max 53 column -1 boxes 0 state image 0 state list none
+  select 4 27 67 54
+  hits at y 40: -20:-1/1 0:0/4 4:0/2 20:0/4 67:-1/1
+  ink: 4-19
+  sub0 bounds 0 27 100 54 icon 4 27 20 54 label 20 27 100 54
+  text '' extent 0 string 0 own ink -1--1 item  focus 0
+  system at the end: SM_CXICONSPACING 75 SM_CYICONSPACING 75 SM_CXICON 32 SM_CYICON 32 SM_CXSMICON 16, icon metrics 75 x 75 wrap 1 font 'Segoe UI' -12
+done

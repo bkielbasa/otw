@@ -297,7 +297,8 @@ fn ellipsize_keeps_what_fits_before_the_dots() {
 /// small icon's 16 at least), its header the font's and a border;
 /// LVM_GETSTRINGWIDTH is GetTextExtentPoint32's width; an item's
 /// label (LVM_GETITEMRECT) runs to its column's end and its selection
-/// is its text's width and 4; hit tests find the label's text, a
+/// is its text's width and 8 (#1249: lv1249's "Item 0", 33 wide in
+/// Segoe UI 9, select 2 19 43 35); hit tests find the label's text, a
 /// subitem's cell, the whole row with LVS_EX_FULLROWSELECT; autosized
 /// columns are the widest text and Windows' padding. A raster font
 /// keeps the bitmap face's measures.
@@ -317,7 +318,7 @@ fn a_report_view_in_a_truetype_font_measures_rows_items_and_strings() {
     assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, 0), 0);
     let il = font.ansi_width(b"il");
     use crate::win32::gfx::Rect;
-    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0, None, LVIR_SELECTBOUNDS), Some(Rect::new(2, header, 2 + il + 4, header + row)));
+    assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0, None, LVIR_SELECTBOUNDS), Some(Rect::new(2, header, 2 + il + 8, header + row)));
     assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_LABEL), Some(Rect::new(2, header + row, 100, header + 2 * row)));
     assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_BOUNDS), Some(Rect::new(0, header + row, 160, header + 2 * row)));
     assert_eq!(item_rect(&ctx, &mut memory, hwnd, 2, None, LVIR_BOUNDS), None, "past the items");
@@ -325,13 +326,14 @@ fn a_report_view_in_a_truetype_font_measures_rows_items_and_strings() {
     assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, Some(0), LVIR_BOUNDS), Some(Rect::new(0, header + row, 160, header + 2 * row)), "subitem 0: the row");
     // Hit tests, the second row's last pixel row included.
     assert_eq!(hit(&ctx, &mut memory, hwnd, 4, header + 2 * row - 1, false), (1, 0x55, LVHT_ONITEMLABEL));
-    assert_eq!(hit(&ctx, &mut memory, hwnd, 2 + il + 6, header + 2, false), (-1, 0x55, LVHT_NOWHERE), "past the label's text");
+    assert_eq!(hit(&ctx, &mut memory, hwnd, 2 + il + 8, header + 2, false), (-1, 0x55, LVHT_NOWHERE), "past the label's text");
     assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false).0, -1, "a subitem is not the item");
     assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, true), (0, 1, LVHT_ONITEMLABEL), "LVM_SUBITEMHITTEST");
     assert_eq!(hit(&ctx, &mut memory, hwnd, 4, header + 2 * row + 1, false).2, LVHT_NOWHERE, "below the items");
     assert_eq!(hit(&ctx, &mut memory, hwnd, -1, 5, false), (-1, 0x55, LVHT_TOLEFT));
     listview_proc(&ctx, &mut memory, hwnd, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
-    assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false), (0, 0x55, LVHT_ONITEMLABEL), "the whole row");
+    // (Version 5: LVHT_ONITEM off the item's parts, #1249.)
+    assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false), (0, 0x55, 0xE), "the whole row");
     // Autosized columns: the widest text and 12 (the first column's
     // and 8); with the header, the header's text and 12 when wider;
     // the last column the rest.

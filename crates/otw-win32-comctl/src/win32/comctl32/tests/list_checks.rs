@@ -9,6 +9,7 @@ use crate::platform::prelude::*;
 use super::list_icon_line::{hit_at, Bench};
 use super::list_columns::list_pixel;
 use super::list_icons::lv_rect;
+use super::list_report_labels::{text_width, WINDOWS_ITEM_0};
 use super::*;
 
 const NM_CLICK_CODE: i32 = -2;
@@ -358,11 +359,11 @@ fn ink_runs(ctx: &ApiContext, lv: u32, (from, to): (i32, i32), (top, bottom): (i
 /// the label and of nothing after the state images); and where the paint
 /// puts ink in the row (the state list's and the small images as black
 /// squares; of a check box its first column, the classic box's edge, the
-/// theme's a pixel in). Nothing before the column is added. (After a
-/// small image OTW's label starts 2 further right than Windows', and its
-/// text ends short of Windows' select bounds: the label's left and where
-/// it is hit after an image are compared without small images, and not
-/// the select bounds' right, #1249.)
+/// theme's a pixel in). Nothing before the column is added. Where the
+/// label's text ends (the select bounds' right, the end of the label's
+/// hits) is taken from Windows' less its "Item 0" (33 wide in Segoe UI 9,
+/// lv1249) and its own measure of it (OTW's Segoe UI is Selawik, #1249),
+/// where it is not the column's end.
 #[test]
 fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
     use crate::win32::{commctrl::ImageLists, icon::IconImage};
@@ -377,8 +378,8 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
         let bench = Bench { ctx: &ctx, v6 };
         let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
         let (mut lv, mut name, mut step) = (0, "", "");
-        // Windows' item 0's bounds at the last step.
-        let mut theirs = [0; 4];
+        // Windows' item 0's bounds and label at the last step.
+        let (mut theirs, mut their_label) = ([0; 4], [0; 4]);
         let (mut steps, mut hits, mut inks) = (0, 0, 0);
         for line in oracle.lines() {
             if let Some(run) = line.strip_prefix("lv1125: ") {
@@ -401,7 +402,9 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                 continue;
             }
             let ours = lv_rect(&ctx, program, lv, 0, 0);
-            let small = with_list(&ctx, lv, |list| list.image_rooms[1] != (0, 0));
+            // How much further OTW's text ends than Windows' (none where
+            // Windows' ends at the column's end).
+            let longer = |end: i32| if end >= their_label[2] { 0 } else { text_width(&ctx, lv, "Item 0") - WINDOWS_ITEM_0 };
             // Theirs and ours from the bounds' top left.
             let mut check = |what: &str, ours: i32, theirs: i32| {
                 if ours != theirs {
@@ -421,11 +424,19 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                     .collect();
                 for (i, &(x, item, flags)) in points.iter().enumerate() {
                     let after = |flags: u32| i > 0 && points[i - 1].2 == flags;
-                    if x < 0 || item == -1 && after(4) || flags == 4 && after(2) {
+                    if x < 0 {
                         continue;
                     }
                     let end = points.get(i + 1).map_or(x, |next| next.0 - 1);
-                    let ends = if matches!(flags, 2 | 8) { vec![x, end] } else { vec![x] };
+                    // (A label's run up to where nothing is hit ends
+                    // where its text does.)
+                    let text_end = points.get(i + 1).is_some_and(|next| next.1 == -1);
+                    let ends = match flags {
+                        2 | 8 => vec![x, end],
+                        4 if text_end => vec![x, end + longer(end + 1)],
+                        4 => vec![x, end],
+                        _ => vec![x + if item == -1 && after(4) { longer(x) } else { 0 }],
+                    };
                     for at in ends {
                         let got = hit_at(&ctx, program, lv, at - theirs[0] + ours.0, y);
                         let want = if item == -1 { -1 } else { 0 };
@@ -439,6 +450,7 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                 let n = four_after(select, "").unwrap();
                 let rect = lv_rect(&ctx, program, lv, 0, 3);
                 check("select's left", rect.0 - ours.0, n[0] - theirs[0]);
+                check("select's right", rect.2 - ours.0, n[2] - theirs[0] + longer(n[2]));
             } else if let Some(ink) = rest.strip_prefix("ink:") {
                 let mut runs: Vec<(i32, i32)> = ink
                     .split(' ')
@@ -475,9 +487,6 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                 for (key, code) in [("bounds ", 0), ("icon ", 1), ("label ", 2)] {
                     let n = four_after(sub, key).unwrap();
                     let r = sub0_rect(&ctx, program, lv, code);
-                    if code == 2 && small {
-                        continue;
-                    }
                     for (k, what) in ["left", "top", "right", "bottom"].iter().enumerate() {
                         let (o, t) = if k % 2 == 0 { (ours.0, theirs[0]) } else { (ours.1, theirs[1]) };
                         check(&format!("column 0's {key}{what}"), r[k] - o, n[k] - t);
@@ -503,7 +512,6 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                     continue;
                 }
                 let ours = lv_rect(&ctx, program, lv, 0, 0);
-                let small = with_list(&ctx, lv, |list| list.image_rooms[1] != (0, 0));
                 let mut check = |what: &str, ours: i32, theirs: i32| {
                     if ours != theirs {
                         wrong.push(format!("version 6 {v6}, {name}: {step}: {what} {ours} for {theirs}"));
@@ -517,11 +525,10 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
                 check("icon's right", our_icon.2 - ours.0, icon[2] - theirs[0]);
                 check("icon's top", our_icon.1 - ours.1, icon[1] - theirs[1]);
                 check("icon's bottom", our_icon.3 - ours.1, icon[3] - theirs[1]);
-                let label = four_after(line, " label ").unwrap();
+                their_label = four_after(line, " label ").unwrap();
+                let label = their_label;
                 let our_label = lv_rect(&ctx, program, lv, 0, 2);
-                if !small {
-                    check("label's left", our_label.0 - ours.0, label[0] - theirs[0]);
-                }
+                check("label's left", our_label.0 - ours.0, label[0] - theirs[0]);
                 check("label's right", our_label.2 - ours.0, label[2] - theirs[0]);
                 steps += 1;
             }
@@ -530,7 +537,7 @@ fn state_images_and_check_boxes_in_a_report_views_rows_as_on_windows() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
     // (Steps; parts of item 0 hit; rows of ink compared.)
-    assert_eq!(counts, [(80, 508, 80), (80, 357, 80)]);
+    assert_eq!(counts, [(80, 681, 80), (80, 520, 80)]);
 }
 
 /// The state image index a click on a check box or Space gives: the

@@ -152,7 +152,7 @@ fn title_texts(layout: &ReportLayout<'_>, font: &ListFont) -> Vec<ListText> {
 /// format (#605, #606); in `colour`, else the window's text colour; in
 /// the highlight's when `highlighted` (a selected label in the list's
 /// focus, each cell of a full-row-select row, #620).
-fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, highlighted: bool, colour: Option<u32>) -> Option<ListText> {
+pub(super) fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, highlighted: bool, colour: Option<u32>) -> Option<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let row_height = layout.row_height;
     let color = if highlighted { sys_color(14) } else { colour.unwrap_or(sys_color(8)) };
@@ -584,8 +584,22 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                         if let Some(colour) = text_bk {
                             p.fill(if first { label_cell } else { cell }, colour);
                         }
+                        // (#1249; lv1066.c round lv1249, run 50869902850:
+                        // the label from its left to its text's end, "S16"
+                        // 18..58; with LVS_EX_FULLROWSELECT to the cell's
+                        // end, 18..99; version 6's Explorer theme from the
+                        // select bounds' left to 2 short of the first
+                        // column's end, "E S16" 4..97, the whole cell with
+                        // LVS_EX_FULLROWSELECT, 0..99.)
                         if let Some(colour) = highlight {
-                            p.fill(if !first { cell } else if full_row { label_cell } else { rects.text }, colour);
+                            let explorer = Rect::new(rects.select.left, cell.top, layout.first_end() - 2, cell.bottom);
+                            let label = match (layout.explorer, full_row) {
+                                (true, true) => cell,
+                                (true, false) => explorer,
+                                (false, true) => label_cell,
+                                (false, false) => rects.text,
+                            };
+                            p.fill(if first { label } else { cell }, colour);
                         }
                         if !first {
                             return;

@@ -17,6 +17,8 @@ pub(super) const LVHT_NOWHERE: u32 = 0x1;
 pub(super) const LVHT_ONITEMICON: u32 = 0x2;
 pub(super) const LVHT_ONITEMLABEL: u32 = 0x4;
 pub(super) const LVHT_ONITEMSTATEICON: u32 = 0x8;
+/// LVHT_ONITEMICON | LVHT_ONITEMLABEL | LVHT_ONITEMSTATEICON.
+const LVHT_ONITEM: u32 = 0xE;
 const LVHT_ABOVE: u32 = 0x8;
 const LVHT_BELOW: u32 = 0x10;
 const LVHT_TORIGHT: u32 = 0x20;
@@ -333,7 +335,7 @@ pub(super) struct ItemRects {
     pub(super) bounds: crate::win32::gfx::Rect,
     pub(super) icon: crate::win32::gfx::Rect,
     pub(super) label: crate::win32::gfx::Rect,
-    select: crate::win32::gfx::Rect,
+    pub(super) select: crate::win32::gfx::Rect,
     pub(super) state: Option<crate::win32::gfx::Rect>,
     /// Where the label's text is (and its margins): what a hit test
     /// finds the label at.
@@ -366,6 +368,15 @@ impl ItemRects {
     }
 }
 
+/// What a report view's label reaches past its text's width (`ReportLayout::item`, #1249).
+const REPORT_LABEL_PADDING: i32 = 8;
+
+/// The width a report view takes an empty label's text as, in every font
+/// (#1249; lv1249 runs 50869902850 and 50870483110, "t0": select 2 19 49
+/// 35 in Segoe UI 9, and the same 47 from the label in Arial 20, Tahoma
+/// 8, Segoe UI 15 and after a small image; version 6 4 24 51 43).
+const EMPTY_LABEL_WIDTH: i32 = 39;
+
 /// What a report view's row is laid out with.
 pub(super) struct ReportLayout<'a> {
     pub(super) header: i32,
@@ -384,6 +395,12 @@ pub(super) struct ReportLayout<'a> {
     pub(super) check_boxes: bool,
     /// Version 6 (the list themed).
     v6: bool,
+    /// Version 6 with the Explorer theme: the label's text reaches the
+    /// first column's end (#1249).
+    pub(super) explorer: bool,
+    /// LVS_EX_FULLROWSELECT (or LVS_OWNERDRAWFIXED): the select bounds
+    /// are the row's (#1249).
+    pub(super) full_row: bool,
     pub(super) image: Option<(i32, i32)>,
     /// The client's width (its scroll bars are the window's own, outside
     /// it: #881).
@@ -407,7 +424,7 @@ impl ReportLayout<'_> {
     /// The layout of `columns` in order and left-aligned.
     #[cfg(test)]
     pub(super) fn in_order(header: i32, row_height: i32, columns: &[(Vec<u16>, i32)], list_width: i32) -> ReportLayout<'_> {
-        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], state: None, state_list: 0, check_boxes: false, v6: false, image: None, list_width, left: 0 }
+        ReportLayout { header, row_height, columns, order: (0..columns.len()).collect(), formats: vec![0; columns.len()], state: None, state_list: 0, check_boxes: false, v6: false, explorer: false, full_row: false, image: None, list_width, left: 0 }
     }
 
     /// Where column `sub` starts: the widths of those left of it.
@@ -456,6 +473,21 @@ impl ReportLayout<'_> {
     /// state image and the image are not ("X16" 0..3 and 20..63, "S16
     /// C1" 17..19 between the box and the image); version 5 only from
     /// the label's left.
+    ///
+    /// The label (#1249; lv1066.c round lv1249, run 50869902850,
+    /// `testdata/lv1249*-windows.txt`): it starts at the icon
+    /// rectangle's right, the image or not ("Vreport O S16" icon 2 19 18
+    /// 36, label 18; version 6 icon 4 24 20 43, label 20), and its text
+    /// is drawn 2 into it (the ink of "Item 0" from 4 without an image
+    /// and 20 with one, 6 and 22 in version 6). The select bounds, the
+    /// highlight of a selected label and where it is hit end the text's
+    /// GetTextExtentPoint32 and 8 after its left ("Item 0" in Segoe UI 9
+    /// 33 wide: select 2 19 43 35; "W" 11: 21, "iiii" 12: 22, "Mm" 22:
+    /// 32, in Arial 20 56: 66, in Tahoma 8 31: 41; the same in version
+    /// 6 from 4), at most at the first column's end ("A longer label of
+    /// item 0" 100); in version 6 with the Explorer theme at that end
+    /// ("Vreport O E" select 4 24 100 43); with LVS_EX_FULLROWSELECT the
+    /// select bounds are the row's bounds ("w1" select 0 21 100 37).
     pub(super) fn item(&self, row: i32, text_width: i32) -> ItemRects {
         use crate::win32::gfx::Rect;
         let (y, height) = (self.header + row * self.row_height, self.row_height);
@@ -468,17 +500,20 @@ impl ReportLayout<'_> {
         let icon = match self.image {
             Some((width, _)) => {
                 let icon = Rect::new(x, y, x + width, y + height);
-                x += width + 2;
+                x += width;
                 icon
             }
             None => Rect::new(x, y, x, y + height),
         };
         let end = self.first_end();
         let label = Rect::new(x, y, end.max(x), y + height);
-        let text = Rect::new(x, y, x + (text_width + 4).min((end - x).max(0)), y + height);
-        let select = Rect::new(icon.left, y, text.right, y + height);
+        let text_width = if text_width == 0 { EMPTY_LABEL_WIDTH } else { text_width };
+        let text_end = if self.explorer { end } else { x + text_width + REPORT_LABEL_PADDING };
+        let text = Rect::new(x, y, text_end.min(end).max(x), y + height);
         let right = if self.columns.is_empty() { self.list_width } else { self.columns.iter().map(|c| c.1).sum() };
-        ItemRects { bounds: Rect::new(-self.left, y, right - self.left, y + height), icon, label, select, state, text }
+        let bounds = Rect::new(-self.left, y, right - self.left, y + height);
+        let select = if self.full_row { bounds } else { Rect::new(icon.left, y, text.right, y + height) };
+        ItemRects { bounds, icon, label, select, state, text }
     }
 
     /// What of a row laid out as `rects` (x, y) is on (LVHT_*): its
@@ -2084,6 +2119,8 @@ pub(super) fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<
         state_list,
         check_boxes: state_list != 0 && state_list == box_images,
         v6,
+        explorer: v6 && explorer_themed(ctx, hwnd),
+        full_row: super::listview::full_row(ctx, hwnd),
         // (The small images' room, which a list taken away leaves,
         // #1124.)
         image: small_room(ctx, hwnd),
@@ -2144,10 +2181,16 @@ pub(super) fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
     let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
     let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
     let column = layout.column_at(x);
+    // A whole row's other places (#1249; lv1066.c round lv1249, run
+    // 50870483110, two columns of 100, "O O w1"): version 5 finds
+    // LVHT_ONITEM there ("0:0/e 2:0/4 43:0/e" to the client's end),
+    // version 6 the label to the first column's end and LVHT_ONITEM
+    // after it ("0:0/4 100:0/e").
+    let rest_of_row = if layout.v6 && x < layout.first_end() { LVHT_ONITEMLABEL } else { LVHT_ONITEM };
     let flags = match (layout.hit(&rects, x, y), subitems) {
         (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
         _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
-        _ if full_row && in_row => Some(LVHT_ONITEMLABEL),
+        _ if full_row && in_row => Some(rest_of_row),
         _ => None,
     };
     match flags {

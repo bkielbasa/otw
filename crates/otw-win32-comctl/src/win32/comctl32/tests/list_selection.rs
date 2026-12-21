@@ -487,9 +487,11 @@ fn a_press_right_of_a_report_label_is_on_no_item() {
         assert_eq!(selection(&ctx, &mut program, list).0, vec![1, 2, 3], "{ptr_size}");
         program.host = false;
 
-        // LVS_EX_FULLROWSELECT: the row is the item.
+        // LVS_EX_FULLROWSELECT: the row is the item, LVHT_ONITEM in
+        // version 5 off its parts (#1249: lv1249 "Vreport O O w1",
+        // "43:0/e" to the client's end).
         listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
-        assert_eq!(hit_test(&ctx, &mut program, list, in_size, y, false), (1, 1, LVHT_ONITEMLABEL));
+        assert_eq!(hit_test(&ctx, &mut program, list, in_size, y, false), (1, 1, 0xE));
         send(&ctx, &mut program, list, 0x0201, 1, at(in_size, y));
         assert_eq!(selection(&ctx, &mut program, list), (vec![1], Some(1)), "{ptr_size}: full row");
         listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, 0);

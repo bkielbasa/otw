@@ -48,6 +48,9 @@
  * rectangles, hits row by row and ink row by row (step k).
  * `lv1236` (#1236, both versions): lv1219's lines for report views with
  * a column, and item 0's LVM_GETSUBITEMRECT of column 0.
+ * `lv1249` (#1249, both versions): lv1236's lines for a report view's
+ * label, selected or not, in other texts and fonts, with the ink on each
+ * row of item 0's bounds.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -1008,6 +1011,61 @@ static void parts_of1219(HWND lv) {
     DeleteDC(dc);
 }
 
+/* (lv1249: item 0's texts the t steps give it; after each step its text,
+ * GetTextExtentPoint32 of it in the list's font, LVM_GETSTRINGWIDTH,
+ * where TextOut at x 0 of it in that font puts ink (the first and last
+ * column, black on white in a DIB as the list is printed), item 0's
+ * selection and focus and whether the list has the keyboard focus.) */
+static int parts1249;
+static const WCHAR *const texts1249[] = {L"", L"W", L"iiii", L"Item 0 wide WW", L"A longer label of item 0", L"Mm"};
+
+static void text1249(HWND lv, HFONT font) {
+    WCHAR text[64];
+    LVITEMW item;
+    memset(&item, 0, sizeof item);
+    item.pszText = text;
+    item.cchTextMax = 64;
+    text[0] = 0;
+    SendMessageW(lv, LVM_GETITEMTEXTW, 0, (LPARAM)&item);
+    int length = lstrlenW(text);
+    HDC dc = CreateCompatibleDC(0);
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = 400;
+    bi.bmiHeader.biHeight = -40;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    DWORD *bits = 0;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    HGDIOBJ old_font = SelectObject(dc, font ? font : GetStockObject(SYSTEM_FONT));
+    RECT all = {0, 0, 400, 40};
+    FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    SIZE extent = {0, 0};
+    GetTextExtentPoint32W(dc, text, length, &extent);
+    SetTextColor(dc, RGB(0, 0, 0));
+    SetBkMode(dc, TRANSPARENT);
+    TextOutW(dc, 100, 4, text, length);
+    GdiFlush();
+    int first = -1, last = -1;
+    for (int x = 0; x < 400; x++)
+        for (int y = 0; y < 40; y++)
+            if ((bits[y * 400 + x] & 0xFFFFFF) != 0xFFFFFF) {
+                if (first < 0)
+                    first = x - 100;
+                last = x - 100;
+                break;
+            }
+    SelectObject(dc, old_font);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    int string = (int)SendMessageW(lv, LVM_GETSTRINGWIDTHW, 0, (LPARAM)text);
+    UINT state = (UINT)SendMessageW(lv, LVM_GETITEMSTATE, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    printf("  text '%ls' extent %ld string %d own ink %d-%d item %s%s focus %d\n", text, extent.cx, string, first, last, state & LVIS_SELECTED ? "s" : "", state & LVIS_FOCUSED ? "f" : "", GetFocus() == lv);
+}
+
 /* lv1237: the parent's WM_NOTIFY from the list, a line each (not
  * NM_CUSTOMDRAW, LVN_HOTTRACK, NM_HOVER, LVN_GETINFOTIP, which come as
  * the pointer rests); with Z1 it refuses an LVN_ITEMCHANGING of the
@@ -1383,6 +1441,26 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         SendMessageW(lv, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
         break;
     }
+    /* (lv1249: item 0's text t0..t5 (`texts1249`); x1 item 0 selected,
+     * x2 selected and focused, x0 neither; f1 the list the keyboard
+     * focus, f0 the top window; w1 LVS_EX_FULLROWSELECT, w0 none.) */
+    case 't': {
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.pszText = (WCHAR *)texts1249[n];
+        SendMessageW(lv, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
+        break;
+    }
+    case 'x': {
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        item.state = n == 1 ? LVIS_SELECTED : n == 2 ? LVIS_SELECTED | LVIS_FOCUSED : 0;
+        SendMessageW(lv, LVM_SETITEMSTATE, 0, (LPARAM)&item);
+        break;
+    }
+    case 'f': SetFocus(n ? lv : top); break;
+    case 'w': SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, n ? LVS_EX_FULLROWSELECT : 0); break;
     case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
     case 'Y': SendMessageW(lv, WM_SYSCOLORCHANGE, 0, 0); break;
     case 'G':
@@ -1485,6 +1563,8 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         }
         printf("  sub0 bounds %ld %ld %ld %ld icon %ld %ld %ld %ld label %ld %ld %ld %ld\n", r[0].left, r[0].top, r[0].right, r[0].bottom, r[1].left, r[1].top, r[1].right, r[1].bottom, r[2].left, r[2].top, r[2].right, r[2].bottom);
     }
+    if (parts1249)
+        text1249(lv, used);
     /* (lv1237: items 0 to 2's state image index and selection, "s"
      * selected, "f" focused; and the row's hit tests after a change of
      * the list.) */
@@ -1711,6 +1791,23 @@ static const char *const runs1236[] = {
     "Vreport O X16 I0", "Vreport O X16 I2", "Vreport O S16 X16 X0", "Vreport O C1 g", "Vreport O S16 C1", "Vreport O S16 C1 I2", "Vreport O C1 I0",
     "Vreport O L32 C1", "Vreport O L32 S16 C1", "Vreport O S32 C1", "Vreport O C1 X16 I1", "Vreport O X16 C1 C0", "Vreport O E S16 X16 I1",
     "Vreport O E S16 C1", "Vreport O E C1 I2", "Vreport O L32 C1 g",
+};
+
+/* lv1249 (#1249, both versions): a report view's label with and without
+ * small images, selected (x1, x2 also focused) in a list with the
+ * keyboard focus (f1) or not, with LVS_EX_FULLROWSELECT (w1), the
+ * Explorer theme, other texts (t0..t5) and fonts (Fa, Ft, Fs): lv1236's
+ * lines, item 0's text and its measures (`text1249`) and the paint's ink
+ * on each row of item 0's bounds (k). */
+static const char *const runs1249[] = {
+    "Vreport O k", "Vreport O S16 k", "Vreport O x1 k", "Vreport O f1 x1 k", "Vreport O S16 f1 x1 k", "Vreport O f1 x2 k",
+    "Vreport O S16 f1 x2 k", "Vreport O w1 f1 x1 k", "Vreport O S16 w1 f1 x1 k", "Vreport O S16 w1 k", "Vreport O S32 f1 x1 k",
+    "Vreport O E k", "Vreport O E S16 k", "Vreport O E f1 x1 k", "Vreport O E S16 f1 x1 k", "Vreport O E S16 w1 f1 x1 k",
+    "Vreport O S16 X16 I1 f1 x1 k", "Vreport O S16 C1 f1 x1 k", "Vreport O t0 k", "Vreport O S16 t0 f1 x1 k", "Vreport O t1 k",
+    "Vreport O S16 t1 k", "Vreport O t2 k", "Vreport O t3 k", "Vreport O S16 t3 f1 x1 k", "Vreport O t4 k", "Vreport O S16 t4 f1 x1 k",
+    "Vreport O E S16 t4 f1 x1 k", "Vreport O t5 k", "Vreport O Fa k", "Vreport O S16 Fa f1 x1 k", "Vreport O Ft k", "Vreport O S16 Ft k",
+    "Vreport O Fs t3 k", "Vreport O O k", "Vreport O O w1 k", "Vreport O O S16 w1 f1 x1 k", "Vreport O Fa t0 k", "Vreport O Ft t0 k",
+    "Vreport O Fs t0 k", "Vreport O E t0 k", "Vreport O S16 Fa t0 k",
 };
 
 /* lv1237 (#1237, both versions): what a real click (B), a double click
@@ -2162,6 +2259,17 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1245")) {
         parts1124 = 1;
         lv1125(runs1245, (int)(sizeof runs1245 / sizeof runs1245[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1249")) {
+        parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
+        SetForegroundWindow(top);
+        SetCursorPos(5, 5);
+        spin(100);
+        printf("lv1249: foreground %d\n", GetForegroundWindow() == top);
+        lv1125(runs1249, (int)(sizeof runs1249 / sizeof runs1249[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;
