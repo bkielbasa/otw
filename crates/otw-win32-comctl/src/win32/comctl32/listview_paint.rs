@@ -205,6 +205,16 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         let image = list_image(ctx, layout.list, image).1;
         shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }
+    // Version 5's large icons are painted from the last item to the
+    // first, so that where items overlap (their places held when images
+    // are given, #1253) the earlier one is on top, its label and focus
+    // rectangle whole (#1273; lv1273, run 50884900474, "Vicon L32 t4":
+    // item 0's frame 2..71 over item 1's label, and item 1's label over
+    // item 4's image, 72..74 white to y 54 and black from 55; lv1263
+    // "Vicon L32": item 0's label 19 38 56 55 over item 3's image at 21,45).
+    if view == LVS_ICON && !themed {
+        shown.reverse();
+    }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
     let (background, list_colours, hide_focus) = with_list(ctx, hwnd, |list| (list.bk_colour, (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.hide_focus));
