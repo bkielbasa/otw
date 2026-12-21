@@ -2680,8 +2680,113 @@ static void run_arc1193(void)
         }
 }
 
+/* ------------------------------------------------- round miter1233 */
+
+/* "miter1233" (#1233): mitred joins between lines off the axes: open
+   polylines (Polyline) and closed figures (Polygon) whose corners turn
+   by sharp, square and obtuse angles in every direction, drawn with
+   ExtCreatePen's geometric mitre-joined pens (flat, square and round
+   caps), 2 to 12 wide, in MM_TEXT and in GM_ADVANCED under turns of 30
+   and 45 degrees about the canvas's middle. Each case
+   `miter1233 SETUP PEN WIDTH FIGURE`, the path in sixteenths with its
+   types, WidenPath's outline in sixteenths (or `widen failed`), and
+   whether FillPath of it paints what the call drew (`path same`, else
+   `path differs` and both pictures). */
+typedef struct { const char *name; int closed, n; POINT p[5]; } MFIG;
+
+static void run_miter1233(void)
+{
+    static const struct { const char *name; DWORD style; } pens[] = {
+        {"miter", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_FLAT | PS_JOIN_MITER},
+        {"square", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_SQUARE | PS_JOIN_MITER},
+        {"roundm", PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_MITER},
+    };
+    static const MFIG figs[] = {
+        {"vee", 0, 3, {{12, 44}, {30, 14}, {50, 40}}},
+        {"zig", 0, 4, {{8, 20}, {26, 30}, {36, 10}, {54, 26}}},
+        {"obtuse", 0, 3, {{8, 40}, {30, 30}, {56, 28}}},
+        {"sharp", 0, 3, {{14, 50}, {32, 12}, {40, 50}}},
+        {"steep", 0, 3, {{20, 8}, {28, 54}, {44, 20}}},
+        {"tri", 1, 3, {{10, 12}, {52, 22}, {22, 52}}},
+        {"quad", 1, 4, {{30, 8}, {54, 26}, {36, 54}, {10, 36}}},
+        {"kite", 1, 4, {{32, 6}, {46, 32}, {32, 58}, {18, 32}}},
+    };
+    static const struct { const char *name; double deg; } setups[] = {{"text", 0}, {"rot30", 30}, {"rot45", 45}};
+    static const int widths[] = {2, 3, 4, 5, 6, 7, 8, 12};
+    static DWORD drawn[CW * CH];
+    LOGBRUSH lb = {BS_SOLID, 0, 0};
+    int s, p, w, k;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (s = 0; s < (int)(sizeof(setups) / sizeof(setups[0])); s++)
+        for (p = 0; p < (int)(sizeof(pens) / sizeof(pens[0])); p++)
+            for (w = 0; w < (int)(sizeof(widths) / sizeof(widths[0])); w++) {
+                HPEN pen = ExtCreatePen(pens[p].style, widths[w], &lb, 0, NULL);
+                HPEN old;
+                if (!pen) {
+                    printf("miter1233 %s %s %d failed %lu\n", setups[s].name, pens[p].name, widths[w], GetLastError());
+                    continue;
+                }
+                if (setups[s].deg != 0) {
+                    double r = setups[s].deg * 3.14159265358979323846 / 180.0;
+                    XFORM x;
+                    x.eM11 = (FLOAT)cos(r);
+                    x.eM12 = (FLOAT)sin(r);
+                    x.eM21 = -x.eM12;
+                    x.eM22 = x.eM11;
+                    x.eDx = (FLOAT)(32.0 - 32.0 * x.eM11 + 32.0 * x.eM12);
+                    x.eDy = (FLOAT)(32.0 - 32.0 * x.eM12 - 32.0 * x.eM11);
+                    SetGraphicsMode(dc, GM_ADVANCED);
+                    SetWorldTransform(dc, &x);
+                }
+                old = SelectObject(dc, pen);
+                SelectObject(dc, GetStockObject(NULL_BRUSH));
+                for (k = 0; k < (int)(sizeof(figs) / sizeof(figs[0])); k++) {
+                    const MFIG *f = &figs[k];
+                    printf("miter1233 %s %s %d %s\n", setups[s].name, pens[p].name, widths[w], f->name);
+                    clear();
+                    if (f->closed)
+                        Polygon(dc, f->p, f->n);
+                    else
+                        Polyline(dc, f->p, f->n);
+                    GdiFlush();
+                    memcpy(drawn, bits, sizeof(drawn));
+                    clear();
+                    BeginPath(dc);
+                    if (f->closed)
+                        Polygon(dc, f->p, f->n);
+                    else
+                        Polyline(dc, f->p, f->n);
+                    EndPath(dc);
+                    path_points(dc, "path16", 16, 1);
+                    if (!WidenPath(dc))
+                        printf("  widen failed %lu\n", GetLastError());
+                    path_points(dc, "outline16", 16, 0);
+                    SelectObject(dc, GetStockObject(BLACK_BRUSH));
+                    FillPath(dc);
+                    SelectObject(dc, GetStockObject(NULL_BRUSH));
+                    if (same_as(drawn)) {
+                        printf("  path same\n");
+                        grid3(drawn);
+                    } else {
+                        printf("  path differs\n");
+                        grid3(drawn);
+                        grid3(bits);
+                    }
+                }
+                SelectObject(dc, old);
+                DeleteObject(pen);
+                if (setups[s].deg != 0) {
+                    ModifyWorldTransform(dc, NULL, MWT_IDENTITY);
+                    SetGraphicsMode(dc, GM_COMPATIBLE);
+                }
+            }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "miter1233"))
+        run_miter1233();
     if (argc >= 2 && !strcmp(argv[1], "fold1235"))
         run_fold1235();
     if (argc >= 2 && !strcmp(argv[1], "arc1193"))

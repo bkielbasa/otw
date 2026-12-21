@@ -508,13 +508,40 @@ impl DcAttrs {
         (sx, sy)
     }
 
+    /// The world transform's turn as its cosine and sine when it only
+    /// turns and scales the same both ways, (1, 0) otherwise.
+    pub fn pen_turn(&self) -> (f64, f64) {
+        let w = self.world.map(f64::from);
+        let h = w[0].hypot(w[1]);
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * h;
+        if w[1] == 0.0 || h == 0.0 || !near(w[0], w[3]) || !near(w[1], -w[2]) {
+            return (1.0, 0.0);
+        }
+        (w[0] / h, w[1] / h)
+    }
+
+    /// The world transform as points go through it: its floats, the move
+    /// in MM_TEXT to the nearest sixteenth of a pixel, as Windows keeps it
+    /// (measured, caps1233 `miter1233`: under a turn about 32,32, whose
+    /// move is 20.287 by -11.713 pixels, every path point is where a move
+    /// of 325 by -187 sixteenths puts it, not the exact one).
+    pub fn world_fixed(&self) -> [f64; 6] {
+        let mut w = self.world.map(f64::from);
+        if self.map_mode == 1 {
+            for v in &mut w[4..] {
+                *v = (*v * 16.0 + 0.5).floor() / 16.0;
+            }
+        }
+        w
+    }
+
     /// Logical to device-relative coordinates without rounding: the
     /// world transform, then the mapping.
     pub fn lp_to_dp_exact(&self, x: i32, y: i32) -> (f64, f64) {
         // The transform's floats, multiplied out in double precision
         // (measured, caps1081-world: a pen's outline under 48/31 by 24/23
         // is where the double products put it, not the float ones).
-        let w = self.world.map(f64::from);
+        let w = self.world_fixed();
         let (fx, fy) = (x as f64, y as f64);
         let (x, y) = (fx * w[0] + fy * w[2] + w[4], fx * w[1] + fy * w[3] + w[5]);
         if self.map_mode == 1 {
@@ -829,6 +856,7 @@ impl GdiState {
             nib: if cosmetic_ext(&pen) || pen.width <= 0 { (1, 1) } else { dc.pen_size(pen.width) },
             radius: if cosmetic_ext(&pen) || pen.width <= 0 { (8, 8) } else { dc.pen_radius(pen.width) },
             unit: dc.pen_scale(),
+            turn: dc.pen_turn(),
         }
     }
 

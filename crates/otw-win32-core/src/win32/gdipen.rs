@@ -102,6 +102,10 @@ pub struct PenDraw {
     /// and the mapping's scale): a square cap's length is worked out in
     /// logical units (#1195).
     pub unit: (f64, f64),
+    /// The world transform's turn as its cosine and sine, (1, 0) for
+    /// none: a square cap's length counts the line's logical units along
+    /// the turned axes (#1233).
+    pub turn: (f64, f64),
 }
 
 impl PenDraw {
@@ -134,6 +138,7 @@ impl PenDraw {
             nib: (1, 1),
             radius: (8, 8),
             unit: (1.0, 1.0),
+            turn: (1.0, 0.0),
         }
     }
 
@@ -532,7 +537,7 @@ pub fn widen_pen(pen: &PenDraw) -> fixed::Pen {
         _ => fixed::Join::Round,
     };
     let (size, radius, unit) = if pen.nib.0 > 1 || pen.nib.1 > 1 { (pen.nib, pen.radius, pen.unit) } else { ((pen.width, pen.width), (8 * pen.width, 8 * pen.width), if pen.dash_units.is_empty() { (1.0, 1.0) } else { pen.unit }) };
-    fixed::Pen { size, radius, unit, cap, join, miter: pen.miter }
+    fixed::Pen { size, radius, unit, turn: pen.turn, cap, join, miter: pen.miter }
 }
 
 /// A one-pixel solid pen's polyline through points in sixteenths that

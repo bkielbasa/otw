@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const LINES: &str = include_str!("../../testdata/caps1032-line-windows.txt");
 const JOINS: &str = include_str!("../../testdata/caps1032b-join-windows.txt");
@@ -48,7 +48,7 @@ fn pen(kind: &str, size: (i32, i32)) -> Pen {
         "roundj" => (Cap::Flat, Join::Round),
         other => panic!("pen {other}"),
     };
-    Pen { size, radius: (8 * size.0, 8 * size.1), unit: (1.0, 1.0), cap, join, miter: 10.0 }
+    Pen { size, radius: (8 * size.0, 8 * size.1), unit: (1.0, 1.0), turn: (1.0, 0.0), cap, join, miter: 10.0 }
 }
 
 struct Line {
@@ -255,7 +255,7 @@ fn nib_case(f: &[&str]) -> (Pen, [P16; 2]) {
         }
     };
     let size = ((radius.0 + 4) / 8, (radius.1 + 4) / 8);
-    let pen = Pen { size, radius, unit: (1.0, 1.0), cap, join: Join::Round, miter: 10.0 };
+    let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), cap, join: Join::Round, miter: 10.0 };
     (pen, [(1600, 1600), if down { (1600, 1600 + end) } else { (1600 + end, 1600) }])
 }
 
@@ -463,7 +463,7 @@ fn pens_of_radii_that_are_not_whole_sixteenths() {
             world: [rx as f32 / 256.0, 0.0, 0.0, ry as f32 / 256.0, 100.0 + fx as f32 / 64.0, 100.0 + fy as f32 / 64.0],
             ..DcAttrs::default()
         };
-        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), unit: (1.0, 1.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size: attrs.pen_size(1), radius: attrs.pen_radius(1), unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let points: Vec<P16> = [(0, 0), (256, 0), (256, 256)]
             .iter()
             .map(|&(x, y)| {
@@ -512,7 +512,7 @@ fn world_round_outlines_are_windows() {
         if size.0 <= 1 && size.1 <= 1 {
             continue;
         }
-        let pen = Pen { size, radius, unit: (1.0, 1.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
+        let pen = Pen { size, radius, unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Round, join: Join::Round, miter: 10.0 };
         let dev = |&(x, y): &(i32, i32)| (((x as f64 * sx as f64 + dx as f64) * 16.0 + 0.5).floor() as i32, ((y as f64 * sy as f64 + dy as f64) * 16.0 + 0.5).floor() as i32);
         let poly: Vec<P16> = [(2, 4), (16, 4), (16, 12)].iter().map(dev).collect();
         let line: Vec<P16> = [(1, 16), (13, 19)].iter().map(dev).collect();
@@ -587,6 +587,56 @@ fn folded_and_empty_closed_figures_are_windows_outline_and_pixels() {
     assert!(wrong.is_empty(), "{} wrong: {:?}", wrong.len(), &wrong[..wrong.len().min(40)]);
 }
 
+const MITERS: &str = include_str!("../../testdata/caps1233-miter-windows.txt");
+
+/// Mitred joins of lines off the axes against Windows (#1233,
+/// testdata/caps1233 `miter1233`): open polylines and closed figures
+/// turning by sharp, square and obtuse angles, for ExtCreatePen's
+/// mitre-joined pens with flat, square and round caps, 2 to 12 wide, in
+/// MM_TEXT and under world transforms turning 30 and 45 degrees (whose
+/// paths are the turned points to the sixteenth, widened as any): the
+/// outline WidenPath gives to the sixteenth and the pixels the call drew.
+/// The pixels on the probe's canvas, 64 by 64.
+fn on_canvas(p: BTreeSet<(i32, i32)>) -> BTreeSet<(i32, i32)> {
+    p.into_iter().filter(|&(x, y)| (0..64).contains(&x) && (0..64).contains(&y)).collect()
+}
+
+#[test]
+fn mitred_joins_off_the_axes_are_windows_outline_and_pixels() {
+    // setup pen: cases, outlines Windows', pictures Windows'.
+    let mut tally: BTreeMap<String, [u32; 3]> = BTreeMap::new();
+    let mut lines = MITERS.lines();
+    while let Some(head) = lines.next() {
+        let path = lines.next().unwrap().trim_start().strip_prefix("path16 ").unwrap();
+        let outline16 = lines.next().unwrap().trim_start().strip_prefix("outline16 ").unwrap();
+        let drawn = lines.next().unwrap().trim_start().strip_prefix("pen ").unwrap();
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let w: i32 = f[3].parse().unwrap();
+        let closed = matches!(f[4], "tri" | "quad" | "kite");
+        let pts: Vec<P16> = path.split_whitespace().skip(1).map(|t| pt(t.rsplit_once(',').unwrap().0)).collect();
+        // The probe's turn, its XFORM's floats.
+        let deg: f64 = match f[1] {
+            "rot30" => 30.0,
+            "rot45" => 45.0,
+            _ => 0.0,
+        };
+        let (c, s) = (deg.to_radians().cos() as f32 as f64, deg.to_radians().sin() as f32 as f64);
+        let turn = (c / c.hypot(s), s / c.hypot(s));
+        let mine = outline(Pen { turn, ..pen(f[2], (w, w)) }, &pts, closed).unwrap_or_default();
+        let t = tally.entry(format!("{} {}", f[1], f[2])).or_default();
+        t[0] += 1;
+        t[1] += u32::from(mine == figures(outline16));
+        t[2] += u32::from(on_canvas(pixels(&fill(&mine))) == run_pixels(drawn));
+    }
+    let table: String = tally.iter().map(|(k, v)| format!("{k}: {} {} {}\n", v[0], v[1], v[2])).collect();
+    let windows = concat!(
+        "rot30 miter: 64 48 48\nrot30 roundm: 64 17 24\nrot30 square: 64 48 48\n",
+        "rot45 miter: 64 51 51\nrot45 roundm: 64 18 32\nrot45 square: 64 51 51\n",
+        "text miter: 64 64 64\ntext roundm: 64 24 25\ntext square: 64 64 64\n",
+    );
+    assert_eq!(table, windows, "setup pen: cases, outline, pixels");
+}
+
 #[test]
 fn fill_takes_a_pixel_by_its_top_left_corner() {
     // A square from (0.5, 0.5) to (2.5, 2.5): corners (1,1) to (2,2).
@@ -636,7 +686,7 @@ fn ends_of(o: &[P16]) -> [P16; 2] {
 fn flat_caps_in_every_direction_are_windows() {
     // `side1103 W DX,DY`: a flat-capped pen W wide from (100, 100), in
     // the three quadrants the fan left out.
-    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), unit: (1.0, 1.0), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
+    let flat = |size: i32, radius: i32| Pen { size: (size, size), radius: (radius, radius), unit: (1.0, 1.0), turn: (1.0, 0.0), cap: Cap::Flat, join: Join::Round, miter: 10.0 };
     let mut n = 0;
     for (f, windows) in cases1103(SIDES, "side1103") {
         let w: i32 = f[1].parse().unwrap();
@@ -695,7 +745,7 @@ fn round_joins_of_flat_caps_are_windows() {
 /// 1.25 by 1.5 pixels.
 #[test]
 fn a_square_cap_is_out_by_the_lines_whole_logical_length() {
-    let pen = |radius: (i32, i32), unit: (f64, f64)| Pen { size: (3, 3), radius, unit, cap: Cap::Square, join: Join::Miter, miter: 10.0 };
+    let pen = |radius: (i32, i32), unit: (f64, f64)| Pen { size: (3, 3), radius, unit, turn: (1.0, 0.0), cap: Cap::Square, join: Join::Miter, miter: 10.0 };
     let text = pen((24, 24), (1.0, 1.0));
     assert_eq!(square_shift(&text, (160, 0)), (24, 0));
     assert_eq!(square_shift(&text, (-54, -44)), (-16, -13));

@@ -600,10 +600,12 @@ fn rects1196() -> Vec<Rect1196> {
 /// brush's pixels, and StrokeAndFillPath of the path.
 ///
 /// Not Windows' yet: dashed geometric pens (#1192); under a turn, a
-/// PS_INSIDEFRAME pen's corners a sixteenth off, and StrokeAndFillPath.
-/// A box a pixel wide, a PS_INSIDEFRAME path that is a line or a point
-/// and CreatePen's mitred corners under a turn are Windows' (#1235: a
-/// closed figure's sides are the flat cap's for a mitred pen).
+/// PS_INSIDEFRAME pen's corners a sixteenth off (#1234). A box a pixel
+/// wide, a PS_INSIDEFRAME path that is a line or a point and CreatePen's
+/// mitred corners under a turn are Windows' (#1235: a closed figure's
+/// sides are the flat cap's for a mitred pen), and so is
+/// StrokeAndFillPath under a turn, the path widened in sixteenths as
+/// without one (#1233).
 #[test]
 fn rectangles_with_wide_pens_are_windows_pixels() {
     // setup pen: cases, drawn right, path right; brushed cases, drawn
@@ -635,7 +637,7 @@ fn rectangles_with_wide_pens_are_windows_pixels() {
         "advanced inside: 4 4 4 2 2 2\nadvanced pen: 4 4 4 2 2 2\nadvanced roundj: 4 4 4 2 2 2\n",
         "clockwise inside: 4 4 4 2 2 2\nclockwise pen: 4 4 4 2 2 2\nclockwise roundj: 4 4 4 2 2 2\n",
         "map1.25,1.5 inside: 4 4 4 2 2 2\nmap1.25,1.5 pen: 4 4 4 2 2 2\nmap1.25,1.5 roundj: 4 4 4 2 2 2\n",
-        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 4 4 2 2 0\nrot30 roundj: 4 4 4 2 2 0\n",
+        "rot30 inside: 4 1 1 2 0 0\nrot30 pen: 4 4 4 2 2 2\nrot30 roundj: 4 4 4 2 2 2\n",
         "text bevel: 48 48 48 24 24 24\ntext cdash: 48 48 48 24 24 24\n",
         "text dash-flat: 3 0 3 3 0 3\ntext dashdot-square: 3 0 3 3 0 3\ntext dot-round: 3 0 3 3 0 3\n",
         "text inside: 48 48 48 24 24 24\ntext insideb: 48 48 48 24 24 24\ntext insidej: 48 48 48 24 24 24\ntext insidem: 48 48 48 24 24 24\n",
@@ -981,3 +983,105 @@ fn square_caps_and_a_curve_along_the_pens_edge_are_windows() {
 
 mod dash;
 mod poly;
+
+const MITERS: &str = include_str!("../testdata/caps1233-miter-windows.txt");
+
+/// Polyline and Polygon with mitre-joined geometric pens through GDI
+/// against Windows (#1233, testdata/caps1233 `miter1233`), in MM_TEXT and
+/// in GM_ADVANCED under the probe's turns of 30 and 45 degrees about the
+/// canvas's middle: the pixels the call drew and WidenPath's outline of
+/// its path to the sixteenth. Under a turn a square cap's length counts
+/// the line's logical units along the turned axes, and a Polygon and a
+/// path are widened in sixteenths as without one.
+///
+/// Not Windows' yet: under a turn, pens 7 pixels wide and more (#1256), whose nib
+/// (the flattened ellipse) turns with the transform; open polylines of a
+/// round-capped mitred pen (#1257), whose round caps and joins take other side
+/// points.
+#[test]
+fn mitred_polylines_turned_or_not_are_windows_pixels_and_outlines() {
+    const FIGURES: [(&str, &[(u32, u32)]); 8] = [
+        ("vee", &[(12, 44), (30, 14), (50, 40)]),
+        ("zig", &[(8, 20), (26, 30), (36, 10), (54, 26)]),
+        ("obtuse", &[(8, 40), (30, 30), (56, 28)]),
+        ("sharp", &[(14, 50), (32, 12), (40, 50)]),
+        ("steep", &[(20, 8), (28, 54), (44, 20)]),
+        ("tri", &[(10, 12), (52, 22), (22, 52)]),
+        ("quad", &[(30, 8), (54, 26), (36, 54), (10, 36)]),
+        ("kite", &[(32, 6), (46, 32), (32, 58), (18, 32)]),
+    ];
+    // setup pen: cases, drawn right, the path right, WidenPath's outline
+    // right.
+    let mut tally: BTreeMap<String, [u32; 4]> = BTreeMap::new();
+    let mut lines = MITERS.lines();
+    while let Some(head) = lines.next() {
+        let path16 = lines.next().unwrap().trim_start().strip_prefix("path16 ").unwrap();
+        let outline16 = lines.next().unwrap().trim_start().strip_prefix("outline16 ").unwrap();
+        let drawn = runs(lines.next().unwrap().trim_start().strip_prefix("pen ").unwrap());
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let style: u32 = match f[2] {
+            "miter" => 0x200 | 0x2000,
+            "square" => 0x100 | 0x2000,
+            _ => 0x2000,
+        };
+        let (name, points) = FIGURES.iter().find(|(n, _)| *n == f[4]).unwrap();
+        let polygon = matches!(*name, "tri" | "quad" | "kite");
+        let mut dc = Dc::canvas();
+        let hdc = dc.hdc;
+        for i in 0..3 {
+            dc.m.write_u32(0x2000 + i * 4, 0);
+        }
+        let pen = dc.call("ExtCreatePen", &[0x10000 | style, f[3].parse().unwrap(), 0x2000, 0, 0]);
+        dc.call("SelectObject", &[hdc, pen]);
+        let deg: f64 = match f[1] {
+            "rot30" => 30.0,
+            "rot45" => 45.0,
+            _ => 0.0,
+        };
+        if deg != 0.0 {
+            // The probe's XFORM: a turn about 32,32 in floats.
+            let (c, s) = (deg.to_radians().cos() as f32, deg.to_radians().sin() as f32);
+            let (cd, sd) = (c as f64, s as f64);
+            let x = [c, s, -s, c, (32.0 - 32.0 * cd + 32.0 * sd) as f32, (32.0 - 32.0 * sd - 32.0 * cd) as f32];
+            for (i, v) in x.iter().enumerate() {
+                dc.m.write_u32(0x2800 + 4 * i as u32, v.to_bits());
+            }
+            dc.call("SetGraphicsMode", &[hdc, 2]);
+            assert_eq!(dc.call("SetWorldTransform", &[hdc, 0x2800]), 1);
+        }
+        for (i, &(x, y)) in points.iter().enumerate() {
+            dc.m.write_u32(0x1000 + i as u32 * 8, x);
+            dc.m.write_u32(0x1004 + i as u32 * 8, y);
+        }
+        let draw = |dc: &mut Dc| dc.call(if polygon { "Polygon" } else { "Polyline" }, &[hdc, 0x1000, points.len() as u32]);
+        let t = tally.entry(format!("{} {}", f[1], f[2])).or_default();
+        t[0] += 1;
+        draw(&mut dc);
+        t[1] += u32::from(dc.pixels().0 == drawn);
+        dc.call("BeginPath", &[hdc]);
+        draw(&mut dc);
+        dc.call("EndPath", &[hdc]);
+        let mine: Vec<String> = dc.points16().iter().map(|p| format!("{},{},{}", p.0, p.1, p.2)).collect();
+        t[2] += u32::from(mine.join(" ") == path16.split_once(' ').unwrap().1);
+        assert_eq!(dc.call("WidenPath", &[hdc]), 1, "{head}");
+        let windows: Vec<Vec<P16>> = outline16
+            .split('|')
+            .map(|s| {
+                s.split_whitespace()
+                    .filter(|t| t.contains(','))
+                    .map(|t| {
+                        let (x, y) = t.split_once(',').unwrap();
+                        (x.parse().unwrap(), y.parse().unwrap())
+                    })
+                    .collect()
+            })
+            .collect();
+        t[3] += u32::from(dc.figures16() == windows);
+    }
+    let windows = concat!(
+        "rot30 miter: 64 48 64 48\nrot30 roundm: 64 24 64 17\nrot30 square: 64 48 64 48\n",
+        "rot45 miter: 64 51 64 51\nrot45 roundm: 64 32 64 18\nrot45 square: 64 51 64 51\n",
+        "text miter: 64 64 64 64\ntext roundm: 64 25 64 24\ntext square: 64 64 64 64\n",
+    );
+    assert_eq!(table(&tally), windows, "setup pen: cases, drawn, path, outline");
+}

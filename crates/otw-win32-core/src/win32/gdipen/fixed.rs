@@ -86,6 +86,7 @@ pub struct Pen {
     pub size: (i32, i32),
     pub radius: (i32, i32),
     pub unit: (f64, f64),
+    pub turn: (f64, f64),
     pub cap: Cap,
     pub join: Join,
     pub miter: f32,
@@ -643,8 +644,19 @@ impl Widener<'_> {
 /// minus infinity where a logical unit is a pixel and to the nearest
 /// otherwise (see [`square_shift`]; a dashed pen's dashes are counted
 /// along the same length, [`dashes`]).
+///
+/// Under a world transform that turns, the logical units are along the
+/// turned axes: the line's vector turned back, each way to the nearest
+/// unit (measured, caps1233 `miter1233`: square caps of polylines turned
+/// 30 and 45 degrees are a sixteenth short or long counted along the
+/// device's axes, exact counted along the logical ones).
 fn whole_length(pen: &Pen, d: P16) -> ((f64, f64), f64) {
     let (sx, sy) = (pen.unit.0.max(1e-9), pen.unit.1.max(1e-9));
+    let (c, s) = pen.turn;
+    if s != 0.0 {
+        let (x, y) = (d.0 as f64 / (16.0 * sx), d.1 as f64 / (16.0 * sy));
+        return ((sx, sy), (x * c + y * s).round().hypot((y * c - x * s).round()));
+    }
     let pixels = sx == 1.0 && sy == 1.0;
     let whole = |d: i32, s: f64| if pixels { d.div_euclid(16) as f64 } else { (d as f64 / s / 16.0).round() };
     ((sx, sy), whole(d.0, sx).hypot(whole(d.1, sy)))

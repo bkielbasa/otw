@@ -761,7 +761,7 @@ fn page_to_device(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
 /// A logical point in device units (relative to the DC), unrounded: a
 /// mirrored DC's mirrored (#805).
 pub(crate) fn to_device64(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
-    let w = attrs.world.map(f64::from);
+    let w = attrs.world_fixed();
     let (x, y) = page_to_device(attrs, x * w[0] + y * w[2] + w[4], x * w[1] + y * w[3] + w[5]);
     (attrs.mirror_xf(x), y)
 }
@@ -863,11 +863,28 @@ fn surface_traces(path: &Path, origin: (i32, i32), close: bool) -> Vec<fixed::Tr
     traces
 }
 
-/// Whether the 28.4 widener draws the DC's pen: a solid wide one or a
-/// dashed geometric one that no transform turns or shears.
+/// Whether the 28.4 widener draws the DC's pen: a solid wide one under
+/// any transform that keeps its nib ([`nib_fits`]), or a dashed geometric
+/// one that no transform turns or shears.
 fn widens16(dctx: &gdi::DrawCtx) -> bool {
-    let (pen, l) = (&dctx.pen, linear(&dctx.attrs));
-    pen.widens_fixed() && l[1] == 0.0 && l[2] == 0.0 && !dctx.attrs.mirrored()
+    dctx.pen.widens_fixed() && nib_fits(&dctx.attrs, dctx.pen.dashes.is_empty()) && !dctx.attrs.mirrored()
+}
+
+/// Whether the widener's nib, an ellipse on the device's axes, is the
+/// pen's under the DC's transforms: none turns or shears, or (`solid`, a
+/// pen without dashes) the world transform only turns and scales the same
+/// both ways, which leaves the round nib round (the mapping then stretches
+/// it along the axes). Windows widens a path under a turn just as without
+/// one (#1233, measured: caps1196 `rect1196`, StrokeAndFillPath of a
+/// Rectangle's path turned 30 degrees is FillPath of WidenPath).
+fn nib_fits(attrs: &DcAttrs, solid: bool) -> bool {
+    let l = linear(attrs);
+    if l[1] == 0.0 && l[2] == 0.0 {
+        return true;
+    }
+    let w = attrs.world.map(f64::from);
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * w[0].hypot(w[1]);
+    solid && near(w[0], w[3]) && near(w[1], -w[2]) && w[0].hypot(w[1]) > 0.0
 }
 
 /// Half the width of the DC's pen if it is a PS_INSIDEFRAME pen, for
@@ -1186,11 +1203,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let widen = WidenPen { style: pen.style, width: f64::from(pen.width.max(1)), miter: f64::from(dc.attrs.miter_limit), dashes };
                 let l = linear(&dc.attrs);
                 // A pen widens in sixteenths, as Windows does (#1102; a
-                // dashed geometric one dash by dash, #1192); one a
-                // transform turns or shears keeps the older outline of
-                // whole points.
+                // dashed geometric one dash by dash, #1192, a solid one
+                // turned too, #1233); one a transform shears, or a dashed
+                // one it turns, keeps the older outline of whole points.
                 let draw = shared.gdi.pen_draw(&dc.attrs, (0, 0));
-                let fixed = (!draw.null && l[1] == 0.0 && l[2] == 0.0 && (widen.dashes.is_empty() || draw.widens_fixed())).then(|| (gdipen::widen_pen(&draw), draw.dash_units.clone()));
+                let fixed = (!draw.null && nib_fits(&dc.attrs, widen.dashes.is_empty()) && (widen.dashes.is_empty() || draw.widens_fixed()))
+                    .then(|| (gdipen::widen_pen(&draw), draw.dash_units.clone()));
                 (!cosmetic_ext).then_some((widen, l, fixed))
             });
             let widened = match (shared.gdipath.paths.get(&hdc), pen) {
