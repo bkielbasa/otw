@@ -1164,13 +1164,16 @@ pub fn dispatch(
                 if moving {
                     // The file, and the one it replaces, must allow
                     // deleting.
+                    // (The moved file as it is before the move: its
+                    // handles and locks are found by it after.)
                     let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+                    let moved = crate::win32::shares::File::of(&from_key);
                     crate::win32::shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))?;
                     if crt::move_host(&from, &to).is_err() {
                         return Err(crt::move_error(&from, &to));
                     }
-                    crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
-                    crate::win32::locks::with(|l| l.rename(&from_key, &to_key));
+                    crate::win32::shares::with(|s| s.rename(&moved, &to_key));
+                    crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
                     crt::note_moved(&from, &to);
                     Ok(true)
                 } else if fail_if_exists && to.exists() {

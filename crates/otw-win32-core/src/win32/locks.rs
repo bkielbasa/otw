@@ -18,12 +18,14 @@
 //! covers, and WriteFile in a range any shared lock covers, the writer's
 //! own included (#1126).
 //!
-//! A file is named by the host path the share-mode table (`shares`) has
-//! for the handle, not by the path the program wrote: every name of the
-//! file that comes to the same host file (another case, the 8.3 name,
-//! `\\?\`, a relative path, another drive letter for the same folder)
-//! meets the same locks, and files of one name on two drives do not. A
-//! rename of the open file takes its locks along, as on Windows (#1110).
+//! A file is named by the key the share-mode table (`shares`) has for the
+//! handle, not by the path the program wrote: every name of the file that
+//! comes to the same host file (another case, the 8.3 name, `\\?\`, a
+//! relative path, another drive letter for the same folder) meets the
+//! same locks, and files of one name on two drives do not. A rename of
+//! the open file takes its locks along, as on Windows (#1110). Where the
+//! host tells files apart the key is the file itself, so a hard link and
+//! a path through a symbolic link meet them too (#1127).
 //!
 //! OTW granted every lock: two SQLite connections to one database each
 //! believed itself alone (SQLite takes these locks even between
@@ -67,8 +69,7 @@ impl Lock {
     }
 }
 
-/// The locks on every file, by the file's host path as `shares::key`
-/// spells it.
+/// The locks on every file, by the file's `shares::key`.
 #[derive(Debug, Default)]
 pub struct FileLocks {
     files: BTreeMap<String, Vec<Lock>>,
@@ -159,7 +160,8 @@ impl FileLocks {
         }
     }
 
-    /// `from` was renamed `to`: its locks are now on `to` (Windows keeps
+    /// The file that was `from` (its `shares::key` as it was before the
+    /// move) was renamed `to`: its locks are now on `to` (Windows keeps
     /// them with the open file, whatever it is called).
     pub fn rename(&mut self, from: &str, to: &str) {
         let (from, to) = (crate::win32::shares::key(from), crate::win32::shares::key(to));
@@ -282,7 +284,12 @@ mod tests {
     /// The rest of the line that starts with `prefix` in the section of
     /// Windows' output whose heading starts with `section`.
     fn windows_rest(section: &str, prefix: &str) -> &'static str {
-        let mut lines = WINDOWS.lines().skip_while(|l| !l.starts_with(&format!("== {section}"))).skip(1);
+        rest_in(WINDOWS, section, prefix)
+    }
+
+    /// The same of any kept output of Windows.
+    fn rest_in(output: &'static str, section: &str, prefix: &str) -> &'static str {
+        let mut lines = output.lines().skip_while(|l| !l.starts_with(&format!("== {section}"))).skip(1);
         let line = lines
             .by_ref()
             .take_while(|l| !l.starts_with("=="))
@@ -425,6 +432,7 @@ mod tests {
         for file in [dir.join("LockTargetFile1110.data"), dir.join("other").join("LockTargetFile1110.data")] {
             ::std::fs::write(file, [0u8; 4096]).unwrap();
         }
+        ::std::fs::hard_link(dir.join("LockTargetFile1110.data"), dir.join("hardlink.data")).unwrap();
         crate::win32::crt::TEST_DRIVES.with(|d| d.borrow_mut().push((b'Q', dir, None)));
         drive
     }
@@ -438,7 +446,7 @@ mod tests {
             ("short-name", "C:\\LOCK11~1\\LOCKTA~1.DAT".to_string()),
             ("long-prefix", format!("\\\\?\\{FILE}")),
             ("subst-drive", "Q:\\LockTargetFile1110.data".to_string()),
-            // (A hard link is another host path: not met yet.)
+            ("hard-link", "C:\\Lock1110Dir\\hardlink.data".to_string()),
             ("relative", "LockTargetFile1110.data".to_string()),
         ];
         let (mut me, mut other) = (Process::new(), Process::new());
@@ -470,6 +478,164 @@ mod tests {
             assert_eq!(me.try_io("C:\\Lock1110Dir\\other\\LockTargetFile1110.data"), windows_io(section, what), "{section}: {what}");
             assert_eq!(me.call("CloseHandle", &[], &[holder]).0, 1);
         }
+    }
+
+    // Share modes, locks and the file's index through a hard link and
+    // through a symbolic link to the file's folder, against what Windows
+    // did (`share1127.c`'s run, `testdata/share1127-windows.txt`): the
+    // file is one file, but deleting is a matter of the name (#1127).
+
+    const SHARE1127: &str = include_str!("testdata/share1127-windows.txt");
+    const S_DIR: &str = "C:\\Share1127Dir";
+    const S_FILE: &str = "C:\\Share1127Dir\\target.data";
+    const S_NAMES: [(&str, &str); 5] = [
+        ("same-path", S_FILE),
+        ("hard-link", "C:\\Share1127Dir\\hardlink.data"),
+        ("symlinked-folder", "C:\\Share1127Via\\target.data"),
+        ("hard-link-in-symlinked-folder", "C:\\Share1127Via\\hardlink.data"),
+        ("other-file", "C:\\Share1127Dir\\other.data"),
+    ];
+
+    /// `share1127.c`'s files on the test's drive C:; the folder on the
+    /// host.
+    fn share1127_drive() -> (crate::win32::crt::TestDir, ::std::path::PathBuf) {
+        let drive = crate::win32::crt::TestDir::drive("share1127");
+        let dir = drive.join("Share1127Dir");
+        ::std::fs::create_dir_all(&dir).unwrap();
+        ::std::fs::write(dir.join("target.data"), [0u8; 4096]).unwrap();
+        ::std::fs::write(dir.join("other.data"), [0u8; 4096]).unwrap();
+        ::std::fs::hard_link(dir.join("target.data"), dir.join("hardlink.data")).unwrap();
+        ::std::os::unix::fs::symlink(&dir, drive.join("Share1127Via")).unwrap();
+        (drive, dir)
+    }
+
+    impl Process {
+        /// `share1127.c`'s try_open: CreateFile of an existing file with
+        /// `access`, sharing everything.
+        fn try_open(&mut self, path: &str, access: u32) -> String {
+            match self.call("CreateFileA", &[path], &[access, 7, 0, 3, 0, 0]) {
+                (u32::MAX, code) => format!("err {code}"),
+                (handle, _) => {
+                    assert_eq!(self.call("CloseHandle", &[], &[handle]).0, 1);
+                    "ok".to_string()
+                }
+            }
+        }
+
+        /// "ok" or "err N" of a call that names files.
+        fn res_of(&mut self, name: &str, paths: &[&str]) -> String {
+            match self.call(name, paths, &[]) {
+                (0, code) => format!("err {code}"),
+                _ => "ok".to_string(),
+            }
+        }
+    }
+
+    #[test]
+    fn share_modes_are_the_files_and_deleting_is_the_names_as_on_windows() {
+        let (_drive, dir) = share1127_drive();
+        let mut me = Process::new();
+        let holders = [
+            ("read, sharing nothing", 0x8000_0000, 0),
+            ("read and write, sharing read", 0xC000_0000, 1),
+            ("read, sharing read and write (not delete)", 0x8000_0000, 3),
+            ("read, sharing everything", 0x8000_0000, 7),
+            ("attributes only, sharing nothing", 0, 0),
+        ];
+        let (spare, moved) = (format!("{S_DIR}\\spare.data"), format!("{S_DIR}\\moved.data"));
+        for (what, access, share) in holders {
+            let section = format!("holder opens the file to {what}");
+            let holder = me.call("CreateFileA", &[S_FILE], &[access, share, 0, 3, 0, 0]).0;
+            assert_ne!(holder, u32::MAX, "{section}");
+            for (name, path) in S_NAMES {
+                let got = format!(
+                    "read {}, write {}, attributes {}, delete-access {}",
+                    me.try_open(path, 0x8000_0000),
+                    me.try_open(path, 0x4000_0000),
+                    me.try_open(path, 0),
+                    me.try_open(path, 0x0001_0000)
+                );
+                assert_eq!(got, rest_in(SHARE1127, &section, &format!("{name}: ")), "{section}: {name}");
+            }
+            // A second hard link (made on the host: OTW makes none),
+            // moved and deleted while the holder has the file open.
+            ::std::fs::hard_link(dir.join("target.data"), dir.join("spare.data")).unwrap();
+            let got = format!(
+                "make ok, move {}, delete {}, delete unmoved {}",
+                me.res_of("MoveFileA", &[&spare, &moved]),
+                me.res_of("DeleteFileA", &[&moved]),
+                me.res_of("DeleteFileA", &[&spare])
+            );
+            assert_eq!(got, rest_in(SHARE1127, &section, "spare hard link: "), "{section}");
+            // The name the holder opened.
+            let mut got = format!("move {}", me.res_of("MoveFileA", &[S_FILE, &moved]));
+            if got == "move ok" {
+                got += &format!(", move back {}", me.res_of("MoveFileA", &[&moved, S_FILE]));
+            }
+            let deleted = me.res_of("DeleteFileA", &[S_FILE]);
+            got += &format!(", delete {deleted}");
+            assert_eq!(got, rest_in(SHARE1127, &section, "own name: "), "{section}");
+            assert_eq!(me.call("CloseHandle", &[], &[holder]).0, 1);
+            if deleted == "ok" {
+                // (The file again, as it was.)
+                let _ = ::std::fs::remove_file(dir.join("target.data"));
+                ::std::fs::remove_file(dir.join("hardlink.data")).unwrap();
+                ::std::fs::write(dir.join("target.data"), [0u8; 4096]).unwrap();
+                ::std::fs::hard_link(dir.join("target.data"), dir.join("hardlink.data")).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_lock_meets_a_hard_link_and_a_symlinked_folder_as_on_windows() {
+        let (_drive, _dir) = share1127_drive();
+        let mut me = Process::new();
+        let section = "an exclusive lock on bytes 0-15 through the file's path";
+        let holder = me.open(S_FILE);
+        assert_eq!(me.call("LockFile", &[], &[holder, 0, 0, 16, 0]).0, 1);
+        for (name, path) in S_NAMES {
+            let handle = me.open(path);
+            let lock = me.res("LockFile", &[handle, 0, 0, 16, 0]);
+            if lock == "ok" {
+                assert_eq!(me.call("UnlockFile", &[], &[handle, 0, 0, 16, 0]).0, 1);
+            }
+            let got = format!("lock {lock}, read {}", me.io("ReadFile", handle, 4));
+            assert_eq!(me.call("CloseHandle", &[], &[handle]).0, 1);
+            assert_eq!(got, rest_in(SHARE1127, section, &format!("{name}: ")), "{name}");
+        }
+        assert_eq!(me.call("CloseHandle", &[], &[holder]).0, 1);
+    }
+
+    #[test]
+    fn a_files_index_and_links_are_the_same_by_every_name_as_on_windows() {
+        use crate::win32::GuestMemory;
+        let (_drive, _dir) = share1127_drive();
+        let mut me = Process::new();
+        let section = "GetFileInformationByHandle, against the file's own";
+        // BY_HANDLE_FILE_INFORMATION: the volume at 28, the links at 40,
+        // the index at 44 and 48.
+        fn info(me: &mut Process, path: &str) -> (u32, u32, (u32, u32)) {
+            let (handle, out) = (me.call("CreateFileA", &[path], &[0x8000_0000, 7, 0, 3, 0, 0]).0, 0x2400);
+            assert_ne!(handle, u32::MAX, "{path}");
+            assert_eq!(me.call("GetFileInformationByHandle", &[], &[handle, out]).0, 1);
+            let mut word = |at| me.m.read_u32(out + at).unwrap();
+            // (The handle stays open, as the probe's first does: a second
+            // handle is the same file.)
+            (word(28), word(40), (word(44), word(48)))
+        }
+        let own = info(&mut me, S_FILE);
+        assert_eq!(format!("ok, links {}", own.1), rest_in(SHARE1127, section, "own: "));
+        let said = |me: &mut Process, path: &str| {
+            let (volume, links, index) = info(me, path);
+            let same = |same| if same { "same" } else { "other" };
+            format!("ok, volume {}, index {}, links {links}", same(volume == own.0), same(index == own.2))
+        };
+        for (name, path) in S_NAMES {
+            assert_eq!(said(&mut me, path), rest_in(SHARE1127, section, &format!("{name}: ")), "{name}");
+        }
+        assert_eq!(said(&mut me, S_FILE), rest_in(SHARE1127, section, "second handle while the first is open: "));
+        assert_eq!(me.res_of("DeleteFileA", &[S_NAMES[1].1]), rest_in(SHARE1127, section, "delete the hard link: "));
+        assert_eq!(said(&mut me, S_FILE), rest_in(SHARE1127, section, "same-path after the link is deleted: "));
     }
 
     #[test]

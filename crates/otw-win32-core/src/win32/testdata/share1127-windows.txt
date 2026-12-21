@@ -1,0 +1,74 @@
+Windows 6.2.9200
+hard link: ok
+symbolic link to the folder: ok
+
+== holder opens the file to read, sharing nothing
+holder: open ok
+same-path: read err 32, write err 32, attributes ok, delete-access err 32
+hard-link: read err 32, write err 32, attributes ok, delete-access ok
+symlinked-folder: read err 32, write err 32, attributes ok, delete-access err 32
+hard-link-in-symlinked-folder: read err 32, write err 32, attributes ok, delete-access ok
+other-file: read ok, write ok, attributes ok, delete-access ok
+spare hard link: make ok, move ok, delete ok, delete unmoved err 2
+own name: move err 32, delete err 32
+
+== holder opens the file to read and write, sharing read
+holder: open ok
+same-path: read ok, write err 32, attributes ok, delete-access err 32
+hard-link: read ok, write err 32, attributes ok, delete-access ok
+symlinked-folder: read ok, write err 32, attributes ok, delete-access err 32
+hard-link-in-symlinked-folder: read ok, write err 32, attributes ok, delete-access ok
+other-file: read ok, write ok, attributes ok, delete-access ok
+spare hard link: make ok, move ok, delete ok, delete unmoved err 2
+own name: move err 32, delete err 32
+
+== holder opens the file to read, sharing read and write (not delete)
+holder: open ok
+same-path: read ok, write ok, attributes ok, delete-access err 32
+hard-link: read ok, write ok, attributes ok, delete-access ok
+symlinked-folder: read ok, write ok, attributes ok, delete-access err 32
+hard-link-in-symlinked-folder: read ok, write ok, attributes ok, delete-access ok
+other-file: read ok, write ok, attributes ok, delete-access ok
+spare hard link: make ok, move ok, delete ok, delete unmoved err 2
+own name: move err 32, delete err 32
+
+== holder opens the file to read, sharing everything
+holder: open ok
+same-path: read ok, write ok, attributes ok, delete-access ok
+hard-link: read ok, write ok, attributes ok, delete-access ok
+symlinked-folder: read ok, write ok, attributes ok, delete-access ok
+hard-link-in-symlinked-folder: read ok, write ok, attributes ok, delete-access ok
+other-file: read ok, write ok, attributes ok, delete-access ok
+spare hard link: make ok, move ok, delete ok, delete unmoved err 2
+own name: move ok, move back ok, delete ok
+made again: hard link ok
+
+== holder opens the file to attributes only, sharing nothing
+holder: open ok
+same-path: read ok, write ok, attributes ok, delete-access ok
+hard-link: read ok, write ok, attributes ok, delete-access ok
+symlinked-folder: read ok, write ok, attributes ok, delete-access ok
+hard-link-in-symlinked-folder: read ok, write ok, attributes ok, delete-access ok
+other-file: read ok, write ok, attributes ok, delete-access ok
+spare hard link: make ok, move ok, delete ok, delete unmoved err 2
+own name: move ok, move back ok, delete ok
+made again: hard link ok
+
+== an exclusive lock on bytes 0-15 through the file's path
+holder: lock ok
+same-path: lock err 33, read err 33
+hard-link: lock err 33, read err 33
+symlinked-folder: lock err 33, read err 33
+hard-link-in-symlinked-folder: lock err 33, read err 33
+other-file: lock ok, read ok
+
+== GetFileInformationByHandle, against the file's own
+own: ok, links 2
+same-path: ok, volume same, index same, links 2
+hard-link: ok, volume same, index same, links 2
+symlinked-folder: ok, volume same, index same, links 2
+hard-link-in-symlinked-folder: ok, volume same, index same, links 2
+other-file: ok, volume same, index other, links 1
+second handle while the first is open: ok, volume same, index same, links 2
+delete the hard link: ok
+same-path after the link is deleted: ok, volume same, index same, links 1

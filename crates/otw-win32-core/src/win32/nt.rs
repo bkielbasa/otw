@@ -189,7 +189,7 @@ fn locked_file(ctx: &ApiContext, pid: u32, handle: u32, guest: &[u8]) -> String 
     }
     match crate::win32::crt::resolve(ctx, guest, crate::win32::security::FileOp::Read) {
         Ok(host) => crate::win32::shares::key(&host.to_string_lossy()),
-        Err(_) => String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest)).into_owned(),
+        Err(_) => crate::win32::shares::path_key(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))),
     }
 }
 
@@ -1238,9 +1238,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             bytes.extend_from_slice(&0x4F54_5700u32.to_le_bytes());
             bytes.extend_from_slice(&((length >> 32) as u32).to_le_bytes());
             bytes.extend_from_slice(&(length as u32).to_le_bytes());
-            bytes.extend_from_slice(&1u32.to_le_bytes());
-            bytes.extend_from_slice(&0u32.to_le_bytes());
-            bytes.extend_from_slice(&p(0).to_le_bytes());
+            // The file's names (hard links) and its index: the file
+            // itself, the same through every name and handle of it, so a
+            // program can tell that two handles are one file (#1127).
+            // Where the host does not say, each handle is a file of its
+            // own.
+            let index = metadata.as_ref().and_then(crate::win32::shares::identity).map_or(u64::from(p(0)), |(_, file)| file);
+            let links = metadata.as_ref().filter(|_| !directory).map_or(1, crate::win32::shares::links);
+            bytes.extend_from_slice(&links.to_le_bytes());
+            bytes.extend_from_slice(&((index >> 32) as u32).to_le_bytes());
+            bytes.extend_from_slice(&(index as u32).to_le_bytes());
             let _ = memory.write_bytes(p(1), &bytes);
             ok(1)
         }
@@ -1394,10 +1401,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     bytes.extend_from_slice(&0u32.to_le_bytes());
                 }
                 18 => {
-                    #[cfg(all(feature = "std", unix))]
-                    let inode = std::os::unix::fs::MetadataExt::ino(&metadata);
-                    #[cfg(not(all(feature = "std", unix)))]
-                    let inode = metadata.len() ^ 0x5A5A;
+                    let inode = crate::win32::shares::identity(&metadata).map_or(metadata.len() ^ 0x5A5A, |(_, file)| file);
                     bytes.extend_from_slice(&0x4F54_5700u64.to_le_bytes());
                     bytes.extend_from_slice(&inode.to_le_bytes());
                     bytes.extend_from_slice(&0u64.to_le_bytes());

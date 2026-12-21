@@ -10,7 +10,9 @@
 //! ("Firefox is already running").
 //!
 //! Each handle is one entry, keyed by its process and handle, under the
-//! file's host path in lower case. Opens that ask only for attributes (no
+//! file ([`key`]): the file itself where the host tells files apart (a
+//! hard link, or a path through a symbolic link, is the same file, #1127),
+//! else its host path in lower case. Opens that ask only for attributes (no
 //! reading, writing or deleting) neither conflict nor are in the way, as
 //! on Windows. Deleting or renaming a file asks for delete access: the
 //! handles open on it must allow FILE_SHARE_DELETE.
@@ -58,25 +60,123 @@ pub fn uses(access: u32) -> u32 {
 /// Who has a file open: a process and its handle.
 pub type Owner = (u32, u32);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Open {
     owner: Owner,
+    /// The name it opened the file by ([`File::name`]).
+    name: String,
     /// What it does ([`uses`]).
     uses: u32,
     /// What it lets others do.
     share: u32,
 }
 
-/// The handles open on every file, by host path in lower case.
+/// The handles open on every file, by the file's [`key`].
 #[derive(Debug, Default)]
 pub struct Shares {
     files: BTreeMap<String, Vec<Open>>,
 }
 
-/// The name a file is kept under, here and in `locks`: its host path,
-/// with `/` for `\\`, in lower case.
+/// What starts every key ([`key`]): no path has it, so a key is told from
+/// a path.
+const KEY: char = '\0';
+
+/// The file itself, whatever name reaches it: its volume and its number
+/// there (the host's device and inode). Every hard link of a file, and
+/// every path to it through a symbolic link, has the same; a file made
+/// anew under an old name has another. None where files are not told
+/// apart so (the bare-metal kernel, whose open files are kept by path).
+pub fn identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(all(feature = "std", unix))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(not(all(feature = "std", unix)))]
+    {
+        let _ = metadata;
+        None
+    }
+}
+
+/// How many names (hard links) a file has; 1 where the host does not say.
+pub fn links(metadata: &std::fs::Metadata) -> u32 {
+    #[cfg(all(feature = "std", unix))]
+    {
+        std::os::unix::fs::MetadataExt::nlink(metadata).try_into().unwrap_or(u32::MAX)
+    }
+    #[cfg(not(all(feature = "std", unix)))]
+    {
+        let _ = metadata;
+        1
+    }
+}
+
+/// What a file is kept under, here and in `locks`: the file itself
+/// ([`identity`]) when `path`, a host path, names a file that is there and
+/// the host tells files apart, else its path ([`path_key`]). Windows
+/// keeps share modes and byte-range locks with the file, not with the
+/// name it was opened by: a hard link meets them (#1127). A key is its
+/// own key.
 pub fn key(path: &str) -> String {
-    path.replace('\\', "/").to_lowercase()
+    if path.starts_with(KEY) {
+        return path.to_owned();
+    }
+    // (Not asked of a host that never says: the bare-metal kernel would
+    // walk the folders for nothing at every open.)
+    let told = cfg!(all(feature = "std", unix)).then(|| std::fs::metadata(path).ok()).flatten();
+    match told.as_ref().and_then(identity) {
+        Some((volume, file)) => format!("{KEY}#{volume:x}:{file:x}"),
+        None => path_key(path),
+    }
+}
+
+/// The key of a file by its name alone: the path, with `/` for `\\`, in
+/// lower case (a file not there yet, or one of a host that does not tell
+/// files apart).
+pub fn path_key(path: &str) -> String {
+    if path.starts_with(KEY) {
+        return path.to_owned();
+    }
+    format!("{KEY}{}", path.replace('\\', "/").to_lowercase())
+}
+
+/// A file as the table knows it: what it is kept under and the name that
+/// reached it. Taken of a path before the file is moved, it still finds
+/// the file's handles and locks afterwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    /// Its [`key`].
+    pub key: String,
+    /// Which of the file's names (hard links) `path` is: the path with
+    /// symbolic links followed, as [`path_key`] spells it. Two paths to
+    /// one name (through a symbolic link to its folder) are one name; a
+    /// hard link is another.
+    name: String,
+}
+
+impl File {
+    pub fn of(path: &str) -> Self {
+        let key = key(path);
+        // (Kept by its path: the path is its one name.)
+        let name = if key == path_key(path) {
+            key.clone()
+        } else {
+            std::path::Path::new(path).canonicalize().map_or_else(|_| path_key(path), |real| path_key(&real.to_string_lossy()))
+        };
+        Self { key, name }
+    }
+}
+
+/// Whether an open that `uses` the file and lets others do `share` and
+/// one already there are in each other's way. Reading and writing are
+/// shared (or not) by the whole file, whatever name opened it; deleting
+/// is a matter of one name: a hard link is opened for deleting, moved
+/// and deleted while another name of the file is open without
+/// FILE_SHARE_DELETE (`share1127.c`'s run on Windows, #1127).
+fn conflict(open: &Open, name: &str, uses: u32, share: u32) -> bool {
+    let matters = if open.name == name { !0 } else { !FILE_SHARE_DELETE };
+    ((uses & !open.share) | (open.uses & !share)) & matters != 0
 }
 
 impl Shares {
@@ -95,11 +195,9 @@ impl Shares {
         if uses == 0 {
             return Ok(());
         }
-        let Some(opens) = self.files.get(&key(path)) else { return Ok(()) };
-        let conflict = opens
-            .iter()
-            .filter(|open| Some(open.owner) != except && open.uses != 0)
-            .any(|open| uses & !open.share != 0 || open.uses & !share != 0);
+        let file = File::of(path);
+        let Some(opens) = self.files.get(&file.key) else { return Ok(()) };
+        let conflict = opens.iter().filter(|open| Some(open.owner) != except && open.uses != 0).any(|open| conflict(open, &file.name, uses, share));
         if conflict {
             Err(ERROR_SHARING_VIOLATION)
         } else {
@@ -111,7 +209,10 @@ impl Shares {
     /// ERROR_SHARING_VIOLATION.
     pub fn open(&mut self, path: &str, owner: Owner, uses: u32, share: u32) -> Result<(), u32> {
         self.check(path, uses, share)?;
-        self.files.entry(key(path)).or_default().push(Open { owner, uses, share });
+        // (Asked again: a file made by this open is there now, and is
+        // kept as itself.)
+        let file = File::of(path);
+        self.files.entry(file.key).or_default().push(Open { owner, name: file.name, uses, share });
         Ok(())
     }
 
@@ -119,7 +220,7 @@ impl Shares {
     /// is in the way of others as the first, but not of it).
     pub fn duplicate(&mut self, owner: Owner, copy: Owner) {
         for opens in self.files.values_mut() {
-            if let Some(open) = opens.iter().find(|o| o.owner == owner).copied() {
+            if let Some(open) = opens.iter().find(|o| o.owner == owner).cloned() {
                 opens.push(Open { owner: copy, ..open });
             }
         }
@@ -141,10 +242,19 @@ impl Shares {
         }
     }
 
-    /// `from` was renamed `to`: its handles are now on `to`.
-    pub fn rename(&mut self, from: &str, to: &str) {
-        if let Some(opens) = self.files.remove(&key(from)) {
-            self.files.entry(key(to)).or_default().extend(opens);
+    /// The file that was `from` (taken before the move: its name is gone
+    /// now) was renamed `to`: the handles that opened it by that name
+    /// are now on `to`. (A file kept as itself, not by its name, stays
+    /// where it is: only the name changes.)
+    pub fn rename(&mut self, from: &File, to: &str) {
+        let to = File::of(to);
+        if from.key != to.key {
+            if let Some(opens) = self.files.remove(&from.key) {
+                self.files.entry(to.key.clone()).or_default().extend(opens);
+            }
+        }
+        for open in self.files.get_mut(&to.key).into_iter().flatten().filter(|open| open.name == from.name) {
+            open.name.clone_from(&to.name);
         }
     }
 
@@ -157,7 +267,7 @@ impl Shares {
         self.files.retain(|_, opens| !opens.is_empty());
     }
 
-    /// The path `owner`'s handle has open.
+    /// The file `owner`'s handle has open: its [`key`].
     pub fn path_of(&self, owner: Owner) -> Option<&str> {
         self.files.iter().find(|(_, opens)| opens.iter().any(|o| o.owner == owner)).map(|(path, _)| path.as_str())
     }
@@ -246,10 +356,12 @@ mod tests {
     fn a_renamed_file_keeps_its_handles() {
         let mut s = Shares::new();
         assert_eq!(s.open("old", (1, 1), uses(READ | WRITE | DELETE), FILE_SHARE_DELETE), Ok(()));
-        s.rename("old", "new");
+        s.rename(&File::of("old"), "new");
         assert_eq!(s.open("new", (1, 2), uses(READ), RW), Err(ERROR_SHARING_VIOLATION));
         assert_eq!(s.open("old", (1, 3), uses(READ), 0), Ok(()));
-        assert_eq!(s.path_of((1, 1)), Some("new"));
+        assert_eq!(s.path_of((1, 1)), Some(key("new").as_str()));
+        assert_eq!(s.may_delete("new", None), Ok(()), "by its new name");
+        assert_eq!(s.open("new", (1, 4), uses(DELETE), ALL), Ok(()));
     }
 
     #[test]

@@ -507,11 +507,15 @@ pub fn dispatch(
                         // A read-only file is not replaced (#773).
                         Ok(to) if to.is_file() && crate::win32::fileattr::read_only(&to) => Err(5),
                         Ok(to) => {
+                            // (The moved file as it is before the move:
+                            // its handles and locks are found by it
+                            // after.)
                             let (from_key, to_key) = (from.to_string_lossy().into_owned(), to.to_string_lossy().into_owned());
+                            let moved = shares::File::of(&from_key);
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
                                 .and_then(|()| crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
-                                .map(|()| shares::with(|s| s.rename(&from_key, &to_key)))
-                                .map(|()| crate::win32::locks::with(|l| l.rename(&from_key, &to_key)))
+                                .map(|()| shares::with(|s| s.rename(&moved, &to_key)))
+                                .map(|()| crate::win32::locks::with(|l| l.rename(&moved.key, &to_key)))
                                 .map(|()| crate::win32::crt::note_moved(&from, &to))
                         }
                         Err(code) => Err(code),
