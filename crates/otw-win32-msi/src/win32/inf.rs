@@ -163,12 +163,17 @@ impl Inf {
 
     /// Define the custom directory IDs a section's `CustomDestination` names:
     /// lines `49000,49001=Section,flags` whose section reads each folder
-    /// from the registry (`root,key,value,,default`).
-    pub fn apply_custom_destinations(&mut self, section: &str) {
+    /// from the registry (`root,key,value,,default`). Without flag 0x10
+    /// ADVPACK takes the registry's folder only when `exists` says it is
+    /// there and the default otherwise; with it, the value whatever it
+    /// names (measured, scripts/windows-oracle/adv431.c, #1115).
+    pub fn apply_custom_destinations(&mut self, section: &str, exists: &dyn Fn(&str) -> bool) {
         for list in self.directive(section, "CustomDestination") {
             for line in self.section(&list).unwrap_or_default().to_vec() {
                 let Some((ids, target)) = line.split_once('=') else { continue };
-                let target_section = self.fields(target).into_iter().next().unwrap_or_default();
+                let target_fields = self.fields(target);
+                let target_section = target_fields.first().cloned().unwrap_or_default();
+                let any_folder = target_fields.get(1).is_some_and(|flags| number(flags) & 0x10 != 0);
                 let entries: Vec<Vec<String>> = self
                     .section(&target_section)
                     .unwrap_or_default()
@@ -181,7 +186,7 @@ impl Inf {
                     let value = key_path(entry)
                         .and_then(|path| registry::query(&path, entry.get(2).map(String::as_str).unwrap_or("")))
                         .map(|(_, data)| folder_value(&data.iter().map(|&b| b as char).collect::<String>()))
-                        .filter(|v| !v.is_empty())
+                        .filter(|v| !v.is_empty() && (any_folder || exists(v)))
                         .or_else(|| entry.get(4).cloned())
                         .unwrap_or_default();
                     self.define(id, &value);
@@ -599,20 +604,48 @@ mod tests {
         assert_eq!(inf.destination("Sys.Files").as_deref(), Some("C:\\WINDOWS\\SYSTEM"));
         assert_eq!(inf.destination("@readme.txt").as_deref(), Some("C:\\WINDOWS"), "DefaultDestDir");
         // The custom folder: its default while the registry does not say.
-        inf.apply_custom_destinations("Install");
+        let every = |_: &str| true;
+        inf.apply_custom_destinations("Install", &every);
         assert_eq!(inf.destination("App.Files").as_deref(), Some("C:\\Program Files\\Internet Explorer\\Plugins"));
         registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"D:\\IE");
-        inf.apply_custom_destinations("Install");
+        inf.apply_custom_destinations("Install", &every);
         assert_eq!(inf.destination("App.Files").as_deref(), Some("D:\\IE\\Plugins"));
         // A search path's `;` at the end is no part of the folder (IE5's
         // App Paths "Path"); one inside is.
         for (value, folder) in [("C:\\PROGRA~1\\INTERN~1\\;", "C:\\PROGRA~1\\INTERN~1\\Plugins"), ("D:\\sp ;", "D:\\sp\\Plugins"), ("D:\\A;D:\\B", "D:\\A;D:\\B\\Plugins")] {
             registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, value.as_bytes());
-            inf.apply_custom_destinations("Install");
+            inf.apply_custom_destinations("Install", &every);
             assert_eq!(inf.destination("App.Files").as_deref(), Some(folder), "{value}");
         }
         assert_eq!(folder_value("C:\\"), "C:\\");
         // A command keeps its commas.
         assert_eq!(inf.directive_lines("Install", "RunPostSetupCommands"), ["rundll32.exe advpack.dll,DelNodeRunDLL32 C:\\WINDOWS\\TEMP\\x,1"]);
+    }
+
+    /// The registry's folder for a custom destination, as Windows takes it
+    /// (scripts/windows-oracle/adv431.c, #1115): under flags 1 or 5 only
+    /// when the folder is there, else the default; under 0x15 (flag 0x10)
+    /// whether it is there or not.
+    #[test]
+    fn a_custom_folder_that_is_not_there_takes_its_default_without_flag_0x10() {
+        let key = "HKEY_CURRENT_USER\\Software\\Otw1115";
+        let there = |path: &str| path.eq_ignore_ascii_case("C:\\Windows");
+        for (flags, value, folder) in [
+            ("1", "C:\\Windows", "C:\\Windows"),
+            ("5", "C:\\Windows\\;", "C:\\Windows"),
+            ("0x15", "C:\\Windows", "C:\\Windows"),
+            ("1", "C:\\otw1115\\plain", "C:\\default"),
+            ("5", "C:\\otw1115\\IE\\;", "C:\\default"),
+            ("0x15", "C:\\otw1115\\IE\\;", "C:\\otw1115\\IE"),
+            ("21", "C:\\otw1115\\plain", "C:\\otw1115\\plain"),
+        ] {
+            let mut inf = Inf::parse(&format!(
+                "[Install]\r\nCustomDestination=Dirs\r\n[Dirs]\r\n49000=Dir,{flags}\r\n\
+                 [Dir]\r\nHKCU,\"Software\\Otw1115\",\"Path\",,\"C:\\default\"\r\n[T]\r\nWhere=\"%49000%\"\r\n"
+            ));
+            registry::set(key, "Path", 1, value.as_bytes());
+            inf.apply_custom_destinations("Install", &there);
+            assert_eq!(inf.value("T", "Where").as_deref(), Some(folder), "flags {flags}, {value}");
+        }
     }
 }

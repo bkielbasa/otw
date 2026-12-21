@@ -76,13 +76,18 @@ fn read_inf(ctx: &ApiContext, path: &str) -> Option<Inf> {
     Some(inf)
 }
 
+/// Whether a guest folder is there, on the process's drive.
+fn folder_exists(ctx: &ApiContext, path: &str) -> bool {
+    crt::host_path_in(ctx, path.as_bytes()).is_some_and(|host| host.is_dir())
+}
+
 /// Install a section: registry changes, then the DLLs it registers.
 pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) {
     if trace() {
         eprintln!("[setup] install section [{section}]");
     }
     let mut inf = inf.clone();
-    inf.apply_custom_destinations(section);
+    inf.apply_custom_destinations(section, &|path| folder_exists(ctx, path));
     let inf = &inf;
     for command in inf.directive_lines(section, "RunPreSetupCommands") {
         run_command(ctx, memory, &command);
@@ -384,7 +389,7 @@ pub fn dispatch(
             let install = text(memory, args[1]);
             let value = read_inf(ctx, &file).and_then(|mut inf| {
                 if !install.is_empty() {
-                    inf.apply_custom_destinations(&install);
+                    inf.apply_custom_destinations(&install, &|path| folder_exists(ctx, path));
                 }
                 inf.value(&section, &key)
             });
@@ -681,6 +686,14 @@ mod tests {
         assert_eq!(p.call("TranslateInfString", &[file, install, names, title, buffer, 10, needed, 0]), 0x8007_007A);
         assert_eq!(p.call("TranslateInfString", &[file, install, names, title, buffer, 11, needed, 0]), S_OK);
         assert_eq!(read_cstr(&mut p.memory, buffer), b"Explorer 5");
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), S_OK);
+        assert_eq!(read_cstr(&mut p.memory, buffer), b"C:\\IE\\Plugins");
+        // The registry's folder under flags 5: taken when it is there on
+        // the drive, the default when not (#1115).
+        registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"C:\\IE5\\");
+        assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), S_OK);
+        assert_eq!(read_cstr(&mut p.memory, buffer), b"C:\\IE5\\Plugins");
+        registry::set("HKEY_LOCAL_MACHINE\\Software\\T\\Setup", "Path", 1, b"C:\\Gone");
         assert_eq!(p.call("TranslateInfString", &[file, install, names, place, buffer, 260, needed, 0]), S_OK);
         assert_eq!(read_cstr(&mut p.memory, buffer), b"C:\\IE\\Plugins");
         assert_eq!(p.call("TranslateInfString", &[file, install, names, none, buffer, 260, needed, 0]), 0x8007_0002);
