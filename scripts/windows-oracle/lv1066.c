@@ -44,6 +44,8 @@
  * parent's notifications, on its state image, image and label, in each
  * view, with check boxes and with a state list the program gave;
  * `lv1237 b`: what LVM_HITTEST finds on each row of an item's bounds.
+ * `lv1245` (#1245, both versions): large icons with state lists, their
+ * rectangles, hits row by row and ink row by row (step k).
  * `lv1236` (#1236, both versions): lv1219's lines for report views with
  * a column, and item 0's LVM_GETSUBITEMRECT of column 0.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
@@ -1277,6 +1279,51 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
             hits_across(lv, y, b.left - 4, b.right + 2);
         break;
     }
+    /* (lv1245: where WM_PRINTCLIENT puts ink on each row of item 0's
+     * bounds: its label rectangle, then the runs of pixels that are not
+     * the window's colour, from the bounds' left to their right and 2.) */
+    case 'k': {
+        RECT b, lb, cr;
+        rect_of(lv, 0, LVIR_BOUNDS, &b);
+        rect_of(lv, 0, LVIR_LABEL, &lb);
+        printf("  k: label %ld %ld %ld %ld\n", lb.left, lb.top, lb.right, lb.bottom);
+        GetClientRect(lv, &cr);
+        BITMAPINFO bi;
+        memset(&bi, 0, sizeof bi);
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = cr.right;
+        bi.bmiHeader.biHeight = -cr.bottom;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        DWORD *bits = 0;
+        HDC dc = CreateCompatibleDC(0);
+        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        RECT all = {0, 0, cr.right, cr.bottom};
+        FillRect(dc, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        SendMessageW(lv, WM_PRINTCLIENT, (WPARAM)dc, PRF_CLIENT | PRF_ERASEBKGND);
+        GdiFlush();
+        COLORREF window = GetSysColor(COLOR_WINDOW);
+        DWORD back = (GetRValue(window) << 16) | (GetGValue(window) << 8) | GetBValue(window);
+        for (int y = b.top < 0 ? 0 : b.top; y < b.bottom && y < cr.bottom; y++) {
+            printf("  ink at y %d:", y);
+            int from = -1;
+            for (int x = b.left < 0 ? 0 : b.left; x <= b.right + 2 && x <= cr.right; x++) {
+                int inked = x < cr.right && (bits[y * cr.right + x] & 0xFFFFFF) != back;
+                if (inked && from < 0)
+                    from = x;
+                if (!inked && from >= 0) {
+                    printf(" %d-%d", from, x - 1);
+                    from = -1;
+                }
+            }
+            printf("\n");
+        }
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        break;
+    }
     case 'O': {
         LVCOLUMNW c;
         memset(&c, 0, sizeof c);
@@ -1326,6 +1373,14 @@ static void step1125(HWND lv, const char *step, HIMAGELIST *by_size) {
         DWORD answer = (DWORD)SendMessageW(lv, LVM_SETICONSPACING, 0, asked);
         if (parts1187)
             printf("  %s answers %u x %u\n", step, LOWORD(answer), HIWORD(answer));
+        break;
+    }
+    /* (lv1245: a label of item 0's that breaks.) */
+    case 'n': {
+        LVITEMW item;
+        memset(&item, 0, sizeof item);
+        item.pszText = L"A longer label of item 0";
+        SendMessageW(lv, LVM_SETITEMTEXTW, 0, (LPARAM)&item);
         break;
     }
     case 'H': SendMessageW(lv, WM_THEMECHANGED, 0, 0); break;
@@ -1685,6 +1740,18 @@ static const char *const runs1237b[] = {
     "Vsmall C1 g", "Vsmall S16 C1 g", "Vsmall X32 I1 g", "Vsmall S16 X32 I1 g", "Vsmall E S16 C1 g",
     "Vicon C1 g", "Vicon L32 C1 g", "Vicon L32 X16 I1 g", "Vicon L32 X32 I1 g", "Vicon L32 X16 I0 g", "Vicon L32 X48 I1 g",
     "Vicon L16 C1 g", "Vicon E L32 C1 g", "Vicon L32 C1 Bs Bs",
+};
+
+/* lv1245 (#1245, both versions): large icons with check boxes and state
+ * lists of 16, 32 and 48 over images of 16 and 32 or none: item 0's
+ * rectangles and positions (lv1124's lines), LVM_HITTEST on each row of
+ * its bounds (g) and the paint's ink on each row (k); with a label that
+ * breaks (n: item 0's text "A longer label of item 0"), another spacing
+ * (P: LVM_SETICONSPACING 60 x 40), the check boxes taken away (C0). */
+static const char *const runs1245[] = {
+    "Vicon C1 k g", "Vicon L32 C1 k g", "Vicon L32 X16 I1 k", "Vicon L32 X32 I1 k", "Vicon L32 X48 I1 k g", "Vicon L16 C1 k",
+    "Vicon E L32 C1 k", "Vicon L32 X16 I0 k", "Vicon S16 X16 I1 k", "Vicon L32 C1 C0 k g", "Vicon L32 C1 n k g", "Vicon L32 C1 P k g",
+    "Vicon L32 C1 I2 k",
 };
 
 /* lv1201b (#1201, both versions): lists made after the system's icon
@@ -2088,6 +2155,13 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "lv1219")) {
         parts1124 = parts1205 = parts1201 = parts1219 = 1;
         lv1125(runs1219, (int)(sizeof runs1219 / sizeof runs1219[0]), 0);
+        DestroyWindow(top);
+        printf("done\n");
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "lv1245")) {
+        parts1124 = 1;
+        lv1125(runs1245, (int)(sizeof runs1245 / sizeof runs1245[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

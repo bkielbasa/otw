@@ -505,7 +505,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 return icon_spacing_answer(ctx, hwnd, LVS_SMALLICON, cell);
             }
             let font = ListFont::of(ctx, hwnd);
-            let cell = IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell;
+            let cell = IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).spacing();
             icon_spacing_answer(ctx, hwnd, LVS_ICON, cell)
         }
         // LVM_SETICONSPACING(0, MAKELONG(cx, cy)): the large icons'
@@ -519,7 +519,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // rectangles narrow to the spacing).
         0x1035 => {
             let font = ListFont::of(ctx, hwnd);
-            let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).cell);
+            let was = icon_spacing_answer(ctx, hwnd, LVS_ICON, IconLayout::of(ctx, hwnd, LVS_ICON, &font, &[]).spacing());
             settle_icons(ctx, hwnd);
             // The lParam -1 asks for the images' spacing again: in a
             // 32-bit program 0xFFFFFFFF, in a 64-bit one -1 whole in
