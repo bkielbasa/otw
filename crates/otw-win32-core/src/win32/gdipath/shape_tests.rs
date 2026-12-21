@@ -383,9 +383,8 @@ fn table<const N: usize>(tally: &BTreeMap<String, [u32; N]>) -> String {
 }
 
 /// The paths the calls make, in sixteenths with their types, and what
-/// FlattenPath makes of them. Every one is Windows' but arcs whose ends
-/// are not on a quarter turn: there Windows' points are within three
-/// sixteenths of OTW's, by a rule not found yet.
+/// FlattenPath makes of them: every one is Windows' (arcs since #1193,
+/// built as `arc` says).
 #[test]
 fn the_calls_paths_and_their_flattening_are_windows_sixteenths() {
     // figure: cases, paths that are Windows', flattened ones that are.
@@ -408,7 +407,7 @@ fn the_calls_paths_and_their_flattening_are_windows_sixteenths() {
         t[2] += u32::from(flat == *flat16);
         assert!(!same || flat == *flat16, "{}: flattened {flat:?}, Windows {flat16:?}", c.head);
     }
-    assert_eq!(table(&tally), "arc: 48 28 28\narcto: 48 28 28\nbezier: 54 54 54\nchord: 48 28 28\nellipse: 78 78 78\npie: 48 28 28\npolyline: 8 8 8\nroundrect: 48 48 48\n", "figure: cases, paths, flattened");
+    assert_eq!(table(&tally), "arc: 48 48 48\narcto: 48 48 48\nbezier: 54 54 54\nchord: 48 48 48\nellipse: 78 78 78\npie: 48 48 48\npolyline: 8 8 8\nroundrect: 48 48 48\n", "figure: cases, paths, flattened");
 }
 
 /// GetPath gives the path's sixteenths through a mapping of 16 to 1, as
@@ -521,7 +520,7 @@ fn wide_pens_draw_shapes_and_paths_as_windows_does() {
         let windows = if c.strokefill_same { brushed } else { c.strokefill.as_ref().unwrap() };
         t[5] += u32::from(dc.pixels() == *windows);
     }
-    assert_eq!(table(&tally), "bevel: 47 38 23 0 0 0\ndash-flat: 6 6 6 0 0 0\ndashdot-square: 6 6 6 0 0 0\ndot-round: 6 6 6 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 123 108 8 3 1\npen: 132 122 107 8 3 2\nroundj: 47 40 25 0 0 0\nsquare: 47 37 22 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
+    assert_eq!(table(&tally), "bevel: 47 47 32 0 0 0\ndash-flat: 6 6 6 0 0 0\ndashdot-square: 6 6 6 0 0 0\ndot-round: 6 6 6 0 0 0\ninside: 57 57 32 0 0 0\nmiter: 132 132 117 8 4 1\npen: 132 132 117 8 4 2\nroundj: 47 47 32 0 0 0\nsquare: 47 47 32 0 0 0\n", "pen: cases, drawn, StrokePath; brushed cases, drawn, StrokeAndFillPath");
 }
 
 /// Pixels written as row runs, `Y0-Y1:X0-X1,X2-X3 …` (rows Y0 to Y1,
@@ -731,7 +730,7 @@ fn shapes_in_a_mapping_keep_windows_boxes() {
             entry[1] += u32::from(dc.figures16() == points_after(line));
         }
     }
-    assert_eq!(table(&tally), "ellipse16: 132 132\npie16: 132 108\npolyline16: 132 132\nrectangle16: 132 132\nroundrect16: 132 132\n", "call: cases, exact");
+    assert_eq!(table(&tally), "ellipse16: 132 132\npie16: 132 132\npolyline16: 132 132\nrectangle16: 132 132\nroundrect16: 132 132\n", "call: cases, exact");
 }
 
 /// Arcs of one box between twelve pairs of radials, counterclockwise,
@@ -768,7 +767,7 @@ fn arcs_between_radials_are_windows_points() {
             assert!((a.0 - b.0).abs() <= 3 && (a.1 - b.1).abs() <= 3, "{head:?}: {a:?}, Windows {b:?}");
         }
     }
-    assert_eq!(table(&tally), "advanced: 12 8 117 108\nclockwise: 12 8 123 111\ntext: 12 8 117 106\n", "setup: arcs, exact, points, exact");
+    assert_eq!(table(&tally), "advanced: 12 12 117 117\nclockwise: 12 12 123 123\ntext: 12 12 117 117\n", "setup: arcs, exact, points, exact");
 }
 
 /// FillPath of the paths as the calls record them, in both fill modes.

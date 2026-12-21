@@ -227,6 +227,7 @@ impl Path {
 
 // ── WidenPath (#315, #325): see `widen` ─────────────────────────────────
 
+mod arc;
 mod widen;
 pub use widen::WidenPen;
 
@@ -630,15 +631,12 @@ enum ArcEnd {
     Pie,
 }
 
-/// Arc, ArcTo, Chord, Pie and AngleArc (Wine's `PATH_Arc`): the ellipse in
-/// the logical rectangle from the ray through `start` to the ray through
-/// `end`, `clockwise` or not, as one Bézier per quadrant it crosses. The
-/// first starts the figure (a line to it for ArcTo); a quadrant boundary
-/// the end lies on still gets a Bézier of no length after it, as on
-/// Windows.
+/// Arc, ArcTo, Chord and Pie: the ellipse in the logical rectangle from
+/// the ray through `start` to the ray through `end`, `clockwise` or not,
+/// as one Bézier per quadrant it crosses, built as Windows builds them
+/// (`arc`, #1193). The first starts the figure (a line to it for ArcTo).
 #[allow(clippy::too_many_arguments)]
-fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, shrink: bool, inset: f64) {
-    use core::f64::consts::{FRAC_PI_2, PI};
+fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, inset: f64) {
     if rect[0] == rect[2] || rect[1] == rect[3] {
         return;
     }
@@ -647,7 +645,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     let f = |x: i32, y: i32| path_point64(attrs, x, y);
     let (a, b) = (f(rect[0], rect[1]), f(rect[2], rect[3]));
     let mut c = [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))];
-    // The radials' angles are taken in the whole box, whatever the pen
+    // The radials are taken in the whole box, whatever the pen
     // (measured, caps1102: a PS_INSIDEFRAME pen's arc starts at the same
     // angle of its smaller ellipse), and where the transform puts it and
     // them, unrounded (in a mapping of 1.25 by 1.5 the arc of
@@ -655,36 +653,23 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     // sixteenths; whole pixels would make it 476,234).
     let exact = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
     let (a, b) = (exact(rect[0], rect[1]), exact(rect[2], rect[3]));
-    let whole = [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))];
-    let angle = |p: (i32, i32)| {
+    let (mid, half) = (((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), ((a.0 - b.0).abs() / 2.0, (a.1 - b.1).abs() / 2.0));
+    if half.0 == 0.0 || half.1 == 0.0 {
+        return;
+    }
+    // In the arc's frame: y up for an arc drawn counterclockwise.
+    let frame = if clockwise { 1.0 } else { -1.0 };
+    let radial = |p: (i32, i32)| {
         let p = exact(p.0, p.1);
-        let x = (p.0 - whole[0].0) / (whole[1].0 - whole[0].0) * 2.0 - 1.0;
-        let y = (p.1 - whole[0].1) / (whole[1].1 - whole[0].1) * 2.0 - 1.0;
-        y.atan2(x)
+        ((p.0 - mid.0) / half.0, frame * (p.1 - mid.1) / half.1)
     };
-    let from = angle(start);
-    let mut to = angle(end);
-    // AngleArc is the one that keeps its box whole. Its points have not
-    // been measured in sixteenths: they stay as its whole pixels need
-    // them (Wine's table of 21, taken on Windows).
-    let angle_arc = !shrink;
+    let arc = arc::between_radials(radial(start), radial(end));
     // A PS_INSIDEFRAME pen's arc is of the box moved in (and not less
-    // its right and bottom edges).
-    let shrink = shrink && inset == 0.0;
+    // its right and bottom edges); GM_COMPATIBLE leaves out the right
+    // and bottom edges.
     if inset != 0.0 {
         c = inset_box(attrs, c, inset);
-    }
-    if clockwise {
-        if to <= from {
-            to += 2.0 * PI;
-        }
-    } else if to >= from {
-        to -= 2.0 * PI;
-    }
-    // GM_COMPATIBLE leaves out the right and bottom edges, but not for
-    // AngleArc, whose circle Windows keeps whole (its 100-pixel circle
-    // round (300,300) starts at (371,229), not (370,229)).
-    if loses_edges(attrs) && shrink {
+    } else if loses_edges(attrs) {
         c[1] = (c[1].0 - 1.0, c[1].1 - 1.0);
     }
     // A Pie's centre is the middle of the ellipse's box, kept to the
@@ -695,47 +680,53 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     if kind == ArcEnd::To {
         path.start_stroke();
     }
-    let mut first = true;
-    let mut quadrant_end = 0.0;
-    loop {
-        let quadrant_start = if first {
-            quadrant_end = if clockwise { ((from / FRAC_PI_2).floor() + 1.0) * FRAC_PI_2 } else { ((from / FRAC_PI_2).ceil() - 1.0) * FRAC_PI_2 };
-            from
-        } else {
-            let s = quadrant_end;
-            quadrant_end += if clockwise { FRAC_PI_2 } else { -FRAC_PI_2 };
-            s
-        };
-        let last = (clockwise && to < quadrant_end) || (!clockwise && to > quadrant_end);
-        if last {
-            quadrant_end = to;
-        }
-        // A whole quarter turn's control points go as an ellipse's; a
-        // part of one has every point at the nearest sixteenth
-        // (measured, caps1102: 100 points of ten arcs).
-        let quarter = ((quadrant_end - quadrant_start).abs() - FRAC_PI_2).abs() < 1e-9;
-        let snap = if quarter || angle_arc { Snap::Fixed { clockwise } } else { Snap::Nearest };
-        let mut points = Vec::with_capacity(4);
-        arc_part(&mut points, c, quadrant_start, quadrant_end, first, snap);
-        for (i, &p) in points.iter().enumerate() {
-            let kind = match (first, i) {
-                (true, 0) if kind == ArcEnd::To => PT_LINETO,
-                (true, 0) => PT_MOVETO,
-                _ => PT_BEZIERTO,
-            };
-            path.points.push((p.0, p.1, kind));
-        }
-        first = false;
-        if last {
-            break;
-        }
-    }
+    push_arc(path, c, &arc, clockwise, kind == ArcEnd::To);
     match kind {
         ArcEnd::To => path.update_pos(),
         ArcEnd::Arc => {}
         ArcEnd::Chord => path.close(),
         ArcEnd::Pie => {
             path.points.push((centre.0, centre.1, PT_LINETO | PT_CLOSEFIGURE));
+        }
+    }
+}
+
+/// AngleArc (an ArcTo round `centre`, Wine's pathdrv_AngleArc): its
+/// circle's box whole, also in GM_COMPATIBLE (Windows' 100-pixel circle
+/// round (300,300) starts at (371,229), not (370,229)), its arc from the
+/// angles as they are (`arc::from_angles`), counterclockwise for a sweep
+/// that is not negative.
+fn add_angle_arc(path: &mut Path, attrs: &DcAttrs, centre: (i32, i32), r: i32, start: f32, sweep: f32) {
+    let f = |x: i32, y: i32| path_point64(attrs, x, y);
+    let (a, b) = (f(centre.0.wrapping_sub(r), centre.1.wrapping_sub(r)), f(centre.0.wrapping_add(r), centre.1.wrapping_add(r)));
+    let c = [(a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1))];
+    if c[0].0 == c[1].0 || c[0].1 == c[1].1 {
+        return;
+    }
+    path.start_stroke();
+    let clockwise = sweep < 0.0;
+    push_arc(path, c, &arc::from_angles(start as f64, sweep as f64), clockwise, true);
+    path.update_pos();
+}
+
+/// An arc's Béziers (`arc`, on the unit circle in its frame) put in the
+/// box `c`: the quarters strictly inside it with an Ellipse's control
+/// points (`Snap::Fixed`), the rest every point to the nearest sixteenth
+/// (measured, caps1193). Its first point is a line for ArcTo
+/// (`line_first`), else it starts a figure.
+fn push_arc(path: &mut Path, c: [(f64, f64); 2], arc: &arc::UnitArc, clockwise: bool, line_first: bool) {
+    let frame = if clockwise { 1.0 } else { -1.0 };
+    let device = |(x, y): (f64, f64)| (c[0].0 + (c[1].0 - c[0].0) * 0.5 * (x + 1.0), c[0].1 + (c[1].1 - c[0].1) * 0.5 * (frame * y + 1.0));
+    for (i, (piece, &inner)) in arc.pieces.iter().zip(&arc.inner).enumerate() {
+        let snap = if inner { Snap::Fixed { clockwise } } else { Snap::Nearest };
+        let points = snap_bezier(piece.map(device), snap);
+        for (j, &p) in points.iter().enumerate().skip(usize::from(i > 0)) {
+            let kind = match (i, j) {
+                (0, 0) if line_first => PT_LINETO,
+                (0, 0) => PT_MOVETO,
+                _ => PT_BEZIERTO,
+            };
+            path.points.push((p.0, p.1, kind));
         }
     }
 }
@@ -917,7 +908,7 @@ pub fn draw_wide_shape(target: &mut gfx::Target<'_>, dctx: &gdi::DrawCtx, name: 
                 "Chord" => ArcEnd::Chord,
                 _ => ArcEnd::Pie,
             };
-            add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, true, inset)
+            add_arc(&mut path, attrs, [a[0], a[1], a[2], a[3]], (a[4], a[5]), (a[6], a[7]), attrs.arc_direction == 2, kind, inset)
         }
         _ => return false,
     }
@@ -1405,7 +1396,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 return Some(ApiOutcome::new(0, count));
             }
             let (start, sweep) = gdi::angle_arc_floats(memory, args);
-            angle_arc = Some((sweep, gdi::angle_arc_points((a(1), a(2)), args[3], start, sweep)));
+            angle_arc = Some((start, sweep, gdi::angle_arc_points((a(1), a(2)), args[3], start, sweep).1));
         }
         _ => {}
     }
@@ -1551,18 +1542,14 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 _ => ArcEnd::Pie,
             };
             let rect = [a(1), a(2), a(3), a(4)];
-            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, true, inset);
+            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, inset);
             if kind == ArcEnd::To {
                 new_pos = gdi::arc_end(rect[0], rect[1], rect[2], rect[3], (a(7), a(8)));
             }
         }
         "AngleArc" => {
-            // An ArcTo of the circle, counterclockwise for a sweep that is
-            // not negative (Wine's pathdrv_AngleArc).
-            let (sweep, (from, to)) = angle_arc.expect("worked out above");
-            let (x, y, r) = (a(1), a(2), args[3] as i32);
-            let rect = [x.wrapping_sub(r), y.wrapping_sub(r), x.wrapping_add(r), y.wrapping_add(r)];
-            add_arc(path, &attrs, rect, from, to, sweep < 0.0, ArcEnd::To, false, 0.0);
+            let (start, sweep, to) = angle_arc.expect("worked out above");
+            add_angle_arc(path, &attrs, (a(1), a(2)), args[3] as i32, start, sweep);
             new_pos = Some(to);
         }
         _ => {

@@ -2625,10 +2625,67 @@ static void run_fold1235(void)
         }
 }
 
+/* ------------------------------------------------- round caps1193 */
+
+/* "arc1193" (#1193): how Arc and AngleArc build their Béziers, read back
+   in sixteenths: Arc of circles and 2:1 ellipses 16, 256 and 4000 pixels
+   in radius round the origin, between radials 20000 units long at a
+   start angle and a sweep (degrees, counterclockwise on the screen
+   unless `cw`), in GM_COMPATIBLE (`text`) and GM_ADVANCED; and AngleArc
+   of the same circles from the same start angles and sweeps, both ways
+   (a negative sweep). Large radii show the constants to five digits. */
+static void run_arc1193(void)
+{
+    static const int radii[] = {16, 256, 4000};
+    static const double starts[] = {0, 10, 30, 45, 60, 80, 89, 90, 135, 200, 271};
+    static const double sweeps[] = {0.3, 1, 2, 4, 7, 12, 25, 45, 70, 89, 90, 91, 120, 180, 300};
+    static const char *modes[] = {"text", "advanced"};
+    const double rad = 3.14159265358979323846 / 180.0;
+    int m, r, e, d, s, w;
+    cw = CW; ch = CH;
+    dc = canvas(CW, CH, &bits, 32);
+    for (m = 0; m < 2; m++)
+        for (r = 0; r < 3; r++) {
+            SetGraphicsMode(dc, m ? GM_ADVANCED : GM_COMPATIBLE);
+            for (e = 0; e < 2; e++)
+                for (d = 0; d < 2; d++)
+                    for (s = 0; s < (int)(sizeof(starts) / sizeof(starts[0])); s++)
+                        for (w = 0; w < (int)(sizeof(sweeps) / sizeof(sweeps[0])); w++) {
+                            int rx = radii[r], ry = e ? radii[r] / 2 : radii[r];
+                            double a0 = starts[s], a1 = starts[s] + (d ? -sweeps[w] : sweeps[w]);
+                            long sx = (long)floor(20000 * cos(a0 * rad) + 0.5), sy = (long)floor(-20000 * sin(a0 * rad) + 0.5);
+                            long ex = (long)floor(20000 * cos(a1 * rad) + 0.5), ey = (long)floor(-20000 * sin(a1 * rad) + 0.5);
+                            SetArcDirection(dc, d ? AD_CLOCKWISE : AD_COUNTERCLOCKWISE);
+                            printf("arc1193 %s %s %d,%d %d,%d %ld,%ld %ld,%ld\n", modes[m], d ? "cw" : "ccw", -rx, -ry, rx, ry, sx, sy, ex, ey);
+                            BeginPath(dc);
+                            Arc(dc, -rx, -ry, rx, ry, sx, sy, ex, ey);
+                            EndPath(dc);
+                            path_points(dc, "path16", 16, 1);
+                            AbortPath(dc);
+                        }
+            SetArcDirection(dc, AD_COUNTERCLOCKWISE);
+            for (d = 0; d < 2; d++)
+                for (s = 0; s < (int)(sizeof(starts) / sizeof(starts[0])); s++)
+                    for (w = 0; w < (int)(sizeof(sweeps) / sizeof(sweeps[0])); w++) {
+                        float sw = (float)(d ? -sweeps[w] : sweeps[w]);
+                        printf("anglearc1193 %s %d %g %g\n", modes[m], radii[r], starts[s], sw);
+                        BeginPath(dc);
+                        MoveToEx(dc, 0, 0, NULL);
+                        AngleArc(dc, 0, 0, radii[r], (float)starts[s], sw);
+                        EndPath(dc);
+                        path_points(dc, "path16", 16, 1);
+                        AbortPath(dc);
+                    }
+            SetGraphicsMode(dc, GM_COMPATIBLE);
+        }
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "fold1235"))
         run_fold1235();
+    if (argc >= 2 && !strcmp(argv[1], "arc1193"))
+        run_arc1193();
     if (argc >= 2 && !strcmp(argv[1], "poly1232"))
         run_poly1232();
     if (argc >= 2 && !strcmp(argv[1], "rect1196"))
