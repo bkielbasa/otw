@@ -1,0 +1,354 @@
+/* ReadFile at and past the end of a file (#1191): a read that starts before
+ * the end and is cut short, one that starts exactly at the end, one past
+ * it; without an OVERLAPPED, with one on a synchronous handle and with one
+ * on a FILE_FLAG_OVERLAPPED handle (and GetOverlappedResult after); reads
+ * of no bytes; NtReadFile's status and IO_STATUS_BLOCK for the same.
+ *
+ * Each line: the result (`ok` or `err N`, GetLastError), what
+ * lpNumberOfBytesRead holds (set to 12345 before), OVERLAPPED.Internal and
+ * InternalHigh (set to 0xAAAA and 0xBBBB before), whether its event was
+ * signaled, and the handle's position after (set to 7 before, a
+ * synchronous handle only).
+ *
+ * cl /nologo /W3 eof1191.c */
+#define _CRT_SECURE_NO_WARNINGS
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+#include <winternl.h>
+
+#define DIR L"C:\\Eof1191Dir"
+#define FILE0 DIR L"\\target.data"
+#define SIZE 100
+
+typedef LONG(NTAPI *NtReadFileFn)(HANDLE, HANDLE, PVOID, PVOID, IO_STATUS_BLOCK *, PVOID, ULONG, LARGE_INTEGER *, PULONG);
+
+static const char *res(BOOL ok) {
+    static char buf[16][32];
+    static int at;
+    char *b = buf[at++ & 15];
+    if (ok)
+        strcpy(b, "ok");
+    else
+        sprintf(b, "err %lu", GetLastError());
+    return b;
+}
+
+static LONGLONG position(HANDLE h) {
+    LARGE_INTEGER zero, at;
+    zero.QuadPart = 0;
+    if (!SetFilePointerEx(h, zero, &at, FILE_CURRENT))
+        return -1;
+    return at.QuadPart;
+}
+
+static void seek(HANDLE h, LONGLONG to) {
+    LARGE_INTEGER at;
+    at.QuadPart = to;
+    SetFilePointerEx(h, at, NULL, FILE_BEGIN);
+}
+
+static HANDLE open_file(DWORD flags) {
+    return CreateFileW(FILE0, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, flags, NULL);
+}
+
+/* ReadFile of `length` at `offset` (-1: no OVERLAPPED, from the position
+ * `from`). */
+static void read_sync(const char *what, LONGLONG from, LONGLONG offset, DWORD length, BOOL null_count) {
+    HANDLE h = open_file(0);
+    char buf[256];
+    DWORD moved = 12345;
+    OVERLAPPED o;
+    BOOL ok;
+    memset(&o, 0, sizeof o);
+    o.Internal = 0xAAAA;
+    o.InternalHigh = 0xBBBB;
+    o.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    seek(h, from);
+    if (offset < 0) {
+        ok = ReadFile(h, buf, length, null_count ? NULL : &moved, NULL);
+        printf("sync  %-44s %s, moved %lu, position %lld\n", what, res(ok), moved, position(h));
+    } else {
+        o.Offset = (DWORD)offset;
+        o.OffsetHigh = (DWORD)(offset >> 32);
+        ok = ReadFile(h, buf, length, null_count ? NULL : &moved, &o);
+        printf("sync  %-44s %s, moved %lu, Internal %#llx, InternalHigh %llu, event %s, position %lld\n", what, res(ok),
+               moved, (unsigned long long)o.Internal, (unsigned long long)o.InternalHigh,
+               WaitForSingleObject(o.hEvent, 0) == WAIT_OBJECT_0 ? "set" : "unset", position(h));
+    }
+    CloseHandle(o.hEvent);
+    CloseHandle(h);
+}
+
+/* ReadFile of 10 at `offset` with an OVERLAPPED after a seek to `from`, on
+ * a handle that may read (and write). */
+static void read_from(const char *what, BOOL rw, LONGLONG from, LONGLONG offset) {
+    HANDLE h = CreateFileW(FILE0, rw ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, 0, NULL);
+    char buf[16];
+    DWORD moved = 12345;
+    OVERLAPPED o;
+    BOOL ok;
+    memset(&o, 0, sizeof o);
+    o.Offset = (DWORD)offset;
+    seek(h, from);
+    ok = ReadFile(h, buf, 10, &moved, &o);
+    printf("sync  %-44s %s, moved %lu, position %lld\n", what, res(ok), moved, position(h));
+    CloseHandle(h);
+}
+
+/* ReadFile with an OVERLAPPED on a FILE_FLAG_OVERLAPPED handle, then
+ * GetOverlappedResult (waiting). */
+static void read_async(const char *what, LONGLONG offset, DWORD length, BOOL with_event) {
+    HANDLE h = open_file(FILE_FLAG_OVERLAPPED);
+    char buf[256];
+    DWORD moved = 12345, got = 54321;
+    OVERLAPPED o;
+    BOOL ok, done;
+    DWORD error;
+    memset(&o, 0, sizeof o);
+    o.Internal = 0xAAAA;
+    o.InternalHigh = 0xBBBB;
+    o.hEvent = with_event ? CreateEventW(NULL, TRUE, FALSE, NULL) : NULL;
+    o.Offset = (DWORD)offset;
+    o.OffsetHigh = (DWORD)(offset >> 32);
+    ok = ReadFile(h, buf, length, &moved, &o);
+    error = ok ? 0 : GetLastError();
+    printf("async %-44s %s, moved %lu, Internal %#llx, InternalHigh %llu", what, ok ? "ok" : "err", moved,
+           (unsigned long long)o.Internal, (unsigned long long)o.InternalHigh);
+    if (!ok)
+        printf(" (err %lu)", error);
+    done = GetOverlappedResult(h, &o, &got, TRUE);
+    printf("; GetOverlappedResult %s, bytes %lu, Internal %#llx, InternalHigh %llu, event %s\n", res(done), got,
+           (unsigned long long)o.Internal, (unsigned long long)o.InternalHigh,
+           !with_event ? "none" : WaitForSingleObject(o.hEvent, 0) == WAIT_OBJECT_0 ? "set" : "unset");
+    if (with_event)
+        CloseHandle(o.hEvent);
+    CloseHandle(h);
+}
+
+static void nt_read(NtReadFileFn nt, const char *what, LONGLONG from, LONGLONG offset, ULONG length) {
+    HANDLE h = open_file(0);
+    char buf[256];
+    IO_STATUS_BLOCK io;
+    LARGE_INTEGER at;
+    LONG status;
+    at.QuadPart = offset;
+    io.Status = 0x1111;
+    io.Information = 0x2222;
+    seek(h, from);
+    status = nt(h, NULL, NULL, NULL, &io, buf, length, offset < 0 ? NULL : &at, NULL);
+    printf("nt    %-44s status %#lx, io %#lx, information %llu, position %lld\n", what, (unsigned long)status,
+           (unsigned long)io.Status, (unsigned long long)io.Information, position(h));
+    CloseHandle(h);
+}
+
+/* Round 4: lock1179.c's own sequence on a 4096-byte file (its read at 4500
+ * left the position at 5000), and that sequence less one part at a time. */
+#define FILE1 DIR L"\\big.data"
+
+static void big_read(HANDLE h, const char *what, DWORD at, DWORD length) {
+    char buf[64];
+    DWORD moved = 12345;
+    OVERLAPPED o;
+    BOOL ok;
+    memset(&o, 0, sizeof o);
+    o.Offset = at;
+    ok = ReadFile(h, buf, length, &moved, &o);
+    printf("big   %-44s %s, moved %lu, position %lld\n", what, res(ok), moved, position(h));
+}
+
+static void big_round(const char *name, BOOL locks, BOOL refused_first, DWORD size) {
+    static char data[4096];
+    HANDLE w = CreateFileW(FILE1, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL), holder,
+           other;
+    DWORD written;
+    WriteFile(w, data, size, &written, NULL);
+    CloseHandle(w);
+    holder = CreateFileW(FILE1, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                         OPEN_EXISTING, 0, NULL);
+    other = CreateFileW(FILE1, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                        OPEN_EXISTING, 0, NULL);
+    printf("big   round: %s (size %lu)\n", name, size);
+    if (locks) {
+        LockFile(holder, 0, 0, 16, 0);
+        LockFile(holder, 5000, 0, 16, 0);
+    }
+    big_read(other, "4 at 16", 16, 4);
+    if (refused_first)
+        big_read(other, "4 at 5000", 5000, 4);
+    big_read(other, "4 at 4500", 4500, 4);
+    big_read(other, "4 at 9000", 9000, 4);
+    big_read(other, "4 at 4500 again", 4500, 4);
+    if (locks) {
+        UnlockFile(holder, 0, 0, 16, 0);
+        UnlockFile(holder, 5000, 0, 16, 0);
+    }
+    CloseHandle(other);
+    CloseHandle(holder);
+    DeleteFileW(FILE1);
+}
+
+/* Round 5: which first call on a handle makes a later read past the end
+ * leave the position where it was (round 4: a read that moved bytes did). */
+static void first_round(const char *name, int first) {
+    HANDLE h = CreateFileW(FILE0, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0,
+                           NULL);
+    char buf[16];
+    DWORD moved;
+    OVERLAPPED o;
+    BOOL ok = TRUE;
+    memset(&o, 0, sizeof o);
+    memset(buf, 'x', sizeof buf);
+    switch (first) {
+    case 0: /* a read past the end */
+        o.Offset = 150;
+        ok = ReadFile(h, buf, 10, &moved, &o);
+        break;
+    case 1: /* a read of no bytes */
+        o.Offset = 20;
+        ok = ReadFile(h, buf, 0, &moved, &o);
+        break;
+    case 2: /* a read cut short */
+        o.Offset = 95;
+        ok = ReadFile(h, buf, 10, &moved, &o);
+        break;
+    case 3: /* a write over byte 0 */
+        o.Offset = 0;
+        ok = WriteFile(h, buf, 1, &moved, &o);
+        break;
+    case 4: /* a read without an OVERLAPPED past the end */
+        seek(h, 150);
+        ok = ReadFile(h, buf, 10, &moved, NULL);
+        break;
+    case 5: /* a read without an OVERLAPPED */
+        ok = ReadFile(h, buf, 10, &moved, NULL);
+        break;
+    case 6: /* nothing */
+        break;
+    }
+    printf("first %-44s %s, position %lld\n", name, res(ok), position(h));
+    seek(h, 7);
+    memset(&o, 0, sizeof o);
+    o.Offset = 120;
+    ok = ReadFile(h, buf, 10, &moved, &o);
+    printf("first %-44s %s, position %lld\n", "then: 10 at 120 (past)", res(ok), position(h));
+    CloseHandle(h);
+}
+
+int main(void) {
+    char data[SIZE];
+    DWORD written;
+    HANDLE h;
+    NtReadFileFn nt = (NtReadFileFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtReadFile");
+    CreateDirectoryW(DIR, NULL);
+    h = CreateFileW(FILE0, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    memset(data, 'x', SIZE);
+    WriteFile(h, data, SIZE, &written, NULL);
+    CloseHandle(h);
+    printf("file of %d bytes\n", SIZE);
+
+    /* Round 2: the first read of a file just written, closed and opened
+     * again; then with another handle's lock on the file (lock1179.c saw a
+     * refused read past the end leave the position where it was). */
+    first_round("10 at 150 (past)", 0);
+    first_round("0 at 20", 1);
+    first_round("10 at 95 (cut short)", 2);
+    first_round("WriteFile 1 at 0", 3);
+    first_round("10 at the position 150 (past)", 4);
+    first_round("10 at the position 0", 5);
+    first_round("nothing", 6);
+    big_round("as lock1179.c", TRUE, TRUE, 4096);
+    big_round("no refused read first", TRUE, FALSE, 4096);
+    big_round("no locks", FALSE, FALSE, 4096);
+    big_round("no locks, 4000 bytes", FALSE, FALSE, 4000);
+    big_round("locks, 4000 bytes", TRUE, TRUE, 4000);
+    read_sync("first: 10 at 150 (past)", 7, 150, 10, FALSE);
+    /* Round 3: where the position was before (lock1179.c's read at 4500
+     * came from 5000 and left it there), a handle that may also write, and
+     * a lock-refused read on the same handle first. */
+    read_from("from 200: 10 at 150 (past)", FALSE, 200, 150);
+    read_from("from 120: 10 at 150 (past)", FALSE, 120, 150);
+    read_from("from 150: 10 at 120 (past)", FALSE, 150, 120);
+    read_from("from 50: 10 at 150 (past)", FALSE, 50, 150);
+    read_from("from 200: 10 at 100 (the end)", FALSE, 200, 100);
+    read_from("from 200: 10 at 95 (cut short)", FALSE, 200, 95);
+    read_from("read-write, from 7: 10 at 150 (past)", TRUE, 7, 150);
+    read_from("read-write, from 200: 10 at 150 (past)", TRUE, 200, 150);
+    {
+        HANDLE holder = open_file(0), other = CreateFileW(FILE0, GENERIC_READ | GENERIC_WRITE,
+                                                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        OVERLAPPED o;
+        char buf[16];
+        DWORD moved;
+        BOOL ok;
+        printf("holder: lock 1000-1015 exclusively %s\n", res(LockFile(holder, 1000, 0, 16, 0)));
+        memset(&o, 0, sizeof o);
+        o.Offset = 1000;
+        ok = ReadFile(other, buf, 4, &moved, &o);
+        printf("sync  %-44s %s, position %lld\n", "same handle: 4 at 1000 (locked)", res(ok), position(other));
+        memset(&o, 0, sizeof o);
+        o.Offset = 500;
+        ok = ReadFile(other, buf, 4, &moved, &o);
+        printf("sync  %-44s %s, position %lld\n", "same handle, then: 4 at 500 (past)", res(ok), position(other));
+        UnlockFile(holder, 1000, 0, 16, 0);
+        CloseHandle(other);
+        CloseHandle(holder);
+    }
+    {
+        HANDLE holder = open_file(0);
+        OVERLAPPED lo;
+        printf("holder: lock 1000-1015 exclusively %s\n", res(LockFile(holder, 1000, 0, 16, 0)));
+        read_sync("locked far: 10 at 150 (past)", 7, 150, 10, FALSE);
+        read_sync("locked far: 10 at 100 (the end)", 7, 100, 10, FALSE);
+        read_sync("locked far: 10 at 95 (cut short)", 7, 95, 10, FALSE);
+        read_sync("locked far: 10 at 0x1:00000000 (far past)", 7, 0x100000000LL, 10, FALSE);
+        read_sync("locked far: 10 at the position 150 (past)", 150, -1, 10, FALSE);
+        if (nt)
+            nt_read(nt, "locked far: 10 at 150 (past)", 7, 150, 10);
+        printf("holder: unlock %s\n", res(UnlockFile(holder, 1000, 0, 16, 0)));
+        memset(&lo, 0, sizeof lo);
+        lo.Offset = 1000;
+        printf("holder: lock 1000-1015 shared %s\n", res(LockFileEx(holder, 0, 0, 16, 0, &lo)));
+        read_sync("shared far: 10 at 150 (past)", 7, 150, 10, FALSE);
+        printf("holder: unlock %s\n", res(UnlockFile(holder, 1000, 0, 16, 0)));
+        read_sync("unlocked: 10 at 150 (past)", 7, 150, 10, FALSE);
+        CloseHandle(holder);
+    }
+
+    read_sync("10 at the position 95 (cut short)", 95, -1, 10, FALSE);
+    read_sync("10 at the position 100 (the end)", 100, -1, 10, FALSE);
+    read_sync("10 at the position 150 (past)", 150, -1, 10, FALSE);
+    read_sync("0 at the position 150 (past)", 150, -1, 0, FALSE);
+    read_sync("10 at the position 150, no count", 150, -1, 10, TRUE);
+    read_sync("10 at 95 (cut short)", 7, 95, 10, FALSE);
+    read_sync("10 at 100 (the end)", 7, 100, 10, FALSE);
+    read_sync("10 at 150 (past)", 7, 150, 10, FALSE);
+    read_sync("0 at 100 (the end)", 7, 100, 0, FALSE);
+    read_sync("0 at 150 (past)", 7, 150, 0, FALSE);
+    read_sync("10 at 0x1:00000000 (far past)", 7, 0x100000000LL, 10, FALSE);
+    read_sync("10 at 150, no count", 7, 150, 10, TRUE);
+    read_sync("10 at 0 (whole)", 7, 0, 10, FALSE);
+
+    read_async("10 at 95 (cut short)", 95, 10, TRUE);
+    read_async("10 at 100 (the end)", 100, 10, TRUE);
+    read_async("10 at 150 (past)", 150, 10, TRUE);
+    read_async("0 at 150 (past)", 150, 0, TRUE);
+    read_async("10 at 150 (past), no event", 150, 10, FALSE);
+
+    if (nt) {
+        nt_read(nt, "10 at the position 95 (cut short)", 95, -1, 10);
+        nt_read(nt, "10 at the position 100 (the end)", 100, -1, 10);
+        nt_read(nt, "10 at the position 150 (past)", 150, -1, 10);
+        nt_read(nt, "0 at the position 150 (past)", 150, -1, 0);
+        nt_read(nt, "0 at the position 100 (the end)", 100, -1, 0);
+        nt_read(nt, "10 at 95 (cut short)", 7, 95, 10);
+        nt_read(nt, "10 at 100 (the end)", 7, 100, 10);
+        nt_read(nt, "10 at 150 (past)", 7, 150, 10);
+        nt_read(nt, "0 at 150 (past)", 7, 150, 0);
+    }
+
+    DeleteFileW(FILE0);
+    RemoveDirectoryW(DIR);
+    return 0;
+}

@@ -1,0 +1,93 @@
+file of 100 bytes
+first 10 at 150 (past)                             err 38, position 150
+first then: 10 at 120 (past)                       err 38, position 120
+first 0 at 20                                      ok, position 0
+first then: 10 at 120 (past)                       err 38, position 120
+first 10 at 95 (cut short)                         ok, position 100
+first then: 10 at 120 (past)                       err 38, position 7
+first WriteFile 1 at 0                             ok, position 1
+first then: 10 at 120 (past)                       err 38, position 7
+first 10 at the position 150 (past)                ok, position 150
+first then: 10 at 120 (past)                       err 38, position 120
+first 10 at the position 0                         ok, position 10
+first then: 10 at 120 (past)                       err 38, position 7
+first nothing                                      ok, position 0
+first then: 10 at 120 (past)                       err 38, position 120
+big   round: as lock1179.c (size 4096)
+big   4 at 16                                      ok, moved 4, position 20
+big   4 at 5000                                    err 33, moved 0, position 5000
+big   4 at 4500                                    err 38, moved 0, position 5000
+big   4 at 9000                                    err 38, moved 0, position 5000
+big   4 at 4500 again                              err 38, moved 0, position 5000
+big   round: no refused read first (size 4096)
+big   4 at 16                                      ok, moved 4, position 20
+big   4 at 4500                                    err 38, moved 0, position 20
+big   4 at 9000                                    err 38, moved 0, position 20
+big   4 at 4500 again                              err 38, moved 0, position 20
+big   round: no locks (size 4096)
+big   4 at 16                                      ok, moved 4, position 20
+big   4 at 4500                                    err 38, moved 0, position 20
+big   4 at 9000                                    err 38, moved 0, position 20
+big   4 at 4500 again                              err 38, moved 0, position 20
+big   round: no locks, 4000 bytes (size 4000)
+big   4 at 16                                      ok, moved 4, position 20
+big   4 at 4500                                    err 38, moved 0, position 20
+big   4 at 9000                                    err 38, moved 0, position 20
+big   4 at 4500 again                              err 38, moved 0, position 20
+big   round: locks, 4000 bytes (size 4000)
+big   4 at 16                                      ok, moved 4, position 20
+big   4 at 5000                                    err 33, moved 0, position 5000
+big   4 at 4500                                    err 38, moved 0, position 5000
+big   4 at 9000                                    err 38, moved 0, position 5000
+big   4 at 4500 again                              err 38, moved 0, position 5000
+sync  first: 10 at 150 (past)                      err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 150
+sync  from 200: 10 at 150 (past)                   err 38, moved 0, position 150
+sync  from 120: 10 at 150 (past)                   err 38, moved 0, position 150
+sync  from 150: 10 at 120 (past)                   err 38, moved 0, position 120
+sync  from 50: 10 at 150 (past)                    err 38, moved 0, position 150
+sync  from 200: 10 at 100 (the end)                err 38, moved 0, position 100
+sync  from 200: 10 at 95 (cut short)               ok, moved 5, position 100
+sync  read-write, from 7: 10 at 150 (past)         err 38, moved 0, position 150
+sync  read-write, from 200: 10 at 150 (past)       err 38, moved 0, position 150
+holder: lock 1000-1015 exclusively ok
+sync  same handle: 4 at 1000 (locked)              err 33, position 1000
+sync  same handle, then: 4 at 500 (past)           err 38, position 500
+holder: lock 1000-1015 exclusively ok
+sync  locked far: 10 at 150 (past)                 err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 150
+sync  locked far: 10 at 100 (the end)              err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 100
+sync  locked far: 10 at 95 (cut short)             ok, moved 5, Internal 0, InternalHigh 5, event set, position 100
+sync  locked far: 10 at 0x1:00000000 (far past)    err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 4294967296
+sync  locked far: 10 at the position 150 (past)    ok, moved 0, position 150
+nt    locked far: 10 at 150 (past)                 status 0xc0000011, io 0xc0000011, information 0, position 150
+holder: unlock ok
+holder: lock 1000-1015 shared ok
+sync  shared far: 10 at 150 (past)                 err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 150
+holder: unlock ok
+sync  unlocked: 10 at 150 (past)                   err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 150
+sync  10 at the position 95 (cut short)            ok, moved 5, position 100
+sync  10 at the position 100 (the end)             ok, moved 0, position 100
+sync  10 at the position 150 (past)                ok, moved 0, position 150
+sync  0 at the position 150 (past)                 ok, moved 0, position 150
+sync  10 at the position 150, no count             ok, moved 12345, position 150
+sync  10 at 95 (cut short)                         ok, moved 5, Internal 0, InternalHigh 5, event set, position 100
+sync  10 at 100 (the end)                          err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 100
+sync  10 at 150 (past)                             err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 150
+sync  0 at 100 (the end)                           ok, moved 0, Internal 0, InternalHigh 0, event set, position 7
+sync  0 at 150 (past)                              ok, moved 0, Internal 0, InternalHigh 0, event set, position 7
+sync  10 at 0x1:00000000 (far past)                err 38, moved 0, Internal 0xc0000011, InternalHigh 0, event set, position 4294967296
+sync  10 at 150, no count                          err 38, moved 12345, Internal 0xc0000011, InternalHigh 0, event set, position 150
+sync  10 at 0 (whole)                              ok, moved 10, Internal 0, InternalHigh 10, event set, position 10
+async 10 at 95 (cut short)                         err, moved 0, Internal 0, InternalHigh 5 (err 997); GetOverlappedResult ok, bytes 5, Internal 0, InternalHigh 5, event set
+async 10 at 100 (the end)                          err, moved 0, Internal 0xc0000011, InternalHigh 0 (err 997); GetOverlappedResult err 38, bytes 0, Internal 0xc0000011, InternalHigh 0, event set
+async 10 at 150 (past)                             err, moved 0, Internal 0xc0000011, InternalHigh 0 (err 997); GetOverlappedResult err 38, bytes 0, Internal 0xc0000011, InternalHigh 0, event set
+async 0 at 150 (past)                              err, moved 0, Internal 0, InternalHigh 0 (err 997); GetOverlappedResult ok, bytes 0, Internal 0, InternalHigh 0, event set
+async 10 at 150 (past), no event                   err, moved 0, Internal 0xc0000011, InternalHigh 0 (err 997); GetOverlappedResult err 38, bytes 0, Internal 0xc0000011, InternalHigh 0, event none
+nt    10 at the position 95 (cut short)            status 0, io 0, information 5, position 100
+nt    10 at the position 100 (the end)             status 0xc0000011, io 0xc0000011, information 0, position 100
+nt    10 at the position 150 (past)                status 0xc0000011, io 0xc0000011, information 0, position 150
+nt    0 at the position 150 (past)                 status 0, io 0, information 0, position 150
+nt    0 at the position 100 (the end)              status 0, io 0, information 0, position 100
+nt    10 at 95 (cut short)                         status 0, io 0, information 5, position 100
+nt    10 at 100 (the end)                          status 0xc0000011, io 0xc0000011, information 0, position 100
+nt    10 at 150 (past)                             status 0xc0000011, io 0xc0000011, information 0, position 150
+nt    0 at 150 (past)                              status 0, io 0, information 0, position 7

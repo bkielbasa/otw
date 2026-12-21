@@ -30,6 +30,8 @@ const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_DISCARDED: u32 = 157;
 const ERROR_NOT_LOCKED: u32 = 158;
+const ERROR_HANDLE_EOF: u32 = 38;
+const STATUS_END_OF_FILE: u64 = 0xC000_0011;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -766,6 +768,7 @@ pub fn dispatch(
             let overlapped = if name == "ReadFile" { args[4] } else { 0 };
             // No bytes leave the position where it was, an OVERLAPPED's
             // offset aside (lock1179.c, #1179).
+            let before = if overlapped != 0 { crt::seek_file(ctx, args[0], 0, 1) } else { None };
             if args[2] != 0 {
                 seek_to_overlapped(ctx, memory, args[0], overlapped);
             }
@@ -780,7 +783,28 @@ pub fn dispatch(
             let at = crt::seek_file(ctx, args[0], 0, 1);
             let bytes = crt::read_file(ctx, args[0], args[2] as usize);
             trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
+            // An OVERLAPPED read of some bytes that starts at or past the
+            // end of a file fails with ERROR_HANDLE_EOF, and the OVERLAPPED
+            // says STATUS_END_OF_FILE (without one: TRUE with no bytes)
+            // (eof1191.c, #1191).
+            let at_the_end = overlapped != 0
+                && args[2] != 0
+                && bytes.as_ref().is_some_and(Vec::is_empty)
+                && ctx.shared.borrow().files.contains_key(&args[0]);
+            if at_the_end {
+                // A handle that has moved bytes stays where it was.
+                if let Some(before) = before.filter(|_| moved_bytes(ctx, args[0])) {
+                    crt::seek_file(ctx, args[0], before as i64, 0);
+                }
+                if args[3] != 0 {
+                    let _ = memory.write_u32(args[3], 0);
+                }
+                finish_overlapped_as(ctx, memory, overlapped, STATUS_END_OF_FILE, 0);
+                set_error(ctx, ERROR_HANDLE_EOF);
+                return ok(0);
+            }
             if let Some(bytes) = &bytes {
+                note_moved_bytes(ctx, args[0], bytes.len());
                 finish_overlapped(ctx, memory, overlapped, bytes.len() as u32);
             }
             match bytes {
@@ -841,6 +865,7 @@ pub fn dispatch(
                 crt::write_file(ctx, args[0], &bytes)
             };
             if let Some(count) = written {
+                note_moved_bytes(ctx, args[0], count);
                 finish_overlapped(ctx, memory, overlapped, count as u32);
             }
             match written {
@@ -1680,6 +1705,8 @@ mod calls_tests;
 mod access_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod eof_tests;
 #[cfg(test)]
 mod shown_tests;
 #[cfg(test)]

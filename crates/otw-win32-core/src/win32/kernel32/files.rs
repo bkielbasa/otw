@@ -144,11 +144,42 @@ pub(crate) fn file_access(access: u32) -> (bool, bool, bool) {
 
 /// Mark an OVERLAPPED operation finished: its status, byte count and event.
 pub(super) fn finish_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, bytes: u32) {
+    finish_overlapped_as(ctx, memory, overlapped, 0, bytes);
+}
+
+/// The file handles of the process that have read or written some bytes.
+/// An OVERLAPPED read at or past the end of a file moves a handle's
+/// position to the offset only until then; after, it leaves the position
+/// where it was (eof1191.c on Windows Server 2025 and 2022, #1191: a read
+/// that moved no bytes, or ended at the end, does not count).
+#[derive(Default)]
+pub struct MovedBytes(std::collections::HashSet<u32>);
+
+/// Whether `handle` has read or written some bytes.
+pub(crate) fn moved_bytes(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().ext.get::<MovedBytes>().0.contains(&handle)
+}
+
+/// `handle` read or wrote `count` bytes.
+pub(crate) fn note_moved_bytes(ctx: &ApiContext, handle: u32, count: usize) {
+    if count != 0 {
+        ctx.shared.borrow_mut().ext.get_mut::<MovedBytes>().0.insert(handle);
+    }
+}
+
+/// `handle` is closed.
+pub(crate) fn forget_moved_bytes(ctx: &ApiContext, handle: u32) {
+    ctx.shared.borrow_mut().ext.get_mut::<MovedBytes>().0.remove(&handle);
+}
+
+/// [`finish_overlapped`] with the NTSTATUS Internal gets (STATUS_END_OF_FILE
+/// for a read at or past the end of the file, #1191).
+pub(super) fn finish_overlapped_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, status: u64, bytes: u32) {
     if overlapped == 0 {
         return;
     }
     let size = memory.ptr_size();
-    let _ = memory.write_ptr(overlapped, 0);
+    let _ = memory.write_ptr(overlapped, status);
     let _ = memory.write_ptr(overlapped + size, bytes as u64);
     let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
     if event & !1 != 0 {

@@ -1492,6 +1492,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtReadFile" | "NtWriteFile" => {
             let write = name == "NtWriteFile";
             let offset = if p(7) != 0 { memory.read_u64(p(7)).map(|o| o as i64).unwrap_or(-2) } else { -2 };
+            // Where a read at an offset found the position (a handle that
+            // has moved bytes goes back there from the end of the file).
+            let before = if !write && offset >= 0 { crate::win32::crt::seek_file(ctx, p(0), 0, 1) } else { None };
             if offset == -1 && write {
                 // FILE_WRITE_TO_END_OF_FILE (0xFFFFFFFF:FFFFFFFF): at the
                 // end of the file (#580). (-2, FILE_USE_FILE_POINTER_POSITION:
@@ -1500,7 +1503,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let _ = memory.write_u32(high, 0);
                 win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), 0, high, 2]);
                 ctx.shared.borrow_mut().heap.free(high);
-            } else if offset >= 0 {
+            } else if offset >= 0 && (write || p(6) != 0) {
+                // (A read of no bytes leaves the position where it was,
+                // whatever the offset: eof1191.c, #1191.)
                 let high = alloc(ctx, 4);
                 let _ = memory.write_u32(high, (offset >> 32) as u32);
                 win32(ctx, memory, "KERNEL32.dll", "SetFilePointer", &[p(0), offset as u32, high, 0]);
@@ -1518,6 +1523,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (false, _) if ctx.shared.borrow().last_error == 33 => 0xC000_0054, // STATUS_FILE_LOCK_CONFLICT
                 (false, _) => 0xC000_0185, // STATUS_IO_DEVICE_ERROR
             };
+            if let Some(before) = before.filter(|_| status == 0xC000_0011 && crate::win32::kernel32::moved_bytes(ctx, p(0))) {
+                // (eof1191.c measured ReadFile so; NtReadFile is what it calls.)
+                crate::win32::crt::seek_file(ctx, p(0), before as i64, 0);
+            }
             // IO_STATUS_BLOCK: the status (pointer-sized), the bytes moved.
             if p(4) != 0 {
                 let size = memory.ptr_size();

@@ -658,9 +658,13 @@ mod tests {
         assert_eq!(me.try_io(renamed), windows_io(section, "same-process new-name"));
         assert_eq!(other.try_lock(renamed), windows(section, "other-process new-name"));
         assert_eq!(other.try_io(renamed), windows_io(section, "other-process new-name"));
-        // A new file under the old name: CREATE_NEW.
+        // A new file under the old name: CREATE_NEW, 256 bytes of 0 (as
+        // the probe writes: a read at 4 of an empty one is ERROR_HANDLE_EOF,
+        // #1191).
         let new = me.call("CreateFileA", &[FILE], &[0x4000_0000, 7, 0, 1, 0, 0]).0;
         assert_ne!(new, u32::MAX);
+        crate::win32::GuestMemory::write_bytes(&mut me.m, 0x4000, &[0; 256]).unwrap();
+        assert_eq!(me.call("WriteFile", &[], &[new, 0x4000, 256, 0x2800, 0]).0, 1);
         assert_eq!(me.call("CloseHandle", &[], &[new]).0, 1);
         assert_eq!(me.try_lock(FILE), windows(section, "same-process new-file-under-old-name"));
         assert_eq!(me.try_io(FILE), windows_io(section, "same-process new-file-under-old-name"));
