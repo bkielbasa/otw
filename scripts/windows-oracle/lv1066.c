@@ -25,6 +25,9 @@
  * spacing of a list in large icons.
  * `lv1085` (#1085, both versions): LVM_GETVIEWRECT in each view as the
  * list scrolls, its items move and its window changes size.
+ * `lv1186` (#1186, both versions): lv1084b's runs and more with
+ * LVM_GETORIGIN and the bar's position after each step, at the top and
+ * after a line.
  *
  *   cl /nologo /W3 lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
  *   cl /nologo /W3 /DLV_V6 /Felv1066v6.exe lv1066.c user32.lib gdi32.lib comctl32.lib uxtheme.lib
@@ -798,7 +801,17 @@ static void lv1084(void) {
 /* lv1084b: when the large icons' spacing (and with it the line) is
  * taken from the large images: lists made in each view, then image
  * lists set, changed and taken away and the view changed (by the style
- * or, `setview`, by LVM_SETVIEW), one line a step. */
+ * or, `setview`, by LVM_SETVIEW), one line a step. With `origins1186`
+ * (lv1186) LVM_GETORIGIN and the bar's position too: after the step,
+ * at the top and after the line. */
+static int origins1186;
+
+static void origin1186(HWND lv, const char *what) {
+    POINT o = {-99, -99};
+    int got = (int)SendMessageW(lv, LVM_GETORIGIN, 0, (LPARAM)&o);
+    printf(" %s %d,%d,%d pos %d", what, got, (int)o.x, (int)o.y, pos1084(lv, SB_VERT));
+}
+
 static void step1084(HWND lv, const char *step, HIMAGELIST *by_size, int setview) {
     static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
     static const DWORD views[] = {LV_VIEW_ICON, LV_VIEW_SMALLICON, LV_VIEW_LIST, LV_VIEW_DETAILS};
@@ -810,6 +823,9 @@ static void step1084(HWND lv, const char *step, HIMAGELIST *by_size, int setview
         break;
     case 'S':
         SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)by_size[n]);
+        break;
+    case 'X':
+        SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)by_size[n]);
         break;
     case 'F':
         SendMessageW(lv, WM_SETFONT, (WPARAM)segoe, TRUE);
@@ -836,17 +852,34 @@ static void step1084(HWND lv, const char *step, HIMAGELIST *by_size, int setview
     printf("  %s: %s large %u x %u", step, names[view == LVS_ICON ? 0 : view == LVS_SMALLICON ? 1 : view == LVS_LIST ? 2 : 3], LOWORD(large), HIWORD(large));
     if (view == LVS_ICON || view == LVS_SMALLICON) {
         SCROLLINFO si = {sizeof si, SIF_ALL};
+        if (origins1186)
+            origin1186(lv, "origin");
         SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+        if (origins1186)
+            origin1186(lv, "top");
         SendMessageW(lv, WM_VSCROLL, SB_LINEDOWN, 0);
         GetScrollInfo(lv, SB_VERT, &si);
         printf(" SB_VERT 0..%d line %d", si.nMax, si.nPos);
+        if (origins1186)
+            origin1186(lv, "at");
         SendMessageW(lv, WM_VSCROLL, SB_TOP, 0);
+        if (origins1186)
+            origin1186(lv, "back");
     }
     printf("\n");
 }
 
 static void lv1084b(void) {
     static const char *const runs[] = {
+        /* (lv1186's own, after lv1084b's seven.) */
+        "Vicon X16 Vsmall S32 Vicon",
+        "Vicon Vsmall S16 Vicon",
+        "Vicon Vsmall A S16 Vicon Vsmall",
+        "Vicon Vsmall F S16 S32 S0 Vicon",
+        "Vsmall Vicon Vsmall S16 A Vicon",
+        "Vicon L32 Vsmall S16 L16 A F Vicon",
+        "Vlist Vsmall S16 A Vicon",
+        "Vreport Vsmall A S16 S32 Vicon",
         "Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon",
         "Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon",
         "Vlist L32 Vicon Vlist L16 Vsmall Vicon",
@@ -855,15 +888,17 @@ static void lv1084b(void) {
         "Vicon L32 Vsmall L16 F A S16 Vicon",
         "Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon",
     };
+    int count = origins1186 ? (int)(sizeof runs / sizeof runs[0]) : 7;
     HIMAGELIST by_size[49];
     memset(by_size, 0, sizeof by_size);
     by_size[16] = images(16);
     by_size[32] = images(32);
     by_size[48] = images(48);
     for (int setview = 0; setview < 2; setview++)
-        for (int r = 0; r < (int)(sizeof runs / sizeof runs[0]); r++) {
+        for (int r = 0; r < count; r++) {
             char run[128];
-            strcpy(run, runs[r]);
+            /* (lv1084b's seven are the array's last.) */
+            strcpy(run, runs[origins1186 ? (r + 8) % 15 : r + 8]);
             printf("lv1084b %s: %s\n", setview ? "LVM_SETVIEW" : "style", run);
             char *step = strtok(run, " ");
             static const DWORD styles[] = {LVS_ICON, LVS_SMALLICON, LVS_LIST, LVS_REPORT};
@@ -1426,7 +1461,8 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
-    if (argc > 1 && !strcmp(argv[1], "lv1084b")) {
+    if (argc > 1 && (!strcmp(argv[1], "lv1084b") || !strcmp(argv[1], "lv1186"))) {
+        origins1186 = !strcmp(argv[1], "lv1186");
         lv1084b();
         DestroyWindow(top);
         printf("done\n");

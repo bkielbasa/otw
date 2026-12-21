@@ -1,0 +1,250 @@
+lv1066: comctl32 version 6
+lv1084b style: Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  L0: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  L0: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  L16: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  L48: icon large 91 x 91 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2710 line 45 at 1,0,45 pos 45 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L0: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vlist L32 Vicon Vlist L16 Vsmall Vicon
+  Vlist: list large 43 x 43
+  L32: list large 43 x 43
+  Vicon: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vlist: list large 43 x 43
+  L16: list large 43 x 43
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b style: Vreport L32 Vsmall Vicon Vreport L16 Vicon
+  Vreport: report large 43 x 43
+  L32: report large 43 x 43
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vreport: report large 43 x 43
+  L16: report large 43 x 43
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b style: Vsmall L32 R L16 Vicon Vsmall L48 R L0 R
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L48: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L0: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+lv1084b style: Vicon L32 Vsmall L16 F A S16 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  F: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b style: Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  F: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S32: small large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  Vlist: list large 75 x 75
+  Vsmall: small large 75 x 75 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..995 line 37 at 1,0,35 pos 37 back 1,0,-2 pos 0
+  Vreport: report large 75 x 75
+  Vicon: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+lv1084b style: Vicon X16 Vsmall S32 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  X16: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..641 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 59 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..575 line 29 at 1,0,27 pos 29 back 1,0,-2 pos 0
+  S32: small large 43 x 59 origin 1,0,592 pos 0 top 1,0,592 pos 0 SB_VERT 0..995 line 29 at 1,0,621 pos 29 back 1,0,592 pos 0
+  Vicon: icon large 43 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b style: Vicon Vsmall S16 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: small large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vicon Vsmall A S16 Vicon Vsmall
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  A: small large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 59 x 59 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..575 line 29 at 1,0,27 pos 29 back 1,0,-2 pos 0
+lv1084b style: Vicon Vsmall F S16 S32 S0 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  F: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: small large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S32: small large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  S0: small large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vsmall Vicon Vsmall S16 A Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: small large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vicon L32 Vsmall S16 L16 A F Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  F: small large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b style: Vlist Vsmall S16 A Vicon
+  Vlist: list large 43 x 43
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b style: Vreport Vsmall A S16 S32 Vicon
+  Vreport: report large 43 x 43
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S32: small large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vsmall L32 Vicon Vsmall L16 Vicon L0 Vsmall Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: small large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: small large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  L0: small large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: small large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vicon L32 L0 L16 L48 Vsmall L16 Vicon Vsmall L0 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  L0: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  L16: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  L48: icon large 91 x 91 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2710 line 45 at 1,0,45 pos 45 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L0: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vlist L32 Vicon Vlist L16 Vsmall Vicon
+  Vlist: list large 43 x 43
+  L32: list large 43 x 43
+  Vicon: list large 75 x 75
+  Vlist: list large 43 x 43
+  L16: list large 43 x 43
+  Vsmall: list large 43 x 43
+  Vicon: list large 59 x 59
+lv1084b LVM_SETVIEW: Vreport L32 Vsmall Vicon Vreport L16 Vicon
+  Vreport: report large 43 x 43
+  L32: report large 43 x 43
+  Vsmall: report large 43 x 43
+  Vicon: report large 75 x 75
+  Vreport: report large 43 x 43
+  L16: report large 43 x 43
+  Vicon: report large 59 x 59
+lv1084b LVM_SETVIEW: Vsmall L32 R L16 Vicon Vsmall L48 R L0 R
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: small large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L48: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L0: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  R: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+lv1084b LVM_SETVIEW: Vicon L32 Vsmall L16 F A S16 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  F: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vsmall L32 F A S16 S32 Vlist Vsmall Vreport Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L32: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  F: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S32: small large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  Vlist: small large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..0 line 0 at 1,83,0 pos 0 back 1,0,0 pos 0
+  Vsmall: small large 75 x 75 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..995 line 37 at 1,0,35 pos 37 back 1,0,-2 pos 0
+  Vreport: small large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..29 line 1 at 1,0,33 pos 1 back 1,0,0 pos 0
+  Vicon: small large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vicon X16 Vsmall S32 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  X16: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..641 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 59 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..575 line 29 at 1,0,27 pos 29 back 1,0,-2 pos 0
+  S32: icon large 43 x 59 origin 1,0,592 pos 0 top 1,0,592 pos 0 SB_VERT 0..995 line 29 at 1,0,621 pos 29 back 1,0,592 pos 0
+  Vicon: icon large 43 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vicon Vsmall S16 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: icon large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vicon Vsmall A S16 Vicon Vsmall
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  A: icon large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: icon large 59 x 59 origin 1,0,0 pos 2 top 1,0,-2 pos 0 SB_VERT 0..575 line 29 at 1,0,27 pos 29 back 1,0,-2 pos 0
+lv1084b LVM_SETVIEW: Vicon Vsmall F S16 S32 S0 Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  F: icon large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: icon large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S32: icon large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  S0: icon large 43 x 43 origin 1,-2,592 pos 0 top 1,-2,592 pos 0 SB_VERT 0..995 line 21 at 1,-2,613 pos 21 back 1,-2,592 pos 0
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vsmall Vicon Vsmall S16 A Vicon
+  Vsmall: small large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  Vicon: small large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  Vsmall: small large 43 x 43 origin 1,-2,283 pos 0 top 1,-2,283 pos 0 SB_VERT 0..575 line 21 at 1,-2,304 pos 21 back 1,-2,283 pos 0
+  S16: small large 43 x 43 origin 1,-2,283 pos 285 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: small large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  Vicon: small large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vicon L32 Vsmall S16 L16 A F Vicon
+  Vicon: icon large 43 x 43 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..410 line 21 at 1,0,21 pos 21 back 1,0,0 pos 0
+  L32: icon large 75 x 75 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..2230 line 37 at 1,0,37 pos 37 back 1,0,0 pos 0
+  Vsmall: icon large 43 x 43 origin 1,-2,0 pos 2 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  S16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  L16: icon large 43 x 43 origin 1,-2,-2 pos 0 top 1,-2,-2 pos 0 SB_VERT 0..575 line 21 at 1,-2,19 pos 21 back 1,-2,-2 pos 0
+  A: icon large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  F: icon large 43 x 43 origin 1,0,-2 pos 0 top 1,0,-2 pos 0 SB_VERT 0..575 line 21 at 1,0,19 pos 21 back 1,0,-2 pos 0
+  Vicon: icon large 59 x 59 origin 1,0,0 pos 0 top 1,0,0 pos 0 SB_VERT 0..865 line 29 at 1,0,29 pos 29 back 1,0,0 pos 0
+lv1084b LVM_SETVIEW: Vlist Vsmall S16 A Vicon
+  Vlist: list large 43 x 43
+  Vsmall: list large 43 x 43
+  S16: list large 43 x 43
+  A: list large 43 x 43
+  Vicon: list large 43 x 43
+lv1084b LVM_SETVIEW: Vreport Vsmall A S16 S32 Vicon
+  Vreport: report large 43 x 43
+  Vsmall: report large 43 x 43
+  A: report large 43 x 43
+  S16: report large 43 x 43
+  S32: report large 43 x 43
+  Vicon: report large 43 x 43
+done
