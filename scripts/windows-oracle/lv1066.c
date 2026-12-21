@@ -59,6 +59,9 @@
  * `lv1265` (#1265, both versions): LVM_SUBITEMHITTEST far above a report
  * list's items, and across its rows with images, state images and check
  * boxes.
+ * `lv1273` (#1273, both versions): lv1263's picture in the list, small
+ * icon and large icon views, with the Explorer theme, other labels,
+ * images and state images.
  * `lv1187` (#1187, both versions, built 32- and 64-bit): LVM_SETICONSPACING
  * of -1 spelled as (LPARAM)-1 and as MAKELPARAM(-1, -1), and halves of -1.
  *
@@ -1887,6 +1890,22 @@ static const char *const runs1263[] = {
     "Vreport O E Fa f1 x3 p", "Vreport O E w1 f1 x3 p", "Vreport O O E w1 f1 x3 p", "Vreport O S16 t0 f1 x3 p", "Vreport O E S16 t0 f1 x3 p",
 };
 
+/* lv1273 (#1273, both versions): lv1263's steps in the list, small icon
+ * and large icon views: the Explorer theme (E), an empty (t0), short
+ * (t1) and long (t4) label, images (S16, L32), state images (X16 I1),
+ * no keyboard focus, UISF_HIDEFOCUS (u1), the screen (ps). */
+static const char *const runs1273[] = {
+    "Vlist x3 p f1 p ps", "Vlist E f1 x3 p x2 p", "Vlist t0 f1 x3 p x2 p", "Vlist t1 f1 x3 p", "Vlist t4 f1 x3 p x2 p",
+    "Vlist S16 t4 f1 x3 p", "Vlist X16 I1 f1 x3 p x2 p", "Vlist S16 X16 I1 f1 x3 p x2 p", "Vlist E S16 f1 x3 p x2 p", "Vlist f1 x3 u1 p u0 p",
+    "Vsmall x3 p f1 p ps", "Vsmall E f1 x3 p x2 p", "Vsmall t0 f1 x3 p x2 p", "Vsmall t1 f1 x3 p", "Vsmall t4 f1 x3 p x2 p",
+    "Vsmall S16 t4 f1 x3 p", "Vsmall X16 I1 f1 x3 p x2 p", "Vsmall S16 X16 I1 f1 x3 p x2 p", "Vsmall E S16 f1 x3 p x2 p", "Vsmall f1 x3 u1 p u0 p",
+    "Vicon x3 p f1 p ps", "Vicon E f1 x3 p x2 p", "Vicon t0 f1 x3 p x2 p", "Vicon t1 f1 x3 p", "Vicon t4 f1 x3 p x2 p ps",
+    "Vicon L32 t4 f1 x3 p x2 p", "Vicon X16 I1 f1 x3 p x2 p", "Vicon L32 X16 I1 f1 x3 p x2 p", "Vicon E L32 f1 x3 p x2 p", "Vicon E L32 t4 f1 x3 p x2 p",
+    "Vicon E t0 f1 x3 p", "Vicon L32 t0 f1 x3 p", "Vicon f1 x3 u1 p u0 p", "Vicon t3 f1 x3 p x2 p", "Vicon L32 Fa f1 x3 p",
+    "Vlist E t0 f1 x3 p", "Vlist E t4 f1 x3 p", "Vlist E X16 I1 f1 x3 p", "Vsmall E t0 f1 x3 p", "Vsmall E t4 f1 x3 p",
+    "Vsmall E X16 I1 f1 x3 p", "Vicon E t4 f1 x3 p", "Vicon E X16 I1 f1 x3 p", "Vicon E t1 f1 x3 p", "Vlist S16 t0 f1 x3 p",
+};
+
 /* lv1237 (#1237, both versions): what a real click (B), a double click
  * (D) on item 0's state image (s), image (i), label (l) or at a client
  * x, and Space (W, Wc Ctrl+Space) do to the state image index, the
@@ -2557,13 +2576,17 @@ int main(int argc, char **argv) {
         printf("done\n");
         return 0;
     }
-    if (argc > 1 && !strcmp(argv[1], "lv1263")) {
+    if (argc > 1 && (!strcmp(argv[1], "lv1263") || !strcmp(argv[1], "lv1273"))) {
+        int r1273 = !strcmp(argv[1], "lv1273");
         parts1124 = parts1205 = parts1201 = parts1219 = parts1236 = parts1249 = 1;
         SetForegroundWindow(top);
         SetCursorPos(5, 5);
         spin(100);
-        printf("lv1263: foreground %d uistate %u\n", GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
-        lv1125(runs1263, (int)(sizeof runs1263 / sizeof runs1263[0]), 0);
+        printf("%s: foreground %d uistate %u\n", argv[1], GetForegroundWindow() == top, (UINT)SendMessageW(top, WM_QUERYUISTATE, 0, 0));
+        if (r1273)
+            lv1125(runs1273, (int)(sizeof runs1273 / sizeof runs1273[0]), 0);
+        else
+            lv1125(runs1263, (int)(sizeof runs1263 / sizeof runs1263[0]), 0);
         DestroyWindow(top);
         printf("done\n");
         return 0;

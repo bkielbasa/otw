@@ -375,7 +375,7 @@ const REPORT_LABEL_PADDING: i32 = 8;
 /// (#1249; lv1249 runs 50869902850 and 50870483110, "t0": select 2 19 49
 /// 35 in Segoe UI 9, and the same 47 from the label in Arial 20, Tahoma
 /// 8, Segoe UI 15 and after a small image; version 6 4 24 51 43).
-const EMPTY_LABEL_WIDTH: i32 = 39;
+pub(super) const EMPTY_LABEL_WIDTH: i32 = 39;
 
 /// What a report view's row is laid out with.
 pub(super) struct ReportLayout<'a> {
@@ -1315,7 +1315,7 @@ pub(super) const SPI_SETICONTITLELOGFONT: u32 = 0x0022;
 
 /// Whether the list has the Explorer theme (SetWindowTheme(hwnd,
 /// L"Explorer", ...)).
-fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
+pub(super) fn explorer_themed(ctx: &ApiContext, hwnd: u32) -> bool {
     ctx.shared.borrow().uxtheme.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref()).is_some_and(|app| app.eq_ignore_ascii_case("Explorer"))
 }
 

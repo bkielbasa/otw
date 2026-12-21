@@ -1,4 +1,5 @@
-//! A report row's focus rectangle, replayed from Windows (#1263).
+//! A focused item's focus rectangle, replayed from Windows (#1263,
+//! #1273).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,9 +60,14 @@ fn frame(get: &dyn Fn(i32, i32) -> Option<u32>, xs: (i32, i32), ys: (i32, i32), 
     let columns: Vec<i32> = (from.max(xs.0)..=xs.1).filter(|&x| column_dotted(x)).collect();
     let left = *columns.first()?;
     let right = columns.last().copied().filter(|&r| r > left);
-    // What the top row's dots are on: the pixel right of the left edge
-    // whose x + y is even (not a dot).
-    let under = (left..left + 3).find(|x| (x + top) & 1 == 0).and_then(|x| get(x, top));
+    // What the top row's dots are on: a pixel of it right of the left
+    // edge that is the one under it (not a dot), else the one whose x + y
+    // is even (#1286: version 6 puts the dots on the even pixels at
+    // times).
+    let under = (left + 1..left + 5)
+        .find(|&x| get(x, top).is_some() && get(x, top) == get(x, top + 1))
+        .or_else(|| (left..left + 3).find(|x| (x + top) & 1 == 0))
+        .and_then(|x| get(x, top));
     Some(Frame { left, top, right, bottom, on_white: under.map(|u| u & 0xFF_FFFF) == Some(0xFF_FFFF) })
 }
 
@@ -109,6 +115,37 @@ fn runs_of(oracle: &str) -> Vec<(&str, Vec<(&str, &str, &str, Option<Picture<'_>
     runs
 }
 
+/// One of lv1263's steps (`step1125` in lv1066.c) on OTW's list: a
+/// column of 100 (O), images of a size, black (L, S, X; three each),
+/// item 0's text (t), its state (x3 focused, x2 selected and focused),
+/// the keyboard focus (f1), LVS_EX_FULLROWSELECT (w), LVS_SHOWSELALWAYS
+/// (y), WM_UPDATEUISTATE's UISF_HIDEFOCUS (u1 set, u0 cleared), Tahoma
+/// (Ft); the pictures (p, ps) nothing.
+fn apply(bench: &Bench<'_>, program: &mut Program, lv: u32, name: &str, fonts: (u32, u32), tahoma: u32) {
+    let ctx = bench.ctx;
+    match name.split_at(1) {
+        ("O", _) => fill(ctx, program, lv, &[("Name", 100)], &[]),
+        ("L" | "S" | "X", size) if size != "0" => {
+            bench.step(program, lv, name, fonts);
+            let size: i32 = size.parse().unwrap();
+            let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
+        }
+        ("t", n) => drop(super::list_sort::set_item_text(ctx, program, lv, 0, 0, Some(TEXTS[n.parse::<usize>().unwrap()]))),
+        ("x", n) => drop(set_item_state(ctx, program, lv, 0, [0, 2, 3, 1][n.parse::<usize>().unwrap()], 3)),
+        ("f", "1") => drop(user::set_focus(ctx, program, lv)),
+        ("w", n) => drop(listview_proc(ctx, program, lv, 0x1036, 0x20, if n == "1" { 0x20 } else { 0 })),
+        ("y", n) => {
+            let old = ctx.shared.borrow().gui.window(lv).unwrap().style;
+            user::set_style(ctx, program, lv, -16, (old & !0x8) | if n == "1" { 0x8 } else { 0 });
+        }
+        ("u", n) => drop(listview_proc(ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 1 << 16, 0)),
+        ("p", _) => {}
+        ("F", "t") => drop(listview_proc(ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
+        _ => bench.step(program, lv, name, fonts),
+    }
+}
+
 /// "a b c d" after `key` in `line`.
 fn four(line: &str, key: &str) -> [i32; 4] {
     let rest = &line[line.find(key).unwrap() + key.len()..];
@@ -130,7 +167,7 @@ fn four(line: &str, key: &str) -> [i32; 4] {
 /// GetTextExtentPoint32 there and OTW's own width of it (OTW's Segoe UI
 /// is Selawik) where the text ends it; whether its dots are on white or
 /// on the highlight; none where Windows draws none. The other views'
-/// runs are not replayed (#1273).
+/// runs: `the_icon_views_focus_rectangle_as_on_windows`.
 #[test]
 fn a_report_rows_focus_rectangle_as_on_windows() {
     let wrong = core::cell::RefCell::new(Vec::<String>::new());
@@ -156,27 +193,7 @@ fn a_report_rows_focus_rectangle_as_on_windows() {
             with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
             let full_row = run.contains("w1");
             for (name, _line, text_line, picture) in steps {
-                match name.split_at(1) {
-                    ("O", _) => fill(&ctx, program, lv, &[("Name", 100)], &[]),
-                    ("S", size) if size != "0" => {
-                        bench.step(program, lv, name, fonts);
-                        let size: i32 = size.parse().unwrap();
-                        let image = crate::win32::icon::IconImage { width: size, height: size, pixels: vec![Some(0); (size * size) as usize] };
-                        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().get_mut(&(0x00AB_0000 + size as u32)).unwrap().images = vec![image; 3];
-                    }
-                    ("t", n) => drop(super::list_sort::set_item_text(&ctx, program, lv, 0, 0, Some(TEXTS[n.parse::<usize>().unwrap()]))),
-                    ("x", n) => drop(set_item_state(&ctx, program, lv, 0, [0, 2, 3, 1][n.parse::<usize>().unwrap()], 3)),
-                    ("f", "1") => drop(user::set_focus(&ctx, program, lv)),
-                    ("w", n) => drop(listview_proc(&ctx, program, lv, 0x1036, 0x20, if n == "1" { 0x20 } else { 0 })),
-                    ("y", n) => {
-                        let old = ctx.shared.borrow().gui.window(lv).unwrap().style;
-                        user::set_style(&ctx, program, lv, -16, (old & !0x8) | if n == "1" { 0x8 } else { 0 });
-                    }
-                    ("u", n) => drop(listview_proc(&ctx, program, lv, 0x0128, if n == "1" { 1 } else { 2 } | 1 << 16, 0)),
-                    ("p", _) => {}
-                    ("F", "t") => drop(listview_proc(&ctx, program, lv, user::WM_SETFONT, tahoma, 1)),
-                    _ => bench.step(program, lv, name, fonts),
-                }
+                apply(&bench, program, lv, name, fonts, tahoma);
                 let Some(picture) = picture else { continue };
                 let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
                 // WM_QUERYUISTATE's answer.
@@ -241,6 +258,124 @@ fn a_report_rows_focus_rectangle_as_on_windows() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     // (Frames found; pictures with none.)
     assert_eq!(counts, [(37, 6), (37, 6)]);
+}
+
+/// #1273: the focused item's focus rectangle in the list, small icon and
+/// large icon views, replayed from Windows Server 2025
+/// (`scripts/windows-oracle/lv1066.c` rounds lv1263, run 50880877267,
+/// `testdata/lv1263*-windows.txt`, its "Vlist", "Vsmall" and "Vicon"
+/// runs, and lv1273, run 50884900474, `testdata/lv1273*-windows.txt`): item
+/// 0 focused (x3) or selected and focused (x2), in a list with the
+/// keyboard focus (f1) or not, with images, state images, the Explorer
+/// theme, UISF_HIDEFOCUS set and cleared, an empty, a short and a long
+/// label (large icons' focused item shows the whole of it), Arial. At
+/// each p step the dotted frame found in Windows' picture of item 0's
+/// bounds and in OTW's, each edge from the rectangle it is drawn by:
+/// version 6's Explorer theme its bounds; a list's right edge its label's
+/// right where the frame ends there, else the text's end (Windows'
+/// GetTextExtentPoint32 and OTW's own width, OTW's Segoe UI being
+/// Selawik); every other edge the label's. None where Windows draws none.
+#[test]
+fn the_icon_views_focus_rectangle_as_on_windows() {
+    // (The runs OTW lays out otherwise: #1285, a list's column widened by
+    // a long label, 134 for Windows' 96, with small images 150 for 112.)
+    const KNOWN: [&str; 3] = ["Vlist t4 f1 x3 p x2 p", "Vlist E t4 f1 x3 p", "Vlist S16 t4 f1 x3 p"];
+    let wrong = core::cell::RefCell::new(Vec::<String>::new());
+    let mut counts = Vec::new();
+    for (oracle, v6) in [
+        (include_str!("../../testdata/lv1263-windows.txt"), false),
+        (include_str!("../../testdata/lv1263v6-windows.txt"), true),
+        (include_str!("../../testdata/lv1273-windows.txt"), false),
+        (include_str!("../../testdata/lv1273v6-windows.txt"), true),
+    ] {
+        let (ctx, mut program, first) = program_list(4, 0);
+        let program = &mut program;
+        ctx.shared.borrow_mut().uxtheme.themed = v6;
+        ctx.shared.borrow_mut().gui.window_mut(first).unwrap().visible = false;
+        let bench = Bench { ctx: &ctx, v6 };
+        let fonts = (font_handle(&ctx, "Segoe UI", -12), font_handle(&ctx, "Arial", -20));
+        let tahoma = font_handle(&ctx, "Tahoma", -11);
+        let (mut frames, mut nones) = (0, 0);
+        let mut lv = 0;
+        for (run, steps) in runs_of(oracle) {
+            if run.starts_with("Vreport") {
+                continue;
+            }
+            if lv != 0 {
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = false;
+            }
+            lv = bench.start(program, run);
+            with_list(&ctx, lv, |list| list.items.kept.iter_mut().enumerate().for_each(|(i, item)| item.image = i as i32 % 3));
+            let explorer = v6 && run.split(' ').any(|s| s == "E");
+            let list_view = run.starts_with("Vlist");
+            for (name, _line, text_line, picture) in steps {
+                apply(&bench, program, lv, name, fonts, tahoma);
+                let Some(picture) = picture else { continue };
+                let at = |what: &str| format!("version 6 {v6}, {run}: {name}: {what}");
+                let uistate: u32 = picture.head.split(" uistate ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                let ours = listview_proc(&ctx, program, lv, 0x0129, 0, 0);
+                if ours != uistate {
+                    wrong.borrow_mut().push(at(&format!("WM_QUERYUISTATE {ours} for {uistate}")));
+                }
+                // Windows' frame.
+                let their_bounds = four(picture.head, "");
+                let their_label = four(picture.head, " label ");
+                let colour = |x: i32, y: i32| {
+                    let (_, runs) = picture.rows.iter().find(|(row, _)| *row == y)?;
+                    runs.iter().find(|r| r.0 <= x && x <= r.1).map(|r| r.2)
+                };
+                let last_x = picture.rows[0].1.last().unwrap().1;
+                let ys = (picture.rows[0].0, picture.rows.last().unwrap().0);
+                let theirs = frame(&colour, (their_bounds[0].max(0), last_x), ys, 0);
+                // OTW's.
+                ctx.shared.borrow_mut().gui.window_mut(lv).unwrap().visible = true;
+                user::invalidate_all(&mut ctx.shared.borrow_mut().gui, lv);
+                listview_proc(&ctx, program, lv, 0x000F, 0, 0);
+                let b = lv_rect(&ctx, program, lv, 0, 0);
+                let l = lv_rect(&ctx, program, lv, 0, 2);
+                let (our_bounds, our_label) = ([b.0, b.1, b.2, b.3], [l.0, l.1, l.2, l.3]);
+                let (client, client_height) = client_size(&ctx, lv);
+                let pixel = |x: i32, y: i32| (x >= 0 && x < client && y >= 0 && y < client_height).then(|| list_pixel(&ctx, lv, x, y) & 0xFF_FFFF);
+                let got = frame(&pixel, (our_bounds[0].max(0), (our_bounds[2] + 2).min(client - 1)), (our_bounds[1].max(0), (our_bounds[3] - 1).min(client_height - 1)), 0);
+                // Each edge from what it is drawn by.
+                let text = text_line.split('\'').nth(1).unwrap();
+                let extent: i32 = text_line.split(" extent ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+                let place = |f: Frame, bounds: [i32; 4], label: [i32; 4], text_end: i32, ends_label: bool| {
+                    let by = if explorer { bounds } else { label };
+                    let right_by = if explorer || !list_view || ends_label { by[2] } else { text_end };
+                    Frame { left: f.left - by[0], top: f.top - by[1], right: f.right.map(|r| r - right_by), bottom: f.bottom - by[3], on_white: f.on_white }
+                };
+                let ends_label = theirs.is_some_and(|f| f.right == Some(their_label[2] - 1));
+                let mut want = theirs.map(|f| place(f, their_bounds, their_label, their_label[0] + extent, ends_label));
+                let ours_text = if text.is_empty() { 0 } else { text_width(&ctx, lv, text) };
+                let got = got.map(|f| place(f, our_bounds, our_label, our_label[0] + ours_text, ends_label));
+                if KNOWN.contains(&run) {
+                    continue;
+                }
+                // (Version 6's Explorer theme draws a selected item's
+                // highlight over its bounds, OTW not yet, #1284: what
+                // the dots are on not compared.)
+                if explorer && !list_view && picture.head.contains(" item sf ") {
+                    if let (Some(w), Some(g)) = (want.as_mut(), got) {
+                        w.on_white = g.on_white;
+                    }
+                }
+                if got != want {
+                    wrong.borrow_mut().push(at(&format!("the frame {got:?} for {want:?} (Windows' bounds {their_bounds:?} label {their_label:?}, OTW's {our_bounds:?} {our_label:?})")));
+                }
+                if want.is_some() {
+                    frames += 1;
+                } else {
+                    nones += 1;
+                }
+            }
+        }
+        counts.push((frames, nones));
+    }
+    let wrong = wrong.into_inner();
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    // (Frames found; pictures with none.)
+    assert_eq!(counts, [(9, 0), (9, 0), (59, 13), (59, 13)]);
 }
 
 /// #1263: DrawFocusRect's dots as a list draws them: every pixel of the

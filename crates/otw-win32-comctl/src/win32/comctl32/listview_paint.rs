@@ -189,6 +189,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     // DrawText's line would take: `ListFont::list_mode_label`.)
     let font = ListFont::of(ctx, hwnd).drawn();
     let themed = ctx.shared.borrow().uxtheme.themed;
+    let explorer = themed && super::listview_layout::explorer_themed(ctx, hwnd);
     let items = icon_items(ctx, memory, hwnd);
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
@@ -206,7 +207,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
-    let (background, list_colours) = with_list(ctx, hwnd, |list| (list.bk_colour, (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT))));
+    let (background, list_colours, hide_focus) = with_list(ctx, hwnd, |list| (list.bk_colour, (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.hide_focus));
     let client = Rect::new(0, 0, width, height);
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -249,6 +250,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
             // unticked at 1 and ticked at 2; a program's list's image.)
             let state_at = layout.state_image_at(rects, *state);
             let state_image = state_at.filter(|_| layout.check_box_left(0).is_none()).and_then(|(.., index)| list_image(ctx, layout.state_list, index).1);
+            let highlight = highlight_rect(rects, view, item_font.width(label));
             {
                 let mut shared = ctx.shared.borrow_mut();
                 user::with_painter(&mut shared, hwnd, true, |p| {
@@ -263,7 +265,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                         paint_image(p, image_at.0, image_at.1, image);
                     }
                     if let Some(colour) = selection_colour(focused, show_always).filter(|_| selected) {
-                        p.fill(rects.text, colour);
+                        p.fill(highlight, colour);
                     } else if let Some(colour) = text_bk {
                         p.fill(rects.text, colour);
                     }
@@ -276,6 +278,13 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                 texts.iter_mut().for_each(|t| t.color = colour);
             }
             draw_texts(ctx, memory, hwnd, hdc, &item_font, &texts);
+            // The focused item's dotted rectangle round its label, while
+            // the list has the focus and UISF_HIDEFOCUS is not set
+            // (#1273).
+            if let Some(frame) = icon_focus_rect(rects.bounds, highlight, view, explorer, label.is_empty()).filter(|_| cd_state & CDIS_FOCUS != 0 && !hide_focus) {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| dotted_frame(p, frame));
+            }
             if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
                 if let Some(d) = &draw {
                     d.ask(ctx, memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
@@ -443,6 +452,45 @@ fn report_focus_rect(rects: &ItemRects, plain: i32, explorer: bool, full_row: bo
         (true, false) => Rect::new(left + 1, b.top + 1, plain - 3, b.bottom - 1),
         (true, true) => Rect::new(b.left + 1, b.top + 1, b.right - 1, b.bottom - 1),
     }
+}
+
+/// The focus rectangle of a focused item in the list, small icon and
+/// large icon views (#1273; Windows Server 2025, `scripts/windows-oracle/
+/// lv1066.c` rounds lv1263 and lv1273, runs 50880877267 and 50884900474,
+/// `testdata/lv1263*-windows.txt`, `lv1273*-windows.txt`), selected or
+/// not, both versions: what the highlight fills, the label's text and
+/// its margins ("Vsmall f1 x3": label 0 0 37 16, frame 0..36 x 0..15;
+/// large icons the whole wrapped label of the focused item, "Vicon t4":
+/// 0 6 43 68; a list's to its label's right at most, "Vlist t4" 0 0 96
+/// 16), images and state images left of it. Version 6's Explorer theme:
+/// the bounds a pixel in on each side ("Vsmall E S16": bounds 2 2 59 21,
+/// frame 3..57 x 3..19; "Vicon E L32" 0 0 74 54, 1..72 x 1..52). An
+/// empty label: a list's frame as ever (43 wide, "Vlist t0" 0..42), but
+/// none in the icon views, themed or not ("Vsmall t0", "Vicon E t0").
+/// `highlight`: `highlight_rect`.
+fn icon_focus_rect(bounds: crate::win32::gfx::Rect, highlight: crate::win32::gfx::Rect, view: u32, explorer: bool, empty: bool) -> Option<crate::win32::gfx::Rect> {
+    if empty && view != LVS_LIST {
+        return None;
+    }
+    let b = bounds;
+    Some(if explorer { crate::win32::gfx::Rect::new(b.left + 1, b.top + 1, b.right - 1, b.bottom - 1) } else { highlight })
+}
+
+/// What a selected item's highlight fills in the list, small icon and
+/// large icon views (#1273): its label's text rectangle, but in the list
+/// view the text and 4 from the label's left (not the 12 a hit test
+/// finds the label in, #886), at most to the label's right, an empty
+/// text taken as 39 wide as in report view (lv1263 "Vlist f1 x2": the
+/// highlight and the frame 0..36 of a label 0 0 96 16, "Item 0" 33 wide;
+/// lv1273 "Vlist t0" 0..42, "Vlist S16 t0" 16..58, "Vlist t4" to 95).
+/// `text_width`: the label's text's.
+fn highlight_rect(rects: &ItemRects, view: u32, text_width: i32) -> crate::win32::gfx::Rect {
+    let t = rects.text;
+    if view != LVS_LIST {
+        return t;
+    }
+    let width = if text_width == 0 { EMPTY_LABEL_WIDTH } else { text_width };
+    crate::win32::gfx::Rect::new(t.left, t.top, (t.left + width + LIST_LABEL_MARGINS).min(rects.label.right), t.bottom)
 }
 
 /// DrawFocusRect's dotted frame as a list draws it (#1263, lv1263): every
