@@ -11,7 +11,7 @@ use super::*;
 
 pub(super) const SBARS_SIZEGRIP: u32 = 0x100;
 pub(super) const SBT_NOBORDERS: u32 = 0x100;
-const SBT_OWNERDRAW: u32 = 0x1000;
+pub(super) const SBT_OWNERDRAW: u32 = 0x1000;
 pub(super) const STATUS_HEIGHT: i32 = 20;
 
 #[derive(Clone, Debug, Default)]
@@ -23,9 +23,12 @@ pub struct StatusBar {
     pub(super) texts: HashMap<u32, (Vec<u16>, u32)>,
     simple: bool,
     simple_text: Vec<u16>,
-    /// The parts SB_SETICON gave an icon (its handle), for the tooltip
-    /// (#1267: a part with an icon and no text shows its tip).
+    /// The parts SB_SETICON gave an icon (its handle): drawn before the
+    /// part's text (#1291), and the tooltip shows the tip of a part with
+    /// an icon and no text (#1267).
     icons: HashMap<u32, u32>,
+    /// Simple mode's own icon (SB_SETICON -1), apart from the parts'.
+    simple_icon: u32,
     /// Whether each part's text (255: the simple text) was cut off when
     /// it was last set or drawn (`decide_cut`).
     cut: HashMap<u32, bool>,
@@ -141,6 +144,17 @@ pub(super) fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 p.hline(rect.left, rect.right, rect.bottom - 1, sys_color(20));
                 p.vline(rect.right - 1, rect.top, rect.bottom, sys_color(20));
             }
+            // Its icon (#1291), an owner-drawn part's too, drawn whole
+            // where it falls, above and below the part as well.
+            if let Some((ix, iy, image)) = &part.icon {
+                for row in 0..image.height {
+                    for column in 0..image.width {
+                        if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
+                            p.pixel(ix + column, iy + row, colour);
+                        }
+                    }
+                }
+            }
             if flags & SBT_OWNERDRAW != 0 {
                 continue;
             }
@@ -186,11 +200,33 @@ pub(super) struct StatusText {
     /// Its bitmap-face layout (None in a TrueType font, drawn on the DC).
     pub(super) line: Option<crate::win32::ttfont::FaceLine>,
     pub(super) at: (i32, i32),
+    /// Its icon (SB_SETICON) and where its top left is drawn.
+    pub(super) icon: Option<(i32, i32, crate::win32::icon::IconImage)>,
+}
+
+/// The icon SB_SETICON gave part `part` (255: simple mode's), at its own
+/// size; None without one or for a handle that is no icon.
+fn part_icon(ctx: &ApiContext, status: &StatusBar, part: u32) -> Option<crate::win32::icon::IconImage> {
+    let handle = if part == 255 { status.simple_icon } else { status.icons.get(&part).copied()? };
+    ctx.shared.borrow().gui.icons.get(&handle).map(|icon| icon.large.clone())
 }
 
 /// Each part's text in the bar's font, where it is drawn in its part's
 /// rectangle: at the left, or centred after a tab, or at the right after
 /// two.
+///
+/// A part's icon (#1291) is drawn at its own size (16, 24 and 32 alike,
+/// not scaled to the small icon's), centred in the part's height
+/// (rounded toward 0, so a taller one reaches above and below the part,
+/// over the bar's edge; the bar is no higher for it), and goes before
+/// the text with 4 between them: at the part's left and 2 in, the text
+/// moved right by the icon and 4; centred with the text as one, the
+/// text moved right by half of that; before a text at the right, the
+/// text where it was. The same in comctl32 version 5 and 6, themed or
+/// not, with SBT_NOBORDERS and SBT_POPOUT, and in simple mode (its own
+/// icon); an owner-drawn part's icon is drawn at its left too and its
+/// WM_DRAWITEM rcItem is not changed. Windows Server 2025 and 2022,
+/// `scripts/windows-oracle/sb1291.c`, run 50900365383.
 pub(super) fn status_texts(ctx: &ApiContext, status: &StatusBar, font: &LabelFont, rects: &[Rect]) -> Vec<StatusText> {
     rects
         .iter()
@@ -200,12 +236,19 @@ pub(super) fn status_texts(ctx: &ApiContext, status: &StatusBar, font: &LabelFon
             let tabs = text.iter().take_while(|&&u| u == u16::from(b'\t')).count();
             let units: Vec<u16> = text[tabs..].iter().map(|&u| if u == u16::from(b'\t') { u16::from(b' ') } else { u }).collect();
             let (line, width) = (font.line(ctx, &units), font.width(ctx, &units));
+            let image = part_icon(ctx, status, if status.simple { 255 } else { index as u32 });
+            let room = image.as_ref().map_or(0, |i| i.width + 4);
+            let tabs = if flags & SBT_OWNERDRAW != 0 { 0 } else { tabs };
             let x = match tabs {
-                0 => rect.left + 4,
-                1 => rect.left + (rect.width() - width) / 2,
+                0 => rect.left + 4 + room,
+                1 => rect.left + (rect.width() - width - room) / 2 + room,
                 _ => rect.right - 4 - width,
             };
-            StatusText { flags, units, line, at: (x, rect.top + 2) }
+            let icon = image.map(|image| {
+                let ix = if tabs == 0 { rect.left + 2 } else { x - room };
+                (ix, rect.top + (rect.height() - image.height) / 2, image)
+            });
+            StatusText { flags, units, line, at: (x, rect.top + 2), icon }
         })
         .collect()
 }
@@ -263,12 +306,26 @@ pub fn status_is_simple(ctx: &ApiContext, hwnd: u32) -> bool {
 }
 
 /// Whether part `part`'s text (255: the simple text) is cut off now, as
-/// it would be drawn: wider than the part less 8.
+/// it would be drawn: wider than the part less 3, and less its icon's
+/// width and 5 when it has one. Measured as drawn: kerned in comctl32
+/// version 6 (#1291; sb1291.c, run 50900365383, comctl32 5 and 6, Windows
+/// Server 2025 and 2022: a text 124 wide fits a part 127 wide and is cut
+/// off in one 126 wide; with an icon of 16, 24 or 32 from 148, 156 and
+/// 164; "Twelve chars here", 94 wide and 93 kerned, fits from 97 in
+/// version 5 and from 96 in version 6).
 fn text_cut(ctx: &ApiContext, hwnd: u32, part: u32) -> bool {
     let parts = status_parts(ctx, hwnd);
     let Some((rect, text)) = parts.get(if part == 255 { 0 } else { part as usize }) else { return false };
     let shown: Vec<u16> = text.iter().copied().filter(|&u| u != u16::from(b'\t')).collect();
-    !shown.is_empty() && status_font(ctx, hwnd).width(ctx, &shown) > rect.width() - 8
+    let handle = with_status(ctx, hwnd, |s| if part == 255 { s.simple_icon } else { s.icons.get(&part).copied().unwrap_or(0) });
+    let icon = ctx.shared.borrow().gui.icons.get(&handle).map(|i| i.large.width);
+    !shown.is_empty() && cut_off(status_font(ctx, hwnd).width(ctx, &shown), rect.width(), icon)
+}
+
+/// Whether a text `width` wide is cut off in a part `part` wide with an
+/// icon `icon` wide or none.
+pub(super) fn cut_off(width: i32, part: i32, icon: Option<i32>) -> bool {
+    width > part - 3 - icon.map_or(0, |icon| icon + 5)
 }
 
 /// Remember whether part `part`'s text is cut off. Windows decides it
@@ -291,6 +348,13 @@ pub fn status_text_cut(ctx: &ApiContext, hwnd: u32, part: u32) -> bool {
 /// Part `part`'s own text (not the simple text), empty if none.
 pub fn status_part_text(ctx: &ApiContext, hwnd: u32, part: u32) -> Vec<u16> {
     with_status(ctx, hwnd, |s| s.texts.get(&part).map(|t| t.0.clone()).unwrap_or_default())
+}
+
+/// The text and SBT_* flags SB_GETTEXT and SB_GETTEXTLENGTH answer for
+/// part `part`: in simple mode the simple text for any part but 255
+/// (sb1291.c: parts 0 and 1 of three, run 50900365383), else the part's.
+fn shown_text(ctx: &ApiContext, hwnd: u32, part: u32) -> (Vec<u16>, u32) {
+    with_status(ctx, hwnd, |s| if s.simple && part != 255 { (s.simple_text.clone(), 0) } else { s.texts.get(&part).cloned().unwrap_or_default() })
 }
 
 /// Whether SB_SETICON gave part `part` an icon.
@@ -413,8 +477,10 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // SB_GETTEXTA/W: length in the low word (UTF-16 units for W,
         // the code page's bytes for A), flags in the high word.
+        // In simple mode, a part's (not 255's) is the simple text (#1291;
+        // sb1291.c, run 50900365383, comctl32 5 and 6).
         0x402 | 0x40D => {
-            let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
+            let (text, flags) = shown_text(ctx, hwnd, wparam & 0xFF);
             let length = if msg == 0x40D {
                 if lparam != 0 {
                     unicode::write_wide(memory, lparam, &text, true);
@@ -431,7 +497,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         }
         // SB_GETTEXTLENGTHA/W
         0x403 | 0x40C => {
-            let (text, flags) = with_status(ctx, hwnd, |s| s.texts.get(&(wparam & 0xFF)).cloned().unwrap_or_default());
+            let (text, flags) = shown_text(ctx, hwnd, wparam & 0xFF);
             let length = if msg == 0x40C { text.len() } else { unicode::wide_to_ansi(&text).len() };
             (length as u32 & 0xFFFF) | (flags << 16)
         }
@@ -488,19 +554,30 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         },
         // SB_ISSIMPLE
         0x40E => with_status(ctx, hwnd, |s| u32::from(s.simple)),
-        // SB_SETICON(part, icon): 1 (sb1267.c, run 50888810708). (Not
-        // drawn yet.)
+        // SB_SETICON(part, icon): 1 (sb1267.c, run 50888810708), kept
+        // for a part there is (simple mode or not) and with -1 as simple
+        // mode's own, apart from the parts'; for another part (255 too)
+        // nothing kept; NULL takes it off. SB_GETICON(part) answers it,
+        // else 0. (#1291; sb1291.c, run 50900365383, comctl32 5 and 6.)
         0x40F => {
+            let part = wparam as i32;
             with_status(ctx, hwnd, |s| {
-                if lparam == 0 {
-                    s.icons.remove(&wparam);
-                } else {
-                    s.icons.insert(wparam, lparam);
+                if part == -1 {
+                    s.simple_icon = lparam;
+                } else if part >= 0 && (part as usize) < s.parts.len().max(1) {
+                    if lparam == 0 {
+                        s.icons.remove(&wparam);
+                    } else {
+                        s.icons.insert(wparam, lparam);
+                    }
                 }
             });
+            invalidate(ctx, hwnd);
             1
         }
-        // SB_SETTIPTEXT, SB_GETICON...
+        // SB_GETICON
+        0x414 => with_status(ctx, hwnd, |s| if wparam as i32 == -1 { s.simple_icon } else { s.icons.get(&wparam).copied().unwrap_or(0) }),
+        // The rest.
         0x400..=0x4FF => 0,
         // CCM_SETBKCOLOR
         0x2001 => 0xFF00_0000,
