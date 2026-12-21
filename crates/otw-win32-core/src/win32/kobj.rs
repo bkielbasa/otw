@@ -220,9 +220,16 @@ pub struct Kernel {
     /// and so synchronous too. CreateIoCompletionPort refuses them (#1251);
     /// an end not here (made some other way) binds.
     synchronous: std::collections::HashSet<u64>,
-    /// Pipe ends bound to a completion port, by object: binding one again
+    /// Pipe ends bound to a completion port, by object: the port's process,
+    /// the port and the key. The binding is the open end's, so a read or a
+    /// write through any handle to it (a duplicate, an inherited handle)
+    /// posts to that port with that key (#1258); binding one again
     /// (through any handle, in any process) is refused (#1251).
-    port_bound: std::collections::HashSet<u64>,
+    bindings: HashMap<u64, (u32, u32, u64)>,
+    /// Pipe ends whose operations done in the call post no packet
+    /// (FILE_SKIP_COMPLETION_PORT_ON_SUCCESS), by object: set through any
+    /// handle to the end (#1258).
+    skip_on_success: std::collections::HashSet<u64>,
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
@@ -462,7 +469,8 @@ impl Kernel {
         }
         if !self.handles.values().any(|&other| other == id) {
             self.synchronous.remove(&id);
-            self.port_bound.remove(&id);
+            self.bindings.remove(&id);
+            self.skip_on_success.remove(&id);
             match self.objects.get(&id) {
                 Some(&Object::Job { job }) => {
                     self.objects.remove(&id);
@@ -500,16 +508,45 @@ impl Kernel {
         self.handles.get(&(pid, handle)).is_some_and(|id| self.synchronous.contains(id))
     }
 
-    /// Mark the object behind `pid`'s `handle` bound to a completion port:
-    /// false when it was already (see `port_bound`).
-    pub fn bind_once(&mut self, pid: u32, handle: u32) -> bool {
-        self.handles.get(&(pid, handle)).is_some_and(|&id| self.port_bound.insert(id))
+    /// Bind the object behind `pid`'s `handle` to `pid`'s `port` with
+    /// `key`: false when it was bound already (see `bindings`).
+    pub fn bind_port(&mut self, pid: u32, handle: u32, port: u32, key: u64) -> bool {
+        let Some(&id) = self.handles.get(&(pid, handle)) else {
+            return false;
+        };
+        if self.bindings.contains_key(&id) {
+            return false;
+        }
+        self.bindings.insert(id, (pid, port, key));
+        true
     }
 
     /// Whether the object behind `pid`'s `handle` is bound to a completion
     /// port.
     pub fn port_bound(&self, pid: u32, handle: u32) -> bool {
-        self.handles.get(&(pid, handle)).is_some_and(|id| self.port_bound.contains(id))
+        self.handles.get(&(pid, handle)).is_some_and(|id| self.bindings.contains_key(id))
+    }
+
+    /// The port the object behind `pid`'s `handle` is bound to (its
+    /// process, the port, the key) and whether it skips the packets of
+    /// operations done in the call.
+    pub fn binding(&self, pid: u32, handle: u32) -> Option<((u32, u32, u64), bool)> {
+        let id = self.handles.get(&(pid, handle))?;
+        Some((*self.bindings.get(id)?, self.skip_on_success.contains(id)))
+    }
+
+    /// FILE_SKIP_COMPLETION_PORT_ON_SUCCESS for the object behind `pid`'s
+    /// `handle` (for good: no mode clears it).
+    pub fn skip_on_success(&mut self, pid: u32, handle: u32) {
+        if let Some(&id) = self.handles.get(&(pid, handle)) {
+            self.skip_on_success.insert(id);
+        }
+    }
+
+    /// Queue a completion packet for `owner`'s port (it takes it in when
+    /// its threads next look) and wake that port's waiters.
+    pub fn post_packet(&mut self, owner: u32, packet: Packet) {
+        self.post(owner, packet);
     }
 
     pub fn set_inheritable(&mut self, pid: u32, handle: u32, inherit: bool) {

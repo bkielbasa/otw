@@ -61,10 +61,9 @@ struct Pending {
 /// A process's side of these objects.
 #[derive(Debug, Default)]
 pub struct State {
-    /// Completion port and key each handle reports to.
-    ports: HashMap<u32, (u32, u64)>,
-    /// Handles whose operations that finish at once post no packet.
-    skip_on_success: HashSet<u32>,
+    // (The completion port each pipe end reports to, and whether it skips
+    // the packets of operations done in the call, are the open end's: in
+    // `kobj`, #1258.)
     pending: Vec<Pending>,
     /// Section views, by address.
     views: HashSet<u32>,
@@ -254,7 +253,11 @@ fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
     if overlapped == 0 {
         return;
     }
-    let (_, _, event_at) = overlapped_fields(memory, overlapped);
+    let (internal, _, event_at) = overlapped_fields(memory, overlapped);
+    // Its status is STATUS_PENDING from the start: a call that fails at
+    // once (a broken pipe, ERROR_PIPE_CONNECTED) leaves it so
+    // (`eof1191.c share1258`, #1258).
+    let _ = memory.write_ptr(internal, STATUS_PENDING);
     let event = memory.read_ptr(event_at).unwrap_or(0) as u32 & !1;
     if event != 0 {
         sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
@@ -278,10 +281,21 @@ fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlap
     if event & 1 != 0 {
         return;
     }
-    let skip = at_once && status == STATUS_SUCCESS && ctx.shared.borrow().ipc.skip_on_success.contains(&handle);
-    let port = ctx.shared.borrow().ipc.ports.get(&handle).copied();
-    if let (Some((port, key)), false) = (port, skip) {
-        post(ctx, port, bytes, key, overlapped as u64);
+    // The open end's port, whichever handle did it (a duplicate, one a
+    // child inherited: `eof1191.c share1258`, #1258); with
+    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS none for a read or a write done
+    // in the call.
+    let me = pid(ctx);
+    let Some(((owner, port, key), skip)) = kobj::with(|k| k.binding(me, handle)) else {
+        return;
+    };
+    if at_once && status == STATUS_SUCCESS && skip {
+        return;
+    }
+    if owner == me {
+        post(ctx, port, bytes, key, u64::from(overlapped));
+    } else {
+        kobj::with(|k| k.post_packet(owner, (port, bytes, key, u64::from(overlapped))));
     }
 }
 
@@ -741,6 +755,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, length, &read, overlapped)
             let (pipe, side) = pipe_end(ctx, p(0))?;
             start(ctx, memory, p(4));
+            // The count is 0 until it is done: a read that pends says 0
+            // (`eof1191.c share1258`, #1258).
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), 0);
+            }
             loop {
                 match take(pipe, side, p(2), false) {
                     Some(Ok(bytes)) => {
@@ -786,6 +805,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
             start(ctx, memory, p(4));
+            // 0 written if it fails (a broken pipe, #1258).
+            if p(3) != 0 {
+                let _ = memory.write_u32(p(3), 0);
+            }
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
             let written = match pipe_write(ctx, p(0), &bytes)? {
                 Ok(written) => written as u32,
@@ -883,8 +906,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 crate::win32::nt::call(ctx, memory, "CreateIoCompletionPort", &[u32::MAX as u64, 0, 0, arg(3)])?.value as u32
             };
-            kobj::with(|k| k.bind_once(me, p(0)));
-            ctx.shared.borrow_mut().ipc.ports.insert(p(0), (port, arg(2)));
+            // The open end's binding: every handle to it posts there
+            // (#1258).
+            kobj::with(|k| k.bind_port(me, p(0), port, arg(2)));
             // The writer of the other end wakes this port's threads.
             if let Some((pipe, side)) = pipe_end(ctx, p(0)) {
                 let me = pid(ctx);
@@ -907,11 +931,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     Err(error) => fail(error, 0),
                 };
             }
-            let mut shared = ctx.shared.borrow_mut();
+            // A pipe end's mode is the open end's, set through any of its
+            // handles, bound or not; modes without the bit leave it set;
+            // an end opened without overlapped I/O is refused
+            // (`eof1191.c share1258`, #1258).
+            if kobj::with(|k| k.is_synchronous(me, p(0))) {
+                return fail(87, 0); // ERROR_INVALID_PARAMETER
+            }
             if p(1) & 1 != 0 {
-                shared.ipc.skip_on_success.insert(p(0));
-            } else {
-                shared.ipc.skip_on_success.remove(&p(0));
+                kobj::with(|k| k.skip_on_success(me, p(0)));
             }
             ok(1)
         }
@@ -1142,11 +1170,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(1);
             }
             cancel(ctx, memory, p(0), None);
-            {
-                let mut shared = ctx.shared.borrow_mut();
-                shared.ipc.ports.remove(&p(0));
-                shared.ipc.skip_on_success.remove(&p(0));
-            }
             close_object(ctx, p(0));
             if trace(ctx) {
                 eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));

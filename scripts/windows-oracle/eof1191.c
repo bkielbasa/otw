@@ -881,6 +881,227 @@ static void port_rounds(void) {
     DeleteFileW(FILE2);
 }
 
+/* Round 9 (#1258, `eof1191.exe share1258`, the `share` lines): the
+ * packets of an overlapped named pipe server bound to a port, through the
+ * bound handle, a duplicate, a duplicate once the bound handle is closed
+ * and a child's inherited handle; ConnectNamedPipe's; a read done at once
+ * and one that pends; a broken pipe; FILE_SKIP_COMPLETION_PORT_ON_SUCCESS;
+ * NUL and console handles bound a second time. */
+#define PIPE2 L"\\\\.\\pipe\\otw1258"
+#define KEY2 0x1258
+static OVERLAPPED so, so2;
+static char sbuf[64];
+
+static HANDLE server2(void) {
+    return CreateNamedPipeW(PIPE2, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 512, 512, 0, NULL);
+}
+
+static HANDLE client2(void) {
+    return CreateFileW(PIPE2, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+}
+
+static void share_bind(const char *what, HANDLE h, HANDLE port) {
+    HANDLE r = CreateIoCompletionPort(h, port, KEY2, 0);
+    if (r)
+        printf("share %-44s ok, %s\n", what, r == port ? "the port" : "another handle");
+    else
+        printf("share %-44s err %lu\n", what, GetLastError());
+}
+
+/* ReadFile or WriteFile of `length` through `h` into `so`; its packets. */
+static void share_io(const char *what, HANDLE h, HANDLE port, BOOL write, DWORD length) {
+    DWORD moved = 12345, error;
+    BOOL ok;
+    memset(sbuf, 'y', sizeof sbuf);
+    memset(&so, 0, sizeof so);
+    ok = write ? WriteFile(h, sbuf, length, &moved, &so) : ReadFile(h, sbuf, length, &moved, &so);
+    error = ok ? 0 : GetLastError();
+    printf("share %-44s %s %lu, moved %lu, Internal %#llx, InternalHigh %llu", what, ok ? "ok" : "err", error, moved,
+           (unsigned long long)so.Internal, (unsigned long long)so.InternalHigh);
+    drain(port, &so, NULL);
+    printf("\n");
+}
+
+/* The client writes `length` bytes (into `so2`, unbound), no line. */
+static void put(HANDLE c, DWORD length) {
+    char data[64];
+    DWORD moved;
+    memset(data, 'z', sizeof data);
+    memset(&so2, 0, sizeof so2);
+    WriteFile(c, data, length, &moved, &so2);
+}
+
+/* The client writes what a pending read through the server waits for. */
+static void feed(const char *what, HANDLE c, HANDLE port, DWORD length) {
+    put(c, length);
+    Sleep(50);
+    printf("share %-44s", what);
+    drain(port, &so, &so2);
+    printf(" | then Internal %#llx, InternalHigh %llu\n", (unsigned long long)so.Internal,
+           (unsigned long long)so.InternalHigh);
+}
+
+/* The three of a handle: a write, a read of what is there, a read that
+ * pends until the client writes. */
+static void three(const char *who, HANDLE h, HANDLE c, HANDLE port) {
+    char what[64];
+    sprintf(what, "%s: write 5", who);
+    share_io(what, h, port, TRUE, 5);
+    put(c, 5);
+    sprintf(what, "%s: read 10, 5 there", who);
+    share_io(what, h, port, FALSE, 10);
+    sprintf(what, "%s: read 10, none there", who);
+    share_io(what, h, port, FALSE, 10);
+    sprintf(what, "%s: the client writes 3", who);
+    feed(what, c, port, 3);
+}
+
+/* The child (`share1258c HANDLE`): a write of 4 and a read of 10 (6
+ * there) through the server it inherited; its exit code is the bytes
+ * each moved (or 900 + the error), the write's * 1000 + the read's. */
+static int share_child(char **argv) {
+    HANDLE h = (HANDLE)(ULONG_PTR)_strtoui64(argv[2], NULL, 16);
+    OVERLAPPED o;
+    char buf[16] = "wwww";
+    DWORD moved, write, read;
+    memset(&o, 0, sizeof o);
+    o.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (WriteFile(h, buf, 4, &moved, &o) || GetLastError() == ERROR_IO_PENDING)
+        write = GetOverlappedResult(h, &o, &moved, TRUE) ? moved : 900 + GetLastError();
+    else
+        write = 900 + GetLastError();
+    ResetEvent(o.hEvent);
+    if (ReadFile(h, buf, 10, &moved, &o) || GetLastError() == ERROR_IO_PENDING)
+        read = GetOverlappedResult(h, &o, &moved, TRUE) ? moved : 900 + GetLastError();
+    else
+        read = 900 + GetLastError();
+    return (int)(write * 1000 + read);
+}
+
+static void share_rounds(void) {
+    HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1), h, c, d, e, r;
+    BOOL ok;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    WCHAR cmd[MAX_PATH + 64], self[MAX_PATH];
+    int i;
+
+    /* ConnectNamedPipe before a client, and once one is there. */
+    h = server2();
+    share_bind("the server", h, port);
+    memset(&so, 0, sizeof so);
+    ok = ConnectNamedPipe(h, &so);
+    printf("share %-44s %s, Internal %#llx", "ConnectNamedPipe, no client yet", res(ok), (unsigned long long)so.Internal);
+    drain(port, &so, NULL);
+    printf("\n");
+    c = client2();
+    Sleep(50);
+    printf("share %-44s", "a client opens it");
+    drain(port, &so, NULL);
+    printf(" | then Internal %#llx, InternalHigh %llu\n", (unsigned long long)so.Internal,
+           (unsigned long long)so.InternalHigh);
+    memset(&so, 0, sizeof so);
+    ok = ConnectNamedPipe(h, &so);
+    printf("share %-44s %s, Internal %#llx", "ConnectNamedPipe, connected", res(ok), (unsigned long long)so.Internal);
+    drain(port, &so, NULL);
+    printf("\n");
+
+    /* Through the bound handle, a duplicate, the duplicate alone. */
+    three("bound", h, c, port);
+    d = dup(h);
+    three("a duplicate", d, c, port);
+    CloseHandle(h);
+    three("the duplicate, the bound one closed", d, c, port);
+
+    /* A child's inherited handle (a duplicate made inheritable). */
+    DuplicateHandle(GetCurrentProcess(), d, GetCurrentProcess(), &e, 0, TRUE, DUPLICATE_SAME_ACCESS);
+    put(c, 6);
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    swprintf(cmd, MAX_PATH + 64, L"\"%s\" share1258c %llx", self, (unsigned long long)(ULONG_PTR)e);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (CreateProcessW(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        DWORD code = 0;
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        printf("share %-44s write %lu, read %lu", "the child's inherited handle", code / 1000, code % 1000);
+        for (i = 0; i < 3; i++)
+            drain(port, &so, NULL);
+        printf("\n");
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else {
+        printf("share child not started, err %lu\n", GetLastError());
+    }
+    CloseHandle(e);
+
+    /* The pipe broken: a read pending as the client goes, then a read and
+     * a write. */
+    share_io("broken: read 10, none there", d, port, FALSE, 10);
+    CloseHandle(c);
+    Sleep(50);
+    printf("share %-44s", "broken: the client closes");
+    drain(port, &so, NULL);
+    printf(" | then Internal %#llx, InternalHigh %llu\n", (unsigned long long)so.Internal,
+           (unsigned long long)so.InternalHigh);
+    share_io("broken: read 10", d, port, FALSE, 10);
+    share_io("broken: write 5", d, port, TRUE, 5);
+    CloseHandle(d);
+
+    /* FILE_SKIP_COMPLETION_PORT_ON_SUCCESS, set through the bound handle
+     * and through a duplicate; on an unbound end and a synchronous one. */
+    for (i = 0; i < 2; i++) {
+        h = server2();
+        c = client2();
+        share_bind(i ? "skip: the server (set through a duplicate)" : "skip: the server", h, port);
+        d = dup(h);
+        ok = SetFileCompletionNotificationModes(i ? d : h, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
+        printf("share %-44s %s\n", i ? "skip: modes 1 through a duplicate" : "skip: modes 1", res(ok));
+        three(i ? "skip, set by the duplicate" : "skip", h, c, port);
+        three(i ? "skip, set by it, its duplicate" : "skip, a duplicate", d, c, port);
+        ok = SetFileCompletionNotificationModes(h, 0);
+        printf("share %-44s %s\n", "skip: modes 0", res(ok));
+        share_io(i ? "skip, set by it, cleared: write 5" : "skip, cleared: write 5", d, port, TRUE, 5);
+        CloseHandle(d);
+        CloseHandle(c);
+        CloseHandle(h);
+    }
+    h = server2();
+    ok = SetFileCompletionNotificationModes(h, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
+    printf("share %-44s %s\n", "skip: modes 1, an unbound server", res(ok));
+    CloseHandle(h);
+    CreatePipe(&h, &c, NULL, 0);
+    ok = SetFileCompletionNotificationModes(h, FILE_SKIP_COMPLETION_PORT_ON_SUCCESS);
+    printf("share %-44s %s\n", "skip: modes 1, an anonymous pipe's read end", res(ok));
+    CloseHandle(h);
+    CloseHandle(c);
+
+    /* NUL and console handles bound a second time. */
+    AllocConsole();
+    for (i = 0; i < 3; i++) {
+        const WCHAR *name = i == 0 ? L"NUL" : i == 1 ? L"CONOUT$" : L"CONIN$";
+        const char *label = i == 0 ? "NUL" : i == 1 ? "CONOUT$" : "CONIN$";
+        char what[64];
+        h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                        FILE_FLAG_OVERLAPPED, NULL);
+        sprintf(what, "an overlapped %s", label);
+        share_bind(what, h, port);
+        sprintf(what, "an overlapped %s again, the port", label);
+        share_bind(what, h, port);
+        r = CreateIoCompletionPort(h, NULL, KEY2, 0);
+        sprintf(what, "an overlapped %s again, a new port", label);
+        printf("share %-44s %s\n", what, r ? "ok, a new port" : res(FALSE));
+        if (r)
+            CloseHandle(r);
+        d = dup(h);
+        sprintf(what, "an overlapped %s, a duplicate", label);
+        share_bind(what, d, port);
+        CloseHandle(d);
+        CloseHandle(h);
+    }
+    CloseHandle(port);
+}
+
 int main(int argc, char **argv) {
     char data[SIZE];
     DWORD written;
@@ -895,6 +1116,14 @@ int main(int argc, char **argv) {
     }
     if (argc > 3 && !strcmp(argv[1], "child1251")) {
         return child_rounds(argv);
+    }
+    if (argc > 2 && !strcmp(argv[1], "share1258c")) {
+        return share_child(argv);
+    }
+    if (argc > 1 && !strcmp(argv[1], "share1258")) {
+        printf("share %d-bit\n", (int)sizeof(void *) * 8);
+        share_rounds();
+        return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "bind1247")) {
         printf("bind  %d-bit\n", (int)sizeof(void *) * 8);

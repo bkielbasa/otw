@@ -283,6 +283,7 @@ fn host_appends(_: &std::fs::File) -> bool {
 pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
     if is_null_handle(ctx, handle) {
         crate::win32::kernel32::set_synchronous_nul(ctx, handle, false);
+        crate::win32::kernel32::set_bound_nul(ctx, handle, false);
         return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
     }
     let file = ctx.shared.borrow_mut().files.remove(&handle);

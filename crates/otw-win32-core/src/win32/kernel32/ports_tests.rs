@@ -681,3 +681,216 @@ fn a_process_is_refused_and_a_console_binds() {
     });
     assert_eq!(me.call("CreateIoCompletionPort", &[u64::from(u32::MAX - 10), port, 1, 0]), port);
 }
+
+/// `scripts/windows-oracle/eof1191.c share1258`'s output on Windows Server
+/// 2025, 64-bit (#1258; the 32-bit build's and Server 2022's are the same
+/// but for the first line): an overlapped named pipe end bound to a port.
+const SHARE: &str = include_str!("../testdata/eof1191-share-windows.txt");
+
+/// The probe's share_rounds, line for line (the `share` lines).
+fn share_rounds(me: &mut Me) -> Vec<String> {
+    const PATH: u64 = 0x1_1000;
+    const ENDS: u64 = 0x1_1800;
+    const SBUF: u64 = 0x9000;
+    const CHILD_O: u64 = 0x3400;
+    const KEY2: u64 = 0x1258;
+    let pid = me.ctx.shared.borrow().pid;
+    crate::win32::console::with(|s| {
+        let id = s.create("share1258");
+        s.attach(pid, id);
+    });
+    // (A name of its own: the 32-bit and 64-bit tests run at once.)
+    let pipe = if me.wide { "\\\\.\\pipe\\otw1258w" } else { "\\\\.\\pipe\\otw1258n" };
+    me.m.write_bytes(PATH as u32, format!("{pipe}\0").as_bytes()).unwrap();
+    let wide_name: Vec<u8> = format!("{pipe}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+    me.m.write_bytes(PATH as u32 + 0x100, &wide_name).unwrap();
+    let server2 = |me: &mut Me| me.call("CreateNamedPipeA", &[PATH, 0x4000_0003, 0, 1, 512, 512, 0, 0]);
+    let client2 = |me: &mut Me| me.call("CreateFileW", &[PATH + 0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0]);
+    let current = if me.wide { INVALID } else { u64::from(u32::MAX) };
+    let dup = |me: &mut Me, h: u64| {
+        assert_eq!(me.call("DuplicateHandle", &[current, h, current, ENDS + 16, 0, 0, 2]), 1);
+        me.read_ptr(ENDS + 16)
+    };
+    let share_bind = |me: &mut Me, what: &str, h: u64, port: u64| {
+        let got = me.call("CreateIoCompletionPort", &[h, port, KEY2, 0]);
+        me.bound(what, got, port);
+    };
+    let share_io = |me: &mut Me, what: &str, h: u64, port: u64, write: bool, length: u64| {
+        let p = me.ptr();
+        me.m.write_bytes(SBUF as u32, &[b'y'; 64]).unwrap();
+        me.m.write_u32(COUNT as u32, 12345).unwrap();
+        me.overlapped(O, 0, 0);
+        let done = me.call(if write { "WriteFile" } else { "ReadFile" }, &[h, SBUF, length, COUNT, O]);
+        let error = if done != 0 { 0 } else { me.error() };
+        let (internal, high) = (me.read_ptr(O), me.read_ptr(O + p));
+        let mut line = format!(
+            "{what:<44} {} {error}, moved {}, Internal {}, InternalHigh {high}",
+            if done != 0 { "ok" } else { "err" },
+            me.m.read_u32(COUNT as u32).unwrap(),
+            hex(internal)
+        );
+        line += &me.drain(port, false);
+        me.lines.push(line);
+    };
+    let put = |me: &mut Me, c: u64, length: u64| {
+        me.m.write_bytes(BUFFER as u32, &[b'z'; 64]).unwrap();
+        me.overlapped(O2, 0, 0);
+        me.call("WriteFile", &[c, BUFFER, length, GOT, O2]);
+    };
+    let then = |me: &mut Me| {
+        let p = me.ptr();
+        let (internal, high) = (me.read_ptr(O), me.read_ptr(O + p));
+        format!(" | then Internal {}, InternalHigh {high}", hex(internal))
+    };
+    let feed = |me: &mut Me, what: &str, c: u64, port: u64, length: u64| {
+        put(me, c, length);
+        let mut line = format!("{what:<44}");
+        line += &me.drain(port, true);
+        line += &then(me);
+        me.lines.push(line);
+    };
+    let three = |me: &mut Me, who: &str, h: u64, c: u64, port: u64| {
+        share_io(me, &format!("{who}: write 5"), h, port, true, 5);
+        put(me, c, 5);
+        share_io(me, &format!("{who}: read 10, 5 there"), h, port, false, 10);
+        share_io(me, &format!("{who}: read 10, none there"), h, port, false, 10);
+        feed(me, &format!("{who}: the client writes 3"), c, port, 3);
+    };
+    let connect = |me: &mut Me, what: &str, h: u64, port: u64| {
+        me.overlapped(O, 0, 0);
+        let done = me.call("ConnectNamedPipe", &[h, O]);
+        let mut line = format!("{what:<44} {}, Internal {}", me.res(done), hex(me.read_ptr(O)));
+        line += &me.drain(port, false);
+        me.lines.push(line);
+    };
+
+    let port = me.new_port();
+    // ConnectNamedPipe before a client, and once one is there.
+    let h = server2(me);
+    share_bind(me, "the server", h, port);
+    connect(me, "ConnectNamedPipe, no client yet", h, port);
+    let c = client2(me);
+    let mut line = format!("{:<44}", "a client opens it");
+    line += &me.drain(port, false);
+    line += &then(me);
+    me.lines.push(line);
+    connect(me, "ConnectNamedPipe, connected", h, port);
+
+    // Through the bound handle, a duplicate, the duplicate alone.
+    three(me, "bound", h, c, port);
+    let d = dup(me, h);
+    three(me, "a duplicate", d, c, port);
+    me.call("CloseHandle", &[h]);
+    three(me, "the duplicate, the bound one closed", d, c, port);
+
+    // A child's inherited handle: a write of 4 and a read of 10 (6 there),
+    // each waited for; the packets go to the parent's port.
+    let e = dup(me, d);
+    put(me, c, 6);
+    let child = crate::win32::kobj::with(|k| {
+        let child = k.new_pid(pid, false);
+        k.duplicate(pid, e as u32, child, Some(e as u32));
+        child
+    });
+    me.ctx.shared.borrow_mut().pid = child;
+    let mut moved = Vec::new();
+    for (name, length) in [("WriteFile", 4), ("ReadFile", 10)] {
+        me.overlapped(CHILD_O, 0, 0);
+        let done = me.call(name, &[e, SBUF, length, COUNT, CHILD_O]);
+        let waited = me.call("GetOverlappedResult", &[e, CHILD_O, COUNT, 1]);
+        assert!(done != 0 || me.error() == 997 || waited != 0, "{name}");
+        moved.push(if waited != 0 { u64::from(me.m.read_u32(COUNT as u32).unwrap()) } else { 900 + u64::from(me.error()) });
+    }
+    me.ctx.shared.borrow_mut().pid = pid;
+    crate::win32::kobj::with(|k| k.end(child, 0));
+    let mut line = format!("{:<44} write {}, read {}", "the child's inherited handle", moved[0], moved[1]);
+    for _ in 0..3 {
+        line += &me.drain(port, false);
+    }
+    me.lines.push(line);
+    me.call("CloseHandle", &[e]);
+
+    // The pipe broken.
+    share_io(me, "broken: read 10, none there", d, port, false, 10);
+    me.call("CloseHandle", &[c]);
+    let mut line = format!("{:<44}", "broken: the client closes");
+    line += &me.drain(port, false);
+    line += &then(me);
+    me.lines.push(line);
+    share_io(me, "broken: read 10", d, port, false, 10);
+    share_io(me, "broken: write 5", d, port, true, 5);
+    me.call("CloseHandle", &[d]);
+
+    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS through the bound handle and a
+    // duplicate; on an unbound end and a synchronous one.
+    for i in 0..2 {
+        let h = server2(me);
+        let c = client2(me);
+        share_bind(me, if i == 1 { "skip: the server (set through a duplicate)" } else { "skip: the server" }, h, port);
+        let d = dup(me, h);
+        me.modes(if i == 1 { "skip: modes 1 through a duplicate" } else { "skip: modes 1" }, if i == 1 { d } else { h }, 1);
+        three(me, if i == 1 { "skip, set by the duplicate" } else { "skip" }, h, c, port);
+        three(me, if i == 1 { "skip, set by it, its duplicate" } else { "skip, a duplicate" }, d, c, port);
+        me.modes("skip: modes 0", h, 0);
+        share_io(me, if i == 1 { "skip, set by it, cleared: write 5" } else { "skip, cleared: write 5" }, d, port, true, 5);
+        for h in [d, c, h] {
+            me.call("CloseHandle", &[h]);
+        }
+    }
+    let h = server2(me);
+    me.modes("skip: modes 1, an unbound server", h, 1);
+    me.call("CloseHandle", &[h]);
+    assert_eq!(me.call("CreatePipe", &[ENDS, ENDS + 8, 0, 0]), 1);
+    let (rd, wr) = (me.read_ptr(ENDS), me.read_ptr(ENDS + 8));
+    me.modes("skip: modes 1, an anonymous pipe's read end", rd, 1);
+    me.call("CloseHandle", &[rd]);
+    me.call("CloseHandle", &[wr]);
+
+    // NUL and console handles bound a second time.
+    for device in ["NUL", "CONOUT$", "CONIN$"] {
+        me.m.write_bytes(PATH as u32 + 0x400, format!("{device}\0").as_bytes()).unwrap();
+        let h = me.call("CreateFileA", &[PATH + 0x400, 0xC000_0000, 3, 0, 3, 0x4000_0000, 0]);
+        assert_ne!(h as u32, u32::MAX, "{device}");
+        share_bind(me, &format!("an overlapped {device}"), h, port);
+        share_bind(me, &format!("an overlapped {device} again, the port"), h, port);
+        let got = me.call("CreateIoCompletionPort", &[h, 0, KEY2, 0]);
+        let rest = if got != 0 { "ok, a new port".into() } else { me.res(0) };
+        me.print(&format!("an overlapped {device} again, a new port"), &rest);
+        let d = dup(me, h);
+        share_bind(me, &format!("an overlapped {device}, a duplicate"), d, port);
+        if d != h {
+            me.call("CloseHandle", &[d]);
+        }
+        me.call("CloseHandle", &[h]);
+    }
+    me.call("CloseHandle", &[port]);
+    std::mem::take(&mut me.lines)
+}
+
+fn shares(wide: bool) {
+    let mut me = Me::new(wide);
+    let windows: Vec<&str> = SHARE.lines().filter_map(|line| line.strip_prefix("share ")).filter(|line| !line.ends_with("-bit")).collect();
+    let ours = share_rounds(&mut me);
+    for (ours, theirs) in ours.iter().zip(&windows) {
+        assert_eq!(ours, theirs, "{} bits", me.ptr() * 8);
+    }
+    assert_eq!(ours.len(), windows.len());
+}
+
+/// A named pipe end bound to a port posts through every handle to it (the
+/// bound one, a duplicate, the duplicate once the bound one is closed, a
+/// child's inherited handle) with the same key; FILE_SKIP_COMPLETION_PORT_
+/// ON_SUCCESS, set through any of them, drops the packets of reads and
+/// writes done in the call; a broken pipe's pending read posts
+/// ERROR_BROKEN_PIPE; NUL and console handles bind once; as on Windows
+/// (#1258), in a 32-bit process.
+#[test]
+fn a_pipe_end_s_binding_is_every_handle_s_as_on_windows_32_bit() {
+    shares(false);
+}
+
+/// The same in a 64-bit process.
+#[test]
+fn a_pipe_end_s_binding_is_every_handle_s_as_on_windows_64_bit() {
+    shares(true);
+}

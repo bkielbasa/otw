@@ -1198,8 +1198,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     Some(answer) => answer,
                     None if crate::win32::console::is_synchronous_console(ctx, handle) => Err(87),
                     None if crate::win32::crt::is_null_handle(ctx, handle) && crate::win32::kernel32::is_synchronous_nul(ctx, handle) => Err(87),
-                    None if crate::win32::console::is_console(ctx, handle) || crate::win32::crt::is_null_handle(ctx, handle) => {
-                        if port_exists { Ok(()) } else { Err(6) }
+                    // A console or NUL handle bound once (through it or,
+                    // a console's, a duplicate) is refused another binding
+                    // (`eof1191.c share1258`, #1258).
+                    None if crate::win32::console::is_console(ctx, handle) => {
+                        if crate::win32::console::is_port_bound(ctx, handle) {
+                            Err(87)
+                        } else if port_exists {
+                            crate::win32::console::set_port_bound(ctx, handle);
+                            Ok(())
+                        } else {
+                            Err(6)
+                        }
+                    }
+                    None if crate::win32::crt::is_null_handle(ctx, handle) => {
+                        if crate::win32::kernel32::is_bound_nul(ctx, handle) {
+                            Err(87)
+                        } else if port_exists {
+                            crate::win32::kernel32::set_bound_nul(ctx, handle, true);
+                            Ok(())
+                        } else {
+                            Err(6)
+                        }
                     }
                     None => Err(6),
                 };

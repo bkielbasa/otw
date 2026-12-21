@@ -1,0 +1,60 @@
+share 64-bit
+share the server                                   ok, the port
+share ConnectNamedPipe, no client yet              err 997, Internal 0x103 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share a client opens it                            | packet ok 0, bytes 0, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 0
+share ConnectNamedPipe, connected                  err 535, Internal 0x103 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share bound: write 5                               ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share bound: read 10, 5 there                      ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share bound: read 10, none there                   err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share bound: the client writes 3                   | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share a duplicate: write 5                         ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share a duplicate: read 10, 5 there                ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share a duplicate: read 10, none there             err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share a duplicate: the client writes 3             | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share the duplicate, the bound one closed: write 5 ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share the duplicate, the bound one closed: read 10, 5 there ok 0, moved 5, Internal 0, InternalHigh 5 | packet ok 0, bytes 5, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share the duplicate, the bound one closed: read 10, none there err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share the duplicate, the bound one closed: the client writes 3 | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share the child's inherited handle                 write 4, read 6 | packet ok 0, bytes 4, key 0x1258, overlapped other | packet ok 0, bytes 6, key 0x1258, overlapped other | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share broken: read 10, none there                  err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share broken: the client closes                    | packet err 109, bytes 0, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0xc000014b, InternalHigh 0
+share broken: read 10                              err 109, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share broken: write 5                              err 232, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: the server                             ok, the port
+share skip: modes 1                                ok
+share skip: write 5                                ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: read 10, 5 there                       ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: read 10, none there                    err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: the client writes 3                    | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share skip, a duplicate: write 5                   ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, a duplicate: read 10, 5 there          ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, a duplicate: read 10, none there       err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, a duplicate: the client writes 3       | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share skip: modes 0                                ok
+share skip, cleared: write 5                       ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: the server (set through a duplicate)   ok, the port
+share skip: modes 1 through a duplicate            ok
+share skip, set by the duplicate: write 5          ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by the duplicate: read 10, 5 there ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by the duplicate: read 10, none there err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by the duplicate: the client writes 3 | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share skip, set by it, its duplicate: write 5      ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by it, its duplicate: read 10, 5 there ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by it, its duplicate: read 10, none there err 997, moved 0, Internal 0x103, InternalHigh 0 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip, set by it, its duplicate: the client writes 3 | packet ok 0, bytes 3, key 0x1258, overlapped o | packet err 258, bytes 12345, key 0x5555, overlapped NULL | then Internal 0, InternalHigh 3
+share skip: modes 0                                ok
+share skip, set by it, cleared: write 5            ok 0, moved 5, Internal 0, InternalHigh 5 | packet err 258, bytes 12345, key 0x5555, overlapped NULL
+share skip: modes 1, an unbound server             ok
+share skip: modes 1, an anonymous pipe's read end  err 87
+share an overlapped NUL                            ok, the port
+share an overlapped NUL again, the port            err 87
+share an overlapped NUL again, a new port          err 87
+share an overlapped NUL, a duplicate               err 87
+share an overlapped CONOUT$                        ok, the port
+share an overlapped CONOUT$ again, the port        err 87
+share an overlapped CONOUT$ again, a new port      err 87
+share an overlapped CONOUT$, a duplicate           err 87
+share an overlapped CONIN$                         ok, the port
+share an overlapped CONIN$ again, the port         err 87
+share an overlapped CONIN$ again, a new port       err 87
+share an overlapped CONIN$, a duplicate            err 87

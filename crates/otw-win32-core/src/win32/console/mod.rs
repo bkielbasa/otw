@@ -379,6 +379,13 @@ pub struct State {
     /// CreateIoCompletionPort refuses them (#1251). The standard handles
     /// and the rest bind, as before.
     synchronous: HashSet<(u32, u32)>,
+    /// The open console each handle is: a handle and its duplicates share
+    /// one (made when first needed).
+    opens: HashMap<(u32, u32), u32>,
+    next_open: u32,
+    /// Opens bound to a completion port: binding one again, through any of
+    /// its handles, is refused (`eof1191.c share1258`, #1258).
+    bound: HashSet<u32>,
     starting: HashMap<u32, Starting>,
     next_console: u32,
     next_handle: u32,
@@ -437,6 +444,31 @@ impl State {
         self.handles.retain(|&(owner, _), _| owner != pid);
         self.inheritable.retain(|&(owner, _)| owner != pid);
         self.synchronous.retain(|&(owner, _)| owner != pid);
+        let handles: Vec<u32> = self.opens.keys().filter(|&&(owner, _)| owner == pid).map(|&(_, handle)| handle).collect();
+        for handle in handles {
+            self.forget_open(pid, handle);
+        }
+    }
+
+    /// The open console `pid`'s `handle` is (one of its own until it is
+    /// duplicated).
+    fn open_of(&mut self, pid: u32, handle: u32) -> u32 {
+        if let Some(&open) = self.opens.get(&(pid, handle)) {
+            return open;
+        }
+        self.next_open += 1;
+        self.opens.insert((pid, handle), self.next_open);
+        self.next_open
+    }
+
+    /// `pid`'s `handle` is closed: its open console's binding goes with
+    /// its last handle.
+    fn forget_open(&mut self, pid: u32, handle: u32) {
+        if let Some(open) = self.opens.remove(&(pid, handle)) {
+            if !self.opens.values().any(|&other| other == open) {
+                self.bound.remove(&open);
+            }
+        }
     }
 
     pub fn console_of(&self, pid: u32) -> Option<u32> {
@@ -728,6 +760,22 @@ pub fn is_console(ctx: &ApiContext, handle: u32) -> bool {
 pub fn is_synchronous_console(ctx: &ApiContext, handle: u32) -> bool {
     let me = pid(ctx);
     is_console(ctx, handle) && with(|s| s.synchronous.contains(&(me, handle)))
+}
+
+/// Whether the open console `handle` is was bound to a completion port
+/// (through it or a duplicate of it, #1258).
+pub fn is_port_bound(ctx: &ApiContext, handle: u32) -> bool {
+    let me = pid(ctx);
+    with(|s| s.opens.get(&(me, handle)).is_some_and(|open| s.bound.contains(open)))
+}
+
+/// The open console `handle` is was bound to a completion port.
+pub fn set_port_bound(ctx: &ApiContext, handle: u32) {
+    let me = pid(ctx);
+    with(|s| {
+        let open = s.open_of(me, handle);
+        s.bound.insert(open);
+    });
 }
 
 /// What `handle` of process `ctx` names, if a console: no standard value
@@ -2193,6 +2241,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                             s.handles.remove(&(me, handle));
                             s.inheritable.remove(&(me, handle));
                             s.synchronous.remove(&(me, handle));
+                            s.forget_open(me, handle);
                         });
                     }
                     ok(1)
@@ -2209,6 +2258,9 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         if s.synchronous.contains(&(me, p(1))) {
                             s.synchronous.insert((me, new));
                         }
+                        // And its completion port binding (#1258).
+                        let open = s.open_of(me, p(1));
+                        s.opens.insert((me, new), open);
                         new
                     });
                     if p(3) != 0 {
@@ -2222,6 +2274,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                                 s.handles.remove(&(me, p(1)));
                                 s.inheritable.remove(&(me, p(1)));
                                 s.synchronous.remove(&(me, p(1)));
+                                s.forget_open(me, p(1));
                             });
                         }
                     }

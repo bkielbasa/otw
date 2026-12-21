@@ -219,6 +219,28 @@ pub(crate) fn set_synchronous_nul(ctx: &ApiContext, handle: u32, synchronous: bo
     }
 }
 
+/// The process's handles to the NUL device bound to a completion port:
+/// binding one again is refused (`eof1191.c share1258`, #1258). (A
+/// duplicate of a NUL handle is the same handle.)
+#[derive(Default)]
+pub struct BoundNul(std::collections::HashSet<u32>);
+
+/// Whether NUL's `handle` was bound to a completion port.
+pub(crate) fn is_bound_nul(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow().ext.get::<BoundNul>().0.contains(&handle)
+}
+
+/// NUL's `handle` is bound to a completion port (or closed, not).
+pub(crate) fn set_bound_nul(ctx: &ApiContext, handle: u32, bound: bool) {
+    let mut shared = ctx.shared.borrow_mut();
+    let handles = &mut shared.ext.get_mut::<BoundNul>().0;
+    if bound {
+        handles.insert(handle);
+    } else {
+        handles.remove(&handle);
+    }
+}
+
 /// ERROR_IO_PENDING.
 pub(super) const ERROR_IO_PENDING: u32 = 997;
 /// What Internal holds from the start of an OVERLAPPED call until its
