@@ -124,6 +124,14 @@ pub(super) struct Button {
     /// A BTNS_AUTOSIZE button's width as it was last measured
     /// (`measure_autosize`): kept until something measures it again.
     pub(super) auto_cx: i32,
+    /// The string its iString numbers (TB_ADDSTRING's), until
+    /// TB_SETBUTTONINFO gives it a label of its own: its label once the
+    /// toolbar has that string, even if it is added later (#1184,
+    /// `strings_added`).
+    pub(super) string: Option<usize>,
+    /// Version 6: its label is a string added after it, which measuring
+    /// it as a BTNS_AUTOSIZE button leaves out (`autosize_width`).
+    pub(super) late: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -256,15 +264,15 @@ pub(super) fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, str
     let string = v.get32(memory, 6);
     let (image, command, state, style, data) =
         (v.get32(memory, 0), v.get32(memory, 1), v.get32(memory, 2) as u8, v.get32(memory, 3) as u8, v.get32(memory, 5));
-    // (-1: none.)
-    let text = if string == u32::MAX {
-        Vec::new()
+    // (-1: none; below 0x10000 a string's number, #1184.)
+    let (text, number) = if string == u32::MAX {
+        (Vec::new(), None)
     } else if string >= 0x10000 {
-        read_units(memory, string, wide)
+        (read_units(memory, string, wide), None)
     } else {
-        strings.get(string as usize).cloned().unwrap_or_default()
+        (strings.get(string as usize).cloned().unwrap_or_default(), Some(string as usize))
     };
-    Button { image: image as i32, command, state, style, data, text, ..Default::default() }
+    Button { image: image as i32, command, state, style, data, text, string: number, ..Default::default() }
 }
 
 /// What a toolbar's layout reads from outside its own state.
@@ -591,9 +599,14 @@ pub(super) fn has_arrow(toolbar: &Toolbar, button: &Button) -> bool {
 /// 50801590477, in DejaVu Sans 16: "First", 33, is 44, a TBSTYLE_LIST
 /// toolbar's 64 with images of 16 and 72 with images of 24; without a
 /// label 23 and 31, a TBSTYLE_LIST toolbar's 27 and 35); #1040
-/// (tb1040.c, run 50547136013: I_IMAGENONE and no label, 7).
+/// (tb1040.c, run 50547136013: I_IMAGENONE and no label, 7). Version
+/// 6 leaves out a label that is a string added after the button
+/// (`Button::late`; #1184, tb1184.c, run 50819001280: "Str" makes such
+/// buttons 30 x 42, but they stay 23 wide, a TBSTYLE_LIST toolbar's 27,
+/// through TB_ADDSTRING, TB_SETBUTTONINFO's width of 0 and TB_AUTOSIZE;
+/// version 5's are 34 and 54).
 fn autosize_width(toolbar: &Toolbar, m: &Metrics, button: &Button) -> i32 {
-    let label = may_show_label(toolbar, button).then_some(2 * EDGE + button.label_width);
+    let label = (may_show_label(toolbar, button) && !button.late).then_some(2 * EDGE + button.label_width);
     let image = button.image != I_IMAGENONE;
     if m.list {
         m.pad.0 + if image { m.bitmap.0 + LIST_GAP } else { 0 } + label.unwrap_or(0)
@@ -762,6 +775,32 @@ pub(super) fn added(ctx: &ApiContext, hwnd: u32, from: usize, count: usize) {
     measure_labels(ctx, hwnd, from, count);
     let m = metrics(ctx, hwnd);
     with_toolbar(ctx, hwnd, |t| (from..from + count).for_each(|index| measure_autosize(t, &m, Some(index))));
+}
+
+/// TB_ADDSTRING added strings: a button whose iString numbers one of
+/// them takes it as its label, measured in the toolbar's font. Windows
+/// Server 2022 and 2025 (#1184; tb1184.c, run 50819001280): buttons
+/// added with iString 0 and no strings have no label; "Str" added later
+/// is the label of each (TB_GETBUTTONTEXT), a button numbering a string
+/// still missing gets its label when that one comes. Version 6 leaves
+/// such a label out of a BTNS_AUTOSIZE button's width (`late`).
+pub(super) fn strings_added(ctx: &ApiContext, hwnd: u32) {
+    let themed = ctx.shared.borrow().uxtheme.themed;
+    let labelled: Vec<usize> = with_toolbar(ctx, hwnd, |t| {
+        let strings = &t.strings;
+        let mut labelled = Vec::new();
+        for (index, button) in t.buttons.iter_mut().enumerate() {
+            if let Some(text) = button.string.filter(|_| button.text.is_empty()).and_then(|n| strings.get(n)) {
+                button.text = text.clone();
+                button.late = themed;
+                labelled.push(index);
+            }
+        }
+        labelled
+    });
+    for index in labelled {
+        measure_labels(ctx, hwnd, index, 1);
+    }
 }
 
 /// Size the buttons to their labels; a toolbar that may size itself

@@ -5,7 +5,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::*;
-use super::test_support::{add_buttons, font, item_rect, labelled_toolbar, size_of_buttons};
+use super::test_support::{add_buttons_or, font, item_rect, labelled_toolbar, size_of_buttons};
 
 type Memory = crate::win32::nt6::testing::Sparse;
 
@@ -50,7 +50,8 @@ fn set_info(ctx: &ApiContext, memory: &mut Memory, hwnd: u32, index: u32, mask: 
 /// "First", "Second" and "Ab" BTNS_AUTOSIZE, "Pl" not, as tb1086.c's.
 fn four_buttons(ctx: &ApiContext, memory: &mut Memory, hwnd: u32, labels: bool) {
     let text = |t: &'static str| if labels { t } else { "" };
-    add_buttons(ctx, memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, text("First")), (1, 2, BTNS_AUTOSIZE, text("Second")), (2, 3, BTNS_AUTOSIZE, text("Ab")), (0, 4, 0, text("Pl"))]);
+    // (Without labels iString 0, as tb1086.c's.)
+    add_buttons_or(ctx, memory, hwnd, &[(0, 1, BTNS_AUTOSIZE, text("First")), (1, 2, BTNS_AUTOSIZE, text("Second")), (2, 3, BTNS_AUTOSIZE, text("Ab")), (0, 4, 0, text("Pl"))], 0);
 }
 
 struct Fonts {
@@ -84,11 +85,11 @@ fn act(ctx: &ApiContext, memory: &mut Memory, hwnd: u32, f: &Fonts, action: &str
             set_info(ctx, memory, hwnd, 0, 0x40, 0, 0, 0, "");
         }
         "TB_SETBUTTONINFO button 3 TBIF_SIZE 50" => set_info(ctx, memory, hwnd, 3, 0x40, 0, 0, 50, ""),
-        "TB_ADDBUTTONS New BTNS_AUTOSIZE" => add_buttons(ctx, memory, hwnd, &[(1, 9, BTNS_AUTOSIZE, new)]),
+        "TB_ADDBUTTONS New BTNS_AUTOSIZE" => add_buttons_or(ctx, memory, hwnd, &[(1, 9, BTNS_AUTOSIZE, new)], 0),
         "TB_INSERTBUTTON 0 New" => {
             let units: Vec<u16> = new.encode_utf16().collect();
             unicode::write_wide(memory, 0x2_5000, &units, true);
-            let string = if labels { 0x2_5000 } else { u32::MAX };
+            let string = if labels { 0x2_5000 } else { 0 };
             crate::win32::x64::write_struct(memory, &TBBUTTON, 0x2_2000, &[1, 9, TBSTATE_ENABLED as u32, 0, 0, 0, string]);
             assert_eq!(toolbar_proc(ctx, memory, hwnd, 0x443, 0, 0x2_2000), 1, "TB_INSERTBUTTONW");
         }
@@ -144,14 +145,12 @@ fn act(ctx: &ApiContext, memory: &mut Memory, hwnd: u32, f: &Fonts, action: &str
 /// WM_SETFONT, and version 6, which does not, is compared with itself:
 /// WM_SETFONT changes nothing, as on Windows.
 ///
-/// Left out (`UNLIKE`, #1184 and #1185): a button whose iString is a string's number
-/// takes its label when TB_ADDSTRING adds the string later, and
-/// TBSTYLE_EX_MIXEDBUTTONS hides no label without TBSTYLE_LIST.
+/// Left out (`UNLIKE`, #1185): TBSTYLE_EX_MIXEDBUTTONS hides no label
+/// without TBSTYLE_LIST.
 #[test]
 fn a_toolbars_autosize_buttons_keep_their_widths_as_on_windows() {
     // (version 6 or both, what the case's name holds, why.)
-    const UNLIKE: [(Option<bool>, &str, &str); 3] = [
-        (None, "no labels, TB_ADDSTRING", "#1184: a button's iString names a string added later"),
+    const UNLIKE: [(Option<bool>, &str, &str); 2] = [
         (None, "not TBSTYLE_LIST, labels, TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS", "#1185: TBSTYLE_EX_MIXEDBUTTONS without TBSTYLE_LIST"),
         (None, "then TB_SETEXTENDEDSTYLE TBSTYLE_EX_MIXEDBUTTONS", "#1185: TBSTYLE_EX_MIXEDBUTTONS without TBSTYLE_LIST"),
     ];

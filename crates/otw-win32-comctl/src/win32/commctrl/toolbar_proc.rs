@@ -515,6 +515,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 first
             });
             if added_any {
+                strings_added(ctx, hwnd);
                 remeasure(ctx, memory, hwnd);
             }
             first
@@ -693,7 +694,12 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                 }
                 if mask & 0x2 != 0 {
                     let (va, capacity) = (info.get32(memory, 8), info.get32(memory, 9));
-                    write_units(memory, va, capacity as usize, &button.text, wide);
+                    // Version 5 answers a label that is a string's
+                    // number with none, version 6 with the string (#1184;
+                    // tb1184.c, run 50819001280; TB_GETBUTTONTEXT
+                    // answers it in both).
+                    let own = button.string.is_none() || ctx.shared.borrow().uxtheme.themed;
+                    write_units(memory, va, capacity as usize, if own { &button.text } else { &[] }, wide);
                 }
                 index as u32
             } else {
@@ -728,6 +734,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
                     }
                     if let Some(text) = text {
                         button.text = text;
+                        (button.string, button.late) = (None, false);
                     }
                     // What measures a BTNS_AUTOSIZE button again: a
                     // label, the style given, a width of 0 (#1086,
@@ -748,10 +755,18 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         }
         // TB_GETBUTTONTEXTA/W(command, buffer): the label's length in the
         // message's characters (-1 for no such button); the label into
-        // the buffer when one is given.
+        // the buffer when one is given. -1 too for a button whose iString
+        // numbers a string the toolbar does not have (#1184; tb1184.c,
+        // run 50819001280, versions 5 and 6).
         0x42D | 0x44B => {
             let Some(index) = index_of(ctx, hwnd, wparam) else { return u32::MAX };
-            let text = with_toolbar(ctx, hwnd, |t| t.buttons[index].text.clone());
+            let (text, missing) = with_toolbar(ctx, hwnd, |t| {
+                let button = &t.buttons[index];
+                (button.text.clone(), button.string.is_some_and(|n| n >= t.strings.len()))
+            });
+            if missing {
+                return u32::MAX;
+            }
             let wide = msg == 0x44B;
             let length = if wide { text.len() } else { unicode::wide_to_ansi(&text).len() };
             if lparam != 0 {

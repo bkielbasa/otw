@@ -27,12 +27,18 @@ pub(super) fn labelled_toolbar(ptr: u32, style: u32) -> (ApiContext, crate::win3
 
 /// TB_ADDBUTTONSW of buttons (image, command, style, label).
 pub(super) fn add_buttons(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, buttons: &[(i32, u32, u8, &str)]) {
+    add_buttons_or(ctx, memory, hwnd, buttons, u32::MAX);
+}
+
+/// `add_buttons`, an empty label's iString `none` (-1, or a string's
+/// number).
+pub(super) fn add_buttons_or(ctx: &ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, hwnd: u32, buttons: &[(i32, u32, u8, &str)], none: u32) {
     let size = button_size(memory);
     for (n, (image, command, style, text)) in buttons.iter().enumerate() {
         let text_at = 0x3_0000 + n as u32 * 0x100;
         let units: Vec<u16> = text.encode_utf16().collect();
         unicode::write_wide(memory, text_at, &units, true);
-        let string = if text.is_empty() { u32::MAX } else { text_at };
+        let string = if text.is_empty() { none } else { text_at };
         crate::win32::x64::write_struct(memory, &TBBUTTON, 0x2_2000 + n as u32 * size, &[*image as u32, *command, TBSTATE_ENABLED as u32, *style as u32, 0, 0, string]);
     }
     assert_eq!(toolbar_proc(ctx, memory, hwnd, 0x444, buttons.len() as u32, 0x2_2000), 1, "TB_ADDBUTTONSW");

@@ -62,6 +62,11 @@ fn a_toolbar_keeps_w_labels_whole() {
         for (field, value) in [(0, TBBUTTONINFO.size(ptr == 8)), (1, 0x2 | 0x20 | 0x10), (8, 0x2_5000), (9, 64)] {
             view.set(&mut memory, field, value);
         }
+        // (Version 5 answers a label by index with none, version 6 with
+        // the string: #1184, `toolbar_string_tests`.)
+        toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
+        assert_eq!((unicode::read_wstr(&mut memory, 0x2_5000), view.get32(&mut memory, 2)), (Vec::new(), 702), "{ptr}: TB_GETBUTTONINFOW, version 5");
+        ctx.shared.borrow_mut().uxtheme.themed = true;
         toolbar_proc(&ctx, &mut memory, hwnd, 0x43F, 702, info);
         assert_eq!((unicode::read_wstr(&mut memory, 0x2_5000), view.get32(&mut memory, 2)), (other.clone(), 702), "{ptr}: TB_GETBUTTONINFOW");
         toolbar_proc(&ctx, &mut memory, hwnd, 0x441, 702, info);

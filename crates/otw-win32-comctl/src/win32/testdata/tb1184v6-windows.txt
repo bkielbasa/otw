@@ -1,0 +1,603 @@
+tb1184: comctl32 6, fonts added 1
+1184 numbered
+  not TBSTYLE_LIST, iString 0, strings before, nothing
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_ADDSTRING
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_ADDSTRING two
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, WM_SETFONT DejaVu Sans 24
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_SETMAXTEXTROWS 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONWIDTH 0 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..79,42 cx 34 info "Str" text 3 "Str"; button 2 79,0..113,42 cx 34 info "Str" text 3 "Str"; button 3 113,0..143,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..79,42 cx 34 info "Str" text 3 "Str"; button 2 79,0..113,42 cx 34 info "Str" text 3 "Str"; button 3 113,0..143,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..136,42 cx 34 info "Str" text 3 "Str"; button 4 136,0..166,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..136,42 cx 34 info "Str" text 3 "Str"; button 4 136,0..166,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..105,42 cx 105 info "Longer label" text 12 "Longer label"; button 1 105,0..139,42 cx 34 info "Str" text 3 "Str"; button 2 139,0..173,42 cx 34 info "Str" text 3 "Str"; button 3 173,0..207,42 cx 34 info "Str" text 3 "Str"; button 4 207,0..308,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..105,42 cx 105 info "Longer label" text 12 "Longer label"; button 1 105,0..139,42 cx 34 info "Str" text 3 "Str"; button 2 139,0..173,42 cx 34 info "Str" text 3 "Str"; button 3 173,0..207,42 cx 34 info "Str" text 3 "Str"; button 4 207,0..308,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings before, TB_DELETEBUTTON 3
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"; button 3 102,0..132,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..102,42 cx 34 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, nothing
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_SETMAXTEXTROWS 1
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONWIDTH 0 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..68,42 cx 23 info "Str" text 3 "Str"; button 2 68,0..91,42 cx 23 info "Str" text 3 "Str"; button 3 91,0..121,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..68,42 cx 23 info "Str" text 3 "Str"; button 2 68,0..91,42 cx 23 info "Str" text 3 "Str"; button 3 91,0..121,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..57,42 cx 23 info "Str" text 3 "Str"; button 2 57,0..80,42 cx 23 info "Str" text 3 "Str"; button 3 80,0..103,42 cx 23 info "Str" text 3 "Str"; button 4 103,0..133,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..57,42 cx 23 info "Str" text 3 "Str"; button 2 57,0..80,42 cx 23 info "Str" text 3 "Str"; button 3 80,0..103,42 cx 23 info "Str" text 3 "Str"; button 4 103,0..133,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "" text -1 ""; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..92,42 cx 23 info "Str" text 3 "Str"; button 4 92,0..122,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "" text -1 ""; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..92,42 cx 23 info "Str" text 3 "Str"; button 4 92,0..122,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, strings after, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, no strings, nothing
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0, no strings, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0, no strings, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Str" text 3 "Str"; button 3 69,0..99,42 cx 0 info "Str" text 3 "Str"
+  not TBSTYLE_LIST, iString 0 to 3, strings before, nothing
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_ADDSTRING
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "Str" text 3 "Str"; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "Str" text 3 "Str"; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_ADDSTRING two
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "Str" text 3 "Str"; button 3 162,0..263,42 cx 0 info "Longer label" text 12 "Longer label"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "Str" text 3 "Str"; button 3 162,0..263,42 cx 0 info "Longer label" text 12 "Longer label"
+  not TBSTYLE_LIST, iString 0 to 3, strings before, WM_SETFONT DejaVu Sans 24
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETMAXTEXTROWS 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONWIDTH 0 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..150,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 150,0..173,42 cx 23 info "" text -1 ""; button 3 173,0..274,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..150,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 150,0..173,42 cx 23 info "" text -1 ""; button 3 173,0..274,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..173,42 cx 105 info "Longer label" text 12 "Longer label"; button 3 173,0..196,42 cx 23 info "" text -1 ""; button 4 196,0..297,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..68,42 cx 34 info "Str" text 3 "Str"; button 2 68,0..173,42 cx 105 info "Longer label" text 12 "Longer label"; button 3 173,0..196,42 cx 23 info "" text -1 ""; button 4 196,0..297,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..105,42 cx 105 info "Longer label" text 12 "Longer label"; button 1 105,0..139,42 cx 34 info "Str" text 3 "Str"; button 2 139,0..244,42 cx 105 info "Longer label" text 12 "Longer label"; button 3 244,0..267,42 cx 23 info "" text -1 ""; button 4 267,0..368,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..105,42 cx 105 info "Longer label" text 12 "Longer label"; button 1 105,0..139,42 cx 34 info "Str" text 3 "Str"; button 2 139,0..244,42 cx 105 info "Longer label" text 12 "Longer label"; button 3 244,0..267,42 cx 23 info "" text -1 ""; button 4 267,0..368,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings before, TB_DELETEBUTTON 3
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""; button 3 162,0..263,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..139,42 cx 105 info "Longer label" text 12 "Longer label"; button 2 139,0..162,42 cx 23 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, nothing
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Longer label" text 12 "Longer label"; button 3 69,0..170,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "Longer label" text 12 "Longer label"; button 3 69,0..170,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETMAXTEXTROWS 1
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONWIDTH 0 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..68,42 cx 23 info "" text -1 ""; button 2 68,0..91,42 cx 23 info "" text -1 ""; button 3 91,0..121,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..45,42 cx 45 info "New" text 3 "New"; button 1 45,0..68,42 cx 23 info "" text -1 ""; button 2 68,0..91,42 cx 23 info "" text -1 ""; button 3 91,0..121,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..57,42 cx 23 info "Str" text 3 "Str"; button 2 57,0..80,42 cx 23 info "" text -1 ""; button 3 80,0..103,42 cx 23 info "" text -1 ""; button 4 103,0..133,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..34,42 cx 34 info "Str" text 3 "Str"; button 1 34,0..57,42 cx 23 info "Str" text 3 "Str"; button 2 57,0..80,42 cx 23 info "" text -1 ""; button 3 80,0..103,42 cx 23 info "" text -1 ""; button 4 103,0..133,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "" text -1 ""; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..92,42 cx 23 info "" text -1 ""; button 4 92,0..122,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "" text -1 ""; button 1 23,0..46,42 cx 23 info "Str" text 3 "Str"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..92,42 cx 23 info "" text -1 ""; button 4 92,0..122,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, strings after, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, no strings, nothing
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, no strings, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 30 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "" text -1 ""; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..99,42 cx 0 info "" text -1 ""
+  not TBSTYLE_LIST, iString 0 to 3, no strings, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 23 x 22; button 0 0,0..23,22 cx 23 info "" text -1 ""; button 1 23,0..46,22 cx 23 info "" text -1 ""; button 2 46,0..69,22 cx 23 info "" text -1 ""; button 3 69,0..92,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Longer label" text 12 "Longer label"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..170,42 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 101 x 42; button 0 0,0..23,42 cx 23 info "Str" text 3 "Str"; button 1 23,0..46,42 cx 23 info "Longer label" text 12 "Longer label"; button 2 46,0..69,42 cx 23 info "" text -1 ""; button 3 69,0..170,42 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0, strings before, nothing
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_ADDSTRING
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_ADDSTRING two
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, WM_SETFONT DejaVu Sans 24
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_SETMAXTEXTROWS 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONWIDTH 0 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..119,25 cx 54 info "Str" text 3 "Str"; button 2 119,0..173,25 cx 54 info "Str" text 3 "Str"; button 3 173,0..223,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..119,25 cx 54 info "Str" text 3 "Str"; button 2 119,0..173,25 cx 54 info "Str" text 3 "Str"; button 3 173,0..223,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..216,25 cx 54 info "Str" text 3 "Str"; button 4 216,0..266,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..216,25 cx 54 info "Str" text 3 "Str"; button 4 216,0..266,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..125,25 cx 125 info "Longer label" text 12 "Longer label"; button 1 125,0..179,25 cx 54 info "Str" text 3 "Str"; button 2 179,0..233,25 cx 54 info "Str" text 3 "Str"; button 3 233,0..287,25 cx 54 info "Str" text 3 "Str"; button 4 287,0..408,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..125,25 cx 125 info "Longer label" text 12 "Longer label"; button 1 125,0..179,25 cx 54 info "Str" text 3 "Str"; button 2 179,0..233,25 cx 54 info "Str" text 3 "Str"; button 3 233,0..287,25 cx 54 info "Str" text 3 "Str"; button 4 287,0..408,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings before, TB_DELETEBUTTON 3
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"; button 3 162,0..212,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..162,25 cx 54 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, nothing
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_SETMAXTEXTROWS 1
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONWIDTH 0 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..92,25 cx 27 info "Str" text 3 "Str"; button 2 92,0..119,25 cx 27 info "Str" text 3 "Str"; button 3 119,0..169,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..92,25 cx 27 info "Str" text 3 "Str"; button 2 92,0..119,25 cx 27 info "Str" text 3 "Str"; button 3 119,0..169,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 2 81,0..108,25 cx 27 info "Str" text 3 "Str"; button 3 108,0..135,25 cx 27 info "Str" text 3 "Str"; button 4 135,0..185,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 2 81,0..108,25 cx 27 info "Str" text 3 "Str"; button 3 108,0..135,25 cx 27 info "Str" text 3 "Str"; button 4 135,0..185,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "" text -1 ""; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..108,25 cx 27 info "Str" text 3 "Str"; button 4 108,0..158,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "" text -1 ""; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..108,25 cx 27 info "Str" text 3 "Str"; button 4 108,0..158,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, strings after, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, no strings, nothing
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0, no strings, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0, no strings, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 3 81,0..131,25 cx 0 info "Str" text 3 "Str"
+  TBSTYLE_LIST, iString 0 to 3, strings before, nothing
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_ADDSTRING
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "Str" text 3 "Str"; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "Str" text 3 "Str"; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_ADDSTRING two
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 2
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "Str" text 3 "Str"; button 3 206,0..327,25 cx 0 info "Longer label" text 12 "Longer label"
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "Str" text 3 "Str"; button 3 206,0..327,25 cx 0 info "Longer label" text 12 "Longer label"
+  TBSTYLE_LIST, iString 0 to 3, strings before, WM_SETFONT DejaVu Sans 24
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETMAXTEXTROWS 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONWIDTH 0 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..190,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 190,0..217,25 cx 27 info "" text -1 ""; button 3 217,0..338,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..190,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 190,0..217,25 cx 27 info "" text -1 ""; button 3 217,0..338,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..233,25 cx 125 info "Longer label" text 12 "Longer label"; button 3 233,0..260,25 cx 27 info "" text -1 ""; button 4 260,0..381,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..108,25 cx 54 info "Str" text 3 "Str"; button 2 108,0..233,25 cx 125 info "Longer label" text 12 "Longer label"; button 3 233,0..260,25 cx 27 info "" text -1 ""; button 4 260,0..381,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..125,25 cx 125 info "Longer label" text 12 "Longer label"; button 1 125,0..179,25 cx 54 info "Str" text 3 "Str"; button 2 179,0..304,25 cx 125 info "Longer label" text 12 "Longer label"; button 3 304,0..331,25 cx 27 info "" text -1 ""; button 4 331,0..452,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..125,25 cx 125 info "Longer label" text 12 "Longer label"; button 1 125,0..179,25 cx 54 info "Str" text 3 "Str"; button 2 179,0..304,25 cx 125 info "Longer label" text 12 "Longer label"; button 3 304,0..331,25 cx 27 info "" text -1 ""; button 4 331,0..452,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings before, TB_DELETEBUTTON 3
+    TB_ADDSTRING -> 0
+    after the buttons: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""; button 3 206,0..327,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..179,25 cx 125 info "Longer label" text 12 "Longer label"; button 2 179,0..206,25 cx 27 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, nothing
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 1
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Longer label" text 12 "Longer label"; button 3 81,0..202,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "Longer label" text 12 "Longer label"; button 3 81,0..202,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, WM_SETFONT DejaVu Sans 24
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETMAXTEXTROWS 1
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONWIDTH 0 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 0 TBIF_STYLE BTNS_AUTOSIZE
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 1 TBIF_SIZE 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_SETBUTTONINFO button 0 TBIF_TEXT New
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..92,25 cx 27 info "" text -1 ""; button 2 92,0..119,25 cx 27 info "" text -1 ""; button 3 119,0..169,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..65,25 cx 65 info "New" text 3 "New"; button 1 65,0..92,25 cx 27 info "" text -1 ""; button 2 92,0..119,25 cx 27 info "" text -1 ""; button 3 119,0..169,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 0
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 2 81,0..108,25 cx 27 info "" text -1 ""; button 3 108,0..135,25 cx 27 info "" text -1 ""; button 4 135,0..185,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..54,25 cx 54 info "Str" text 3 "Str"; button 1 54,0..81,25 cx 27 info "Str" text 3 "Str"; button 2 81,0..108,25 cx 27 info "" text -1 ""; button 3 108,0..135,25 cx 27 info "" text -1 ""; button 4 135,0..185,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_INSERTBUTTON 0 BTNS_AUTOSIZE iString 1
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "" text -1 ""; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..108,25 cx 27 info "" text -1 ""; button 4 108,0..158,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "" text -1 ""; button 1 27,0..54,25 cx 27 info "Str" text 3 "Str"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..108,25 cx 27 info "" text -1 ""; button 4 108,0..158,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, strings after, TB_DELETEBUTTON 3
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after TB_ADDSTRING: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, no strings, nothing
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    after it: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, no strings, TB_ADDSTRING
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 50 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "" text -1 ""; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..131,25 cx 0 info "" text -1 ""
+  TBSTYLE_LIST, iString 0 to 3, no strings, TB_ADDSTRING two
+    after the buttons: TB_GETBUTTONSIZE 43 x 22; button 0 0,0..27,22 cx 27 info "" text -1 ""; button 1 27,0..54,22 cx 27 info "" text -1 ""; button 2 54,0..81,22 cx 27 info "" text -1 ""; button 3 81,0..124,22 cx 0 info "" text -1 ""
+    TB_ADDSTRING -> 0
+    after it: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Longer label" text 12 "Longer label"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..202,25 cx 0 info "" text -1 ""
+    after TB_AUTOSIZE: TB_GETBUTTONSIZE 121 x 25; button 0 0,0..27,25 cx 27 info "Str" text 3 "Str"; button 1 27,0..54,25 cx 27 info "Longer label" text 12 "Longer label"; button 2 54,0..81,25 cx 27 info "" text -1 ""; button 3 81,0..202,25 cx 0 info "" text -1 ""
+done
