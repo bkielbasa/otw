@@ -302,7 +302,6 @@ fn lock_file_ex_refuses_a_lock_another_handle_is_in_the_way_of() {
     let (ctx, mut memory) = x64();
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.pid = 0x7777;
         for handle in [0x10, 0x20] {
             shared.file_paths.insert(handle, b"C:\\nt-lock-test\\db.sqlite".to_vec());
         }
@@ -319,7 +318,7 @@ fn lock_file_ex_refuses_a_lock_another_handle_is_in_the_way_of() {
     assert_eq!(lock(&mut memory, 0x20, 3), 1);
     assert_eq!(super::call(&ctx, &mut memory, "UnlockFileEx", &[0x10, 0, 510, 0, 0x100]).unwrap().wide, Some(0));
     assert_eq!(ctx.shared.borrow().last_error, 158);
-    crate::win32::locks::with(|locks| locks.release(0x7777, None));
+    crate::win32::locks::with(|locks| locks.release(ctx.shared.borrow().pid, None));
 }
 
 /// Memory that maps whatever it is asked to.

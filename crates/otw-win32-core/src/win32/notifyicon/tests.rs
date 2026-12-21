@@ -80,9 +80,7 @@ fn serial() -> ::std::sync::MutexGuard<'static, ()> {
 }
 
 fn program(ptr: u32) -> (ApiContext, Sparse) {
-    let ctx = ApiContext::default();
-    ctx.shared.borrow_mut().pid = 0x700 + ptr;
-    (ctx, Sparse::new(ptr))
+    (ApiContext::default(), Sparse::new(ptr))
 }
 
 #[test]
@@ -387,12 +385,12 @@ fn an_icon_added_while_the_desktop_gathers_or_while_its_program_is_busy_keeps_it
     assert_eq!(placed(0x700, 0x70, 4, None), None);
 }
 
-/// A 32-bit program, process `pid`, started from `path`.
-fn program_at(pid: u32, path: &str) -> (ApiContext, Sparse) {
+/// A 32-bit program started from `path`, and its process id.
+fn program_at(path: &str) -> (ApiContext, Sparse, u32) {
     let (ctx, memory) = program(4);
-    ctx.shared.borrow_mut().pid = pid;
+    let pid = ctx.shared.borrow().pid;
     ctx.shared.borrow_mut().program_path = path.as_bytes().to_vec();
-    (ctx, memory)
+    (ctx, memory, pid)
 }
 
 #[test]
@@ -413,36 +411,36 @@ fn get_rect_right_after_nim_add_says_the_chevron_for_an_icon_that_goes_behind_it
     let hidden = Placed { pid: 0x98, hwnd: 0x80, id: 1, guid: None, rect: chevron(1), on_bar: false };
     publish(vec![other.clone(), hidden.clone()], Some(slots.clone()), sequence(), &[]);
     // A new program's icon: behind ^, so ^'s rectangle; nothing moves.
-    let (ctx, mut memory) = program_at(0x704, "C:\\Program Files\\New\\NEW.EXE");
+    let (ctx, mut memory, _) = program_at("C:\\Program Files\\New\\NEW.EXE");
     let add = Data { hwnd: 0x70, id: 4, flags: NIF_ICON | NIF_TIP, tip: "New", ..Data::default() };
     assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
     assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4).map(|[l, t, r, b]| Rect::new(l, t, r, b)), Ok(chevron(1)));
     assert_eq!(placed(0x99, 0x90, 1, None), Some(SLOTS.last));
     // Another uID of a kept program is not kept.
-    let (kept, mut kept_memory) = program_at(0x708, "c:/program files/kept/kept.exe");
+    let (kept, mut kept_memory, kept_pid) = program_at("c:/program files/kept/kept.exe");
     let five = Data { hwnd: 0x60, id: 5, flags: NIF_TIP, tip: "Five", ..Data::default() };
     assert_eq!(notify(&kept, &mut kept_memory, NIM_ADD, &five, true), 1);
-    assert_eq!(placed(0x708, 0x60, 5, None), Some(chevron(1)));
+    assert_eq!(placed(kept_pid, 0x60, 5, None), Some(chevron(1)));
     // The one the user keeps: last on the taskbar, beside the clock; the
     // other a slot left, and ^ (with every icon behind it) too.
     let four = Data { id: 4, tip: "Four", ..five };
     assert_eq!(notify(&kept, &mut kept_memory, NIM_ADD, &four, true), 1);
-    assert_eq!(placed(0x708, 0x60, 4, None), Some(SLOTS.last));
+    assert_eq!(placed(kept_pid, 0x60, 4, None), Some(SLOTS.last));
     assert_eq!(placed(0x99, 0x90, 1, None), Some(slots.rect(0, 2)));
     assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4).map(|[l, t, r, b]| Rect::new(l, t, r, b)), Ok(chevron(2)));
     assert_eq!(placed(0x98, 0x80, 1, None), Some(chevron(2)));
     // Every icon shows: on the taskbar.
     publish(vec![other.clone()], Some(Slots { show_all: true, ..slots.clone() }), sequence(), &[]);
-    let (all, mut all_memory) = program_at(0x70c, "C:\\NEW.EXE");
+    let (all, mut all_memory, all_pid) = program_at("C:\\NEW.EXE");
     assert_eq!(notify(&all, &mut all_memory, NIM_ADD, &add, true), 1);
-    assert_eq!(placed(0x70c, 0x70, 4, None), Some(SLOTS.last));
+    assert_eq!(placed(all_pid, 0x70, 4, None), Some(SLOTS.last));
     // While the grid is open, the icons behind ^ stay at their cells; a
     // new one is at ^.
     let cell = Rect::new(100, 600, 140, 640);
     publish(vec![other.clone(), Placed { rect: cell, ..hidden }], Some(Slots { grid_open: true, ..slots.clone() }), sequence(), &[]);
-    let (late, mut late_memory) = program_at(0x710, "C:\\LATE.EXE");
+    let (late, mut late_memory, late_pid) = program_at("C:\\LATE.EXE");
     assert_eq!(notify(&late, &mut late_memory, NIM_ADD, &add, true), 1);
-    assert_eq!(placed(0x710, 0x70, 4, None), Some(chevron(1)));
+    assert_eq!(placed(late_pid, 0x70, 4, None), Some(chevron(1)));
     assert_eq!(placed(0x98, 0x80, 1, None), Some(cell));
     publish(Vec::new(), None, 0, &[]);
 }

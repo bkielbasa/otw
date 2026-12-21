@@ -409,12 +409,14 @@ enum StdTo {
 }
 
 impl Probe {
-    /// A probe of a process of its own (`pid`): pipes and consoles are
-    /// the whole kernel's.
-    fn process(dll: Dll, pid: u32) -> Self {
-        let probe = Self::new(dll);
-        probe.ctx.shared.borrow_mut().pid = pid;
-        probe
+    /// A probe of a process of its own (its state's, drawn as every
+    /// test state's is): pipes and consoles are the whole kernel's.
+    fn process(dll: Dll) -> Self {
+        Self::new(dll)
+    }
+
+    fn pid(&self) -> u32 {
+        self.ctx.shared.borrow().pid
     }
 
     fn kernel(&mut self, name: &str, args: &[u64]) -> u64 {
@@ -565,17 +567,17 @@ impl Probe {
     }
 }
 
-fn replay_std(text: &str, dll: Dll, pid: u32) -> usize {
+fn replay_std(text: &str, dll: Dll) -> usize {
     let (mut checked, mut failures) = (0, Vec::new());
-    for (n, line) in text.lines().enumerate() {
+    for line in text.lines() {
         let Some((call, want)) = line.split_once(" =>") else { continue };
         let words: std::collections::HashMap<&str, &str> = call.split(' ').skip(1).filter_map(|w| w.split_once('=')).collect();
         if !call.starts_with("std1019 ") {
             continue;
         }
-        let mut probe = Probe::process(dll, pid + n as u32);
+        let mut probe = Probe::process(dll);
         let got = probe.std_case(words["stream"], words["target"], words["vbuf"]);
-        crate::win32::console::process_ended(pid + n as u32);
+        crate::win32::console::process_ended(probe.pid());
         checked += 1;
         if got != want {
             failures.push(format!("{line}\n    OTW:{got}"));
@@ -594,14 +596,14 @@ fn replay_std(text: &str, dll: Dll, pid: u32) -> usize {
 /// `_IONBF`); `_isatty` is 64 for the console, 0 for a file or a pipe.
 #[test]
 fn the_ucrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt, 0x1019_0000), 28);
+    assert_eq!(replay_std(include_str!("testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt), 28);
 }
 
 /// The same of MSVCRT.DLL's (`__iob_func`'s) streams, whose stderr on a
 /// file or a pipe is buffered as its stdout is.
 #[test]
 fn msvcrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64, 0x1019_1000), 28);
+    assert_eq!(replay_std(include_str!("testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
 }
 
 /// #1019, probe999.c's `end1019` lines: the last thread's ExitThread
@@ -610,7 +612,7 @@ fn msvcrts_standard_streams_are_buffered_as_on_windows() {
 #[test]
 fn the_last_threads_exit_writes_the_buffers() {
     for last in [true, false] {
-        let mut probe = Probe::process(Dll::Ucrt, 0x1019_2000 + u32::from(last));
+        let mut probe = Probe::process(Dll::Ucrt);
         let out = crate::win32::crt::open_file(&probe.ctx, b"C:\\PROBE1019.OUT", true, true, true, true, false).unwrap();
         probe.ctx.shared.borrow_mut().std_handles[1] = out;
         let file = probe.open("w");

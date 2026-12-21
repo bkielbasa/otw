@@ -853,7 +853,6 @@ mod tests {
     fn null_goes_back_to_the_mode_before_the_programs_change() {
         use crate::win32::adapter::{self, tests::install_memory, Mode, Takes};
         let (ctx, mut memory) = x64();
-        ctx.shared.borrow_mut().pid = 7;
         install_memory(Takes::Now, Mode::new(1280, 1024));
         devmode(&mut memory, 0x1000, SIZE, 800, 600, 0);
         assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 4])), DISP_CHANGE_SUCCESSFUL);
@@ -861,7 +860,7 @@ mod tests {
         assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024), "the start's mode, nothing being kept");
         // Changed again, and the program ends without undoing it.
         assert_eq!(as_result(call(&ctx, &mut memory, "ChangeDisplaySettingsW", &[0x1000, 4])), DISP_CHANGE_SUCCESSFUL);
-        adapter::process_ended(7);
+        adapter::process_ended(ctx.shared.borrow().pid);
         assert_eq!(adapter::current((0, 0)), Mode::new(1280, 1024));
     }
 

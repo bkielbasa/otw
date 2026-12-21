@@ -287,7 +287,6 @@ fn a_wait_made_late_in_a_millisecond_lasts_its_whole_timeout() {
     for from in [100, 500, 900] {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
-        ctx.shared.borrow_mut().pid = 0x7_5008;
         let mut thread = on_desktop();
         into_a_millisecond(from);
         let began = std::time::Instant::now();
@@ -304,7 +303,6 @@ fn a_parked_wait_for_messages_wakes_for_its_window_timer() {
     // the timer is due, not past it.
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_5004;
     let due = ctx.shared.borrow().ticks() + 25;
     ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 1, interval: 25, proc_va: 0, due });
     let mut thread = on_desktop();
@@ -337,7 +335,6 @@ fn get_message_on_the_desktop_parks_until_its_timer_without_pumping() {
     // when it is due.
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_6004;
     let due = ctx.shared.borrow().ticks() + 25;
     ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 7, interval: 25, proc_va: 0, due });
     let mut thread = on_desktop();
@@ -365,7 +362,6 @@ fn get_message_for_one_window_parks_while_another_windows_message_waits() {
     const GONE: u32 = 0x0001_0900;
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_600C;
     let left = crate::win32::GuestMessage { hwnd: GONE, message: 0x0401, wparam: 1, lparam: 2 };
     ctx.shared.borrow_mut().gui.posted.push_back(left);
     // (GetMessage waits a quarter of a second: with 40 ms, the other
@@ -476,7 +472,6 @@ fn get_message_idles_without_the_lock_where_waits_do_not_park() {
     // before GetMessage returns the timer's WM_TIMER.
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_6008;
     // Nothing waits to be shown (the host's pump shows what was drawn).
     ctx.shared.borrow_mut().gui.take_dirty();
     let due = ctx.shared.borrow().ticks() + 40;
@@ -585,10 +580,10 @@ fn a_parked_wait_for_messages_is_woken_for_them() {
     // a CI runner that gave the test's threads too little time, #1131.)
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_6000;
+    let pid = ctx.shared.borrow().pid;
     let mut thread = WokenAtEachLook {
         thread: on_desktop(),
-        pid: 0x7_6000,
+        pid,
         wakes: 20,
         made: core::cell::Cell::new(0),
         before: crate::win32::kobj::parks_of_this_thread(),
@@ -605,10 +600,9 @@ fn a_wake_for_another_process_leaves_a_wait_for_messages_parked() {
     // park runs out, and no park is ended by a wake.
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7_6010;
     let mut thread = WokenAtEachLook {
         thread: on_desktop(),
-        pid: 0x7_6011,
+        pid: crate::win32::tid::next_id(),
         wakes: 20,
         made: core::cell::Cell::new(0),
         before: crate::win32::kobj::parks_of_this_thread(),

@@ -592,6 +592,83 @@ fn every_windows_oracle_probe_has_its_notes() {
     }
 }
 
+/// The lines of `text` that make a process id up (#1212): a state set to
+/// run as a written-out number or constant (`shared.pid = 0x7A40`,
+/// `ctx.shared.borrow_mut().pid = SERVER`), or a process ended or closed
+/// by one (`k.end(0x1014, 0)`, `close_all(0x7360)`).
+///
+/// The unit tests run side by side in one host process and share the
+/// kernel's tables, keyed by process: open files' locks and share modes,
+/// handles, windows, scripted input. Ending a process, or closing a
+/// handle of one, gives up what that process holds there. Each test
+/// state is a process of its own, its id drawn as a process's is
+/// (`tid::next_id`, multiples of 4 from 0x1004 up); an id written out is
+/// another test's process once the count gets there, and a locks test
+/// lost its lock halfway (#1210). A test that needs another process
+/// draws its id (`tid::next_id()`, `kobj::with(|k| k.new_pid(..))`) or
+/// takes a state's own (`ctx.shared.borrow().pid`).
+///
+/// Process 1 is not made up: it is the headless runner's first program,
+/// the role of the tests that set it.
+fn made_up_pids(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        let assigned = ["shared.pid = ", "borrow_mut().pid = "].iter().any(|set| {
+            code.match_indices(set).any(|(at, _)| {
+                let value = code[at + set.len()..].trim_end();
+                let first = value.chars().next().unwrap_or(' ');
+                (first.is_ascii_digit() || first.is_ascii_uppercase()) && value != "1;"
+            })
+        });
+        let ended = [".end(", "close_all("].iter().any(|call| {
+            code.match_indices(call)
+                .any(|(at, _)| code[at + call.len()..].starts_with("0x"))
+        });
+        if assigned || ended {
+            found.push((n + 1, line.trim().to_string()));
+        }
+    }
+    found
+}
+
+#[test]
+fn no_test_makes_a_process_id_up() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    sources(&root.join("crates"), &mut files);
+    let mut found = Vec::new();
+    for (path, text) in &files {
+        for (line, code) in made_up_pids(text) {
+            found.push(format!("{path}:{line}: {code}"));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "process ids written out: draw them (tid::next_id) or take a state's own (#1212):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_made_up_pid_check_finds_what_it_should() {
+    let text = "\
+        ctx.shared.borrow_mut().pid = 0x7A40;\n\
+        shared.pid = 42;\n\
+        server.shared.borrow_mut().pid = SERVER;\n\
+        k.end(0x1014, 0);\n\
+        crate::win32::kobj::with(|k| k.close_all(0x7360));\n\
+        ctx.shared.borrow_mut().pid = 1;\n\
+        ctx.shared.borrow_mut().pid = pid;\n\
+        shared.pid = kobj::with(|k| k.new_pid(0, false));\n\
+        k.end(child, 0);\n\
+        let bytes = l.end(8);\n\
+        // shared.pid = 0x1234; in a comment\n\
+        status.pid = 0;\n";
+    let found: Vec<usize> = made_up_pids(text).into_iter().map(|(line, _)| line).collect();
+    assert_eq!(found, [1, 2, 3, 4, 5]);
+}
+
 /// The longest a Rust source file may be (#1177). A longer file is split
 /// by feature (#1132–#1174); a generator of tables writes several files.
 const LONGEST_FILE: usize = 3000;

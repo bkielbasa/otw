@@ -33,7 +33,7 @@ fn a_sandboxed_content_process_cannot_open_files_outside_its_allowed_paths() {
     initial.limits.impersonation = Some(token::SECURITY_IMPERSONATION);
 
     let ctx = ApiContext::default();
-    ctx.shared.borrow_mut().pid = 0x7301;
+    let pid = ctx.shared.borrow().pid;
     ctx.shared.borrow_mut().token = lockdown;
     let mut memory = Small(Default::default());
     let mut open = |path: &str| {
@@ -48,17 +48,17 @@ fn a_sandboxed_content_process_cannot_open_files_outside_its_allowed_paths() {
     };
     // Starting up, its thread impersonates the initial token: it reads
     // what the user may (writing nothing medium).
-    handles::set_thread_token(0x7301, 1, Some(initial));
+    handles::set_thread_token(pid, 1, Some(initial));
     assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (true, 0));
     assert_eq!(open("C:\\Program Files\\Mozilla Firefox\\omni.ja"), (true, 0));
     // Lowered (RevertToSelf): nothing outside what its broker opens.
-    handles::set_thread_token(0x7301, 1, None);
+    handles::set_thread_token(pid, 1, None);
     assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (false, 5));
     assert_eq!(open("C:\\Program Files\\Mozilla Firefox\\omni.ja"), (false, 5));
     // The user's own processes are not confined.
     ctx.shared.borrow_mut().token = user;
     assert_eq!(open("C:\\Users\\U\\Documents\\secret.txt"), (true, 0));
-    handles::process_ended(0x7301);
+    handles::process_ended(pid);
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(root);
 }

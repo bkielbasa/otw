@@ -18,17 +18,17 @@ pub(crate) fn bob() -> Token {
     Token::user("bob", Sid::new(5, &[21, 11, 22, 33, 1002]), false, "C:\\Users\\bob", false)
 }
 
-/// A process of `token`'s, 32- or 64-bit, calling as its imports do.
+/// A process of `token`'s, 32- or 64-bit, calling as its imports do
+/// (with the process id of its own its state was made with).
 pub(crate) struct Process {
     pub ctx: ApiContext,
     pub memory: Sparse,
 }
 
 impl Process {
-    pub fn new(wide: bool, token: Token, pid: u32) -> Self {
+    pub fn new(wide: bool, token: Token) -> Self {
         let (ctx, memory) = if wide { x64() } else { x86() };
         ctx.shared.borrow_mut().token = token;
-        ctx.shared.borrow_mut().pid = pid;
         Self { ctx, memory }
     }
 
@@ -130,7 +130,7 @@ fn unprotect(p: &mut Process, blob: &[u8], entropy: Option<&[u8]>) -> Result<(Ve
 fn protect_and_unprotect_round_trip_in_both_widths() {
     let _drive = TestDir::drive("dpapi-api");
     for wide in [false, true] {
-        let mut p = Process::new(wide, alice(), 0x40);
+        let mut p = Process::new(wide, alice());
         let blob = protect(&mut p, b"cred1053 secret", Some("cred1053 description"), None, 1).unwrap();
         assert_eq!(&blob[..4], &[1, 0, 0, 0]);
         assert_eq!(unprotect(&mut p, &blob, None), Ok((b"cred1053 secret".to_vec(), "cred1053 description".into())));
@@ -145,7 +145,7 @@ fn protect_and_unprotect_round_trip_in_both_widths() {
         assert_eq!(unprotect(&mut p, &blob[..20], None), Err((87, 0, 0, 1)));
         assert_eq!(unprotect(&mut p, &[], None).unwrap_err().0, 87);
         // Another user's.
-        let mut other = Process::new(wide, bob(), 0x44);
+        let mut other = Process::new(wide, bob());
         assert_eq!(unprotect(&mut other, &blob, None), Err((0x8009_000B, 0, 0, 0)));
         let machine = protect(&mut p, b"m", Some("machine"), None, 4).unwrap();
         assert_eq!(unprotect(&mut other, &machine, None), Ok((b"m".to_vec(), "machine".into())));
@@ -160,7 +160,7 @@ fn bad_arguments_fail_as_measured() {
     assert!(MEASURED.contains("protect NULL in: 0 err 0x57") && MEASURED.contains("protect no data: 0 err 0x57"));
     assert!(MEASURED.contains("protect prompt with UI_FORBIDDEN: 0 err 0x52d"));
     for wide in [false, true] {
-        let mut p = Process::new(wide, alice(), 0x40);
+        let mut p = Process::new(wide, alice());
         let protect_with = |p: &mut Process, args: [u64; 7]| (p.call("crypt32.dll", "CryptProtectData", &args), p.last_error());
         p.blob(IN, DATA, b"x");
         assert_eq!(protect_with(&mut p, [0, 0, 0, 0, 0, 0, OUT.into()]), (0, 87));
@@ -191,7 +191,7 @@ fn bad_arguments_fail_as_measured() {
 #[test]
 fn memory_blocks_are_protected_in_their_scope() {
     for wide in [false, true] {
-        let mut p = Process::new(wide, alice(), 0x40);
+        let mut p = Process::new(wide, alice());
         for line in MEASURED.lines().filter(|l| l.starts_with("protect memory flags ")) {
             let words: Vec<&str> = line.split(' ').collect();
             let (flags, size) = (words[3].parse::<u64>().unwrap(), words[5].trim_end_matches(':').parse::<usize>().unwrap());
@@ -217,11 +217,11 @@ fn memory_blocks_are_protected_in_their_scope() {
     let expected = [(0u64, false, false), (1, true, true), (2, true, false)];
     for (flags, in_child, in_other) in expected {
         let block: Vec<u8> = (1..=16).collect();
-        let mut first = Process::new(true, alice(), 0x40);
+        let mut first = Process::new(true, alice());
         let _ = first.memory.write_bytes(DATA, &block);
         first.call("crypt32.dll", "CryptProtectMemory", &[DATA.into(), 16, flags]);
         let sealed = first.memory.read_bytes(DATA, 16).unwrap();
-        for (mut process, opens) in [(Process::new(false, alice(), 0x48), in_child), (Process::new(true, bob(), 0x4C), in_other)] {
+        for (mut process, opens) in [(Process::new(false, alice()), in_child), (Process::new(true, bob()), in_other)] {
             let _ = process.memory.write_bytes(DATA, &sealed);
             assert_eq!(process.call("crypt32.dll", "CryptUnprotectMemory", &[DATA.into(), 16, flags]), 1);
             assert_eq!(process.memory.read_bytes(DATA, 16).unwrap() == block, opens, "flags {flags}");

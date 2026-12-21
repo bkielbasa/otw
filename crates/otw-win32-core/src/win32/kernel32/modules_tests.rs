@@ -42,13 +42,13 @@ fn get_process_version_gives_the_subsystem_version_of_the_program_s_header() {
     // ended there instead of showing its last pages.
     let mut ctx = ApiContext::default();
     ctx.image_base = 0x40_0000;
-    ctx.shared.borrow_mut().pid = 0x1008;
+    let own = ctx.shared.borrow().pid;
     let mut memory = crate::win32::nt6::testing::Sparse::new(4);
     memory.write_u32(0x40_003C, 0x80).unwrap();
     memory.write_u32(0x40_0080, 0x4550).unwrap();
     // Subsystem version 4.10.
     memory.write_bytes(0x40_0080 + 24 + 48, &[4, 0, 10, 0]).unwrap();
-    for pid in [0, 0x1008] {
+    for pid in [0, own] {
         let outcome = dispatch(&ctx, &mut memory, "GetProcessVersion", &[pid]).unwrap();
         assert_eq!((outcome.value, outcome.arg_count), (0x0004_000A, 1));
     }

@@ -1077,7 +1077,7 @@ mod tests {
     #[test]
     fn a_crash_dump_has_the_exception_its_context_and_the_stack_from_its_pointer() {
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
-        ctx.shared.borrow_mut().pid = 0x1234;
+        let pid = ctx.shared.borrow().pid;
         // EXCEPTION_RECORD64: an access violation at 0x40_1234.
         let _ = memory.write_u32(0x2000, 0xC000_0005);
         let _ = memory.write_bytes(0x2010, &0x40_1234u64.to_le_bytes());
@@ -1091,7 +1091,7 @@ mod tests {
         let context = u32_at(exception, 164) as usize;
         assert_eq!(u64::from_le_bytes(bytes[context + 0x98..context + 0xA0].try_into().unwrap()), 0x8_0F00);
         let misc = stream(&bytes, MISC_INFO);
-        assert_eq!(u32_at(misc, 8), 0x1234);
+        assert_eq!(u32_at(misc, 8), pid);
         let list = stream(&bytes, MEMORY_LIST);
         assert_eq!(u64::from_le_bytes(list[4..12].try_into().unwrap()), 0x8_0F00);
         // Up to 64 KiB, page by page from the pointer.
@@ -1335,7 +1335,6 @@ mod tests {
     fn a_crash_dump_has_every_thread_s_context_and_its_stack_up_to_its_base() {
         for x64 in [true, false] {
             let (ctx, mut inner) = crate::win32::nt6::testing::x64();
-            ctx.shared.borrow_mut().pid = 0x4321;
             ctx.shared.borrow_mut().main_thread = 1;
             for id in [2, 3] {
                 crate::win32::sync::new_thread_handle(&ctx, id);

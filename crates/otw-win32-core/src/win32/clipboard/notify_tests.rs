@@ -41,7 +41,7 @@ fn a_change_is_whole_for_clipboard_history_only_once_the_clipboard_closes() {
     // out of the history" format: whoever watches must see both or
     // neither (#503).
     let ctx = process_with(0x10);
-    ctx.shared.borrow_mut().pid = 42;
+    let pid = ctx.shared.borrow().pid;
     let mut memory = Bytes(Default::default(), 4);
     let system = ctx.shared.borrow().clipboard.system.clone();
     let notified = || system.with(|s| (s.notified, s.changed_by, s.entries.len()));
@@ -58,7 +58,7 @@ fn a_change_is_whole_for_clipboard_history_only_once_the_clipboard_closes() {
     assert_eq!(notified().0, 0);
     user32(&ctx, &mut memory, "CloseClipboard", &[]);
     let (sequence, by, formats) = notified();
-    assert_eq!((sequence, by), (system.with(|s| s.sequence), 42), "whole, and whose");
+    assert_eq!((sequence, by), (system.with(|s| s.sequence), pid), "whole, and whose");
     assert!(formats >= 2);
     assert!(system.with(|s| s.entries.iter().any(|(f, _)| *f == ClipFormat::Named("excludeclipboardcontentfrommonitorprocessing".into()))));
     // An EDIT control's copy is whole at once.

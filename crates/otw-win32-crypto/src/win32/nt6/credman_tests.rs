@@ -154,7 +154,7 @@ fn read_credential(p: &mut Process, at: u32, wide: bool) -> (u32, u32, String, O
 fn write_and_read_in_both_widths_and_both_character_sets() {
     let _drive = TestDir::drive("credman-api");
     for wide_process in [false, true] {
-        let mut p = Process::new(wide_process, alice(), 0x40);
+        let mut p = Process::new(wide_process, alice());
         write_credential(&mut p, "cred1053/Full", Some("a comment"), Some("cred1053user"), b"s\0e\0", 2, &[("cred1053:first", b"abc"), ("cred1053:second", b"")], true);
         assert_eq!(p.call("advapi32.dll", "CredWriteW", &[CRED.into(), 0]), 1);
         put(&mut p, 0x6000, "CRED1053/FULL", true);
@@ -201,7 +201,7 @@ fn null_pointers_fail_as_measured() {
     let _drive = TestDir::drive("credman-api-null");
     let measured = |label: &str| MEASURED.lines().find(|l| l.starts_with(label)).unwrap_or_else(|| panic!("{label}")).to_string();
     for wide in [false, true] {
-        let mut p = Process::new(wide, alice(), 0x40);
+        let mut p = Process::new(wide, alice());
         let write = |p: &mut Process| (p.call("advapi32.dll", "CredWriteW", &[CRED.into(), 0]), p.last_error());
         assert!(measured("write NULL credential:").ends_with("0 err 87"));
         assert_eq!(p.call("advapi32.dll", "CredWriteW", &[0, 0]), 0);
@@ -257,7 +257,7 @@ fn null_pointers_fail_as_measured() {
 fn enumerate_lists_for_the_user_in_any_of_their_processes() {
     let _drive = TestDir::drive("credman-api-enumerate");
     for wide in [false, true] {
-        let mut p = Process::new(wide, alice(), 0x40);
+        let mut p = Process::new(wide, alice());
         write_credential(&mut p, "cred1053/Session", None, Some("u"), b"session", 1, &[], true);
         assert_eq!(p.call("advapi32.dll", "CredWriteW", &[CRED.into(), 0]), 1);
         write_credential(&mut p, "cred1053/Machine", None, Some("u"), b"machine", 2, &[], true);
@@ -266,7 +266,7 @@ fn enumerate_lists_for_the_user_in_any_of_their_processes() {
         let _ = p.memory.write_u32(CRED + 4, 2);
         assert_eq!(p.call("advapi32.dll", "CredWriteW", &[CRED.into(), 0]), 1);
 
-        let mut child = Process::new(!wide, alice(), 0x48);
+        let mut child = Process::new(!wide, alice());
         let filter = put(&mut child, 0x6000, "cred1053*", true);
         assert_eq!(child.call("advapi32.dll", "CredEnumerateW", &[filter.into(), 0, COUNT.into(), OUT.into()]), 1);
         let count = child.memory.read_u32(COUNT).unwrap();
@@ -290,7 +290,7 @@ fn enumerate_lists_for_the_user_in_any_of_their_processes() {
         );
         assert_eq!(child.call("advapi32.dll", "CredFree", &[list.into()]), 0);
 
-        let mut other = Process::new(wide, bob(), 0x4C);
+        let mut other = Process::new(wide, bob());
         let filter = put(&mut other, 0x6000, "cred1053*", false);
         assert_eq!(other.call("advapi32.dll", "CredEnumerateA", &[filter.into(), 0, COUNT.into(), OUT.into()]), 0);
         assert_eq!(other.last_error(), 1168);

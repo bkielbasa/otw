@@ -1364,7 +1364,6 @@ mod tests {
         std::fs::write(root.join("Users/U/secret.txt"), b"secret").unwrap();
         let (user, lockdown) = testing::user_and_lockdown();
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x6801;
         ctx.shared.borrow_mut().x64 = true;
         ctx.shared.borrow_mut().token = lockdown;
         (drive, ctx, user)

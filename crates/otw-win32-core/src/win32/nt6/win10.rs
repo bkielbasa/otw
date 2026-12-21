@@ -638,10 +638,9 @@ mod tests {
         call32(&ctx, &mut memory, "GetCurrentThreadStackLimits", &[0x1000, 0x1004]);
         assert_eq!(memory.read_bytes(0x1000, 12).unwrap(), [0x20_0000u32, 0x30_0000, 0xEEEE_EEEE].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>(), "ULONG_PTRs of 4 bytes");
         let (ctx, mut memory) = x86(0, None);
-        ctx.shared.borrow_mut().pid = 0x7_7200;
         assert_eq!(call32(&ctx, &mut memory, "GetProcessInformation", &[u32::MAX, 9, 0x2000, 8]), 1);
         assert_eq!((memory.read_u32(0x2000), memory.read_u32(0x2004)), (Some(0x14C), Some(0x5)), "i386, user mode, WOW64");
-        forget(0x7_7200);
+        forget(ctx.shared.borrow().pid);
     }
 
     #[test]
@@ -782,7 +781,7 @@ mod tests {
     #[test]
     fn process_information_is_kept_and_checked() {
         let (ctx, mut memory) = x64();
-        ctx.shared.borrow_mut().pid = 0x7_7100;
+        let pid = ctx.shared.borrow().pid;
         let set = |memory: &mut dyn GuestMemory, ctx: &ApiContext, class: u64, words: &[u32]| {
             let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
             let _ = memory.write_bytes(0x1000, &bytes);
@@ -802,7 +801,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "GetProcessInformation", &[u64::MAX, 0, 0x2000, 4]), 1);
         assert_eq!(memory.read_u32(0x2000), Some(5));
         assert_eq!(set(&mut memory, &ctx, 0, &[2]), 1);
-        assert_eq!(settings_of(0x7_7100).memory_priority, 2);
+        assert_eq!(settings_of(pid).memory_priority, 2);
         assert_eq!(set(&mut memory, &ctx, 0, &[6]), 0);
         // The machine: AMD64, user and kernel mode.
         assert_eq!(call(&ctx, &mut memory, "GetProcessInformation", &[u64::MAX, 9, 0x2000, 8]), 1);
@@ -812,7 +811,7 @@ mod tests {
         assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
         assert_eq!(call(&ctx, &mut memory, "SetProcessInformation", &[0x1234, 0, 0x1000, 4]), 0);
         assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
-        forget(0x7_7100);
-        assert_eq!(settings_of(0x7_7100), Settings::default());
+        forget(pid);
+        assert_eq!(settings_of(pid), Settings::default());
     }
 }

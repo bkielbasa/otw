@@ -498,7 +498,6 @@ mod tests {
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.x64 = true;
-            shared.pid = 0x7FE3;
             shared.program_path = b"C:\\Host\\host.exe".to_vec();
             shared.current_dir = b"C:\\Host".to_vec();
         }

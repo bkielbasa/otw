@@ -331,7 +331,6 @@ mod tests {
         let _drive = crate::win32::crt::TestDir::drive("werfault");
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.pid = 0x7A01;
             shared.program_path = b"C:\\OTW\\CRASH.EXE".to_vec();
         }
         ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: String::from("CRASH.EXE"), image_base: 0x40_0000, size: 0x1_0000, ..Default::default() });
@@ -341,26 +340,26 @@ mod tests {
         // A second report (the filter's after the dispatcher's): the first stays.
         let _ = memory.write_u32(0x2000, 0x8000_0003);
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        let crash = take(0x7A01).unwrap();
+        let pid = ctx.shared.borrow().pid;
+        let crash = take(pid).unwrap();
         assert_eq!((crash.program.as_str(), crash.code, crash.address), ("CRASH.EXE", 0xC000_0005, 0x40_1234));
         assert_eq!(crash.place.as_deref(), Some("CRASH.EXE+0x1234"));
         let dump = crash.dump.unwrap();
-        assert!(dump.ends_with("\\CrashDumps\\CRASH.EXE.31233.dmp"), "{dump}");
+        assert!(dump.ends_with(&format!("\\CrashDumps\\CRASH.EXE.{pid}.dmp")), "{dump}");
         let host = crate::win32::crt::host_path(dump.as_bytes()).unwrap();
         assert_eq!(&std::fs::read(host).unwrap()[0..4], b"MDMP");
-        assert_eq!(take(0x7A01), None, "taken once");
+        assert_eq!(take(pid), None, "taken once");
     }
 
-    /// A crash of CRASH.EXE (process `pid`) in a test process.
-    fn crash_of(pid: u32) -> (ApiContext, crate::win32::nt6::testing::Sparse) {
+    /// A crash of CRASH.EXE in a test process: the state, its memory and
+    /// its process id (the test process's own, so that no other test's
+    /// crash is taken in its place).
+    fn crash_of() -> (ApiContext, crate::win32::nt6::testing::Sparse, u32) {
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
-        {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.pid = pid;
-            shared.program_path = b"C:\\OTW\\CRASH.EXE".to_vec();
-        }
+        ctx.shared.borrow_mut().program_path = b"C:\\OTW\\CRASH.EXE".to_vec();
         let _ = memory.write_u32(0x2000, 0xC000_0005);
-        (ctx, memory)
+        let pid = ctx.shared.borrow().pid;
+        (ctx, memory, pid)
     }
 
     const MACHINE: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting";
@@ -414,8 +413,8 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("AAA.EXE.1.dmp"), b"MDMP").unwrap();
         std::fs::write(folder.join("notes.txt"), b"kept").unwrap();
-        for pid in [0x7A10, 0x7A11] {
-            let (ctx, mut memory) = crash_of(pid);
+        for _ in 0..2 {
+            let (ctx, mut memory, pid) = crash_of();
             report(&ctx, &mut memory, 0x2000, 0x3000);
             let crash = take(pid).unwrap();
             assert_eq!(crash.dump.as_deref(), Some(format!("C:\\Dumps\\CRASH.EXE.{pid}.dmp").as_str()));
@@ -432,33 +431,33 @@ mod tests {
         let _drive = crate::win32::crt::TestDir::drive("werfault-ui");
         // DontShowUI: the dump, no dialog.
         crate::win32::registry::set(MACHINE, "DontShowUI", 4, &1u32.to_le_bytes());
-        let (ctx, mut memory) = crash_of(0x7A20);
+        let (ctx, mut memory, pid) = crash_of();
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        let crash = take(0x7A20).unwrap();
+        let crash = take(pid).unwrap();
         assert!(!crash.ui && crash.dump.is_some());
         crate::win32::registry::delete_value(MACHINE, "DontShowUI");
         // The program's WerSetFlags(WER_FAULT_REPORTING_NO_UI).
-        let (ctx, mut memory) = crash_of(0x7A21);
+        let (ctx, mut memory, pid) = crash_of();
         ctx.shared.borrow_mut().nt6.wer.flags = NO_UI;
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        assert!(!take(0x7A21).unwrap().ui);
+        assert!(!take(pid).unwrap().ui);
         // Disabled: no dialog and, without a LocalDumps key, no dump.
         crate::win32::registry::set(MACHINE, "Disabled", 4, &1u32.to_le_bytes());
-        let (ctx, mut memory) = crash_of(0x7A22);
+        let (ctx, mut memory, pid) = crash_of();
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        let crash = take(0x7A22).unwrap();
+        let crash = take(pid).unwrap();
         assert!(!crash.ui && crash.dump.is_none());
         // ... with one, the dump.
         crate::win32::registry::create_key(&format!("{MACHINE}\\LocalDumps"));
-        let (ctx, mut memory) = crash_of(0x7A23);
+        let (ctx, mut memory, pid) = crash_of();
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        assert!(take(0x7A23).unwrap().dump.is_some());
+        assert!(take(pid).unwrap().dump.is_some());
         crate::win32::registry::delete_value(MACHINE, "Disabled");
         // Excluded (WerAddExcludedApplication): nothing at all.
         crate::win32::registry::set(&format!("{MACHINE}\\ExcludedApplications"), "crash.exe", 4, &1u32.to_le_bytes());
-        let (ctx, mut memory) = crash_of(0x7A24);
+        let (ctx, mut memory, pid) = crash_of();
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        assert_eq!(take(0x7A24), None);
+        assert_eq!(take(pid), None);
     }
 
     #[test]
@@ -466,11 +465,10 @@ mod tests {
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.pid = 0x7A02;
             shared.error_mode = super::super::xp::SEM_NOGPFAULTERRORBOX;
         }
         let _ = memory.write_u32(0x2000, 0xC000_0005);
         report(&ctx, &mut memory, 0x2000, 0x3000);
-        assert_eq!(take(0x7A02), None);
+        assert_eq!(take(ctx.shared.borrow().pid), None);
     }
 }

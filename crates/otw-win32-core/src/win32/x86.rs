@@ -375,12 +375,12 @@ mod tests {
         let mut ctx = ApiContext::default();
         ctx.image_base = 0x40_0000;
         ctx.shared.borrow_mut().needs_nt = true;
-        ctx.shared.borrow_mut().pid = 0x7F00_0194;
+        let pid = ctx.shared.borrow().pid;
         let mut m = Sparse::new(4);
         let peb = 0x7FFE_A000;
         m.write_u32(crate::kernel::layout::TIB_BASE + 0x30, peb).unwrap();
         assert_eq!(SystemCalls::starting(&ctx, &mut m), None);
-        crate::win32::remote::close(0x7F00_0194);
+        crate::win32::remote::close(pid);
         assert_eq!(m.read_u32(peb + 8), Some(0x40_0000));
     }
 

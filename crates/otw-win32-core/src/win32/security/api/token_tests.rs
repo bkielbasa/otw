@@ -230,7 +230,7 @@ fn a_sandbox_makes_a_restricted_low_token_and_impersonates_it() {
     use crate::win32::nt6::testing::Sparse;
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7101;
+    let pid = ctx.shared.borrow().pid;
     ctx.shared.borrow_mut().token = alice(false);
     let mut memory = Sparse::new(8);
     let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
@@ -284,7 +284,7 @@ fn a_sandbox_makes_a_restricted_low_token_and_impersonates_it() {
     label(&mut memory, sid::UNTRUSTED_INTEGRITY);
     assert_eq!(call(&ctx, &mut memory, "SetTokenInformation", &[process, 25, 0x600, 16]), 1);
     assert_eq!(ctx.shared.borrow().token.integrity_rid(), super::super::token::UNTRUSTED);
-    super::super::handles::process_ended(0x7101);
+    super::super::handles::process_ended(pid);
 }
 
 #[test]
@@ -292,21 +292,21 @@ fn a_parent_sets_its_suspended_childs_first_thread_token() {
     use crate::win32::nt6::testing::Sparse;
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7201;
+    let child = crate::win32::tid::next_id();
     ctx.shared.borrow_mut().token = alice(false);
     let mut memory = Sparse::new(8);
     let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
     assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[super::super::handles::CURRENT_PROCESS_TOKEN, 0, 0, 2, 2, 0x110]), 1);
     let impersonation = memory.read_u32(0x110).unwrap();
     // CreateProcess's thread handle: the child's first thread.
-    let thread = crate::win32::sync::open_process(&ctx, 0x7202);
+    let thread = crate::win32::sync::open_process(&ctx, child);
     memory.write_u64(0x120, u64::from(thread));
     assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0x120, impersonation]), 1);
-    assert!(super::super::handles::thread_token(0x7202, super::super::handles::main_thread(0x7202)).is_some());
+    assert!(super::super::handles::thread_token(child, super::super::handles::main_thread(child)).is_some());
     // The parent's own thread is not impersonating.
     assert_eq!(super::super::handles::effective(&ctx), alice(false));
-    super::super::handles::process_ended(0x7202);
-    assert!(super::super::handles::thread_token(0x7202, super::super::handles::main_thread(0x7202)).is_none());
+    super::super::handles::process_ended(child);
+    assert!(super::super::handles::thread_token(child, super::super::handles::main_thread(child)).is_none());
 }
 
 /// A 64-bit program's calls reach these, not a stub elsewhere: a
@@ -317,7 +317,7 @@ fn a_64_bit_broker_sets_and_reads_its_childs_thread_token() {
     use crate::win32::nt6::testing::Sparse;
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    ctx.shared.borrow_mut().pid = 0x7401;
+    let child = crate::win32::tid::next_id();
     ctx.shared.borrow_mut().token = alice(false);
     let mut memory = Sparse::new(8);
     let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u64]| {
@@ -326,7 +326,7 @@ fn a_64_bit_broker_sets_and_reads_its_childs_thread_token() {
     };
     assert_eq!(call(&ctx, &mut memory, "DuplicateTokenEx", &[u64::from(super::super::handles::CURRENT_PROCESS_TOKEN), 0, 0, 2, 2, 0x110]), 1);
     let token = memory.read_u64(0x110).unwrap();
-    let thread = crate::win32::sync::open_process(&ctx, 0x7402);
+    let thread = crate::win32::sync::open_process(&ctx, child);
     memory.write_u64(0x120, u64::from(thread));
     assert_eq!(call(&ctx, &mut memory, "SetThreadToken", &[0x120, token]), 1);
     assert_eq!(call(&ctx, &mut memory, "OpenThreadToken", &[u64::from(thread), 8, 1, 0x128]), 1);
@@ -338,7 +338,7 @@ fn a_64_bit_broker_sets_and_reads_its_childs_thread_token() {
     assert_eq!(super::super::handles::effective(&ctx).limits.impersonation, Some(2));
     assert_eq!(call(&ctx, &mut memory, "RevertToSelf", &[]), 1);
     assert_eq!(super::super::handles::effective(&ctx), alice(false));
-    super::super::handles::process_ended(0x7402);
+    super::super::handles::process_ended(child);
 }
 
 /// Chromium's USER_LOCKDOWN: CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)

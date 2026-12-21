@@ -1436,14 +1436,15 @@ mod tests {
         // here, not in KERNEL32: its byte-range locks go with it, as with
         // any other handle.
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x5A5A;
-        let handle = kobj::with(|k| k.new_job(0x5A5A));
+        let pid = ctx.shared.borrow().pid;
+        let handle = kobj::with(|k| k.new_job(pid));
         let file = "C:\\ipc-test\\inherited.db";
-        crate::win32::locks::with(|locks| locks.lock(file, (0x5A5A, handle), 0, 10, true)).unwrap();
+        crate::win32::locks::with(|locks| locks.lock(file, (pid, handle), 0, 10, true)).unwrap();
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
         assert!(call(&ctx, &mut memory, "CloseHandle", &[handle as u64]).is_some());
-        assert_eq!(crate::win32::locks::with(|locks| locks.lock(file, (0x5A5B, 0x10), 0, 10, true)), Ok(()));
-        crate::win32::locks::with(|locks| locks.release(0x5A5B, None));
+        let other = crate::win32::tid::next_id();
+        assert_eq!(crate::win32::locks::with(|locks| locks.lock(file, (other, 0x10), 0, 10, true)), Ok(()));
+        crate::win32::locks::with(|locks| locks.release(other, None));
     }
 
     type Piece = (std::sync::Arc<crate::kernel::memory::SharedMemory>, usize, u32);
@@ -1523,7 +1524,6 @@ mod tests {
         // 4 bytes), then MapViewOfFileEx(section, read/write, 0, 0, 4,
         // NULL), through the 32-bit dispatch.
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x6B6C;
         let mut m = Views { narrow: true, ..Views::default() };
         // As the CPU back end calls a 32-bit import (MapViewOfFileEx went
         // to `misc`, which knew only `xp`'s mappings).
@@ -1548,12 +1548,12 @@ mod tests {
     /// elevated one maps that number and both have the same memory.
     #[test]
     fn a_32_bit_programs_unnamed_section_given_to_another_process_is_the_same_memory_there() {
-        const OUTER: u32 = 0x7A50;
-        const INNER: u32 = 0x7A54;
+        let outer_pid = crate::win32::tid::next_id();
+        let inner_pid = crate::win32::tid::next_id();
         let outer = ApiContext::default();
-        outer.shared.borrow_mut().pid = OUTER;
+        outer.shared.borrow_mut().pid = outer_pid;
         let inner = ApiContext::default();
-        inner.shared.borrow_mut().pid = INNER;
+        inner.shared.borrow_mut().pid = inner_pid;
         let (mut om, mut im) = (Views { narrow: true, ..Views::default() }, Views { narrow: true, ..Views::default() });
         let kernel32 = |ctx: &ApiContext, m: &mut Views, name: &str, args: &[u32]| {
             use crate::kernel::syscall::{Args, SystemCalls};
@@ -1565,11 +1565,11 @@ mod tests {
         assert_ne!(view, 0);
         om.write_bytes(view, b"/UAC").unwrap();
         // Into the elevated copy (the process handle ShellExecuteEx gave).
-        let process = crate::win32::sync::open_process(&outer, INNER);
+        let process = crate::win32::sync::open_process(&outer, inner_pid);
         assert_eq!(kernel32(&outer, &mut om, "DuplicateHandle", &[u32::MAX, section, process, 0x200, 0, 0, 2]), Some(1));
         let given = om.read_u32(0x200).unwrap();
         assert_ne!(given, 0);
-        assert!(kobj::with(|k| k.owns(INNER, given)), "the handle is the other process's");
+        assert!(kobj::with(|k| k.owns(inner_pid, given)), "the handle is the other process's");
         let there = kernel32(&inner, &mut im, "MapViewOfFile", &[given, 6, 0, 0, 0]).unwrap();
         assert_ne!(there, 0, "error {}", inner.shared.borrow().last_error);
         assert_eq!(im.read_bytes(there, 4).unwrap(), b"/UAC");
@@ -1577,7 +1577,7 @@ mod tests {
         assert_eq!(om.read_bytes(view + 4, 4).unwrap(), b"done", "the same memory both ways");
         // The outer one closing its handle leaves the other's view and handle.
         kernel32(&outer, &mut om, "CloseHandle", &[section]);
-        assert!(kobj::with(|k| k.owns(INNER, given)));
+        assert!(kobj::with(|k| k.owns(inner_pid, given)));
         kernel32(&inner, &mut im, "CloseHandle", &[given]);
     }
 
@@ -1588,10 +1588,9 @@ mod tests {
         // second makes one of the same name, gets ERROR_ALREADY_EXISTS and
         // the same memory, and reads whom to hand its file to.
         let first = ApiContext::default();
-        first.shared.borrow_mut().pid = 0x7A40;
         first.shared.borrow_mut().x64 = true;
+        let first_pid = first.shared.borrow().pid;
         let second = ApiContext::default();
-        second.shared.borrow_mut().pid = 0x7A44;
         second.shared.borrow_mut().x64 = true;
         let (mut fm, mut sm) = (Views::default(), Views::default());
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
@@ -1602,13 +1601,13 @@ mod tests {
         assert_ne!(mine, 0);
         assert_eq!(first.shared.borrow().last_error, 0, "a new section");
         let view = wide(call(&first, &mut fm, "MapViewOfFile", &[mine, 6, 0, 0, 0])) as u32;
-        fm.write_bytes(view, &0x7A40u32.to_le_bytes()).unwrap();
+        fm.write_bytes(view, &first_pid.to_le_bytes()).unwrap();
 
         let theirs = wide(call(&second, &mut sm, "CreateFileMappingW", &[u64::MAX, 0, 4, 0, 0x1000, 0x100]));
         assert_ne!(theirs, 0);
         assert_eq!(second.shared.borrow().last_error, ERROR_ALREADY_EXISTS);
         let there = wide(call(&second, &mut sm, "MapViewOfFile", &[theirs, 6, 0, 0, 0])) as u32;
-        assert_eq!(sm.read_u32(there).unwrap(), 0x7A40, "the first one's note");
+        assert_eq!(sm.read_u32(there).unwrap(), first_pid, "the first one's note");
         // And OpenFileMappingW by the name finds it too.
         let opened = wide(call(&second, &mut sm, "OpenFileMappingW", &[6, 0, 0x100]));
         assert_ne!(opened, 0);
@@ -1627,7 +1626,6 @@ mod tests {
         // The .NET runtime's executable memory (W^X): a 2 TiB section made
         // with SEC_RESERVE, each piece mapped to run and to write.
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x6B6B;
         ctx.shared.borrow_mut().x64 = true;
         let mut m = Views::default();
         let wide = |outcome: Option<ApiOutcome>| outcome.and_then(|o| o.wide).unwrap();
@@ -1665,12 +1663,12 @@ mod tests {
     /// `GetQueuedCompletionStatusEx`.
     #[test]
     fn a_pipe_end_passed_to_another_process_completes_its_reads_on_that_ones_port() {
-        const SERVER: u32 = 0x7A10;
-        const CLIENT: u32 = 0x7A14;
+        let server_pid = crate::win32::tid::next_id();
+        let client_pid = crate::win32::tid::next_id();
         let (server, mut sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let (client, mut cm) = crate::win32::nt6::testing::x64();
-        client.shared.borrow_mut().pid = CLIENT;
+        client.shared.borrow_mut().pid = client_pid;
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         let name: Vec<u8> = "\\\\.\\pipe\\LOCAL\\cubeb-pipe-otw-test-0\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         sm.write_bytes(0x100, &name).unwrap();
@@ -1684,11 +1682,11 @@ mod tests {
         let end = wide(call(&server, &mut sm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
         assert_ne!(end, u32::MAX);
         // To the content process, then closed here (DUPLICATE_SAME_ACCESS).
-        let process = crate::win32::sync::open_process(&server, CLIENT);
+        let process = crate::win32::sync::open_process(&server, client_pid);
         assert_eq!(wide(call(&server, &mut sm, "DuplicateHandle", &[u64::MAX, end as u64, process as u64, 0x200, 0, 0, 2])), 1);
         let passed = sm.read_u32(0x200).unwrap();
         assert!(call(&server, &mut sm, "CloseHandle", &[end as u64]).is_some());
-        assert!(kobj::with(|k| k.owns(CLIENT, passed)));
+        assert!(kobj::with(|k| k.owns(client_pid, passed)));
         // Each end on its process's completion port.
         let client_port = wide(call(&client, &mut cm, "CreateIoCompletionPort", &[passed as u64, 0, 7, 0])) as u32;
         assert_ne!(client_port, 0);
@@ -1802,19 +1800,19 @@ mod tests {
         // overlapped, then waits for good on the read's event. Nothing
         // else of the process can run, but the other end may still write:
         // the wait got WAIT_OBJECT_0 at once, the read not done.
-        const SERVER: u32 = 0x7A28;
-        const CLIENT: u32 = 0x7A2C;
+        let server_pid = crate::win32::tid::next_id();
+        let client_pid = crate::win32::tid::next_id();
         let (server, mut sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let (client, mut cm) = crate::win32::nt6::testing::x64();
-        client.shared.borrow_mut().pid = CLIENT;
+        client.shared.borrow_mut().pid = client_pid;
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         let name: Vec<u8> = "\\\\.\\pipe\\otw-test-281\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         sm.write_bytes(0x100, &name).unwrap();
         let open_mode = 3 | 0x8_0000 | 0x4000_0000;
         let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 1, 65536, 65536, 0, 0])) as u32;
         let end = wide(call(&server, &mut sm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
-        let process = crate::win32::sync::open_process(&server, CLIENT);
+        let process = crate::win32::sync::open_process(&server, client_pid);
         assert_eq!(wide(call(&server, &mut sm, "DuplicateHandle", &[u64::MAX, end as u64, process as u64, 0x200, 0, 0, 2])), 1);
         let passed = sm.read_u32(0x200).unwrap();
         // The client's read, with an event in its OVERLAPPED, waits.
@@ -1850,12 +1848,12 @@ mod tests {
         // handle 0x20d, and the low bit of an OVERLAPPED's hEvent means "no
         // completion packet", so 0x20c was set instead. Kernel object
         // handles are multiples of 4 now, as Windows' are.
-        const SERVER: u32 = 0x7A30;
-        const CLIENT: u32 = 0x7A34;
+        let server_pid = crate::win32::tid::next_id();
+        let client_pid = crate::win32::tid::next_id();
         let (server, mut sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let (client, mut cm) = crate::win32::nt6::testing::x64();
-        client.shared.borrow_mut().pid = CLIENT;
+        client.shared.borrow_mut().pid = client_pid;
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         // Something else of the process took an odd number first.
         let odd = server.shared.borrow_mut().alloc_handle() | 1;
@@ -1927,9 +1925,9 @@ mod tests {
         // so it went round for good holding it, and the process never
         // ended. A blocking ReadFile and a GetOverlappedResult that waits
         // nap so too: each gives up once the process ends.
-        const SERVER: u32 = 0x7A48;
+        let server_pid = crate::win32::tid::next_id();
         let (server, sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let mut memory = Ending { memory: sm, looks: std::cell::Cell::new(0), limit: u32::MAX };
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         let name: Vec<u8> = "\\\\.\\pipe\\otw-test-472\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -1986,9 +1984,9 @@ mod tests {
         // for a second copy of LibreOffice to connect. The call napped in
         // a loop of its own, keeping the CPU, and the main thread never
         // ran again. It comes off the CPU, to be made again.
-        const SERVER: u32 = 0x7A4C;
+        let server_pid = crate::win32::tid::next_id();
         let (server, sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let mut memory = Switching(sm);
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         let name: Vec<u8> = "\\\\.\\pipe\\otw-test-482\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -2033,12 +2031,12 @@ mod tests {
         // only when its event loop runs: as on Windows, the connection is
         // there, the frame can be read, the answer finds nobody
         // (ERROR_NO_DATA) and the next read sees the pipe broken.
-        const SERVER: u32 = 0x7A3C;
-        const CLIENT: u32 = 0x7A40;
+        let server_pid = crate::win32::tid::next_id();
+        let client_pid = crate::win32::tid::next_id();
         let (server, mut sm) = crate::win32::nt6::testing::x64();
-        server.shared.borrow_mut().pid = SERVER;
+        server.shared.borrow_mut().pid = server_pid;
         let (client, mut cm) = crate::win32::nt6::testing::x64();
-        client.shared.borrow_mut().pid = CLIENT;
+        client.shared.borrow_mut().pid = client_pid;
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         let event = crate::win32::sync::dispatch(&server, &mut sm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
         let name: Vec<u8> = "\\\\.\\pipe\\otw-test-446\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -2081,7 +2079,6 @@ mod tests {
         // wait fired, GetOverlappedResult said ERROR_IO_INCOMPLETE and Qt
         // took the pipe for broken.
         let (ctx, mut m) = crate::win32::nt6::testing::x64();
-        ctx.shared.borrow_mut().pid = 0x7A38;
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
         assert_eq!(wide(call(&ctx, &mut m, "CreatePipe", &[0x100, 0x108, 0, 0])), 1);
         let (read, write) = (m.read_u32(0x100).unwrap(), m.read_u32(0x108).unwrap());
@@ -2169,11 +2166,11 @@ mod tests {
         // here to write its trampolines, and in the browser process it
         // started suspended to run them (NtMapViewOfSection with the
         // child's handle, ViewUnmap, PAGE_EXECUTE_READ).
-        const LAUNCHER: u32 = 0x7B10;
-        const BROWSER: u32 = 0x7B14;
-        let browser = serving_process(BROWSER, false);
+        let launcher_pid = crate::win32::tid::next_id();
+        let browser_pid = crate::win32::tid::next_id();
+        let browser = serving_process(browser_pid, false);
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = LAUNCHER;
+        ctx.shared.borrow_mut().pid = launcher_pid;
         ctx.shared.borrow_mut().x64 = true;
         let mut m = Views::default();
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
@@ -2182,7 +2179,7 @@ mod tests {
         let mine = wide(call(&ctx, &mut m, "MapViewOfFile", &[section, 2, 0, 0, 0])) as u32;
         assert_ne!(mine, 0);
         m.write_bytes(mine + 0x10, b"trampoline").unwrap();
-        let process = crate::win32::sync::open_process(&ctx, BROWSER) as u64;
+        let process = crate::win32::sync::open_process(&ctx, browser_pid) as u64;
         let (base, offset, size) = (0x300u32, 0x308u32, 0x310u32);
         m.write_bytes(base, &[0; 24]).unwrap();
         let nt = |ctx: &ApiContext, m: &mut Views, name: &str, args: &[u64]| wide(crate::win32::nt::call(ctx, m, name, args)) as u32;
@@ -2199,7 +2196,7 @@ mod tests {
         assert_eq!(nt(&ctx, &mut m, "NtWriteVirtualMemory", &[process, view + 0x40, 0x500, 4, 0]), 0);
         assert_eq!(m.read_bytes(mine + 0x40, 4).unwrap(), b"hook");
         // The handle the browser was given for the mapping is gone again.
-        assert!(!kobj::with(|k| k.handles_of(BROWSER).into_iter().any(|h| matches!(k.get(BROWSER, h), Some(Object::ReservedSection { .. })))));
+        assert!(!kobj::with(|k| k.handles_of(browser_pid).into_iter().any(|h| matches!(k.get(browser_pid, h), Some(Object::ReservedSection { .. })))));
         // Unmapped there; a second time, there is no such view.
         assert_eq!(nt(&ctx, &mut m, "NtUnmapViewOfSection", &[process, view]), 0);
         assert_eq!(nt(&ctx, &mut m, "NtUnmapViewOfSection", &[process, view]), 0xC000_0019);
@@ -2215,11 +2212,11 @@ mod tests {
         // mozglue's out-of-process interceptor takes KERNELBASE's
         // MapViewOfFileNuma2 when it is there (#208). From 32-bit code
         // the offset (a ULONG64) takes two stack slots: nine in all.
-        const LAUNCHER: u32 = 0x7B20;
-        const BROWSER: u32 = 0x7B24;
-        let browser = serving_process(BROWSER, true);
+        let launcher_pid = crate::win32::tid::next_id();
+        let browser_pid = crate::win32::tid::next_id();
+        let browser = serving_process(browser_pid, true);
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = LAUNCHER;
+        ctx.shared.borrow_mut().pid = launcher_pid;
         let mut m = Views { narrow: true, ..Views::default() };
         let call32 = |m: &mut Views, dll: &str, name: &str, args: &[u32]| {
             use crate::kernel::syscall::{Args, SystemCalls};
@@ -2233,7 +2230,7 @@ mod tests {
         assert_ne!(section, 0);
         let mine = call32(&mut m, "kernel32.dll", "MapViewOfFile", &[section, 2, 0, 0, 0]);
         m.write_bytes(mine + 0x1_0000, b"second piece").unwrap();
-        let process = crate::win32::sync::open_process(&ctx, BROWSER);
+        let process = crate::win32::sync::open_process(&ctx, browser_pid);
         // (section, process, offset low, offset high, base, size, type,
         // protection, node): the second 64 KiB of the section.
         let view = call32(&mut m, "KERNELBASE.dll", "MapViewOfFileNuma2", &[section, process, 0x1_0000, 0, 0, 0x1_0000, 0, 0x20, u32::MAX]);
@@ -2253,7 +2250,6 @@ mod tests {
         // A 64-bit caller, the current-process pseudo handle: the view is
         // the caller's own, unmapped again with UnmapViewOfFile2.
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x7B30;
         ctx.shared.borrow_mut().x64 = true;
         let mut m = Views::default();
         let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
@@ -2267,7 +2263,7 @@ mod tests {
         assert_eq!(wide(crate::win32::nt::call(&ctx, &mut m, "UnmapViewOfFile2", &[u64::MAX, view, 0])), 1);
         assert!(!m.views.contains_key(&(view as u32)));
         // Not a section that processes share: ERROR_INVALID_HANDLE, NULL.
-        let other = crate::win32::sync::open_process(&ctx, 0x7B34) as u64;
+        let other = crate::win32::sync::open_process(&ctx, crate::win32::tid::next_id()) as u64;
         assert_eq!(wide(crate::win32::nt::call(&ctx, &mut m, "MapViewOfFileNuma2", &[0x4242, other, 0, 0, 0, 0, 4, 0])), 0);
         assert_eq!(ctx.shared.borrow().last_error, 6);
     }

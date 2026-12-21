@@ -999,7 +999,6 @@ mod tests {
             }
         }
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = 0x7A50;
         let mut running = Ending(crate::win32::nt6::testing::Sparse::new(4), false);
         assert!(!Win32Host::new(&ctx, &mut running).interrupted());
         let mut ending = Ending(crate::win32::nt6::testing::Sparse::new(4), true);

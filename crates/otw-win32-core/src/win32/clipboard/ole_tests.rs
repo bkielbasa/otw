@@ -45,7 +45,7 @@ fn a_64_bit_programs_data_object_is_read_with_64_bit_layouts() {
     // OleSetClipboard of a 64-bit program's IDataObject: its methods
     // through 64-bit vtable entries, its formats and media as 64-bit
     // FORMATETC and STGMEDIUM.
-    let ctx = ole_process(0);
+    let ctx = ole_process(crate::win32::tid::next_id());
     let text = wide("Zażółć 😀");
     // The program's HGLOBAL with its text.
     let handle = ctx.shared.borrow_mut().heap.alloc(text.len() as u32).unwrap();
